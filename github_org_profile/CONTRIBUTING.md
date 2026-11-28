@@ -4,7 +4,7 @@ Thank you for your interest in contributing to **CODE Eternal** repositories.
 
 ## 1. Sole Ownership & Licensing Clarity
 - **CODE Eternal LLC** (New Mexico, USA · Entity ID `0008138873`) is **100% solely owned and controlled by Maksim Galatin (Maksim Halatsin)**.
-- Each repository carries its own root licence: `padam-nocturne` — PADAM License 1.0 (source-available, commission on Earning); `padam-shield-mcp` and the PADAM GitHub Action — `Apache-2.0`; `aifa-memory-mcp` — `MIT`; `aifa-biobench` — `PolyForm Noncommercial 1.0.0`. Commercial licensing: `contact@codeofdigitaleternity.com`.
+- Each repository carries its own root licence: `padam-nocturne` — PADAM License 1.1 (source-available, commission on Earning); `padam-shield-mcp` and the PADAM GitHub Action — `Apache-2.0`; `aifa-memory-mcp` — `MIT`; `aifa-biobench` — `PolyForm Noncommercial 1.0.0`. Commercial licensing: `contact@codeofdigitaleternity.com`.
 
 ## 2. Contributor Grant & DCO
 By submitting a pull request, patch, issue reproduction, or documentation improvement to any CODE Eternal repository, you represent and agree that:

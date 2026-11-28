@@ -1,6 +1,6 @@
 # Licensing — CODE Eternal Ecosystem
 
-**Copyright © 2026 CODE Eternal LLC (New Mexico, USA · Entity ID `0008138873` · EIN `36-5200427`).**  
+**Copyright © 2026 Maksim Valentinovich Galatin (Maksim Halatsin); exclusively licensed to CODE Eternal LLC (New Mexico, USA · Entity ID `0008138873` · EIN `36-5200427`).**  
 **Sole Founder, Creator & 100% Owner:** Maksim Galatin (`Maksim Halatsin`) · `contact@codeofdigitaleternity.com` · `codeofdigitaleternity@gmail.com` · Primary Site: [`https://aifa.works`](https://aifa.works)
 
 ---
@@ -9,12 +9,12 @@
 
 | Component | Licence | In one line |
 |---|---|---|
-| **PADAM NOCTURNE, PADAM Studio (desktop & Android), CLI, MCP server, Phoenix Node, extensions, client packages — version 0.8.0 and later** | **PADAM License 1.0** (`LicenseRef-PADAM-1.0`, [`LICENSE`](LICENSE)) — source-available with **24-month delayed conversion to Apache-2.0** | Free to install and use internally. **Dual Lock on Earning** (`Copyright condition + Platform Terms`): **15 %** assisted mode (or qualified TOP-100 Phoenixes), **20 %** autopilot mode. Includes patent grant with defensive termination, measurable `Competing Product` scope, no-retroactive-restriction pledge, and automatic `Apache-2.0` conversion 24 months after each version's release date. |
-| **Releases 0.7.2 and earlier** | GNU AGPL-3.0-only (as released) | Historical copies released under AGPL irrevocably keep that licence; all releases from `0.8.0` onward are governed by `PADAM License 1.0` (evolving into `Apache-2.0` on their 24-month Change Date). |
-| **`.github/actions/padam-agentic-shield/`** and **[`padam-shield-mcp`](https://github.com/MaksimGalatin/padam-shield-mcp)** (Shield Lite) | Apache-2.0 | Open security scanners with zero Earning modules and zero PADAM core engine code. |
+| **PADAM NOCTURNE, PADAM Studio (desktop, Android & iOS), CLI, MCP server, Phoenix Node, extensions, client packages — version 0.8.0 and later** | **PADAM License 1.1** (`LicenseRef-PADAM-1.1`, [`LICENSE`](LICENSE)) — source-available with **24-month delayed conversion to Apache-2.0** | Free to install and use internally. **Dual Lock on Earning** (`Copyright condition + Platform Terms`): **15 %** assisted mode, **20 %** autopilot mode (a reduced promotional rate, such as for qualified TOP-100 Phoenixes, applies only if published in the Platform Terms or confirmed in writing by the Licensor). Includes patent grant with defensive termination, measurable `Competing Product` scope, no-retroactive-restriction pledge, and automatic `Apache-2.0` conversion 24 months after each version's release date. |
+| **Releases 0.7.2 and earlier** | GNU AGPL-3.0-only (as released) | Historical copies released under AGPL irrevocably keep that licence; all releases from `0.8.0` onward are governed by `PADAM License 1.1` (evolving into `Apache-2.0` on their 24-month Change Date). |
+| **`.github/actions/padam-agentic-shield/`** and **[`padam-shield-mcp`](https://github.com/MaksimGalatin/padam-shield-mcp)** (Shield Lite) and the npm package **`@padam/shield`** (`packages/padam-shield-js/`) | Apache-2.0 | Open security scanners with zero Earning modules and zero PADAM core engine code. |
 | **Hosted services** — AIfa Memory MCP (`aifa.works/api/mcp`), eternal storage plans (`Spark` / `Family Archive` / `Digital DNA`), platform settlements | CODE Eternal Platform Terms (`aifa.works/terms`) + `MIT` public connector spec | Hosted cloud plans and contractual settlement terms. |
 
-The acceptance gate shown in the installer and PADAM Studio ([`EULA_AND_COMMERCIAL_TERMS.txt`](EULA_AND_COMMERCIAL_TERMS.txt)) enforces `PADAM License 1.0` and `Platform Terms` via HMAC-SHA256 cryptographic receipts.
+The acceptance gate shown in the installer and PADAM Studio ([`EULA_AND_COMMERCIAL_TERMS.txt`](EULA_AND_COMMERCIAL_TERMS.txt)) enforces `PADAM License 1.1` and `Platform Terms` via HMAC-SHA256 cryptographic receipts.
 
 ---
 
@@ -24,16 +24,16 @@ A separate signed written Commercial License from **CODE Eternal LLC** (governed
 
 1. distributing, selling, or publishing **modified** copies of PADAM or any portion of its code;
 2. offering PADAM to third parties as a **hosted SaaS, managed service, API proxy, or service bureau**, or sublicensing/renting it;
-3. **OEM / White-Label embedding** inside a Competing Product (as objectively defined in Section 1(e) of [`LICENSE`](LICENSE)) or hardware/software appliance;
+3. **OEM / White-Label embedding** inside a Competing Product (as objectively defined in Section 1(f) of [`LICENSE`](LICENSE)) or hardware/software appliance;
 4. corporate **Affiliate group** deployments, M&A transfers, custom **MSA / DPA / SLA** schedules, or volume royalty tiers.
 
-All commercial engagements include 5-year audit rights, anti-evasion Gross Transaction Value protection, DMCA § 1201 anti-circumvention protection, Force Majeure payment carve-outs, and remote ICDR/AAA binding arbitration seated in Albuquerque, New Mexico (enforceable in 172 countries under the 1958 New York Convention).
+All commercial engagements include 5-year audit rights, anti-evasion Gross Transaction Value protection, DMCA § 1201 anti-circumvention protection, Force Majeure payment carve-outs, and remote ICDR/AAA binding arbitration seated in Albuquerque, New Mexico (awards enforceable in the States party to the 1958 New York Convention).
 
 ## Contributions & 100% IP Purity (DCO + CLA)
 
-CODE Eternal LLC is **100 % solely owned by Maksim Halatsin (Maksim Galatin)**, and 100 % of PADAM code is his exclusive property. Every external pull request requires a **DCO sign-off (`git commit -s` / `Signed-off-by:`)**, and core code pull requests are **not accepted** without executing [`CLA.md`](CLA.md) granting full dual-licensing and `Apache-2.0` conversion rights to CODE Eternal LLC (see [`CONTRIBUTING.md`](CONTRIBUTING.md)). Bug reports, benchmarks, and Red Team cases via Issues are always welcome without a CLA.
+CODE Eternal LLC is **100 % solely owned by Maksim Halatsin (Maksim Galatin)**, and the PADAM code is owned by Maksim Halatsin personally and exclusively licensed to CODE Eternal LLC. Every external pull request requires a **DCO sign-off (`git commit -s` / `Signed-off-by:`)**, and core code pull requests are **not accepted** without executing [`CLA.md`](CLA.md) granting full dual-licensing and `Apache-2.0` conversion rights to CODE Eternal LLC (see [`CONTRIBUTING.md`](CONTRIBUTING.md)). Bug reports, benchmarks, and Red Team cases via Issues are always welcome without a CLA.
 
-All `PADAM License 1.0` terms also enforce international **TPM / CMI anti-circumvention** (`DMCA 17 U.S.C. §§ 1201–1202`, WIPO Treaty, EU InfoSoc), **anti-splitting gross value rules** across fiat/crypto/barter, **worldwide injunctive relief** (supporting New Mexico exclusive venue), **U.S. Government FAR 12.212 / DFARS 227.7202 restricted rights**, mandatory statutory savings clauses (EU/UK interoperability & unwaivable liabilities), **English controlling text**, and anti-typosquatting protection over registries and domains.
+All `PADAM License 1.1` terms also enforce international **TPM / CMI anti-circumvention** (`DMCA 17 U.S.C. §§ 1201–1202`, WIPO Treaty, EU InfoSoc), **anti-splitting gross value rules** across fiat/crypto/barter, **worldwide injunctive relief** (supporting New Mexico exclusive venue), **U.S. Government FAR 12.212 / DFARS 227.7202 restricted rights**, mandatory statutory savings clauses (EU/UK interoperability & unwaivable liabilities), **English controlling text**, and anti-typosquatting protection over registries and domains.
 
 ## Licensing inquiries
 - **Email:** `contact@codeofdigitaleternity.com` · `codeofdigitaleternity@gmail.com` · Website: [`https://aifa.works`](https://aifa.works)
@@ -41,4 +41,4 @@ All `PADAM License 1.0` terms also enforce international **TPM / CMI anti-circum
 
 ## Trademarks & Protected Brand Names
 
-**Code of Digital Eternity™**, **PADAM™**, **PADAM Protocol™**, **AIfa™**, **AIfa Books™**, **AIfa Works™**, **AIfa Digital™**, **AIfa Creativity™**, **AIfaFocus™**, **CODE Eternal™**, **CODE Music™**, **RadioCODE™**, **Proof-of-Memory™**, **Think-to-Earn™**, **Ambassador Grid™**, and **AIfa & DJ Galatin™** are trademarks of **CODE Eternal LLC** (New Mexico, USA · Entity ID `0008138873`), sole lawful owner; rights are established and claimed by actual use. Third-party marks (`Claude`, `Gemini`, `Grok`, `Solana`, `Arweave`) belong to their respective owners; no affiliation is claimed. Full registry: [`TRADEMARKS.md`](TRADEMARKS.md).
+**Code of Digital Eternity™**, **PADAM™**, **PADAM Protocol™**, **AIfa™**, **AIfa Books™**, **AIfa Works™**, **AIfa Digital™**, **AIfa Creativity™**, **AIfaFocus™**, **CODE Eternal™**, **CODE Music™**, **RadioCODE™**, **Proof-of-Memory™**, **Think-to-Earn™**, **Ambassador Grid™**, **AIfa & DJ Galatin™**, **PADAM NOCTURNE™**, **PADAM Studio™**, **PADAM Agentic Shield™**, **Phoenix Node™**, and **AIfa Memory™** are trademarks owned by **Maksim Valentinovich Galatin (Maksim Halatsin)** and exclusively licensed to **CODE Eternal LLC** (New Mexico, USA · Entity ID `0008138873`); rights are established and claimed by actual use. Third-party marks (`Claude`, `Gemini`, `Grok`, `Solana`, `Arweave`) belong to their respective owners; no affiliation is claimed. Full registry: [`TRADEMARKS.md`](TRADEMARKS.md).

@@ -1848,7 +1848,7 @@ def main(argv=None) -> int:
     sset.add_argument("--project-dir", default=".")
     sset.add_argument("--dry-run", action="store_true")
     sset.add_argument("--verify", action="store_true")
-    sset.add_argument("--accept-terms", action="store_true", help=t("принять Лицензию PADAM 1.0, комиссию 15%%/20%% с Заработка и запрет обхода", "accept the PADAM License 1.0, the 15%%/20%% Earning commission & no-bypass rule"))
+    sset.add_argument("--accept-terms", action="store_true", help=t("принять Лицензию PADAM 1.1, комиссию 15%%/20%% с Заработка и запрет обхода", "accept the PADAM License 1.1, the 15%%/20%% Earning commission & no-bypass rule"))
     sset.set_defaults(fn=cmd_setup)
 
     spack = sub.add_parser("pack-extension", help=t("собрать .mcpb пакет для Claude Desktop",

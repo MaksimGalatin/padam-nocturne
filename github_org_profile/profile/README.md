@@ -59,7 +59,7 @@
 | **Data &amp; Encryption Boundaries** | L2 local SQLite (`PRAGMA secure_delete = ON`, pair with OS FDE for data-at-rest); per-record `AES-256-GCM` client-side encryption for optional L3 Arweave / backups / sync &amp; crypto-shredding (`padam protect-keys`) | Hosted Neon PostgreSQL vault + optional client-side per-record `AES-256-GCM` Arweave anchoring + full Markdown/JSON export anytime |
 | **Security Controls** | 4-Ring **Agentic Shield**: owner quarantine (`PADAM_STRICT=1`), pre-write DLP secret masking, 128-bit nonce data fencing, SHA-256 MCP tool-schema pinning, outbound payee-swap guard, `Apache-2.0` CI Action (`SARIF 2.1.0`) | Scoped memory-only keys (`{"scope":"memory"}`), write secret masking, command filter, fenced read output, live [`scripts/conformance.py`](https://github.com/MaksimGalatin/aifa-memory-mcp) verifier |
 | **Verified Listings** | Official MCP Registry (`io.github.MaksimGalatin/padam-nocturne`), PyPI, HOL Guard (`#7505`), `mcptry` (`30/30` listing), `Sagargupta16` | Official MCP Registry (`works.aifa/aifa-memory`), HOL Guard (`#8324`), `mcptry` (`Working 99`, `Security A`), Glama (`v2.3.0`), `Sagargupta16` |
-| **Exact License** | **`PADAM License 1.0`** (`v0.8.0+`, `$0` local, 24m → `Apache-2.0`; `15%/20%` Earning) · **`Apache-2.0`** (CI Action &amp; Shield Lite) · **Commercial MSA v3.0** | **`MIT`** (Docs, Registry Manifest, Configs &amp; Conformance Runner) · **CODE Platform Terms** (Hosted SaaS) |
+| **Exact License** | **`PADAM License 1.1`** (`v0.8.0+`, `$0` local, 24m → `Apache-2.0`; `15%/20%` Earning) · **`Apache-2.0`** (CI Action &amp; Shield Lite) · **Commercial MSA v3.0** | **`MIT`** (Docs, Registry Manifest, Configs &amp; Conformance Runner) · **CODE Platform Terms** (Hosted SaaS) |
 
 ---
 
@@ -67,7 +67,7 @@
 
 | Repository / Product | Role | Exact License |
 |---|---|---|
-| [**`MaksimGalatin/padam-nocturne`**](https://github.com/MaksimGalatin/padam-nocturne) | Local SQLite AI memory (`v0.8.0`, `1,762` tests), **PADAM Agentic Shield**, **PADAM Studio** (Win/Linux/macOS), signed **Android APK**, **Digital Phoenix Node v1.1**, browser &amp; VS Code extensions, optional L3 anchoring (`Arweave` + `Solana` + `Bitcoin OTS`) | **`PADAM License 1.0`** (`0.8.0+`, 24m → `Apache-2.0`; `<=0.7.2` `AGPL-3.0-only`) · **`Apache-2.0`** (CI Action) · **Commercial MSA v3.0** |
+| [**`MaksimGalatin/padam-nocturne`**](https://github.com/MaksimGalatin/padam-nocturne) | Local SQLite AI memory (`v0.8.0`, `1,762` tests), **PADAM Agentic Shield**, **PADAM Studio** (Win/Linux/macOS), signed **Android APK**, **Digital Phoenix Node v1.1**, browser &amp; VS Code extensions, optional L3 anchoring (`Arweave` + `Solana` + `Bitcoin OTS`) | **`PADAM License 1.1`** (`0.8.0+`, 24m → `Apache-2.0`; `<=0.7.2` `AGPL-3.0-only`) · **`Apache-2.0`** (CI Action) · **Commercial MSA v3.0** |
 | [**`MaksimGalatin/padam-shield-mcp`**](https://github.com/MaksimGalatin/padam-shield-mcp) | Stateless, container-first MCP &amp; prompt security gateway (`PADAM Shield Lite`, Docker MCP Registry target, PCI DSS 4.0.1 SRI checker, pure Apache-2.0, zero PADAM 1.0 / AGPL code) | **`Apache-2.0`** ([`LICENSE`](https://github.com/MaksimGalatin/padam-shield-mcp/blob/main/LICENSE)) |
 | [**`MaksimGalatin/aifa-memory-mcp`**](https://github.com/MaksimGalatin/aifa-memory-mcp) | Hosted Streamable HTTP MCP specification (`v2.3.0`, 19 live tools), client templates, `server.json` manifest, `HOSTED-POLICY.md`, and live `scripts/conformance.py` verifier | **`MIT`** (Public repo docs/examples/conformance) · **CODE Platform Terms** (Closed-source hosted backend) |
 | [**`MaksimGalatin/aifa-biobench`**](https://github.com/MaksimGalatin/aifa-biobench) | Open, Bitcoin-timestamped FlyWire v783 connectome retrieval &amp; agent benchmarks — publishing both wins and baseline losses verbatim | **`PolyForm Noncommercial 1.0.0`** · **Commercial Pro License** |
@@ -76,12 +76,12 @@
 
 ---
 
-## Clear Licensing Architecture &amp; PADAM License 1.0 FAQ
+## Clear Licensing Architecture &amp; PADAM License 1.1 FAQ
 
 We keep our security engine open, inspectable, and free forever for individual and local workflows while protecting against closed-source SaaS appropriation:
 
 - **Does using `padam-nocturne` locally via MCP with Claude Code / Cursor / VS Code require open-sourcing my project?**
-  **No.** Installing and running `padam-nocturne` (`v0.8.0+`) locally for personal or internal business memory and security is **free** under **`PADAM License 1.0`** (`LicenseRef-PADAM-1.0`), with zero copyleft effect on your own codebase; optional Earning features carry a `15%` (assisted / TOP-100) or `20%` (autopilot) commission to CODE Eternal LLC.
+  **No.** Installing and running `padam-nocturne` (`v0.8.0+`) locally for personal or internal business memory and security is **free** under **`PADAM License 1.1`** (`LicenseRef-PADAM-1.1`), with zero copyleft effect on your own codebase; optional Earning features carry a `15%` (assisted / TOP-100) or `20%` (autopilot) commission to CODE Eternal LLC.
 - **Can I use the PADAM Agentic Shield GitHub Action in private corporate repositories?**
   **Yes.** `.github/actions/padam-agentic-shield/` is licensed under **`Apache-2.0`** with an explicit patent grant — safe for private CI/CD pipelines.
 - **When is a Commercial License (MSA) required?**
