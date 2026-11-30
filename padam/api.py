@@ -120,9 +120,24 @@ def mem() -> Memory:
 # процессор стоял на 100 % (6 ч процессорного времени за 7 ч), и карточки Студии оставались «…».
 # Теперь обзор считает один поток, результат живёт _OVERVIEW_TTL секунд, а пока идёт пересчёт,
 # остальные запросы сразу получают прежний результат вместо нового тяжёлого подсчёта.
-_OVERVIEW_TTL = float(os.environ.get("PADAM_OVERVIEW_TTL", "15") or 15)
+#
+# 29.11.2026, слово Папы «Чини эту шляпу!!!»: при TTL 15 с один пересчёт шёл ~13 с (замер на копии базы 47 738
+# записей: doctor 6,2 с — из-за PRAGMA quick_check по всему файлу, stats 5,2 с, conflicts 1,4 с), то есть сервер
+# почти без перерыва перечитывал базу на E: (~150 МБ/с, 30 697 ГБ за 38 ч). Теперь: TTL 120 с, и даже по его истечении
+# обзор НЕ пересчитывается, пока база не менялась (PRAGMA data_version — коммиты других соединений, total_changes —
+# свои). quick_check — не чаще раза в час (memory.doctor_report). Кнопка «обновить» (fresh=1) по-прежнему считает сразу.
+_OVERVIEW_TTL = float(os.environ.get("PADAM_OVERVIEW_TTL", "120") or 120)
 _overview_lock = threading.Lock()
 _overview_cache: dict = {}
+
+
+def _db_version(m: Memory):
+    """Отпечаток изменений базы: коммиты других соединений + свои изменения этого соединения."""
+    try:
+        with m.store._lock:
+            return (m.store.conn.execute("PRAGMA data_version").fetchone()[0], m.store.conn.total_changes)
+    except Exception:
+        return None
 
 
 def _overview_compute(m: Memory, actor) -> dict:
@@ -150,6 +165,10 @@ def _overview_cached(m: Memory, actor, fresh: bool = False) -> dict:
     now = _t.monotonic()
     if hit and not fresh and now - hit[0] < _OVERVIEW_TTL:
         return hit[1]
+    версия = _db_version(m)
+    if hit and not fresh and версия is not None and len(hit) > 2 and hit[2] == версия:
+        _overview_cache[key] = (now, hit[1], версия)  # база не менялась — прежний обзор верен, пересчёт не нужен
+        return hit[1]
     if hit and not _overview_lock.acquire(blocking=False):
         return hit[1]  # пересчёт уже идёт — отдаём прежний результат, второй подсчёт не начинаем
     if not hit:
@@ -158,8 +177,14 @@ def _overview_cached(m: Memory, actor, fresh: bool = False) -> dict:
         hit2 = _overview_cache.get(key)
         if hit2 and not fresh and _t.monotonic() - hit2[0] < _OVERVIEW_TTL:
             return hit2[1]
+        if fresh:  # кнопка «обновить»: целостность файла проверяется заново, а не из часового кэша
+            try:
+                from . import memory as _pm
+                _pm._QUICK_CHECK_CACHE.pop(str(m.store.path), None)
+            except Exception:
+                pass
         data = _overview_compute(m, actor)
-        _overview_cache[key] = (_t.monotonic(), data)
+        _overview_cache[key] = (_t.monotonic(), data, _db_version(m))
         return data
     finally:
         _overview_lock.release()
@@ -1225,7 +1250,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, studio_help.help_payload((parse_qs(путь.query).get("lang", ["ru"])[0] or "ru").lower()))
             if путь.path == "/doctor":
                 roles.require_owner(actor, "doctor")
-                return self._send(200, mem().doctor_report())
+                return self._send(200, mem().doctor_report(
+                    fresh=(parse_qs(путь.query).get("fresh", ["0"])[0] or "0") == "1"))
             if путь.path == "/overview":
                 m = mem()
                 if roles.is_owner(actor) and (_state.get("token") or (actor and actor.via_token)):

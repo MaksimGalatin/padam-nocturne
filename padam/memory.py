@@ -15,6 +15,13 @@ from . import classify, config, embeddings, guard, integrity, retrieval, roles, 
 from .store import Store, new_id, now_iso, pack, parse_ts, unpack
 from .i18n import t
 
+# 29.11.2026: результат PRAGMA quick_check по пути базы — (monotonic, результат, время ISO). См. doctor_report.
+_QUICK_CHECK_CACHE: dict = {}
+try:
+    _QUICK_CHECK_TTL = float(__import__("os").environ.get("PADAM_QUICK_CHECK_TTL", "3600") or 3600)
+except ValueError:
+    _QUICK_CHECK_TTL = 3600.0
+
 _CHANGE_LISTENERS: list = []
 
 
@@ -2929,7 +2936,7 @@ class Memory:
             })
         return итог
 
-    def doctor_report(self) -> dict:
+    def doctor_report(self, fresh: bool = False) -> dict:
         """Состояние защиты одним структурированным отчётом для Studio и API."""
         import os as _os
         import stat as _stat
@@ -3002,8 +3009,20 @@ class Memory:
                 "value": "windows_acl" if _os.name != "posix" else "memory",
             })
 
+        # 29.11.2026, слово Папы «Чини эту шляпу!!!»: PRAGMA quick_check читает ВЕСЬ файл базы. Окно Студии зовёт
+        # /overview каждые 1,5 с, обзор пересчитывался раз в 15 с — и каждый раз база памяти (811 МБ + WAL 182 МБ)
+        # прочитывалась целиком: ~150 МБ/с, 30 697 ГБ за 38 ч на диске E:, компьютер вставал. Целостность файла
+        # за 15 секунд не меняется: проверяем не чаще раза в _QUICK_CHECK_TTL (по умолчанию час) или по fresh=True.
+        import time as _time
+        ключ_кэша = str(self.store.path)
+        запись = _QUICK_CHECK_CACHE.get(ключ_кэша)
         with self.store._lock:
-            целостность = self.store.conn.execute("PRAGMA quick_check").fetchone()[0]
+            if fresh or not запись or _time.monotonic() - запись[0] >= _QUICK_CHECK_TTL:
+                целостность = self.store.conn.execute("PRAGMA quick_check").fetchone()[0]
+                _QUICK_CHECK_CACHE[ключ_кэша] = (_time.monotonic(), целостность, now_iso())
+                проверено_в = _QUICK_CHECK_CACHE[ключ_кэша][2]
+            else:
+                целостность, проверено_в = запись[1], запись[2]
             журнал = self.store.conn.execute("PRAGMA journal_mode").fetchone()[0]
             синхр = int(self.store.conn.execute("PRAGMA synchronous").fetchone()[0])
 
@@ -3015,6 +3034,7 @@ class Memory:
             "ok": целостность == "ok",
             "severity": "ok" if целостность == "ok" else "danger",
             "value": целостность,
+            "checked_at": проверено_в,
         })
 
         if синхр < 2:
@@ -4541,10 +4561,17 @@ class Memory:
         }
 
     def entities_catalog(self, scope: str | None = None, query: str | None = None,
-                         limit: int = 100, actor: roles.ActorContext | None = None) -> dict:
+                         limit: int = 100, actor: roles.ActorContext | None = None,
+                         records_limit: int = 30) -> dict:
         """Г11: Экран «Сущности» — кто и что встречается в памяти (имена, проекты, сервисы, субъекты фактов)
-        и все активные записи о каждом, поверх наших записей без внешней графовой БД.
+        и последние активные записи о каждом, поверх наших записей без внешней графовой БД.
+
+        29.11.2026, слово Папы «графы и память проверь — там тоже всё было через жопу»: на базе 47 738 записей
+        ответ на 100 сущностей весил 1 957 МБ — в каждую сущность клались ВСЕ её записи (386 515 копий).
+        Теперь у сущности не больше records_limit последних записей (новые сначала), полное число — в count
+        и records_total.
         """
+        rec_lim = max(1, min(int(records_limit or 30), 500))
         vis_sql, vis_params, _ = roles.visibility_sql(actor)
         sql = f"""SELECT id, kind, scope, content, status, origin, agent_id, confidence, importance,
                         created_at, last_seen_at, last_confirmed_at, факт_ключ, visibility, workspace_id
@@ -4598,7 +4625,8 @@ class Memory:
                 b["kinds"].add(rec_dict.get("kind") or "fact")
                 if (rec_dict.get("created_at") or "") > b["last_seen"]:
                     b["last_seen"] = rec_dict.get("created_at") or ""
-                b["records"].append(rec_dict)
+                if len(b["records"]) < rec_lim:  # строки идут от новых к старым — остаются последние
+                    b["records"].append(rec_dict)
 
         for r in rows:
             d = dict(r)
@@ -4634,6 +4662,7 @@ class Memory:
                 "kinds": sorted(b["kinds"]),
                 "last_seen": b["last_seen"],
                 "records": b["records"],
+                "records_total": b["count"],
             })
 
         items.sort(key=lambda x: (-x["count"], x["name"].lower()))

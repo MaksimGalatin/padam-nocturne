@@ -67,3 +67,59 @@ def test_ttl_expiry_recomputes(monkeypatch):
     assert api._overview_cached(m, _Actor())["n"] == 1
     time.sleep(0.08)
     assert api._overview_cached(m, _Actor())["n"] == 2
+
+
+class _Conn:
+    def __init__(self):
+        self.dv, self.total_changes = 1, 0
+
+    def execute(self, sql):
+        dv = self.dv
+
+        class _C:
+            def fetchone(self_):
+                return (dv,)
+        return _C()
+
+
+class _M:
+    """Минимальная «память»: store.conn отдаёт PRAGMA data_version и total_changes."""
+    def __init__(self):
+        self.store = type("S", (), {})()
+        self.store._lock = threading.Lock()
+        self.store.conn = _Conn()
+
+
+def test_unchanged_db_not_recomputed_after_ttl_2911(monkeypatch):
+    """29.11.2026: база не менялась — по истечении TTL обзор не пересчитывается (раньше база читалась целиком
+    каждые 15 с: ~150 МБ/с на диске)."""
+    api._overview_cache.clear()
+    n = []
+    monkeypatch.setattr(api, "_overview_compute", lambda m, a: (n.append(1), {"n": len(n)})[1])
+    monkeypatch.setattr(api, "_OVERVIEW_TTL", 0.05)
+    m = _M()
+    assert api._overview_cached(m, _Actor())["n"] == 1
+    time.sleep(0.08)
+    assert api._overview_cached(m, _Actor())["n"] == 1      # версия та же — без пересчёта
+    m.store.conn.dv = 2                                       # другое соединение что-то записало
+    time.sleep(0.08)
+    assert api._overview_cached(m, _Actor())["n"] == 2
+    m.store.conn.total_changes = 5                            # своя запись
+    time.sleep(0.08)
+    assert api._overview_cached(m, _Actor())["n"] == 3
+    assert api._overview_cached(m, _Actor(), fresh=True)["n"] == 4   # кнопка «обновить» — всегда заново
+
+
+def test_quick_check_cached_2911(tmp_path, monkeypatch):
+    """29.11.2026: PRAGMA quick_check (читает весь файл базы) — не чаще раза в TTL; fresh=True — заново."""
+    from padam import memory as pm
+    from padam.memory import Memory
+    from padam.store import Store
+    pm._QUICK_CHECK_CACHE.clear()
+    m = Memory(user_id="u", store=Store(str(tmp_path / "q.db")))
+    r1 = [c for c in m.doctor_report()["checks"] if c["id"] == "db_integrity"][0]
+    r2 = [c for c in m.doctor_report()["checks"] if c["id"] == "db_integrity"][0]
+    assert r1["value"] == "ok" and r1["checked_at"] == r2["checked_at"]
+    time.sleep(0.01)
+    r3 = [c for c in m.doctor_report(fresh=True)["checks"] if c["id"] == "db_integrity"][0]
+    assert r3["checked_at"] != r1["checked_at"]
