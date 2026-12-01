@@ -3511,7 +3511,17 @@ class Memory:
                         "topic": focus_topic,
                     })
         else:
-            узлы_ids = set(list(связанные_ids)[:предел])
+            # 01.12.2026: узлы набираются ПО РЁБРАМ — свежая связь целиком, оба конца сразу. Раньше бралось
+            # set(...)[:предел] — 200 случайных из тысяч связанных записей, и связь попадала в граф, только если
+            # оба её конца случайно оказались среди 200: замер на копии базы — 8 рёбер из 8 080 (4 133 ссылки +
+            # 3 947 версий). Рёбра споров без даты идут после датированных.
+            узлы_ids = set()
+            for e in sorted(edges, key=lambda e: e.get("created_at") or "", reverse=True):
+                if len(узлы_ids) >= предел:
+                    break
+                новые = {e["source"], e["target"]} - узлы_ids
+                if новые and len(узлы_ids) + len(новые) <= предел:
+                    узлы_ids |= новые
             target_fill = min(60 if target_agent else 30, предел)
             if len(узлы_ids) < target_fill:
                 if agent_allowed_ids is not None:
