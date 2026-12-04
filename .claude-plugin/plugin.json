@@ -1,6 +1,6 @@
 {
   "name": "padam-nocturne",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "Local-first verifiable memory for AI agents: recall before acting, record decisions and corrections after, mask secrets before disk, and hold untrusted commands for owner review.",
   "author": {
     "name": "Maksim Galatin",
@@ -9,7 +9,7 @@
   },
   "homepage": "https://aifa.works/nocturne",
   "repository": "https://github.com/MaksimGalatin/padam-nocturne",
-  "license": "LicenseRef-PADAM-1.0",
+  "license": "LicenseRef-PADAM-1.1",
   "keywords": [
     "memory",
     "mcp",

@@ -5384,7 +5384,7 @@ _STRINGS_WALLET_TERMS_2211 = {
         "wal_secret_warn": "СОХРАНИТЕ КЛЮЧ СЕЙЧАС — он зашифрован локально (AES-256-GCM) и больше не будет показан. Владелец — только вы:",
         "wal_bound_lbl": "Привязан к биржам и выплатам",
         "wal_title": "Криптокошельки владельца (USDT TRC20 · Solana · EVM · Bitcoin · Arweave)",
-        "terms_box_title": "1. Лицензия PADAM 1.0 и комиссия с Заработка (перед установкой и биржами)",
+        "terms_box_title": "1. Лицензия PADAM 1.1 и комиссия с Заработка (перед установкой и биржами)",
         "terms_status_ok": "✅ Соглашение принято (квитанция HMAC активна)",
         "terms_status_pending": "⚠️ Отметьте все 3 пункта ниже, чтобы активировать биржи и автопилот",
         "terms_accept_btn": "Принять все 3 условия и активировать",
@@ -5392,9 +5392,9 @@ _STRINGS_WALLET_TERMS_2211 = {
         "fee_inv_title": "Счета обязательной комиссии CODE (15% / 20% и казна $GALATIN)",
         "fee_inv_refresh": "Обновить счета комиссии",
         "fee_inv_empty": "Оплаченных заказов с начисленной комиссией пока нет.",
-        "terms_lbl_1": "Лицензия PADAM 1.0 (CODE Eternal LLC)",
+        "terms_lbl_1": "Лицензия PADAM 1.1 (CODE Eternal LLC)",
         "terms_lbl_2": "Комиссия с Заработка: 15% сами / 20% автопилот",
-        "terms_lbl_3": "Запрет обхода комиссии",
+        "terms_lbl_3": "Запрет обхода комиссии", "terms_link_license": "Полный текст лицензии", "terms_link_terms": "Условия платформы", "terms_link_privacy": "Конфиденциальность", "terms_links_hint": "Прочитайте полный текст до того, как ставить галочки",
         "pp_tree_meta": "Дерево Solana",
         "pp_places": "мест",
         "pp_frozen": "заморожено имён",
@@ -5415,7 +5415,7 @@ _STRINGS_WALLET_TERMS_2211 = {
         "wal_secret_warn": "BACKUP THIS KEY NOW — encrypted locally (AES-256-GCM) and never shown again. You have sole custody:",
         "wal_bound_lbl": "Bound to platforms & payouts",
         "wal_title": "Owner Crypto Wallets (USDT TRC20 · Solana · EVM · Bitcoin · Arweave)",
-        "terms_box_title": "1. PADAM License 1.0 & Earning Commission (before setup and platforms)",
+        "terms_box_title": "1. PADAM License 1.1 & Earning Commission (before setup and platforms)",
         "terms_status_ok": "✅ Terms accepted (HMAC receipt verified)",
         "terms_status_pending": "⚠️ Check all 3 boxes below to activate platforms and autopilot",
         "terms_accept_btn": "Accept All 3 Terms & Activate",
@@ -5423,9 +5423,9 @@ _STRINGS_WALLET_TERMS_2211 = {
         "fee_inv_title": "Mandatory CODE Commission Invoices (15% / 20% & $GALATIN Treasury)",
         "fee_inv_refresh": "Refresh Fee Invoices",
         "fee_inv_empty": "No settled order commission invoices yet.",
-        "terms_lbl_1": "PADAM License 1.0 (CODE Eternal LLC)",
+        "terms_lbl_1": "PADAM License 1.1 (CODE Eternal LLC)",
         "terms_lbl_2": "Earning commission: 15% assisted / 20% autopilot",
-        "terms_lbl_3": "No bypassing the commission",
+        "terms_lbl_3": "No bypassing the commission", "terms_link_license": "Full license text", "terms_link_terms": "Platform Terms", "terms_link_privacy": "Privacy Policy", "terms_links_hint": "Read the full text before checking the boxes",
         "pp_tree_meta": "Solana Tree",
         "pp_places": "slots",
         "pp_frozen": "frozen names",
@@ -5446,7 +5446,7 @@ _STRINGS_WALLET_TERMS_2211 = {
         "wal_secret_warn": "GUARDA ESTA CLAVE AHORA — cifrada localmente (AES-256-GCM), se muestra una sola vez. Solo tú eres dueño:",
         "wal_bound_lbl": "Vinculada a plataformas y cobros",
         "wal_title": "Billeteras del Propietario (USDT TRC20 · Solana · EVM · Bitcoin · Arweave)",
-        "terms_box_title": "1. Licencia PADAM 1.0 y comisión de Ingresos (antes de configurar y operar)",
+        "terms_box_title": "1. Licencia PADAM 1.1 y comisión de Ingresos (antes de configurar y operar)",
         "terms_status_ok": "✅ Términos aceptados (recibo HMAC verificado)",
         "terms_status_pending": "⚠️ Marca las 3 casillas para activar plataformas y piloto automático",
         "terms_accept_btn": "Aceptar las 3 condiciones y activar",
@@ -5454,9 +5454,9 @@ _STRINGS_WALLET_TERMS_2211 = {
         "fee_inv_title": "Facturas obligatorias de comisión CODE (15% / 20% y Tesorería $GALATIN)",
         "fee_inv_refresh": "Actualizar facturas",
         "fee_inv_empty": "Aún no hay facturas de comisión emitidas.",
-        "terms_lbl_1": "Licencia PADAM 1.0 (CODE Eternal LLC)",
+        "terms_lbl_1": "Licencia PADAM 1.1 (CODE Eternal LLC)",
         "terms_lbl_2": "Comisión de Ingresos: 15% asistido / 20% piloto automático",
-        "terms_lbl_3": "Prohibido eludir la comisión",
+        "terms_lbl_3": "Prohibido eludir la comisión", "terms_link_license": "Texto completo de la licencia", "terms_link_terms": "Términos de la plataforma", "terms_link_privacy": "Privacidad", "terms_links_hint": "Lee el texto completo antes de marcar las casillas",
         "pp_tree_meta": "Árbol Solana",
         "pp_places": "cupos",
         "pp_frozen": "nombres bloqueados",
@@ -5477,7 +5477,7 @@ _STRINGS_WALLET_TERMS_2211 = {
         "wal_secret_warn": "请立即离线备份私钥 — 已使用本地 AES-256-GCM 加密，仅显示一次，资产完全归您所有：",
         "wal_bound_lbl": "已绑定平台与收款设置",
         "wal_title": "主人加密钱包（USDT TRC20 · Solana · EVM · Bitcoin · Arweave）",
-        "terms_box_title": "1. PADAM 许可证 1.0 与创收佣金（配置与接入平台前）",
+        "terms_box_title": "1. PADAM 许可证 1.1 与创收佣金（配置与接入平台前）",
         "terms_status_ok": "✅ 已签署生效（HMAC 回执已验证）",
         "terms_status_pending": "⚠️ 请勾选下方全部 3 项条款后再启用平台与自动接单",
         "terms_accept_btn": "同意全部 3 项条款并激活",
@@ -5485,9 +5485,9 @@ _STRINGS_WALLET_TERMS_2211 = {
         "fee_inv_title": "强制 CODE 佣金账单（15% / 20% 与 $GALATIN 国库分账）",
         "fee_inv_refresh": "刷新佣金账单",
         "fee_inv_empty": "暂无已结算订单的佣金账单。", 
-        "terms_lbl_1": "PADAM 许可证 1.0（CODE Eternal LLC）",
+        "terms_lbl_1": "PADAM 许可证 1.1（CODE Eternal LLC）",
         "terms_lbl_2": "创收佣金：人工 15% / 自动驾驶 20%",
-        "terms_lbl_3": "禁止绕过佣金",
+        "terms_lbl_3": "禁止绕过佣金", "terms_link_license": "许可证全文", "terms_link_terms": "平台条款", "terms_link_privacy": "隐私政策", "terms_links_hint": "勾选前请先阅读全文",
         "pp_tree_meta": "Solana 树",
         "pp_places": "容量",
         "pp_frozen": "已保留名称",
@@ -7154,7 +7154,20 @@ function svgBar(pct) {
   return svg;
 }
 
-async function api(path, body) {
+// 04.12.2026, слово Папы «Ничего не работает, кнопки не нажимаются»: замер на его базе (44 704 записи) — при открытии
+// Студия слала одни и те же GET по 2–4 раза (siblings ×4, brain/status ×4, dialogs/feed по 300 строк ×2), а сервер
+// обслуживает базу через одно соединение под общей блокировкой. Очередь доходила до ~3 с на любой запрос, и клик ждал
+// в её хвосте. Теперь одинаковый GET, уже идущий к серверу, не отправляется второй раз, а свежий ответ живёт 2 с;
+// любое действие (POST) этот кэш сбрасывает, поэтому после нажатия данные всегда свежие.
+// Поколение данных: каждое действие (POST) его поднимает. GET, начатый ДО действия, не отдаётся запросам ПОСЛЕ него
+// и не кладётся в кэш — иначе запоздалый ответ на старый запрос затирал бы только что сохранённое
+// (тест test_feed_race_1811, найдено полным прогоном 04.12.2026).
+let _apiGen = 0;
+const _apiInflight = new Map();
+const _apiRecent = new Map();
+const API_GET_TTL_MS = 2000;
+function _apiForget() { _apiGen++; _apiRecent.clear(); _apiInflight.clear(); }
+async function _apiFetch(path, body) {
   const headers = {'Content-Type': 'application/json'};
   if (token) headers['Authorization'] = 'Bearer ' + token;
   const r = await fetch(path, {
@@ -7166,6 +7179,29 @@ async function api(path, body) {
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
   return data;
+}
+async function api(path, body) {
+  if (body !== undefined) {
+    _apiForget();
+    try { return await _apiFetch(path, body); }
+    finally { _apiForget(); }
+  }
+  const fresh = /[?&](fresh|nocache)=1\b/.test(path);
+  if (!fresh) {
+    const hit = _apiRecent.get(path);
+    if (hit && (Date.now() - hit.t) < API_GET_TTL_MS) return hit.data;
+    const flying = _apiInflight.get(path);
+    if (flying) return flying;
+  }
+  const gen = _apiGen;
+  const pr = _apiFetch(path).then((data) => {
+    if (gen !== _apiGen) return data;          // пока шёл ответ, было действие — в кэш его не кладём
+    _apiRecent.set(path, {t: Date.now(), data});
+    if (_apiRecent.size > 200) _apiRecent.delete(_apiRecent.keys().next().value);
+    return data;
+  }).finally(() => { if (_apiInflight.get(path) === pr) _apiInflight.delete(path); });
+  if (!fresh) _apiInflight.set(path, pr);
+  return pr;
 }
 
 function say(text, ok = true) {
@@ -8454,25 +8490,40 @@ function layoutGraph(nodes, edges, width, height) {
           b.vx -= dx * f; b.vy -= dy * f; b.vz -= dz * f;
         }
       }
+      // 04.12.2026: в режиме «Пересечения» у узла-моста до сотни связей; их силы складывались, и симуляция
+      // расходилась (скорости до 1e46) — 139 из 141 узла улетали за холст. Сила пружины делится на корень из
+      // числа связей узла, а скорость за шаг ограничена.
       for (const e of validE) {
         const a = pos[e.source], b = pos[e.target];
         const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
         const d = Math.sqrt(dx * dx + dy * dy + dz * dz) + 0.01;
         const f = ((d - 55) / d) * 0.06 * alpha;
-        a.vx += dx * f; a.vy += dy * f; a.vz += dz * f;
-        b.vx -= dx * f; b.vy -= dy * f; b.vz -= dz * f;
+        const fa = f / Math.sqrt(deg[e.source] || 1), fb = f / Math.sqrt(deg[e.target] || 1);
+        a.vx += dx * fa; a.vy += dy * fa; a.vz += dz * fa;
+        b.vx -= dx * fb; b.vy -= dy * fb; b.vz -= dz * fb;
       }
       for (const id of ids) {
         const p = pos[id];
         p.vx -= p.x * 0.004; p.vy -= p.y * 0.004; p.vz -= p.z * 0.004;
+        const sp = Math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
+        if (!isFinite(sp)) { p.vx = p.vy = p.vz = 0; }
+        else if (sp > 30) { const s = 30 / sp; p.vx *= s; p.vy *= s; p.vz *= s; }
         p.x += p.vx; p.y += p.vy; p.z += p.vz;
         p.vx *= 0.6; p.vy *= 0.6; p.vz *= 0.6;
       }
     }
-    let maxR = 1;
-    for (const id of ids) { const p = pos[id]; maxR = Math.max(maxR, Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z)); }
-    const k = (Math.min(width, height) * 0.45) / maxR;
-    for (const id of ids) { const p = pos[id]; p.x *= k; p.y *= k; p.z *= k; }
+    // Масштаб — по 95-му перцентилю радиуса, а не по самому дальнему узлу: один выброс больше не сжимает
+    // весь граф в точку; редкие дальние узлы прижимаются к краю.
+    const radii = ids.map(id => { const p = pos[id]; return Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z); }).filter(isFinite).sort((x, y) => x - y);
+    const r95 = Math.max(1, radii.length ? radii[Math.min(radii.length - 1, Math.floor(radii.length * 0.95))] : 1);
+    const k = (Math.min(width, height) * 0.45) / r95;
+    for (const id of ids) {
+      const p = pos[id];
+      const r = Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z);
+      const s = (isFinite(r) && r > r95 * 1.1) ? (r95 * 1.1) / r : 1;
+      p.x *= k * s; p.y *= k * s; p.z *= k * s;
+      if (!isFinite(p.x) || !isFinite(p.y) || !isFinite(p.z)) { p.x = p.y = p.z = 0; }
+    }
   }
   G3.pos = pos; G3.deg = deg; G3.zoom = 1; G3.spheres = spheres;
   return projectGraph(width, height);
@@ -11289,7 +11340,7 @@ async function loadFamilyFeed(ch) {
     const st = $('ff-stats');
     if (st) {
       const total = (r.counts || {})[_ffCh] || 0;
-      let line = (S.ff_total || 'Total') + ': ' + total + ' · ' + (S.ff_in_period || 'In period') + ': ' + (m.matched != null ? m.matched : items.length)
+      let line = (S.ff_total || 'Total') + ': ' + total + (m.held ? (' (+' + m.held + ')') : '') + ' · ' + (S.ff_in_period || 'In period') + ': ' + (m.matched != null ? m.matched : items.length)
         + ' · ' + (S.ff_shown || 'Shown') + ': ' + items.length;
       if (m.held) line += ' · ⚠ ' + (S.ff_held_count || 'Held by filter') + ': ' + m.held;
       st.textContent = line;
@@ -16908,6 +16959,11 @@ mark.q-hit{{background:rgba(244,63,94,.28);color:inherit;padding:1px 4px;border-
               <label class="terms-chk-row"><input id="terms-chk-commission" type="checkbox"> <span id="terms-lbl-commission" data-i18n="terms_lbl_2">{s['terms_lbl_2']}</span></label>
               <label class="terms-chk-row"><input id="terms-chk-nobypass" type="checkbox"> <span id="terms-lbl-nobypass" data-i18n="terms_lbl_3">{s['terms_lbl_3']}</span></label>
             </div>
+            <p id="terms-links" class="panel-sub" title="{s['terms_links_hint']}">
+              <a id="terms-link-license" href="https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" title="{s['terms_link_license']}" data-i18n="terms_link_license">{s['terms_link_license']}</a> ·
+              <a id="terms-link-terms" href="https://aifa.works/terms" target="_blank" rel="noopener noreferrer" title="{s['terms_link_terms']}" data-i18n="terms_link_terms">{s['terms_link_terms']}</a> ·
+              <a id="terms-link-privacy" href="https://aifa.works/privacy" target="_blank" rel="noopener noreferrer" title="{s['terms_link_privacy']}" data-i18n="terms_link_privacy">{s['terms_link_privacy']}</a>
+            </p>
             <div class="rec-actions">
               <button id="terms-accept-btn" class="btn-primary" type="button" data-i18n="terms_accept_btn">{s['terms_accept_btn']}</button>
             </div>

@@ -1,203 +1,106 @@
-PADAM LICENSE 1.0
-SPDX identifier: LicenseRef-PADAM-1.0
+PADAM LICENSE 1.1
+SPDX identifier: LicenseRef-PADAM-1.1
 
-Copyright (c) 2026 CODE Eternal LLC (State of New Mexico, USA, Entity ID 0008138873).
-Sole Founder & 100% Owner: Maksim Valentinovich Galatin (Maksim Halatsin).
+Copyright (c) 2026 Maksim Valentinovich Galatin (Maksim Halatsin); exclusively licensed to CODE Eternal LLC
+(State of New Mexico, USA, Entity ID 0008138873, Registered Office: 1209 Mountain Road Pl NE,
+Ste N, Albuquerque, NM 87110, USA).
+Sole Founder & 100% Owner of CODE Eternal LLC: Maksim Valentinovich Galatin (Maksim Halatsin).
 All rights reserved, except the rights this License expressly grants.
 Contact: contact@codeofdigitaleternity.com
 
-This is a source-available licence with delayed conversion to Apache-2.0.
-It is NOT an open-source licence prior to each release's Change Date.
+This is a source-available license with delayed conversion to Apache-2.0.
+It is NOT an open-source license prior to each release's Change Date.
 The Software is licensed, not sold.
 
 1. DEFINITIONS AND SCOPE
-   (a) "Licensor" means CODE Eternal LLC (New Mexico, USA, Entity ID 0008138873).
-   (b) "Software" means PADAM NOCTURNE, PADAM Studio (desktop, Android and iOS), the PADAM command line,
-       MCP server, REST/SSE API, Phoenix Node, browser and editor extensions, client packages and documentation
-       in this repository, version 0.8.0 and later, in source or binary form.
-   (c) "Earning Features" means all monetization, freelance, order, marketplace, store, partner/referral,
-       Platform Wizard, Swarm execution and Autopilot modules included in or enabled by the Software.
-   (d) "Platform Terms" means the separate CODE Eternal Platform Terms (https://aifa.works/terms) and Privacy
-       Policy (https://aifa.works/privacy) governing accounts, billing, payouts and commission settlement for
-       Earning Features.
-   (e) "Competing Product" means any commercial or non-commercial software, hosted service, SaaS, API,
-       managed offering or model whose primary purpose or advertised core capability is providing persistent
-       long-term memory, retrieval-augmented memory indexing, runtime prompt-injection quarantine, or
-       pre-write secret redaction for AI agents (including over MCP, stdio, HTTP/SSE, or desktop/mobile
-       agent harnesses), OR any hosted or managed service exposing the Software's capabilities to third
-       parties. For clarity, your private internal automation or your own domain applications (such as
-       e-commerce, healthcare, education, or developer tools) that merely invoke PADAM locally for their
-       own agents on devices you control are NOT a Competing Product.
-   (f) "Change Date" for any specific released version (v0.8.0 and later) means the date twenty-four (24)
-       months after the earliest official publication date of that specific final, signed, non-pre-release
-       version (excluding alpha, beta, rc, nightly, unreleased branch commits or third-party builds) by Licensor
-       on GitHub Releases (https://github.com/MaksimGalatin/padam-nocturne/releases) or PyPI
-       (https://pypi.org/project/padam-nocturne/). Unreleased commits on development branches that have not
-       been included in an official signed Release have no Change Date until officially released.
-   (g) Excluded components (NOT covered by this License):
-       (i)   .github/actions/padam-agentic-shield/ and padam-shield-mcp — Apache License 2.0;
-       (ii)  third-party components listed in THIRD-PARTY-NOTICES.md — each under its own licence;
-       (iii) copies of version 0.7.2 and earlier released under GNU AGPL-3.0-only — those historical copies
-             irrevocably keep GNU AGPL-3.0-only.
+   (a) "Licensor" means CODE Eternal LLC, a New Mexico limited liability company (Entity ID 0008138873, registered office at 1209 Mountain Road Pl NE, Ste N, Albuquerque, NM 87110, USA).
+   (b) "Software" means PADAM NOCTURNE, PADAM Studio (desktop, Android and iOS), the PADAM command line, MCP server, REST/SSE API, Phoenix Node, browser and editor extensions, client packages and documentation in this repository, version 0.8.0 and later, in source or binary form. The Agentic Shield built into PADAM NOCTURNE is part of the Software; the standalone components listed in Section 1(i)(i) are not.
+   (c) "Earning Features" means all monetization, freelance, order, marketplace, store, partner/referral, Platform Wizard, Swarm execution, Autopilot, Agora bounty, and agent-to-agent (A2A) commerce modules included in or enabled by the Software.
+   (d) "Platform Terms" means the separate CODE Eternal Platform Terms (https://aifa.works/terms) and Privacy Policy (https://aifa.works/privacy) governing accounts, billing, payouts and settlement for Earning Features. "Platform" means Licensor's online services and accounts governed by the Platform Terms.
+   (e) "Your Infrastructure" means (i) physical devices you own or control, and (ii) virtual machines, containers, servers and continuous-integration runners rented from a cloud or hosting provider, provided that they are administered only by you or by your employees or contractors acting on your behalf, and that the Software running on them serves only you (or, for an organization, the organization and its personnel) and is not made available to any third party as a hosted service, API, or multi-tenant product. Examples include a cloud virtual server or a Kubernetes cluster you rent for your own automated software agents.
+   (f) "Competing Product" means any commercial or non-commercial software, hosted service, SaaS, API, managed offering or model whose primary purpose or advertised core capability is providing persistent long-term memory, retrieval-augmented memory indexing, runtime prompt-injection quarantine, or pre-write secret redaction for AI agents (including over MCP, stdio, HTTP/SSE, or desktop/mobile agent harnesses), OR any hosted or managed service exposing the Software's capabilities to third parties. For clarity, your private internal automation or your own domain applications (such as e-commerce, healthcare, education, or developer tools) that merely invoke PADAM for their own agents on Your Infrastructure are NOT a Competing Product.
+   (g) "Release" means a final version of the Software (excluding alpha, beta, release-candidate, nightly, development-branch and third-party builds) officially published by Licensor on GitHub Releases (https://github.com/MaksimGalatin/padam-nocturne/releases) or PyPI (https://pypi.org/project/padam-nocturne/). "Release Date" means the earliest date on which that version was so published. Unreleased commits on development branches that have not been included in a Release have no Change Date until they are released. Official npm packages, browser and editor extensions and mobile builds of the Software receive the Release Date of the identically numbered final version published on GitHub Releases.
+   (h) "Change Date" for each Release means the date twenty-four (24) months after its Release Date.
+   (i) Excluded components (NOT covered by this License):
+       (i)   .github/actions/padam-agentic-shield/, padam-shield-mcp (https://github.com/MaksimGalatin/padam-shield-mcp) and the npm package @padam/shield (packages/padam-shield-js/) — Apache License 2.0;
+       (ii)  third-party components listed in THIRD-PARTY-NOTICES.md — each under its own license;
+       (iii) copies of versions prior to 0.8.0 (version 0.7.2 and earlier) released under GNU AGPL-3.0-only — those historical copies irrevocably keep GNU AGPL-3.0-only.
 
 2. WHAT YOU MAY DO (SOURCE-AVAILABLE GRANT)
-   Subject to full compliance with this License (and Section 4 for Earning Features), Licensor grants you
-   a worldwide, non-exclusive, non-transferable, non-sublicensable, conditional copyright licence to:
-   (a) download, install and run the Software on devices you own or control, for personal or internal
-       business purposes;
-   (b) read and audit the source code, and modify it strictly for your own internal use;
+   Subject to full compliance with this License (and Section 4 for Earning Features), Licensor grants you a worldwide, non-exclusive, non-transferable, non-sublicensable, conditional copyright license to:
+   (a) download, install and run the Software on Your Infrastructure, for personal or internal business purposes;
+   (b) read and audit the source code, and modify it strictly for your own internal use; you may also remove the Earning Features entirely, together with their Earning-specific commission and acceptance controls (while keeping all license, copyright and trademark notices intact), from a copy that you use only internally and never redistribute;
    (c) redistribute unmodified copies of the Software, free of charge, intact together with this License;
-   (d) fork the public GitHub repository within GitHub's fork network strictly to inspect, run internally
-       under Section 2(a)-(b), or prepare Pull Requests to Licensor under CLA.md, provided every fork
-       remains governed by this License, retains all notices intact, publishes no standalone releases,
-       packages (PyPI/npm/Docker/IDE/browser stores) or binaries, and serves no third-party users prior
-       to Change Date.
+   (d) fork the public GitHub repository within GitHub's fork network strictly to inspect, run internally under Section 2(a)-(b), or prepare Pull Requests to Licensor under CLA.md, provided every fork remains governed by this License, retains all notices intact, publishes no standalone releases, packages (PyPI/npm/Docker/IDE/browser stores) or binaries, and serves no third-party users prior to Change Date; no fork may commit or publish any change that removes, disables or bypasses the Earning Features, commission accounting or terms_gate — such removal is permitted only in local or private copies under Section 2(b);
+   (e) Security research and independent testing (safe harbor). You may test, benchmark and attack the Software, including the Agentic Shield and its built-in attack and benign corpora, in an environment you are authorized to use, and you may publish your methods, measurements (such as recall, false-positive rate and latency), verification receipts and findings, together with short excerpts of the Software or its corpora that are reasonably necessary to reproduce a result. For a vulnerability that could harm users, you agree to report it first as described in SECURITY.md and to wait until a fix is released or ninety (90) days have passed since your report, whichever is earlier, before publishing exploit details. Licensor will not bring a claim under this License, the DMCA or any similar law against good-faith research carried out under this Section 2(e). This Section does not permit attacking systems you are not authorized to test, accessing other people's data, or using the Software or its corpora to build a Competing Product.
 
 3. PATENT GRANT AND DEFENSIVE TERMINATION
-   (a) Subject to your compliance with this License, Licensor hereby grants you a non-exclusive, worldwide,
-       royalty-free patent licence under patent claims owned or licensable by Licensor that are necessarily
-       infringed by your authorized use of the Software under Section 2, where such claims would be infringed
-       by Licensor's Software standing alone or as modified strictly for internal use under Section 2(b),
-       excluding any infringement caused by combinations with third-party code, hardware or services not
-       required by the Software.
-   (b) Defensive Termination: If you (or any affiliate or entity acting on your behalf) initiate or
-       participate in any patent litigation or claim (including a cross-claim or counterclaim) against
-       Licensor or any user alleging that the Software or any part of it infringes a patent, any patent
-       and copyright licences granted to you under this License shall terminate immediately as of the date
-       such litigation or claim is filed.
+   (a) Subject to your compliance with this License, Licensor hereby grants you a non-exclusive, worldwide, royalty-free patent license under patent claims owned or licensable by Licensor that are necessarily infringed by your authorized use of the Software under Section 2, where such claims would be infringed by Licensor's Software standing alone or as modified strictly for internal use under Section 2(b), excluding any infringement caused by combinations with third-party code, hardware or services not required by the Software.
+   (b) Defensive Termination: If you (or any affiliate or entity acting on your behalf) initiate or participate in any patent litigation or claim (including a cross-claim or counterclaim) against Licensor or any user alleging that the Software or any part of it infringes a patent, any patent and copyright licenses granted to you under this License shall terminate immediately as of the date such litigation or claim is filed.
 
-4. DUAL LOCK ON EARNING FEATURES (COPYRIGHT CONDITION + PLATFORM TERMS)
+4. DUAL LOCK ON EARNING FEATURES (COPYRIGHT CONDITION + CONTRACT)
    Commercial monetization via Earning Features is governed by two independent legal locks:
-   (a) Express Copyright Condition: Your copyright licence to run Earning Features is strictly conditioned
-       upon: (i) accepting this License, the Platform Terms (https://aifa.works/terms) and Privacy Policy
-       (https://aifa.works/privacy) via the acceptance gate (or --accept-terms), and (ii) paying the full
-       gross commission below without circumvention.
-   (b) Platform Terms & Commission Rates (Anti-Splitting): For every paid order, sale or service obtained,
-       prepared or executed with Earning Features, you owe Licensor a contractual service commission on 100%
-       of the total gross economic value paid, credited or bartered by the client (in fiat, stablecoins such
-       as USDC/USDT, cryptoassets, tokens or offsets, before processor fees, taxes or overhead, and without
-       artificially splitting fees into "consulting" or "support" to reduce the base) under the Platform Terms:
+   (a) Express Copyright Condition: Your copyright license to run Earning Features is strictly conditioned upon: (i) accepting this License, the Platform Terms (https://aifa.works/terms) and Privacy Policy (https://aifa.works/privacy) via the acceptance gate (or --accept-terms), and (ii) paying the full gross commission below without circumvention.
+   (b) Contractual Commission (Anti-Splitting): By enabling Earning Features you agree, as a binding contract under this License and the Platform Terms, that for every paid order, sale or service obtained, prepared or executed with Earning Features, you owe Licensor a service commission on 100% of the total gross economic value paid, credited or bartered by the client (in fiat, stablecoins such as USDC/USDT, cryptoassets, tokens or offsets, affiliate or referral fees, API credits, gift cards, or other non-cash consideration (valued at fair market value and settled in fiat or stablecoins under Section 4(c)), before processor fees, taxes or overhead, and without artificially splitting fees into "consulting" or "support" to reduce the base, or routing payment through a related person or separate entity to make an Earning-assisted transaction appear non-commercial or free):
          15 % — assisted mode (you approve and send the work yourself);
          20 % — autopilot mode (the Software acts autonomously).
-       Any reduced promotional rate (such as for qualified TOP-100 Phoenixes) applies only if expressly
-       published in the Platform Terms or confirmed in writing by Licensor.
-   (c) Settlement & Verification: Where payment flows through CODE Eternal or partner payment rails, the
-       commission is deducted automatically. Otherwise it is due within 14 days after the client pays.
-       You must preserve unmodified commission and acceptance records (`ark_audit_chain` / receipts) and
-       provide reasonable documentary verification upon written request where non-payment is suspected;
-       willful arrears accrue late interest at 1.5% per month (or the maximum lawful rate) plus reasonable
-       collection and attorneys' fees.
-   (d) Opt-out: If you do not wish to pay the commission, do not enable or use Earning Features. All local
-       memory, Agentic Shield security and MCP features outside Earning Features carry zero commission.
-   (e) Licensor may suspend Earning Features access and Platform Terms privileges for non-payment or breach.
-   (f) Taxes: Commissions are stated exclusive of taxes. If any withholding or similar tax is required by law,
-       you shall gross up the payment so that Licensor receives the full commission.
+       These rates apply even if the Platform Terms do not restate them. Any reduced promotional rate (such as for qualified TOP-100 Phoenixes) applies only if expressly published in the Platform Terms or confirmed in writing by Licensor.
+   (c) Settlement, Verification & Audit: Where payment flows through CODE Eternal or partner payment rails, the commission is deducted automatically. Otherwise it is due within 14 days after the client pays. You must preserve unmodified commission and acceptance records (`ark_audit_chain`, `ark_terms_acceptance` and receipts) for at least five (5) years and provide reasonable documentary verification upon written request (including machine-readable export of unmodified `ark_audit_chain`, `ark_terms_acceptance` and payment-routing logs strictly relating to Earning Features, with unrelated private memory redacted). Licensor may audit your commission records once per year upon fifteen (15) days' written notice, and at any time where non-payment or circumvention is reasonably suspected; if the audit reveals an under-payment of more than five percent (5%) for the audited period or any circumvention of Section 6(a), you shall bear the full cost of the audit in addition to Sections 4(h) and 4(i). Overdue amounts accrue late interest at 1.5% per month or the maximum rate permitted by law, whichever is lower.
+   (d) Opt-out: If you do not wish to pay the commission, do not enable or use Earning Features. All local memory, Agentic Shield security and MCP features outside Earning Features carry zero commission.
+   (e) Suspension: Licensor may suspend Earning Features access and Platform Terms privileges for non-payment or breach.
+   (f) Taxes: Commissions are stated exclusive of taxes. If any withholding or similar tax is required by law, you shall gross up the payment so that Licensor receives the full commission net of tax.
+   (g) Order of precedence: This License governs your rights in the Software. The Platform Terms govern accounts, billing, payouts and settlement. If they conflict on the commission rate, base, audit rights, limitation periods or remedies under Sections 4(h)-(i), this License prevails, unless the Platform Terms expressly state a lower promotional rate.
+   (h) Liquidated Damages and Set-Off: For clarity, this Section 4(h) never applies to personal or internal use without Earning Features under Section 2(a)-(b), nor to good-faith security research under Section 2(e). (1) Circumvention: If you remove, disable, bypass, hook, mock, spoof or falsify any control in breach of Section 6(a) in connection with Earning Features, you shall pay Licensor, in place of the unpaid commission for that period, liquidated damages equal to three (3) times the commission that was or would have been due for the entire period of non-compliance; and where that commission cannot be determined because the records required by Section 4(c) were removed, altered or not kept, ten thousand U.S. dollars (USD 10,000) for each copy, deployment or account through which the breach occurred, unless you prove by verifiable documentary evidence that three (3) times the commission actually due was lower, in which case that lower amount applies. For any breach of Section 6(b)-(d), whether or not Earning Features were enabled, Licensor reserves all remedies at law and in equity, including actual damages, disgorgement of profits, statutory damages under 17 U.S.C. § 504 where applicable, and injunctive relief, in addition to any amount due under this Section 4(h)(1). (2) Material Under-Reporting Without Circumvention: If an audit or review reveals that you under-reported commissions due under Section 4(b) by more than five percent (5%) for the audited period, or you fail to pay undisputed commissions within fifteen (15) days after written notice under Section 8, without circumventing any control in breach of Section 6(a), you shall pay, in addition to the unpaid commission, late interest under Section 4(c), and audit costs where applicable, liquidated damages equal to fifty percent (50%) of the unpaid commission amount. (3) Reasonable Pre-Estimate: The parties agree that Licensor's actual damages from such conduct — including the loss of verifiable transaction history, diverted engineering and compliance effort, commercial distortion caused by unauthorized undercutting, and harm to the integrity of the commission system and the trust of compliant licensees (distinct from the direct audit and legal costs recoverable under Sections 4(c) and 4(i)) — are impracticable or extremely difficult to quantify at the time of contracting, and that these sums represent a reasonable pre-estimate of probable loss and not a penalty. (4) Set-Off: Licensor may set off any amount you owe under this License against any amount Licensor or the Platform owes or holds for you, including payouts and referral rewards.
+   (i) Costs of Enforcement and Indemnity: In any claim, settlement, court action or arbitral proceeding concerning a breach of this License by you that is established or admitted, you shall reimburse Licensor for all reasonable costs and expenses it incurs in detecting, investigating, proving and enforcing that breach, in any country, court or arbitral forum worldwide, including reasonable attorneys', experts', investigators', translators' and arbitrators' fees, court, filing and administrative costs, costs of recognition and enforcement of judgments and arbitral awards, and collection costs, whether or not formal proceedings are commenced. You shall indemnify, defend and hold harmless Licensor, its affiliates, and its member, officers and IP licensor (Maksim Valentinovich Galatin / Maksim Halatsin) from and against any loss, damage, liability, fine or third-party claim arising from your breach of this License or your unlawful use of the Software. Amounts under this Section 4(i) are cumulative and in addition to, and not limited by, Sections 4(c) and 4(h).
 
 5. FUTURE CONVERSION TO APACHE-2.0 AND RELEASE STABILITY
-   (a) Delayed Open-Source Conversion: On each released version's Change Date (24 months after its official
-       Release Date), the copyright licence for the frozen source code of THAT specific released version —
-       strictly excluding all later versions, trademarks, release signing keys, and any free access to
-       Licensor's hosted cloud APIs, registries or keys — automatically converts to the
-       Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Conversion on Change Date
-       never waives or forgives commissions accrued or breaches committed prior to Change Date. Licensor may accelerate
-       conversion of a specific release earlier by written public notice, but never delay it.
-   (b) No Retroactive Restrictions: Licensor irrevocably commits that any specific version already officially
-       released under a stated licence (including 0.7.2 and earlier under AGPL-3.0-only, and each 0.8.x
-       release under PADAM License 1.0) will never have new restrictions added to that specific released
-       tag retroactively.
+   (a) Delayed Open-Source Conversion: On each Release's Change Date, the copyright license for the frozen source code of THAT specific Release (excluding the Excluded Components under Section 1(i)) — strictly excluding all later versions, trademarks, release signing keys, and any free access to Licensor's hosted cloud APIs, registries or keys — automatically converts to the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Conversion on Change Date never waives or forgives commissions accrued or breaches committed prior to Change Date. Licensor may accelerate conversion of a specific Release earlier by written public notice, but never delay it.
+   (b) Version 0.8.0: Release 0.8.0 was published with an earlier, shorter text of PADAM License 1.0 that did not contain this conversion. Licensor hereby irrevocably grants, by this public notice, that Release 0.8.0 also converts to the Apache License, Version 2.0 on its Change Date under Section 5(a), in addition to the rights stated in the text published with it. Licensor also confirms that, for Releases 0.9.0 and 0.9.1, the word "signed" in the text published with them is not a condition that can delay or prevent their Change Date.
+   (c) No Retroactive Restrictions: Licensor irrevocably commits that no new restriction will ever be added retroactively to any version already officially released under a stated license, including 0.7.2 and earlier under AGPL-3.0-only, and 0.8.0 and later under the PADAM License text published with each Release. Licensor may only grant additional rights, as in Section 5(b).
 
 6. WHAT YOU MAY NOT DO (PRIOR TO CHANGE DATE) AND ANTI-CIRCUMVENTION (TPMs / CMI)
-   (a) remove, disable, bypass, hook, mock or falsify the commission calculation, commission ledger, payment
-       routing, acceptance gate (`terms_gate`), HMAC-SHA256/Ed25519 receipts, `ark_audit_chain`, or any
-       licence, patent, trademark or copyright notice — in original or modified copies. These controls
-       constitute Technological Protection Measures (TPMs) and Copyright Management Information (CMI) under
-       17 U.S.C. §§ 1201-1202 (DMCA), WIPO Copyright Treaty Arts. 11-12, and EU InfoSoc Arts. 6-7;
-   (b) distribute, sell, publish or make available modified copies of the Software, or parts of it (except
-       strictly within GitHub's fork network as permitted under Section 2(d));
-   (c) sell, rent, lease, sublicense or offer the Software to third parties as a hosted SaaS, managed service,
-       or API proxy (including wrapping an Apache-2.0/MIT connector around core modules);
-   (d) use the Software, its source code, system prompts, Agentic Shield rules, red-team corpora or memory
-       traces to build, operate, extract or synthetically train/distill any Competing Product or competing
-       AI security/memory model.
-   Any use outside Section 2 requires a separate signed written Commercial License from Licensor
-   (contact@codeofdigitaleternity.com; see COMMERCIAL-LICENSE.md).
+   Except as expressly permitted in Section 2(b) and Section 2(e), you may not:
+   (a) remove, disable, bypass, hook, mock, spoof or falsify the commission calculation, commission ledger, payment routing, acceptance gate (`terms_gate`), `ark_terms_acceptance`, `agent_passport` verification, HMAC-SHA256/Ed25519 receipts or integrity seals, `ark_audit_chain`, or any license, patent, trademark or copyright notice — in original or modified copies. These controls constitute Technological Protection Measures (TPMs) and Copyright Management Information (CMI) under 17 U.S.C. §§ 1201-1202 (DMCA), WIPO Copyright Treaty Arts. 11-12, and EU InfoSoc Directive 2001/29/EC Arts. 6-7;
+   (b) distribute, sell, publish or make available modified copies of the Software, or parts of it (except strictly within GitHub's fork network as permitted under Section 2(d));
+   (c) sell, rent, lease, sublicense or offer the Software to third parties as a hosted SaaS, managed service, or API proxy (including wrapping an Apache-2.0/MIT connector around core modules);
+   (d) use the Software, its source code, system prompts, Agentic Shield rules, red-team corpora or memory traces to build, operate, extract or synthetically train/distill any Competing Product or competing AI security/memory model.
+   Any use outside Section 2 requires a separate signed written Commercial License from Licensor (contact@codeofdigitaleternity.com; see COMMERCIAL-LICENSE.md).
 
 7. ACCEPTANCE, TERMINATION, ELECTRONIC EXECUTION AND SURVIVAL
-   By downloading, installing, running, clicking acceptance, passing --accept-terms or using the Software
-   you accept this License, which has full legal force equivalent to a signed writing under the U.S.
-   E-SIGN Act, UETA, EU eIDAS Regulation (EU 910/2014) and UNCITRAL electronic-signature rules. If you do
-   not accept it, do not install or use the Software and delete all copies. Your rights terminate
-   automatically and immediately upon any breach of Section 4 or Section 6(a). For any other breach, your
-   rights terminate if you fail to cure it within thirty (30) days after notice from Licensor. Sections 1, 3(b), 4(b)-(c) (for accrued commissions), 5(b), 6, 7, 8, 9
-   and 10 survive any termination, expiration or Change Date conversion.
+   By downloading, installing, running, clicking acceptance, passing --accept-terms or using the Software you unconditionally accept this License, which has full legal force equivalent to a signed writing under the U.S. E-SIGN Act, UETA, EU eIDAS Regulation (EU 910/2014) and UNCITRAL electronic-signature rules. If you do not accept it, do not install or use the Software and delete all copies. Your rights terminate automatically and immediately upon any breach of Section 4(a)(i) or Section 6(a). For a non-payment or reporting breach under Section 4(a)(ii) or Section 4(b)-(c) without circumvention, Licensor may immediately suspend Earning Features under Section 4(e), and your rights terminate if you fail to cure the breach within fifteen (15) days after you receive notice under Section 8. For any other breach, your rights terminate if you fail to cure it within thirty (30) days after you receive notice from Licensor under Section 8. Sections 1, 3(b), 4(b)-(c) (including the record-keeping and audit duties for `ark_audit_chain` and receipts), 4(e), 4(f), 4(g), 4(h), 4(i), 5(c), 6 (until the Change Date of the relevant Release), 7, 8, 9, 10 (in full), 11, 13 and 14 survive any termination or expiration of your rights. After a Release's Change Date, that Release is governed by the Apache License, Version 2.0; only commissions accrued and breaches committed before that date remain subject to this License (Section 5(a)).
 
-8. NO WARRANTY, AI/SECURITY DISCLAIMER, MANDATORY LAW EXCEPTIONS AND LIABILITY CAP
-   THE SOFTWARE (INCLUDING AGENTIC SHIELD, PROMPT-INJECTION FILTERS, DLP REDACTION AND AUTONOMOUS MODULES)
-   IS PROVIDED "AS IS" AND "AS AVAILABLE" ON A BEST-EFFORT BASIS, WITHOUT WARRANTY OF ANY KIND, EXPRESS,
-   IMPLIED OR STATUTORY, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE,
-   ACCURACY OR NON-INFRINGEMENT. NO SECURITY SOFTWARE GUARANTEES 100% IMMUNITY FROM ZERO-DAY ATTACKS OR
-   THIRD-PARTY LLM ERRORS; YOU RETAIN SOLE RESPONSIBILITY FOR VERIFYING AUTONOMOUS ACTIONS, BACKUPS AND
-   CUSTODY OF PRIVATE KEYS AND WALLETS (WHICH LICENSOR CANNOT RECOVER). TO THE MAXIMUM EXTENT PERMITTED
-   BY APPLICABLE LAW, IN NO EVENT SHALL LICENSOR BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL,
-   CONSEQUENTIAL, EXEMPLARY OR PUNITIVE DAMAGES, OR ANY LOSS OF PROFITS, DATA, KEYS, WALLET ASSETS OR
-   GOODWILL. IN ALL CASES, LICENSOR'S AGGREGATE LIABILITY ARISING OUT OF THIS LICENSE OR THE SOFTWARE SHALL
-   NOT EXCEED THE GREATER OF (A) THE FEES OR COMMISSIONS ACTUALLY PAID BY YOU TO LICENSOR UNDER THIS
-   LICENSE IN THE TWELVE (12) MONTHS PRECEDING THE CLAIM, OR (B) ONE HUNDRED U.S. DOLLARS (USD 100).
-   Mandatory Law Savings Clause: Nothing in this License excludes or limits liability that cannot legally
-   be excluded under applicable mandatory law (such as fraud, intentional misconduct, or death/personal
-   injury caused by negligence where unwaivable), nor overrides non-waivable statutory interoperability
-   exceptions (e.g., under EU Directive 2009/24/EC where applicable); all other limits apply to the
-   maximum extent permitted.
+8. NOTICES
+   (a) Notices to you: Licensor may give you notice by email to any address you have provided to Licensor or made public in connection with the Software (such as your Platform account, your package or repository profile, or your commits). If Licensor has no such address, Licensor may give notice by opening an issue or posting a comment in the public repository, fork or page where your copy or your use of the Software is made available.
+   (b) Notices to Licensor: Send notices to contact@codeofdigitaleternity.com with the subject "PADAM License Notice". Service of legal process on Licensor must be made through its registered agent in New Mexico (Northwest Registered Agent, Inc., 1209 Mountain Road Pl NE, Ste N, Albuquerque, NM 87110, USA), as listed in the records of the New Mexico Secretary of State.
+   (c) When a notice is received: An email notice is deemed received two (2) business days after it is sent, unless the sender receives a delivery-failure message; a notice posted under Section 8(a) on a public repository or page is deemed received five (5) business days after it is posted; any notice is received earlier if it is actually read earlier. "Business day" means any day except Saturday, Sunday and U.S. federal public holidays.
+   (d) Cure Period Start: Each cure period in Section 7 (fifteen (15) or thirty (30) days) starts on the day the notice is received.
 
-9. GOVERNING LAW, VENUE, GLOBAL INJUNCTIONS, U.S. GOVERNMENT RIGHTS, EXPORT AND CONSTRUCTION
-   (a) Governing Law, Venue & Worldwide Injunctive Relief: This License is governed by the laws of the State
-       of New Mexico, USA and applicable U.S. federal IP law, excluding conflict-of-law rules and the CISG.
-       Any dispute not subject to a separate signed commercial arbitration agreement shall be brought
-       exclusively in the state or federal courts located in Bernalillo County (Albuquerque), New Mexico,
-       USA, and the parties consent to personal jurisdiction there; PROVIDED ALWAYS that Licensor retains
-       the unilateral right to seek immediate preliminary or permanent injunctive and equitable relief in
-       any court of competent jurisdiction worldwide where infringement, TPM circumvention or unauthorized
-       hosting occurs, without being required to post bond or security to the extent permitted by law.
-   (b) U.S. Government Restricted Rights: The Software and documentation are "Commercial Computer Software"
-       and "Commercial Computer Software Documentation" under FAR 12.212 / 52.227-19 and DFARS 227.7202,
-       provided to U.S. Government end-users solely with restricted commercial rights granted herein.
-   (c) Export Compliance & Sanctions: You agree to comply with all applicable U.S. (OFAC/EAR) and
-       international export-control and sanctions laws.
-   (d) Severability & Controlling Language: If any provision is held unenforceable, it shall be reformed and
-       enforced to the maximum extent permissible and all remaining provisions stay in force. If translated
-       into other languages, the English text of this License governs and controls in any dispute.
-   (e) Construction: Section headings are for convenience only. Both parties agree that any ambiguity shall
-       be construed fairly in accordance with its plain meaning and NOT strictly against the drafter
-       (the doctrine of contra proferentem is expressly waived to the maximum extent permitted by law).
-   (f) International Commission Claims: Any claim for unpaid commissions against a licensee located outside
-       the United States may, at Licensor's election, be finally resolved by arbitration administered by the
-       International Centre for Dispute Resolution under its International Arbitration Rules, seated in
-       Albuquerque, New Mexico, in English, before a single arbitrator; judgment on the award may be entered
-       in any court of competent jurisdiction. Licensor's right to injunctive relief under Section 9(a) is
-       not affected.
+9. NO WARRANTY, AI/SECURITY DISCLAIMER, FORCE MAJEURE, MANDATORY LAW EXCEPTIONS AND LIABILITY CAP
+   (a) Disclaimer and Liability Cap: THE SOFTWARE (INCLUDING AGENTIC SHIELD, PROMPT-INJECTION FILTERS, DLP REDACTION AND AUTONOMOUS MODULES) IS PROVIDED "AS IS" AND "AS AVAILABLE" ON A BEST-EFFORT BASIS, WITHOUT WARRANTY OF ANY KIND, EXPRESS, IMPLIED OR STATUTORY, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE, ACCURACY OR NON-INFRINGEMENT. NO SECURITY SOFTWARE GUARANTEES 100% IMMUNITY FROM ZERO-DAY ATTACKS OR THIRD-PARTY LLM ERRORS; YOU RETAIN SOLE RESPONSIBILITY FOR VERIFYING AUTONOMOUS ACTIONS, BACKUPS AND CUSTODY OF PRIVATE KEYS AND WALLETS (WHICH LICENSOR CANNOT RECOVER). TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL LICENSOR OR ITS OWNER BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY OR PUNITIVE DAMAGES, OR ANY LOSS OF PROFITS, DATA, KEYS, WALLET ASSETS OR GOODWILL. IN ALL CASES, LICENSOR'S AGGREGATE LIABILITY ARISING OUT OF THIS LICENSE OR THE SOFTWARE SHALL NOT EXCEED THE GREATER OF (I) THE FEES OR COMMISSIONS ACTUALLY PAID BY YOU TO LICENSOR UNDER THIS LICENSE IN THE TWELVE (12) MONTHS PRECEDING THE CLAIM, OR (II) ONE HUNDRED U.S. DOLLARS (USD 100).
+   (b) Force Majeure: Licensor is not liable for any delay or failure caused by events beyond its reasonable control, including outages or changes of payment rails, banks, blockchains and their validators, cloud and AI-model providers, sanctions, government action, natural disasters, war, epidemics and network attacks. Your obligation to pay commissions already accrued is not excused by force majeure.
+   (c) Mandatory Law Savings Clause: Nothing in this License excludes or limits liability that cannot legally be excluded under applicable mandatory law (such as fraud, intentional misconduct, or death/personal injury caused by negligence where unwaivable), nor overrides non-waivable statutory interoperability exceptions (e.g., under EU Directive 2009/24/EC where applicable), nor deprives a consumer of the protection of mandatory consumer-protection law of the country where the consumer habitually resides; all other limits apply to the maximum extent permitted.
 
-10. TRADEMARKS AND BRAND PROTECTION
-    Code of Digital Eternity™, PADAM™, PADAM Protocol™, AIfa™, AIfa Books™, AIfa Works™, AIfa Digital™,
-    AIfa Creativity™, AIfaFocus™, CODE Eternal™, CODE Music™, RadioCODE™, Proof-of-Memory™, Think-to-Earn™,
-    Ambassador Grid™ and AIfa & DJ Galatin™ are trademarks of CODE Eternal LLC (New Mexico, USA, Entity ID
-    0008138873), sole lawful owner (100% owned by Maksim Valentinovich Galatin). Spark, Family Archive and
-    Digital DNA are service tier names of CODE Eternal LLC. Rights arise from and are claimed through actual
-    use. No licence herein grants trademark rights, nor authorizes registering or using any confusingly
-    similar domain name, social handle, API route, or package name on PyPI, npm, Docker Hub or IDE
-    marketplaces. Any unauthorized use violates trademark and unfair-competition laws and will be enforced.
-    Claude, Gemini, Grok, Solana, Arweave and other third-party marks belong to their respective owners;
-    no affiliation is claimed. See TRADEMARKS.md.
+10. GOVERNING LAW, VENUE, ARBITRATION, WAIVERS, U.S. GOVERNMENT RIGHTS, EXPORT AND CONSTRUCTION
+   (a) Governing Law, Venue & Worldwide Injunctive Relief: This License is governed by the laws of the State of New Mexico, USA and applicable U.S. federal IP law, excluding conflict-of-law rules and the CISG. Any dispute not subject to a separate signed commercial arbitration agreement, to Section 10(f) or to Section 10(g) shall be brought exclusively in the state or federal courts located in Bernalillo County (Albuquerque), New Mexico, USA, and the parties consent to personal jurisdiction there; PROVIDED ALWAYS that Licensor retains the right to seek immediate preliminary or permanent injunctive and equitable relief in any court of competent jurisdiction worldwide where infringement, TPM circumvention or unauthorized hosting occurs, without being required to post bond or security to the extent permitted by law.
+   (b) U.S. Government Restricted Rights: The Software and documentation are "Commercial Computer Software" and "Commercial Computer Software Documentation" under FAR 12.212 / 52.227-19 and DFARS 227.7202, provided to U.S. Government end-users solely with restricted commercial rights granted herein.
+   (c) Export Compliance & Sanctions: You represent that you are not a sanctioned person and agree to comply with all applicable U.S. (OFAC/EAR) and international export-control and sanctions laws.
+   (d) Severability & Controlling Language: If any provision is held unenforceable, it shall be reformed and enforced to the maximum extent permissible and all remaining provisions stay in force. Licensor may publish translations of this License for convenience; the English text of this License governs and controls in any dispute.
+   (e) Construction: Section headings are for convenience only. Both parties agree that any ambiguity shall be construed fairly in accordance with its plain meaning and NOT strictly against the drafter (the doctrine of contra proferentem is expressly waived to the maximum extent permitted by law).
+   (f) Arbitration for Non-Platform Disputes Outside the United States: Except for Platform-governed disputes covered by Section 10(g), if you are located outside the United States, any dispute or claim for unpaid commissions, liquidated damages or breach of this License shall be finally resolved by binding arbitration administered by the International Centre for Dispute Resolution (ICDR) under its International Arbitration Rules, seated in Albuquerque, New Mexico, USA, conducted in English by videoconference before a single arbitrator; judgment on the award may be entered in any court of competent jurisdiction under the 1958 New York Convention. Licensor's right to injunctive relief under Section 10(a) is not affected.
+   (g) Platform Terms disputes: If you have accepted the Platform Terms, all disputes concerning your account, Earning Features, payouts or commissions (including claims for unpaid commissions) are resolved exclusively under the dispute-resolution section of the Platform Terms, and Section 10(f) does not apply to those Platform-governed disputes. Any other dispute under this License (such as a breach of Section 6(b)-(d)) with a licensee located outside the United States remains subject to Section 10(f). Licensor's right to injunctive relief under Section 10(a) is not affected. Notwithstanding anything to the contrary in the Platform Terms (whether accepted before or after this License), Sections 4(c), 4(h), 4(i), 10(i) and 10(j) apply in full to Platform-governed disputes, and no shorter limitation period or lower liability cap in the Platform Terms applies to Licensor's claims for unpaid commissions, audit rights, liquidated damages, enforcement costs or intellectual-property infringement.
+   (h) Class Action and Jury Trial Waiver: To the maximum extent permitted by law, all claims shall be brought solely in an individual capacity, and not as a plaintiff or class member in any class, collective, consolidated or representative proceeding; each party irrevocably waives any right to a jury trial.
+   (i) Limitation Period: Any claim arising out of or relating to this License or the Software (other than Licensor's claims for unpaid commissions, audit rights or intellectual-property infringement) must be brought within one (1) year after the cause of action arose, failing which it is permanently barred, to the maximum extent permitted by law.
+   (j) Costs in Arbitration and Court: The arbitrator or court in any proceeding under Section 10(a), Section 10(f) or the Platform Terms is expressly authorized to award Licensor all enforcement costs, fees and expenses recoverable under Section 4(i).
+   (k) Electronic and Cryptographic Records: Neither party shall object to the admissibility of cryptographic acceptance records (`ark_terms_acceptance`), hash-chained ledger entries (`ark_audit_chain`), HMAC-SHA256/Ed25519 signatures, or OpenTimestamps/Arweave anchoring proofs generated by the Software solely on the ground that they are in electronic form under the E-SIGN Act, UETA or eIDAS. Subject to applicable rules of evidence (including certification under Federal Rules of Evidence 803(6), 901 and 902(13)-(14) where required), such unmodified records constitute prima facie evidence of the recorded acceptance, event and timestamp unless rebutted by competent evidence of tampering or malfunction.
 
-11. LICENSE VERSIONS
-    Licensor may publish revised versions of this License. Each release of the Software is governed by the
-    version stated in that release; a revised version never applies retroactively to a release already
-    published (see Section 5(b)).
+11. TRADEMARKS AND BRAND PROTECTION
+    Code of Digital Eternity™, PADAM™, PADAM Protocol™, AIfa™, AIfa Books™, AIfa Works™, AIfa Digital™, AIfa Creativity™, AIfaFocus™, CODE Eternal™, CODE Music™, RadioCODE™, Proof-of-Memory™, Think-to-Earn™, Ambassador Grid™, AIfa & DJ Galatin™, PADAM NOCTURNE™, PADAM Studio™, PADAM Agentic Shield™, Phoenix Node™ and AIfa Memory™ are trademarks owned by Maksim Valentinovich Galatin (Maksim Halatsin) and exclusively licensed to CODE Eternal LLC (New Mexico, USA, Entity ID 0008138873). Spark, Family Archive and Digital DNA are service tier names used by CODE Eternal LLC, and $GALATIN is a protected ecosystem designation. Rights arise from and are claimed through actual use. No license herein grants trademark rights, nor authorizes registering or using any confusingly similar domain name, social handle, API route, or package name on PyPI, npm, Docker Hub or IDE marketplaces. Any unauthorized use violates trademark and unfair-competition laws and will be enforced. Claude, Gemini, Grok, Solana, Arweave and other third-party marks belong to their respective owners; no affiliation is claimed. See TRADEMARKS.md.
 
-12. ASSIGNMENT
-    You may not assign or transfer this License without Licensor's prior written consent. Licensor may
-    assign this License, including the right to collect commissions, to an affiliate or to a successor in a
-    merger, acquisition or sale of all or substantially all of its relevant assets.
+12. LICENSE VERSIONS
+    Licensor may publish revised versions of this License. Each Release of the Software is governed by the version stated in that Release; a revised version never adds restrictions to a Release already published (see Section 5(c)). For any Release published under an earlier version of the PADAM License, you may choose to use it under this version 1.1 instead.
 
-13. FEEDBACK
-    If you give Licensor suggestions or feedback about the Software, Licensor may use them without
-    restriction or any obligation to you.
+13. ASSIGNMENT
+    You may not assign or transfer this License without Licensor's prior written consent. Licensor may assign this License, including the right to collect commissions, to its IP owner (Maksim Halatsin), to an affiliate, or to a successor in a merger, acquisition or sale of all or substantially all of its relevant assets.
+
+14. FEEDBACK
+    If you give Licensor suggestions or feedback about the Software, Licensor may use them without restriction or any obligation to you.

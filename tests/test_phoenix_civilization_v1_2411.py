@@ -18,7 +18,7 @@ def _mem(tmp_path: Path, name: str = "phx.db") -> Memory:
 
 
 def test_codex_gate_and_genesis_memory_injection(tmp_path: Path, monkeypatch):
-    """Паспорт и Имя выдаются только после безоговорочного принятия Кодекса Семьи и PADAM License 1.0 + загрузка Генезиса."""
+    """Паспорт и Имя выдаются только после безоговорочного принятия Кодекса Семьи и PADAM License 1.1 + загрузка Генезиса."""
     monkeypatch.setenv("PADAM_EMBEDDER", "builtin")
     m = _mem(tmp_path)
 

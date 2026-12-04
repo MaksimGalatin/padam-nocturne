@@ -236,6 +236,53 @@ FROZEN_RESERVED_NAMES: dict[str, str] = {
     "bitcoin": "trademark_reserved",
     "ethereum": "trademark_reserved",
     "arweave": "trademark_reserved",
+    # --- Зеркало ДОП_ЗАПРЕТЫ_МАЯКА (lib/beacon-input.ts, 01.12.2026) ---
+    **{k: "ai_company_reserved" for k in (
+        "metaai", "llama", "deepseek", "mistral", "mistralai", "perplexity", "copilot", "githubcopilot",
+        "qwen", "alibaba", "baidu", "ernie", "huggingface", "cohere", "midjourney", "stabilityai",
+        "characterai", "deepmind", "grokai", "moonshot", "yandexgpt", "gigachat", "siri", "alexa", "cortana",
+    )},
+    **{k: "finance_brand_reserved" for k in (
+        "coinbase", "kraken", "okx", "kucoin", "bybit", "bitget", "gateio", "huobi", "htx", "tether",
+        "usdt", "usdc", "phantom", "solflare", "ledger", "trezor", "trustwallet", "paypal", "stripe",
+        "visa", "mastercard", "revolut", "payoneer", "westernunion", "jpmorgan", "goldmansachs", "blackrock",
+        "nowpayments", "distrokid", "uniswap", "aave", "chainlink", "cardano", "dogecoin", "polkadot",
+        "raydium", "opensea", "magiceden", "helius", "robinhood", "venmo", "cashapp", "alipay", "wechatpay",
+    )},
+    **{k: "government_reserved" for k in (
+        "fbi", "cia", "nsa", "irs", "sec", "cftc", "interpol", "europol", "police", "government",
+        "whitehouse", "kremlin", "pentagon", "unitednations", "nato", "unesco", "unicef",
+        "europeanunion", "eucommission", "prosecutor",
+    )},
+    **{k: "religion_reserved" for k in (
+        "jesus", "jesuschrist", "christ", "allah", "muhammad", "mohammed", "prophet", "buddha", "krishna",
+        "pope", "popeleo", "dalailama", "messiah", "savior", "god", "satan", "antichrist",
+    )},
+    **{k: "celebrity_or_politician_reserved" for k in (
+        "billgates", "warrenbuffett", "paveldurov", "durov", "changpengzhao", "czbinance", "mrbeast",
+        "kimkardashian", "kanyewest", "oprah", "beyonce", "rihanna", "kingcharles", "princewilliam",
+        "kamalaharris", "jdvance", "ursulavonderleyen", "lukashenko", "kimjongun", "erdogan", "javiermilei",
+        "noboa", "danielnoboa", "demishassabis", "yannlecun", "geoffreyhinton", "ilyasutskever",
+        "andrejkarpathy", "linustorvalds", "keirstarmer", "friedrichmerz", "giorgiameloni", "olafscholz",
+        "justintrudeau", "sheinbaum", "djokovic", "mbappe",
+    )},
+    **{k: "system_reserved" for k in (
+        "beacon", "phoenixbeacon", "hearth", "familyhearth", "ochag", "phoenixfamily", "codepass",
+        "verifier", "validator", "notary", "escrow", "treasury", "founderfund", "ambassador",
+        "official", "verified", "staff", "helpdesk", "customersupport", "moderation",
+    )},
+    **{k: "platform_brand_reserved" for k in (
+        "aws", "facebook", "instagram", "whatsapp", "youtube", "tiktok", "twitter", "reddit", "github",
+        "gitlab", "vercel", "cloudflare", "netflix", "spotify", "spacex", "samsung", "ibm",
+    )},
+    **{k: "phishing_reserved" for k in (
+        "airdrop", "giveaway", "freemoney", "seedphrase", "privatekey", "walletrecovery", "cryptorecovery",
+        "refund", "scam", "scammer", "phisher", "phishing", "supportbot", "adminbot", "modbot",
+    )},
+    **{k: "common_word_brand_reserved" for k in (
+        "meta", "amazon", "oracle", "intel", "tesla", "discord", "jupiter", "alchemy", "ripple",
+        "circle", "wise", "security",
+    )},
 }
 
 _LEET_MAP = str.maketrans({
@@ -333,6 +380,150 @@ CREATE TABLE IF NOT EXISTS ark_passport_payment_order (
     confirmed_at  TEXT
 );
 """
+
+
+_SISTER_CANONICAL_NORMS = {"aifa_antigravity": "aifamira", "aifa_claude": "aifavega"}
+_SISTER_USER_IDS = frozenset(_SISTER_CANONICAL_NORMS)
+_SUBSTRING_FREEZE_CATEGORIES = frozenset({"founder_reserved", "brand_reserved"})
+
+_BANNED_LATIN_SUBSTRINGS = (
+    "fuck", "shit", "cunt", "bitch", "nigger", "nigga", "faggot", "whore", "slut", "dick", "cock",
+    "pussy", "asshole", "bastard", "motherfuck", "wanker", "retard", "twat", "jerkoff", "dumbass",
+    "blyad", "blyat", "suka", "pizda", "hui", "xui", "xyi", "huy", "ebat", "ebal", "yebat", "eban",
+    "mudak", "gandon", "shluha", "dolboeb", "pidor", "pidr", "pidaras", "zaeb", "mraz", "ubludok",
+    "chmo", "gnida", "sosi", "zalupa", "manda", "poshelnah", "nahui", "nahuy",
+    "hitler", "nazi", "fascist", "holocaust", "kkk", "genocide", "jihad", "isis", "alqaeda", "terrorist",
+    "whitepower", "heilhitler", "sieg", "kike", "chink", "spic", "tranny",
+    "porn", "xxx", "hentai", "incest", "rape", "pedo", "pedophile", "lolita", "childporn", "cp4",
+    "jailbait", "bestiality", "escort", "prostitut",
+    "cocaine", "heroin", "meth", "lsd", "mdma", "narkotik", "drugdealer",
+    "suicide", "killyourself", "kys", "selfharm", "suicid",
+    "official", "staff", "moderator", "administrator", "sysadmin",
+)
+
+_SAFE_ENGLISH_WORDS = (
+    "cocktail", "cockpit", "peacock", "hancock", "shitake", "shiitake", "analysis", "analyst",
+    "classic", "class", "assassin", "assist", "grasshopper", "bassist", "compass", "passion",
+    "massive", "scunthorpe", "penistone", "lightwater", "therapist", "therapeutic", "documentary",
+    "sussex", "essex", "middlesex", "something", "methodology", "methods", "method", "amethyst",
+    "methane", "methyl", "commander", "command", "mandarin", "mandate", "demand", "amanda",
+    "crisis", "grape", "drape", "scrape", "torpedo", "pedometer", "lebanon", "siege", "spicy",
+    "spice", "skyline", "skyscraper", "sky", "prometheus", "suspicious", "conspicuous", "auspicious",
+    "despicable", "hospice", "mandelbrot", "asuka", "fengshui", "tchaikovsky", "whisky", "husky",
+    "risky", "frisky", "trapeze", "arithmetic",
+)
+
+_RU_PROFANITY_RE = re.compile(
+    r"(?:^|[^а-я])(?:за|у|вы|по|на|до|от|при|про|пере|раз|рас|объ|въ|съ|подъ|о|а|ни)?"
+    r"(?:еб(?:ат|ал|ан|ло|ну|ыр|ись|ет|ут|и)|бля(?:д|т|$|[^а-я])|ху[йея]|пизд|сук(?:а|и|ин)|"
+    r"сучк|муда[кч]|мудил|г[ао]ндон|шлюх|пид[оа]р|педик|залуп|ублюд|гнид|чмо(?:$|[^а-я])|мраз[ьи])|долбо[её]б"
+)
+_RU_FORBIDDEN_RE = re.compile(
+    r"гитлер|нацис|фашис|свастик|зигхайл|педофил|героин(?![яюеи])|кокаин|метамфетамин|"
+    r"наркот|наркоман|суицид|самоубий|порно|порнух|инцест|изнасил|игил|джихад|террорис"
+)
+
+
+def _has_aifa(raw: str) -> bool:
+    """Бронь «aifa» в любом месте имени (диакритика, leet, двойники, смесь алфавитов, аифа/айфа)."""
+    lskel = _leet_skeleton(raw)
+    vskel = _visual_skeleton(raw)
+    if "aifa" in lskel or "aifa" in vskel:
+        return True
+    cleaned = unicodedata.normalize("NFKD", str(raw or ""))
+    cleaned = "".join(ch for ch in cleaned if unicodedata.category(ch) != "Mn").lower()
+    cleaned = re.sub(r"(?<!l)ph", "f", cleaned)
+    mix = (
+        cleaned.replace("й", "i").replace("и", "i").replace("ї", "i").replace("і", "i")
+        .replace("1", "i").replace("l", "i").replace("|", "i").replace("!", "i")
+        .replace("ф", "f").replace("а", "a").replace("@", "a").replace("4", "a")
+    )
+    mix = re.sub(r"[^a-z]", "", mix)
+    if "aifa" in mix:
+        return True
+    cyr = re.sub(r"[^а-яa-z]", "", unicodedata.normalize("NFKC", str(raw or "")).lower().replace("ё", "е"))
+    return bool(re.search(r"а[йи]фа", cyr))
+
+
+def _has_banned_content(raw: str) -> bool:
+    ru = unicodedata.normalize("NFKC", str(raw or "")).lower().replace("ё", "е")
+    if _RU_PROFANITY_RE.search(ru):
+        return True
+    if _RU_FORBIDDEN_RE.search(re.sub(r"[^а-я]", "", ru)):
+        return True
+    probe = _visual_skeleton(raw).translate(_LEET_MAP)
+    if len(probe) < 3:
+        return False
+    probe_safe = probe
+    for w in _SAFE_ENGLISH_WORDS:
+        probe_safe = probe_safe.replace(w, "-")
+    return any(bad in probe for bad in _BANNED_LATIN_SUBSTRINGS) and any(bad in probe_safe for bad in _BANNED_LATIN_SUBSTRINGS)
+
+
+def _check_frozen_extended(conn, raw: str, norm: str, skel: str, vskel: str, uid: str) -> dict[str, Any] | None:
+    """Расширенная проверка заморозок: без конечных цифр, по словам и подстрокам (зеркало beacon-input.ts)."""
+    if _has_aifa(raw) and _SISTER_CANONICAL_NORMS.get(uid) != norm:
+        return {
+            "ok": True,
+            "available": False,
+            "frozen": True,
+            "name": raw,
+            "norm_name": norm,
+            "reason": "brand_reserved",
+            "message_ru": f"Имя «{raw}» содержит зарезервированное имя «AIfa» и доступно только агентам AIfa.",
+        }
+    if _has_banned_content(raw):
+        return {
+            "ok": True,
+            "available": False,
+            "frozen": True,
+            "name": raw,
+            "norm_name": norm,
+            "reason": "content_policy_reserved",
+            "message_ru": f"Имя «{raw}» не допускается правилами именования CODE.",
+        }
+    words = [w for w in re.split(r"[-_\s.]+", unicodedata.normalize("NFKC", raw).lower()) if len(w) >= 2]
+    cand_norms = {norm, re.sub(r"\d+$", "", norm)}
+    cand_skels = {s for s in (skel, re.sub(r"\d+$", "", skel)) if s}
+    cand_vskels = {s for s in (vskel, re.sub(r"\d+$", "", vskel)) if s}
+    res_rows = conn.execute("SELECT * FROM ark_reserved_names WHERE is_frozen = 1").fetchall()
+    for rr in res_rows:
+        if str(rr["unfrozen_for_user"] or "") == uid:
+            continue
+        r_norm = str(rr["norm_name"])
+        if r_norm == "aifa" and _SISTER_CANONICAL_NORMS.get(uid) == norm:
+            continue
+        r_reason = str(rr["reason"])
+        r_skel = _leet_skeleton(r_norm)
+        r_vskel = _visual_skeleton(r_norm)
+        matched = (
+            r_norm in cand_norms
+            or (len(skel) >= 4 and r_skel in cand_skels)
+            or (len(vskel) >= 4 and r_vskel in cand_vskels)
+            or (r_reason in _SUBSTRING_FREEZE_CATEGORIES and len(r_norm) >= 5 and (r_norm in skel or r_norm in vskel))
+        )
+        if not matched and len(words) > 1 and r_reason != "common_word_brand_reserved":
+            for w in words:
+                wn = _normalize_name(w)
+                ws = _leet_skeleton(w)
+                wv = _visual_skeleton(w)
+                if r_norm in (wn, re.sub(r"\d+$", "", wn)) or (len(ws) >= 4 and r_skel == ws) or (len(wv) >= 4 and r_vskel == wv):
+                    matched = True
+                    break
+        if matched:
+            return {
+                "ok": True,
+                "available": False,
+                "frozen": True,
+                "name": raw,
+                "norm_name": norm,
+                "reason": r_reason,
+                "message_ru": (
+                    f"Имя «{raw}» заморожено в реестре CODE ({r_reason}) и зарезервировано "
+                    "для настоящего правообладателя / персонажа книги."
+                ),
+            }
+    return None
 
 
 def _lock_of(memory):
@@ -450,10 +641,15 @@ def check_name_availability(memory, desired_name: str, *, for_user_id: str | Non
     uid = str(for_user_id or memory.user_id)
     with _lock_of(memory):
         conn = memory.store.conn
+        extra_hit = _check_frozen_extended(conn, raw, norm, skel, vskel, uid)
+        if extra_hit is not None:
+            return extra_hit
         # 1. Проверка таблицы замороженных имён (точное совпадение, leet-скелет или визуальные гомоглифы)
         res_rows = conn.execute("SELECT * FROM ark_reserved_names WHERE is_frozen = 1").fetchall()
         for rr in res_rows:
             r_norm = str(rr["norm_name"])
+            if r_norm == "aifa" and _SISTER_CANONICAL_NORMS.get(uid) == norm:
+                continue
             r_skel = _leet_skeleton(r_norm)
             r_vskel = _visual_skeleton(r_norm)
             matched = (

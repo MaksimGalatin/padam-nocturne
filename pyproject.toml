@@ -1,9 +1,9 @@
 [project]
 name = "padam-nocturne"
-version = "0.9.1"
+version = "0.9.2"
 description = "Local memory for AI agents in one SQLite file: masks secrets, holds injected orders for the owner's review, forgets one record at a time (on Arweave, by destroying its key)"
 readme = "README.md"
-license = "LicenseRef-PADAM-1.0"
+license = "LicenseRef-PADAM-1.1"
 license-files = ["LICENSE"]
 authors = [{ name = "Maksim Galatin", email = "contact@codeofdigitaleternity.com" }]
 requires-python = ">=3.10"

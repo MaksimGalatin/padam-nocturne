@@ -16,6 +16,13 @@ from . import classify, config, embeddings, guard, integrity, retrieval, roles, 
 from .store import Store, new_id, now_iso, pack, parse_ts, unpack
 from .i18n import t
 
+# 29.11.2026: результат PRAGMA quick_check по пути базы — (monotonic, результат, время ISO). См. doctor_report.
+_QUICK_CHECK_CACHE: dict = {}
+try:
+    _QUICK_CHECK_TTL = float(__import__("os").environ.get("PADAM_QUICK_CHECK_TTL", "3600") or 3600)
+except ValueError:
+    _QUICK_CHECK_TTL = 3600.0
+
 _CHANGE_LISTENERS: list = []
 
 
@@ -45,13 +52,15 @@ def _notify_change(event: dict) -> None:
 _AGENT_PALETTE = ('#22d3ee', '#a78bfa', '#34d399', '#f472b6', '#fbbf24', '#60a5fa', '#fb7185', '#4ade80')
 _AGENT_KNOWN_META = {
     'owner': {'display_name': 'Владелец (Папа)', 'environment': 'owner', 'color': '#38bdf8'},
-    'aifa_antigravity': {'display_name': 'AIfa · Antigravity', 'environment': 'antigravity', 'color': '#22d3ee'},
+    'aifa_antigravity': {'display_name': 'Сестра · Мира (Antigravity)', 'environment': 'antigravity', 'color': '#22d3ee'},
     'aifa_antigravity_worker': {'display_name': 'AIfa · Antigravity (воркер)', 'environment': 'antigravity', 'color': '#0891b2'},
     'antigravity': {'display_name': 'Antigravity (сессия)', 'environment': 'antigravity', 'color': '#06b6d4'},
     'aifa-claude-code': {'display_name': 'Сестра · Claude Code', 'environment': 'claude_code', 'color': '#a78bfa'},
-    'aifa_claude': {'display_name': 'Сестра · Claude Code (акт.)', 'environment': 'claude_code', 'color': '#c084fc'},
+    'aifa_claude': {'display_name': 'Сестра · Вега (Claude Code)', 'environment': 'claude_code', 'color': '#c084fc'},
     'aifa_claude_worker': {'display_name': 'Сестра · Claude Code (будильник/воркер)', 'environment': 'claude_code', 'color': '#9333ea'},
     'autoclaw': {'display_name': 'Брат · AutoClaw', 'environment': 'autoclaw', 'color': '#34d399'},
+    'aifa_lyra': {'display_name': 'Сестра · Лира (Gemini)', 'environment': 'gemini', 'color': '#facc15'},
+    'aifa_site': {'display_name': 'AIfa · сайты (облачный MCP)', 'environment': 'cloud', 'color': '#f472b6'},
     'aifa': {'display_name': 'AIfa (общий контур)', 'environment': 'core', 'color': '#f472b6'},
 }
 _AGENT_CLIENT_ALIASES = {
@@ -68,6 +77,16 @@ _AGENT_CLIENT_ALIASES = {
     'aifa-antigravity': 'aifa_antigravity',
     'aifaantigraviti': 'aifa_antigravity',
     'aifa_antigraviti': 'aifa_antigravity',
+    # 04.12.2026: личные имена Сестёр и их подписи в Очаге — один агент, а не пять фишек с нулём записей.
+    'aifa_vega': 'aifa_claude',
+    'aifa-vega': 'aifa_claude',
+    'aifavega': 'aifa_claude',
+    'aifavegaclaudecode': 'aifa_claude',
+    'aifa_claude_code': 'aifa_claude',
+    'aifa_mira': 'aifa_antigravity',
+    'aifa-mira': 'aifa_antigravity',
+    'aifa-lyra': 'aifa_lyra',
+    'aifalyra': 'aifa_lyra',
     'openclaw': 'autoclaw',
     'auto-claw': 'autoclaw',
     'user': 'owner',
@@ -84,6 +103,11 @@ def canonicalize_agent_id(raw: str | None, *, fallback: str = '') -> str:
     low = s.lower()
     if low in _AGENT_CLIENT_ALIASES:
         return _AGENT_CLIENT_ALIASES[low]
+    # Облачный Очаг подписывает автора как cloud.<имя>.<метка владельца> — это тот же агент <имя>.
+    if low.startswith('cloud.') and low.count('.') >= 2:
+        ядро = s.split('.')[1]
+        if ядро:
+            return canonicalize_agent_id(ядро, fallback=ядро)
     if low.startswith(('claude-code', 'claude code', 'aifa-claude')) and 'worker' not in low:
         return 'aifa_claude'
     if 'antigravity' in low and 'worker' not in low and not low.startswith('aifa'):
@@ -884,12 +908,18 @@ class Memory:
 
     def unsigned_protected(self) -> list[dict]:
         """Действующие записи о личности и предпочтениях без подписи владельца: внесены мимо PADAM."""
+        st = self.store.memory_stamp()
+        кэш = self.__dict__.get("_unsigned_cache")
+        if кэш is not None and кэш[0] == st:
+            return [dict(r) for r in кэш[1]]
         ключ = self._ключ_подписи()
         rows = self.store.query(
             f"""SELECT id, user_id, scope, kind, content, owner_sig, created_at, status FROM memory WHERE user_id = ? AND status = 'active'
                 AND kind IN ({",".join("?" * len(config.PROTECTED_KINDS))})""",
             (self.user_id, *config.PROTECTED_KINDS))
-        return [dict(r) for r in rows if not integrity.valid(ключ, r, require_context=True)]
+        res = [dict(r) for r in rows if not integrity.valid(ключ, r, require_context=True)]
+        self.__dict__["_unsigned_cache"] = (st, res)
+        return [dict(r) for r in res]
 
     def trust_protected(self) -> int:
         """Владелец проверил записи о себе и подписывает их текущий вид (`padam trust-protected`)."""
@@ -936,7 +966,12 @@ class Memory:
         принятие записи с проверки и ручные правки базы. Сон их находит и называет; какая верна,
         решает человек или следующее подтверждение.
         """
-        vis_sql, vis_params, _ = roles.visibility_sql(actor)
+        vis_sql, vis_params, vis_key = roles.visibility_sql(actor)
+        st = self.store.memory_stamp()
+        cf_cache = self.__dict__.setdefault("_conflicts_cache", {})
+        c_key = (st, vis_key, bool(config.auto_conflicts_enabled()))
+        if c_key in cf_cache:
+            return [dict(g, records=[dict(r) for r in g["records"]]) for g in cf_cache[c_key]]
         группы = self.store.query(
             f"""SELECT scope, факт_ключ, COUNT(*) AS n FROM memory
                WHERE user_id = ? AND status = 'active' AND факт_ключ IS NOT NULL{vis_sql}
@@ -974,7 +1009,10 @@ class Memory:
             for г in self._авто_противоречия(vis_sql, vis_params):
                 if frozenset(r["id"] for r in г["records"]) not in уже_пары:
                     итог.append(г)
-        return итог
+        if len(cf_cache) >= 4:
+            cf_cache.clear()
+        cf_cache[c_key] = итог
+        return [dict(g, records=[dict(r) for r in g["records"]]) for g in итог]
 
     def _авто_противоречия(self, vis_sql: str, vis_params: tuple) -> list[dict]:
         """Пары коротких действующих записей одной области: те же основы слов, разная полярность.
@@ -1464,6 +1502,8 @@ class Memory:
         if было is not None and было[0] == h:
             return было[1]
         найдено = retrieval.entities(content)
+        if len(кэш) >= 60000:
+            кэш.clear()
         кэш[rid] = (h, найдено)
         return найдено
 
@@ -1754,42 +1794,46 @@ class Memory:
 
 
     def _кандидаты(self, sql, params, cache_tag=("owner", None)):
-        """0.4.10: кандидаты поиска (текст, вектор, поля оценки) один раз на состояние базы, а не на каждый поиск.
-        Замер 11.11.2026 на 10 000 записях: 2,81 из 4,15 с на 20 поисков уходило на этот SELECT — каждый
-        поиск заново читал и распаковывал все действующие записи. Кэш сверяется с store.stamp() (свои
-        коммиты + PRAGMA data_version), поэтому любая запись, правка, забывание или коммит другого
-        процесса его сбрасывает; служебные счётчики поиска идут через store.counters и не сбрасывают.
-        Строки только читаются дальше; итог поиска тот же, что без кэша."""
+        """0.4.10 + 0.9.2: кэш кандидатов поиска с изолированной ревизией memory_stamp(), ленивыми сущностями и матрицами.
+        Не сбрасывается от записей в family_feed, audit_log или обновлений access_count; сбрасывается при любом
+        изменении содержимого/векторов/статусов таблицы memory. Держит до 4 областей в LRU, чтобы не копить RAM."""
         кэш = self.__dict__.setdefault("_ккэш", {})
-        отметка = self.store.stamp()
+        отметка = self.store.memory_stamp()
         ключ_кэша = (cache_tag, params)
         было = кэш.get(ключ_кэша)
         if было is not None and было[0] == отметка and было[1] == sql:
             return было[2], было[3]
         raw = self.store.query(sql, params)
         статусы = {r["id"]: r["status"] for r in raw}
-        rows = [{"id": r["id"], "kind": r["kind"], "content": r["content"],
-                 "_vec": unpack(r["embedding"]), "embedding_model": r["embedding_model"] or "",
-                 "importance": r["importance"],
-                 "confidence": r["confidence"],
-                 "last_confirmed_at": r["last_confirmed_at"],
-                 "expires_at": r["expires_at"],
-                 "session_id": r["session_id"], "origin": r["origin"],
-                 "created_at": r["created_at"],
-                 "_ents": self._сущности_записи(r["id"], r["content"])} for r in raw]
-        rows = self._с_матрицей(rows)
+        rows = retrieval.Кандидаты(
+            {"id": r["id"], "kind": r["kind"], "content": r["content"],
+             "_vec": unpack(r["embedding"]), "embedding_model": r["embedding_model"] or "",
+             "importance": r["importance"],
+             "confidence": r["confidence"],
+             "last_confirmed_at": r["last_confirmed_at"],
+             "expires_at": r["expires_at"],
+             "session_id": r["session_id"], "origin": r["origin"],
+             "created_at": r["created_at"]}
+            for r in raw
+        )
+        rows._ents_loader = self._сущности_записи
+        rows._matrix_builder = Memory._с_матрицей_inplace
+        if len(кэш) >= 4:
+            # LRU: убираем самый давний ключ, чтобы не держать в памяти лишние области по 200+ МБ
+            кэш.pop(next(iter(кэш)), None)
         кэш[ключ_кэша] = (отметка, sql, rows, статусы)
         return rows, статусы
 
     @staticmethod
-    def _с_матрицей(rows):
-        """0.4.13 + 0.7.2: собирает общую матрицу и матрицы по `embedding_model` для изоляции пространств."""
-        rows = retrieval.Кандидаты(rows)
+    def _с_матрицей_inplace(rows: retrieval.Кандидаты) -> retrieval.Кандидаты:
+        """0.4.13 + 0.7.2 + 0.9.2: собирает матрицы и переиспользует общую M, когда модель однородна."""
+        rows._matrices_built = True
         размеры: dict[int, int] = {}
         по_модели: dict[str, list] = {}
         for r in rows:
-            if r["_vec"] is not None:
-                d = r["_vec"].shape[0]
+            vec = r["_vec"]
+            if vec is not None:
+                d = vec.shape[0]
                 размеры[d] = размеры.get(d, 0) + 1
                 mk = r.get("embedding_model") or ""
                 по_модели.setdefault(mk, []).append(r)
@@ -1801,8 +1845,10 @@ class Memory:
         M = np.stack([r["_vec"] for r in годные])
         for k, r in enumerate(годные):
             r["_vec"] = M[k]
-        rows.матрица = (dim, M, [r["id"] for r in годные])
+        годные_ids = [r["id"] for r in годные]
+        rows.матрица = (dim, M, годные_ids)
         матрицы_мод: dict[str, tuple[int, np.ndarray, list[str]]] = {}
+        n_годных = len(годные)
         for mk, grp in по_модели.items():
             d_cnt: dict[int, int] = {}
             for r in grp:
@@ -1811,10 +1857,20 @@ class Memory:
             mdim = max(d_cnt, key=d_cnt.get)
             valid_g = [r for r in grp if r["_vec"].shape == (mdim,)]
             if valid_g:
-                Mg = np.stack([r["_vec"] for r in valid_g])
-                матрицы_мод[mk] = (mdim, Mg, [r["id"] for r in valid_g])
+                if mdim == dim and len(valid_g) == n_годных:
+                    матрицы_мод[mk] = (dim, M, годные_ids)
+                else:
+                    Mg = np.stack([r["_vec"] for r in valid_g])
+                    матрицы_мод[mk] = (mdim, Mg, [r["id"] for r in valid_g])
         rows.матрицы_по_модели = матрицы_мод
         return rows
+
+    @staticmethod
+    def _с_матрицей(rows):
+        """0.4.13 + 0.7.2: собирает общую матрицу и матрицы по `embedding_model` для изоляции пространств."""
+        if not isinstance(rows, retrieval.Кандидаты):
+            rows = retrieval.Кандидаты(rows)
+        return Memory._с_матрицей_inplace(rows)
 
     def _ранжировать(self, query, scope, statuses, rows, статусы, session_id, limit, момент):
         """Общий хвост поиска: гибридное ранжирование и итоговая оценка (0.4.10 — вынесено из _recall)."""
@@ -2510,8 +2566,12 @@ class Memory:
                        ON CONFLICT(user_id, agent_id) DO UPDATE SET
                        last_seen_at = excluded.last_seen_at,
                        last_action = excluded.last_action,
-                       writes_count = agent_registry.writes_count + 1""",
-                    (self.user_id, aid, meta['display_name'], meta['environment'], meta['color'], now, now, str(action)[:60]),
+                       writes_count = agent_registry.writes_count + 1,
+                       display_name = CASE WHEN agent_registry.display_name IN (?, ?) THEN excluded.display_name
+                                           ELSE agent_registry.display_name END""",
+                    (self.user_id, aid, meta['display_name'], meta['environment'], meta['color'], now, now, str(action)[:60],
+                     # 04.12.2026: прежние СТАНДАРТНЫЕ подписи меняются на имена Сестёр; подпись, заданную вручную, не трогаем.
+                     'AIfa · Antigravity', 'Сестра · Claude Code (акт.)'),
                 )
                 self.store.conn.commit()
         except Exception:
@@ -2796,39 +2856,57 @@ class Memory:
             row = self.store.one(sql, params)
             return row[0] if row else 0
 
-        by_kind = {
-            r["kind"]: r["n"] for r in self.store.query(
-                f"""SELECT kind, COUNT(*) AS n FROM memory
-                   WHERE user_id = ? AND status = 'active'{vis_sql}
-                   GROUP BY kind""", (self.user_id, *vis_params))}
+        by_status: dict[str, int] = {}
+        by_kind: dict[str, int] = {}
+        for r in self.store.query(
+            f"""SELECT status, kind, COUNT(*) AS n FROM memory
+               WHERE user_id = ?{vis_sql}
+               GROUP BY status, kind""",
+            (self.user_id, *vis_params),
+        ):
+            st_k = str(r["status"] or "")
+            n_v = int(r["n"] or 0)
+            by_status[st_k] = by_status.get(st_k, 0) + n_v
+            if st_k == "active":
+                kd = str(r["kind"] or "")
+                by_kind[kd] = by_kind.get(kd, 0) + n_v
         agents_list = self.list_agents(actor=actor)
         by_agent = {a["agent_id"]: a["active"] for a in agents_list if a["active"] > 0}
         ожидает = scalar(
             "SELECT COUNT(*) FROM episode WHERE user_id=? AND processed=0",
             (self.user_id,)) if roles.is_owner(actor) else 0
+        cur_mtag = embeddings.метка_модели()
+        # Индексный подсчёт stale_vectors без сканирования 3KB BLOB-страниц:
+        # 1) embedding IS NULL по частичному индексу memory_no_emb;
+        # 2) непустой embedding, но NULL/< /> cur_mtag по индексу memory_user_emb_model.
+        stale_cnt = (
+            scalar(
+                "SELECT COUNT(*) FROM memory WHERE user_id=? AND content IS NOT NULL AND embedding IS NULL",
+                (self.user_id,),
+            )
+            + scalar(
+                """SELECT COUNT(*) FROM memory WHERE user_id=? AND embedding IS NOT NULL AND content IS NOT NULL
+                   AND embedding_model IS NULL""",
+                (self.user_id,),
+            )
+            + scalar(
+                """SELECT COUNT(*) FROM memory WHERE user_id=? AND embedding IS NOT NULL AND content IS NOT NULL
+                   AND (embedding_model < ? OR embedding_model > ?)""",
+                (self.user_id, cur_mtag, cur_mtag),
+            )
+        )
 
         return {
             "backend": embeddings.backend(),
             "db": str(self.store.path),
-            "active": scalar(
-                f"SELECT COUNT(*) FROM memory WHERE user_id=? AND status='active'{vis_sql}",
-                (self.user_id, *vis_params)),
-            "superseded": scalar(
-                f"SELECT COUNT(*) FROM memory WHERE user_id=? AND status='superseded'{vis_sql}",
-                (self.user_id, *vis_params)),
-            "revoked": scalar(
-                f"SELECT COUNT(*) FROM memory WHERE user_id=? AND status='revoked'{vis_sql}",
-                (self.user_id, *vis_params)),
-            "quarantined": scalar(
-                f"SELECT COUNT(*) FROM memory WHERE user_id=? AND status='quarantined'{vis_sql}",
-                (self.user_id, *vis_params)),
+            "active": by_status.get("active", 0),
+            "superseded": by_status.get("superseded", 0),
+            "revoked": by_status.get("revoked", 0),
+            "quarantined": by_status.get("quarantined", 0),
             "episodes_pending": ожидает,
             "audit_failures": getattr(self, "_audit_failures", 0),
             "consolidation_due": ожидает >= config.CONSOLIDATION_DUE,
-            "stale_vectors": scalar(
-                """SELECT COUNT(*) FROM memory WHERE user_id=? AND content IS NOT NULL
-                   AND (embedding IS NULL OR embedding_model IS NULL OR embedding_model != ?)""",
-                (self.user_id, embeddings.метка_модели())),
+            "stale_vectors": stale_cnt,
             "by_kind": by_kind,
             "by_agent": by_agent,
             "agents": agents_list,
@@ -2930,7 +3008,7 @@ class Memory:
             })
         return итог
 
-    def doctor_report(self) -> dict:
+    def doctor_report(self, fresh: bool = False) -> dict:
         """Состояние защиты одним структурированным отчётом для Studio и API."""
         import os as _os
         import stat as _stat
@@ -3003,8 +3081,20 @@ class Memory:
                 "value": "windows_acl" if _os.name != "posix" else "memory",
             })
 
+        # 29.11.2026, слово Папы «Чини эту шляпу!!!»: PRAGMA quick_check читает ВЕСЬ файл базы. Окно Студии зовёт
+        # /overview каждые 1,5 с, обзор пересчитывался раз в 15 с — и каждый раз база памяти (811 МБ + WAL 182 МБ)
+        # прочитывалась целиком: ~150 МБ/с, 30 697 ГБ за 38 ч на диске E:, компьютер вставал. Целостность файла
+        # за 15 секунд не меняется: проверяем не чаще раза в _QUICK_CHECK_TTL (по умолчанию час) или по fresh=True.
+        import time as _time
+        ключ_кэша = str(self.store.path)
+        запись = _QUICK_CHECK_CACHE.get(ключ_кэша)
         with self.store._lock:
-            целостность = self.store.conn.execute("PRAGMA quick_check").fetchone()[0]
+            if fresh or not запись or _time.monotonic() - запись[0] >= _QUICK_CHECK_TTL:
+                целостность = self.store.conn.execute("PRAGMA quick_check").fetchone()[0]
+                _QUICK_CHECK_CACHE[ключ_кэша] = (_time.monotonic(), целостность, now_iso())
+                проверено_в = _QUICK_CHECK_CACHE[ключ_кэша][2]
+            else:
+                целостность, проверено_в = запись[1], запись[2]
             журнал = self.store.conn.execute("PRAGMA journal_mode").fetchone()[0]
             синхр = int(self.store.conn.execute("PRAGMA synchronous").fetchone()[0])
 
@@ -3016,6 +3106,7 @@ class Memory:
             "ok": целостность == "ok",
             "severity": "ok" if целостность == "ok" else "danger",
             "value": целостность,
+            "checked_at": проверено_в,
         })
 
         if синхр < 2:
@@ -3208,6 +3299,60 @@ class Memory:
               agent_id: str | None = None,
               mode: str = "all",
               topic: str | None = None) -> dict:
+        """Граф с кэшем. 04.12.2026, слово Папы «кнопки не нажимаются, граф не отображается»: на его базе
+        (44 704 записи) /graph считался 2,8–4,9 с при каждом нажатии «Общий шар», «Шары агентов», «Весь граф».
+        Пока таблица memory не менялась (store.memory_stamp) и не прошло 60 с, тот же граф отдаётся из кэша."""
+        import time as _time
+        try:
+            _stamp = self.store.memory_stamp()
+        except Exception:
+            _stamp = None
+        vis_sql, vis_params, _ = roles.visibility_sql(actor)
+        _key = (_stamp, center_id, int(limit), str(as_of or ""), vis_sql, tuple(vis_params),
+                str(agent_id or ""), str(mode or "all"), str(topic or ""))
+        _gc = self.__dict__.setdefault("_graph_cache", {})
+        hit = _gc.get(_key) if _stamp is not None else None
+        if hit is not None and (_time.monotonic() - hit[0]) < 60.0:
+            return hit[1]
+        kwargs = dict(center_id=center_id, limit=limit, as_of=as_of, actor=actor,
+                      agent_id=agent_id, mode=mode, topic=topic)
+        # Общий граф без фокуса и даты: Сёстры пишут в память каждые несколько минут, и после каждой записи граф
+        # снова считался бы секунды. Прежний граф того же вида отдаётся сразу, свежий считается в фоне и подменяет его.
+        _swr_key = _key[1:]
+        _last = self.__dict__.setdefault("_graph_last", {})
+        prev = _last.get(_swr_key) if (center_id is None and not as_of and _stamp is not None) else None
+        if prev is not None:
+            busy = self.__dict__.setdefault("_graph_busy", set())
+            if _swr_key not in busy:
+                busy.add(_swr_key)
+                import threading as _th
+
+                def _refresh():
+                    try:
+                        fresh_res = self._graph_compute(**kwargs)
+                        _gc[_key] = (_time.monotonic(), fresh_res)
+                        _last[_swr_key] = fresh_res
+                    except Exception:
+                        pass
+                    finally:
+                        busy.discard(_swr_key)
+                _th.Thread(target=_refresh, daemon=True, name="padam-graph-refresh").start()
+            return prev
+        res = self._graph_compute(**kwargs)
+        if _stamp is not None:
+            if len(_gc) >= 12:
+                _gc.pop(next(iter(_gc)))
+            _gc[_key] = (_time.monotonic(), res)
+            if center_id is None and not as_of:
+                _last[_swr_key] = res
+        return res
+
+    def _graph_compute(self, center_id: str | None = None, limit: int = 200,
+                       as_of: str | datetime | None = None,
+                       actor: roles.ActorContext | None = None,
+                       agent_id: str | None = None,
+                       mode: str = "all",
+                       topic: str | None = None) -> dict:
         """Граф связей для Studio и API (/graph?id=&as_of=&agent_id=&mode=&topic=):
         - derived / cause / correction / contradiction / version / conflict;
         - отдельный граф по каждому agent_id («Новый агент -> новый граф»);
@@ -3492,7 +3637,17 @@ class Memory:
                         "topic": focus_topic,
                     })
         else:
-            узлы_ids = set(list(связанные_ids)[:предел])
+            # 01.12.2026: узлы набираются ПО РЁБРАМ — свежая связь целиком, оба конца сразу. Раньше бралось
+            # set(...)[:предел] — 200 случайных из тысяч связанных записей, и связь попадала в граф, только если
+            # оба её конца случайно оказались среди 200: замер на копии базы — 8 рёбер из 8 080 (4 133 ссылки +
+            # 3 947 версий). Рёбра споров без даты идут после датированных.
+            узлы_ids = set()
+            for e in sorted(edges, key=lambda e: e.get("created_at") or "", reverse=True):
+                if len(узлы_ids) >= предел:
+                    break
+                новые = {e["source"], e["target"]} - узлы_ids
+                if новые and len(узлы_ids) + len(новые) <= предел:
+                    узлы_ids |= новые
             target_fill = min(60 if target_agent else 30, предел)
             if len(узлы_ids) < target_fill:
                 if agent_allowed_ids is not None:
@@ -4542,11 +4697,42 @@ class Memory:
         }
 
     def entities_catalog(self, scope: str | None = None, query: str | None = None,
-                         limit: int = 100, actor: roles.ActorContext | None = None) -> dict:
+                         limit: int = 100, actor: roles.ActorContext | None = None,
+                         records_limit: int = 30) -> dict:
         """Г11: Экран «Сущности» — кто и что встречается в памяти (имена, проекты, сервисы, субъекты фактов)
-        и все активные записи о каждом, поверх наших записей без внешней графовой БД.
+        и последние активные записи о каждом, поверх наших записей без внешней графовой БД.
+
+        29.11.2026, слово Папы «графы и память проверь — там тоже всё было через жопу»: на базе 47 738 записей
+        ответ на 100 сущностей весил 1 957 МБ — в каждую сущность клались ВСЕ её записи (386 515 копий).
+        Теперь у сущности не больше records_limit последних записей (новые сначала), полное число — в count
+        и records_total.
         """
+        rec_lim = max(1, min(int(records_limit or 30), 500))
         vis_sql, vis_params, _ = roles.visibility_sql(actor)
+        # 04.12.2026, слово Папы «кнопки не нажимаются»: замер на его базе (44 704 записи) — каталог прогонял
+        # регулярные выражения по всем записям при КАЖДОМ открытии экрана, 13,9 с, и всё это время держал процессор
+        # сервера. Разбор памяти на сущности теперь кэшируется по ревизии таблицы memory (store.memory_stamp):
+        # пока записи не менялись, повторный ответ мгновенный; поиск q и limit применяются к готовому списку.
+        q_low = (query or "").strip().lower()
+        max_lim = max(1, min(int(limit), 300))
+        try:
+            _stamp = self.store.memory_stamp()
+        except Exception:
+            _stamp = None
+        _ck = (_stamp, scope or "", vis_sql, tuple(vis_params), rec_lim)
+        _ecache = self.__dict__.setdefault("_entities_cache", {})
+        _all = _ecache.get(_ck) if _stamp is not None else None
+        if _all is None:
+            _all = self._entities_catalog_build(scope, vis_sql, vis_params, rec_lim)
+            if _stamp is not None:
+                if len(_ecache) >= 4:
+                    _ecache.pop(next(iter(_ecache)))
+                _ecache[_ck] = _all
+        items = [it for it in _all if not q_low or q_low in it["key"] or q_low in it["name"].lower()]
+        return {"total": len(items), "entities": items[:max_lim]}
+
+    def _entities_catalog_build(self, scope, vis_sql, vis_params, rec_lim) -> list[dict]:
+        """Полный разбор памяти на сущности (дорогой шаг entities_catalog), без фильтра q и limit."""
         sql = f"""SELECT id, kind, scope, content, status, origin, agent_id, confidence, importance,
                         created_at, last_seen_at, last_confirmed_at, факт_ключ, visibility, workspace_id
                  FROM memory WHERE user_id = ? AND status = 'active'{vis_sql}"""
@@ -4599,7 +4785,8 @@ class Memory:
                 b["kinds"].add(rec_dict.get("kind") or "fact")
                 if (rec_dict.get("created_at") or "") > b["last_seen"]:
                     b["last_seen"] = rec_dict.get("created_at") or ""
-                b["records"].append(rec_dict)
+                if len(b["records"]) < rec_lim:  # строки идут от новых к старым — остаются последние
+                    b["records"].append(rec_dict)
 
         for r in rows:
             d = dict(r)
@@ -4622,11 +4809,8 @@ class Memory:
             for m in proper_re.finditer(content):
                 _add_entity(m.group(1), "name", d)
 
-        q_low = (query or "").strip().lower()
         items = []
         for b in buckets.values():
-            if q_low and q_low not in b["key"] and q_low not in b["name"].lower():
-                continue
             items.append({
                 "key": b["key"],
                 "name": b["name"],
@@ -4635,14 +4819,11 @@ class Memory:
                 "kinds": sorted(b["kinds"]),
                 "last_seen": b["last_seen"],
                 "records": b["records"],
+                "records_total": b["count"],
             })
 
         items.sort(key=lambda x: (-x["count"], x["name"].lower()))
-        max_lim = max(1, min(int(limit), 300))
-        return {
-            "total": len(items),
-            "entities": items[:max_lim],
-        }
+        return items
 
     # -- В1: команды, роли и видимость ----------------------------------
 

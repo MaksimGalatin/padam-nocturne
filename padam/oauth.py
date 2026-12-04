@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
-"""OAuth 2.1 (PKCE S256) и метаданные защищённого ресурса RFC 9728 для локального MCP HTTP-сервера.
+"""OAuth 2.1 (PKCE S256) и метаданные защищённого ресурса RFC 9728 для локального MCP и PADAM Studio.
 
-Включается явно через ``PADAM_MCP_OAUTH=1`` или ``make_mcp_http_server(..., oauth=True)``.
-По умолчанию выключено: сервер ограничивается локальным ``127.0.0.1`` и статическим Bearer-токеном.
+Для MCP HTTP-сервера включается через ``PADAM_MCP_OAUTH=1`` или ``make_mcp_http_server(..., oauth=True)``.
+Для PADAM Studio (``padam/api.py``) хранит зарегистрированных клиентов и хеши выданных токенов
+в SQLite (если передан ``store_getter``) и поддерживает отзыв токенов без перезапуска или смены
+токена владельца.
 """
 from __future__ import annotations
 
@@ -10,12 +12,18 @@ import base64
 import hashlib
 import hmac
 import html
+import json
+import re
 import secrets
 import threading
 import time
+from typing import Callable
 from urllib.parse import urlencode, urlsplit
 
 ALL_SCOPES: tuple[str, ...] = ("padam:read", "padam:write", "padam:sleep")
+# Область studio:hearth используется только в PADAM Studio API (расширение браузера / локальные агенты),
+# а в MCP HTTP-сервере сохраняются строгие ALL_SCOPES.
+STUDIO_SCOPES: tuple[str, ...] = ("padam:read", "padam:write", "padam:sleep", "studio:hearth")
 # Аудит GLM 18.11.2026, MCP-02/03: всё, что не перечислено явно, требует права владельца. Его даёт только
 # bearer-токен владельца (padam serve --token); через OAuth-регистрацию сторонний клиент его не получает.
 OWNER_SCOPE = "padam:owner"
@@ -36,6 +44,10 @@ SLEEP_TOOLS: frozenset[str] = frozenset({
     "padam_sleep",
     "padam_rollback",
 })
+
+_RE_CHROME_EXT = re.compile(r"^chrome-extension://[a-z]{32}/.*$")
+_RE_MOZ_EXT = re.compile(r"^moz-extension://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/.*$", re.I)
+_RE_CHROMIUMAPP = re.compile(r"^https://[a-z]{32}\.chromiumapp\.org(/.*)?$")
 
 
 def required_scope_for_rpc(req: dict) -> str | None:
@@ -70,12 +82,17 @@ def required_scope_for_rpc(req: dict) -> str | None:
     return None
 
 
-def is_local_redirect_uri(uri: str) -> bool:
-    """Разрешает только loopback redirect URI по OAuth 2.1 для нативных и локальных клиентов."""
+def is_local_redirect_uri(uri: str, *, allow_extensions: bool = False) -> bool:
+    """Разрешает loopback redirect URI (и при allow_extensions=True — URI браузерных расширений)."""
     if not isinstance(uri, str) or not uri or len(uri) > 512:
         return False
     p = urlsplit(uri)
-    if p.scheme not in ("http", "https") or p.fragment:
+    if p.fragment:
+        return False
+    if allow_extensions:
+        if _RE_CHROME_EXT.match(uri) or _RE_MOZ_EXT.match(uri) or _RE_CHROMIUMAPP.match(uri):
+            return True
+    if p.scheme not in ("http", "https"):
         return False
     host = (p.hostname or "").lower()
     if host not in ("127.0.0.1", "localhost", "::1") and not host.startswith("127."):
@@ -92,13 +109,13 @@ def _hash_token(salt: bytes, token: str) -> bytes:
     return hashlib.sha256(salt + token.encode("utf-8")).digest()
 
 
-def _parse_scopes(raw: str | None) -> tuple[str, ...]:
+def _parse_scopes(raw: str | None, allowed_scopes: tuple[str, ...] = ALL_SCOPES) -> tuple[str, ...]:
     if not raw or not raw.strip():
         return ("padam:read",)
     parts = [s.strip() for s in raw.split() if s.strip()]
     out: list[str] = []
     for s in parts:
-        if s not in ALL_SCOPES:
+        if s not in allowed_scopes:
             raise ValueError(f"unsupported scope: {s}")
         if s not in out:
             out.append(s)
@@ -106,64 +123,165 @@ def _parse_scopes(raw: str | None) -> tuple[str, ...]:
 
 
 class LocalOAuth21Server:
-    """Минимальный локальный сервер авторизации OAuth 2.1 (PKCE S256 + RFC 7591 + RFC 9728)."""
+    """Локальный сервер авторизации OAuth 2.1 (PKCE S256 + RFC 7591 + RFC 9728 + опц. SQLite)."""
 
-    def __init__(self, base_url: str, owner_token: str,
-                 code_ttl: int = 300, token_ttl: int = 3600) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        owner_token: str,
+        code_ttl: int = 300,
+        token_ttl: int = 3600,
+        *,
+        allowed_scopes: tuple[str, ...] = ALL_SCOPES,
+        allow_extensions: bool = False,
+        resource_path: str = "/mcp",
+        resource_name: str = "PADAM NOCTURNE MCP Server",
+        store_getter: Callable | None = None,
+        owner_token_getter: Callable[[], str] | None = None,
+    ) -> None:
         self.base_url = base_url.rstrip("/")
         self._owner_token = owner_token
+        self._owner_token_getter = owner_token_getter
         self.code_ttl = code_ttl
         self.token_ttl = token_ttl
+        self.allowed_scopes = tuple(allowed_scopes)
+        self.allow_extensions = allow_extensions
+        self.resource_path = resource_path
+        self.resource_name = resource_name
+        self._store_getter = store_getter
+        self._tables_ready = False
         self._lock = threading.Lock()
         self._clients: dict[str, dict] = {}
         self._codes: dict[str, dict] = {}
         self._tokens: dict[str, dict] = {}
 
-    def protected_resource_metadata(self) -> dict:
-        """RFC 9728: метаданные защищённого MCP-ресурса."""
+    def _current_owner_token(self) -> str:
+        if self._owner_token_getter is not None:
+            return str(self._owner_token_getter() or "")
+        return str(self._owner_token or "")
+
+    def _get_store(self):
+        if self._store_getter is None:
+            return None
+        try:
+            st = self._store_getter()
+        except Exception:
+            return None
+        if st is None or getattr(st, "conn", None) is None:
+            return None
+        if not self._tables_ready:
+            with st._lock:
+                st.conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS oauth_clients (
+                        client_id TEXT PRIMARY KEY,
+                        client_name TEXT NOT NULL,
+                        redirect_uris_json TEXT NOT NULL,
+                        created_at INTEGER NOT NULL
+                    )
+                    """
+                )
+                st.conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS oauth_tokens (
+                        key_id TEXT PRIMARY KEY,
+                        client_id TEXT NOT NULL,
+                        client_name TEXT NOT NULL,
+                        salt BLOB NOT NULL,
+                        digest BLOB NOT NULL,
+                        scopes_json TEXT NOT NULL,
+                        created_at INTEGER NOT NULL,
+                        expires_at INTEGER NOT NULL,
+                        revoked_at INTEGER
+                    )
+                    """
+                )
+                st.conn.commit()
+            self._tables_ready = True
+        return st
+
+    def _get_client(self, client_id: str) -> dict | None:
+        with self._lock:
+            c = self._clients.get(client_id)
+            if c:
+                return c
+        st = self._get_store()
+        if st is None:
+            return None
+        with st._lock:
+            row = st.conn.execute(
+                "SELECT client_id, client_name, redirect_uris_json, created_at FROM oauth_clients WHERE client_id = ?",
+                (client_id,),
+            ).fetchone()
+        if not row:
+            return None
+        rec = {
+            "client_id": str(row["client_id"]),
+            "client_name": str(row["client_name"]),
+            "redirect_uris": json.loads(str(row["redirect_uris_json"])),
+            "token_endpoint_auth_method": "none",
+            "grant_types": ["authorization_code"],
+            "response_types": ["code"],
+            "created_at": int(row["created_at"]),
+        }
+        with self._lock:
+            self._clients[client_id] = rec
+        return rec
+
+    def protected_resource_metadata(self, base_url: str | None = None) -> dict:
+        """RFC 9728: метаданные защищённого ресурса."""
+        b = (base_url or self.base_url).rstrip("/")
         return {
-            "resource": f"{self.base_url}/mcp",
-            "authorization_servers": [self.base_url],
-            "scopes_supported": list(ALL_SCOPES),
+            "resource": f"{b}{self.resource_path}",
+            "authorization_servers": [b],
+            "scopes_supported": list(self.allowed_scopes),
             "bearer_methods_supported": ["header"],
-            "resource_name": "PADAM NOCTURNE MCP Server",
+            "resource_name": self.resource_name,
         }
 
-    def authorization_server_metadata(self) -> dict:
+    def authorization_server_metadata(self, base_url: str | None = None) -> dict:
         """RFC 8414: метаданные локального сервера авторизации OAuth 2.1."""
+        b = (base_url or self.base_url).rstrip("/")
         return {
-            "issuer": self.base_url,
-            "authorization_endpoint": f"{self.base_url}/oauth/authorize",
-            "token_endpoint": f"{self.base_url}/oauth/token",
-            "registration_endpoint": f"{self.base_url}/oauth/register",
+            "issuer": b,
+            "authorization_endpoint": f"{b}/oauth/authorize",
+            "token_endpoint": f"{b}/oauth/token",
+            "registration_endpoint": f"{b}/oauth/register",
             "response_types_supported": ["code"],
             "grant_types_supported": ["authorization_code"],
             "code_challenge_methods_supported": ["S256"],
             "token_endpoint_auth_methods_supported": ["none"],
-            "scopes_supported": list(ALL_SCOPES),
+            "scopes_supported": list(self.allowed_scopes),
         }
 
     def www_authenticate_header(self, error: str | None = None,
-                                scope: str | None = None) -> str:
+                                scope: str | None = None,
+                                base_url: str | None = None) -> str:
         """Формирует заголовок WWW-Authenticate со ссылкой на RFC 9728."""
-        parts = [f'resource_metadata="{self.base_url}/.well-known/oauth-protected-resource"']
+        b = (base_url or self.base_url).rstrip("/")
+        parts = [f'resource_metadata="{b}/.well-known/oauth-protected-resource"']
         if error:
             parts.append(f'error="{error}"')
         if scope:
             parts.append(f'scope="{scope}"')
         else:
-            parts.append(f'scope="{" ".join(ALL_SCOPES)}"')
+            parts.append(f'scope="{" ".join(self.allowed_scopes)}"')
         return "Bearer " + ", ".join(parts)
 
     def register_client(self, payload: dict) -> dict:
-        """RFC 7591: динамическая регистрация локального MCP-клиента."""
+        """RFC 7591: динамическая регистрация локального клиента."""
         if not isinstance(payload, dict):
             raise ValueError("registration payload must be an object")
         uris = payload.get("redirect_uris")
-        if not isinstance(uris, list) or not uris or not all(is_local_redirect_uri(u) for u in uris):
-            raise ValueError("redirect_uris must be a non-empty list of loopback http(s) URIs")
+        if (
+            not isinstance(uris, list)
+            or not uris
+            or not all(is_local_redirect_uri(u, allow_extensions=self.allow_extensions) for u in uris)
+        ):
+            raise ValueError("redirect_uris must be a non-empty list of allowed local/extension URIs")
         name = str(payload.get("client_name") or "MCP Client")[:120]
         client_id = "padam_cli_" + secrets.token_urlsafe(12)
+        now_i = int(time.time())
         record = {
             "client_id": client_id,
             "client_name": name,
@@ -171,10 +289,18 @@ class LocalOAuth21Server:
             "token_endpoint_auth_method": "none",
             "grant_types": ["authorization_code"],
             "response_types": ["code"],
-            "created_at": int(time.time()),
+            "created_at": now_i,
         }
         with self._lock:
             self._clients[client_id] = record
+        st = self._get_store()
+        if st is not None:
+            with st._lock:
+                st.conn.execute(
+                    "INSERT INTO oauth_clients (client_id, client_name, redirect_uris_json, created_at) VALUES (?, ?, ?, ?)",
+                    (client_id, name, json.dumps(list(uris)), now_i),
+                )
+                st.conn.commit()
         return record
 
     def validate_authorize_request(self, params: dict) -> dict:
@@ -188,13 +314,12 @@ class LocalOAuth21Server:
         state = (params.get("state") or "").strip()
         if method != "S256" or not (43 <= len(challenge) <= 128):
             raise ValueError("PKCE code_challenge with S256 is required")
-        with self._lock:
-            client = self._clients.get(client_id)
+        client = self._get_client(client_id)
         if not client:
             raise ValueError("unknown client_id")
         if redirect_uri not in client["redirect_uris"]:
             raise ValueError("redirect_uri mismatch")
-        scopes = _parse_scopes(params.get("scope"))
+        scopes = _parse_scopes(params.get("scope"), self.allowed_scopes)
         return {
             "client": client,
             "client_id": client_id,
@@ -207,6 +332,7 @@ class LocalOAuth21Server:
     def render_consent_html(self, auth_req: dict) -> str:
         """Страница согласия владельца для OAuth 2.1 авторизации."""
         cname = html.escape(auth_req["client"]["client_name"])
+        rhost = html.escape(urlsplit(auth_req["redirect_uri"]).netloc or auth_req["redirect_uri"])
         scopes_str = " ".join(auth_req["scopes"])
         hidden = {
             "client_id": auth_req["client_id"],
@@ -223,16 +349,23 @@ class LocalOAuth21Server:
         )
         scopes_li = "".join(f"<li><code>{html.escape(s)}</code></li>" for s in auth_req["scopes"])
         return (
-            "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
-            "<title>PADAM OAuth 2.1 Authorization</title></head><body>"
+            "<!doctype html><html lang='ru'><head><meta charset='utf-8'>"
+            "<title>PADAM OAuth 2.1 Authorization</title>"
+            "<style>body{font-family:system-ui,sans-serif;background:#0b1220;color:#f1f5f9;max-width:560px;margin:40px auto;padding:24px;}"
+            ".card{background:#131c2e;border:1px solid #334155;border-radius:14px;padding:22px;}"
+            "code{color:#7dd3fc;}input[type=password]{width:100%;padding:10px;border-radius:8px;border:1px solid #475569;background:#0b1220;color:#fff;margin-top:6px;box-sizing:border-box;}"
+            "button{padding:10px 18px;border-radius:8px;border:none;font-weight:700;cursor:pointer;margin-right:10px;}"
+            ".ok{background:#0284c7;color:#fff;}.deny{background:transparent;color:#cbd5e1;border:1px solid #475569;}</style>"
+            "</head><body><div class='card'>"
             f"<h1>Authorize {cname}</h1>"
-            f"<p>Requested scopes:</p><ul>{scopes_li}</ul>"
+            f"<p>Адрес возврата: <code>{rhost}</code></p>"
+            f"<p>Запрашиваемые права (scopes):</p><ul>{scopes_li}</ul>"
             "<form method='post' action='/oauth/authorize'>"
             f"{inputs}"
-            "<label>Owner token: <input type='password' name='owner_token' required></label><br><br>"
-            "<button type='submit' name='decision' value='approve'>Approve</button> "
-            "<button type='submit' name='decision' value='deny'>Deny</button>"
-            "</form></body></html>"
+            "<label>Токен владельца (Owner token):<input type='password' name='owner_token' required></label><br><br>"
+            "<button class='ok' type='submit' name='decision' value='approve'>Approve / Разрешить</button>"
+            "<button class='deny' type='submit' name='decision' value='deny'>Deny / Отказать</button>"
+            "</form></div></body></html>"
         )
 
     def approve_or_deny(self, params: dict) -> str:
@@ -251,7 +384,8 @@ class LocalOAuth21Server:
             return f"{redirect_uri}{sep}{urlencode(q)}"
 
         supplied = (params.get("owner_token") or "").strip()
-        if not hmac.compare_digest(supplied.encode("utf-8"), self._owner_token.encode("utf-8")):
+        expected_tok = self._current_owner_token()
+        if not expected_tok or not hmac.compare_digest(supplied.encode("utf-8"), expected_tok.encode("utf-8")):
             raise PermissionError("invalid owner_token")
 
         code = "padam_code_" + secrets.token_urlsafe(24)
@@ -271,7 +405,7 @@ class LocalOAuth21Server:
         return f"{redirect_uri}{sep}{urlencode(q)}"
 
     def exchange_code(self, params: dict) -> dict:
-        """Обменивает одноразовый authorization_code + PKCE code_verifier на короткоживущий Bearer-токен."""
+        """Обменивает одноразовый authorization_code + PKCE code_verifier на Bearer-токен."""
         if (params.get("grant_type") or "") != "authorization_code":
             raise ValueError("unsupported_grant_type")
         code = (params.get("code") or "").strip()
@@ -293,18 +427,35 @@ class LocalOAuth21Server:
         if not hmac.compare_digest(expected_challenge.encode("ascii"), rec["code_challenge"].encode("ascii")):
             raise ValueError("invalid_grant: PKCE verification failed")
 
+        client = self._get_client(client_id)
+        client_name = str(client.get("client_name") or "MCP Client") if client else "MCP Client"
         token = "padam_oa_" + secrets.token_urlsafe(32)
         key_id = hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
         salt = secrets.token_bytes(16)
         digest = _hash_token(salt, token)
+        exp_ts = now + self.token_ttl
         with self._lock:
             self._tokens[key_id] = {
                 "salt": salt,
                 "digest": digest,
                 "scopes": set(rec["scopes"]),
                 "client_id": client_id,
-                "expires_at": now + self.token_ttl,
+                "client_name": client_name,
+                "expires_at": exp_ts,
+                "revoked_at": None,
             }
+        st = self._get_store()
+        if st is not None:
+            with st._lock:
+                st.conn.execute(
+                    """
+                    INSERT OR REPLACE INTO oauth_tokens
+                    (key_id, client_id, client_name, salt, digest, scopes_json, created_at, expires_at, revoked_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                    """,
+                    (key_id, client_id, client_name, salt, digest, json.dumps(list(rec["scopes"])), int(now), int(exp_ts)),
+                )
+                st.conn.commit()
         return {
             "access_token": token,
             "token_type": "Bearer",
@@ -312,23 +463,114 @@ class LocalOAuth21Server:
             "scope": " ".join(rec["scopes"]),
         }
 
-    def verify_bearer(self, token: str) -> set[str] | None:
-        """Проверяет OAuth Bearer-токен и возвращает его набор scope или None."""
-        if not token:
+    def verify_bearer_info(self, token: str) -> dict | None:
+        """Проверяет OAuth Bearer-токен и возвращает {key_id, client_id, client_name, scopes} или None."""
+        if not token or not token.startswith("padam_oa_"):
             return None
         key_id = hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
         now = time.time()
         with self._lock:
             self._purge_expired_locked(now)
             rec = self._tokens.get(key_id)
-        if not rec or rec["expires_at"] < now:
+        if rec is None:
+            st = self._get_store()
+            if st is not None:
+                with st._lock:
+                    row = st.conn.execute(
+                        "SELECT key_id, client_id, client_name, salt, digest, scopes_json, expires_at, revoked_at "
+                        "FROM oauth_tokens WHERE key_id = ?",
+                        (key_id,),
+                    ).fetchone()
+                if row:
+                    rec = {
+                        "salt": bytes(row["salt"]),
+                        "digest": bytes(row["digest"]),
+                        "scopes": set(json.loads(str(row["scopes_json"]))),
+                        "client_id": str(row["client_id"]),
+                        "client_name": str(row["client_name"]),
+                        "expires_at": float(row["expires_at"]),
+                        "revoked_at": row["revoked_at"],
+                    }
+                    with self._lock:
+                        self._tokens[key_id] = rec
+        if not rec or rec.get("revoked_at") is not None or rec["expires_at"] < now:
             return None
         if not hmac.compare_digest(_hash_token(rec["salt"], token), rec["digest"]):
             return None
-        return set(rec["scopes"])
+        return {
+            "key_id": key_id,
+            "client_id": rec["client_id"],
+            "client_name": rec.get("client_name") or rec["client_id"],
+            "scopes": set(rec["scopes"]),
+        }
+
+    def verify_bearer(self, token: str) -> set[str] | None:
+        """Проверяет OAuth Bearer-токен и возвращает его набор scope или None."""
+        info = self.verify_bearer_info(token)
+        return set(info["scopes"]) if info else None
+
+    def list_grants(self) -> list[dict]:
+        """Возвращает список всех выданных OAuth-доступов (без секретов)."""
+        st = self._get_store()
+        if st is not None:
+            with st._lock:
+                rows = st.conn.execute(
+                    "SELECT key_id, client_id, client_name, scopes_json, created_at, expires_at, revoked_at "
+                    "FROM oauth_tokens ORDER BY created_at DESC LIMIT 100"
+                ).fetchall()
+            return [
+                {
+                    "key_id": str(r["key_id"]),
+                    "client_id": str(r["client_id"]),
+                    "client_name": str(r["client_name"]),
+                    "scopes": json.loads(str(r["scopes_json"])),
+                    "created_at": int(r["created_at"]),
+                    "expires_at": int(r["expires_at"]),
+                    "revoked_at": r["revoked_at"],
+                }
+                for r in rows
+            ]
+        with self._lock:
+            return [
+                {
+                    "key_id": kid,
+                    "client_id": rec["client_id"],
+                    "client_name": rec.get("client_name") or rec["client_id"],
+                    "scopes": sorted(rec["scopes"]),
+                    "expires_at": int(rec["expires_at"]),
+                    "revoked_at": rec.get("revoked_at"),
+                }
+                for kid, rec in self._tokens.items()
+            ]
+
+    def revoke_grant(self, key_id: str) -> bool:
+        """Отзывает OAuth-доступ по key_id."""
+        kid = str(key_id or "").strip()
+        if not kid:
+            return False
+        now_i = int(time.time())
+        changed = False
+        with self._lock:
+            rec = self._tokens.get(kid)
+            if rec is not None:
+                rec["revoked_at"] = now_i
+                changed = True
+        st = self._get_store()
+        if st is not None:
+            with st._lock:
+                cur = st.conn.execute(
+                    "UPDATE oauth_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE key_id = ?",
+                    (now_i, kid),
+                )
+                st.conn.commit()
+                if cur.rowcount > 0:
+                    changed = True
+        return changed
 
     def _purge_expired_locked(self, now: float) -> None:
-        for store in (self._codes, self._tokens):
-            expired = [k for k, v in store.items() if v["expires_at"] < now]
-            for k in expired:
-                store.pop(k, None)
+        dead_c = [k for k, v in self._codes.items() if v["expires_at"] < now]
+        for k in dead_c:
+            self._codes.pop(k, None)
+        dead_t = [k for k, v in self._tokens.items() if v["expires_at"] < now]
+        for k in dead_t:
+            self._tokens.pop(k, None)

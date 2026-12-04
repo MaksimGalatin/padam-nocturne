@@ -61,6 +61,53 @@ OWNER_GET = {"/export", "/doctor", "/overview", "/forget-receipts", "/forget-pre
 NEEDS_TOKEN = {"error": "this action is the owner's: start the API with --token or PADAM_API_TOKEN"}
 MAX_BODY = 16 * 1024 * 1024  # 16 МБ JSON-транспорт, чтобы вложения до 10 МБ в base64 проходили целиком
 
+_STUDIO_OAUTH_LOCK = threading.Lock()
+_STUDIO_OAUTH = None
+
+
+def _studio_oauth():
+    """Ленивый OAuth 2.1 сервер для PADAM Studio с хранением клиентов и хешей токенов в SQLite."""
+    global _STUDIO_OAUTH
+    with _STUDIO_OAUTH_LOCK:
+        if _STUDIO_OAUTH is None:
+            from . import oauth as _oauth
+            _STUDIO_OAUTH = _oauth.LocalOAuth21Server(
+                "http://127.0.0.1:10800",
+                str(_state.get("token") or ""),
+                code_ttl=300,
+                token_ttl=30 * 86400,
+                allowed_scopes=_oauth.STUDIO_SCOPES,
+                allow_extensions=True,
+                resource_path="",
+                resource_name="PADAM Studio API",
+                store_getter=lambda: mem().store,
+                owner_token_getter=lambda: str(_state.get("token") or ""),
+            )
+        return _STUDIO_OAUTH
+
+
+def _oauth_required_scope(method: str, path: str) -> str:
+    """Минимальный OAuth scope для маршрутов PADAM Studio; всё лишнее требует owner_token."""
+    from . import oauth as _oauth
+    m = (method or "GET").upper()
+    if m == "GET":
+        if path in ("/stats", "/audit", "/events", "/entities", "/overview", "/graph", "/profile", "/api/v2/ark/wakeup", "/api/v2/brain/status") or path.startswith("/timeline/"):
+            return "padam:read"
+        if path == "/api/v2/family/feed":
+            return "studio:hearth"
+        return _oauth.OWNER_SCOPE
+    if m == "POST":
+        if path in ("/search", "/ask"):
+            return "padam:read"
+        if path in ("/write", "/confirm", "/refute"):
+            return "padam:write"
+        if path == "/sleep":
+            return "padam:sleep"
+        if path == "/api/v2/family/post":
+            return "studio:hearth"
+        return _oauth.OWNER_SCOPE
+    return _oauth.OWNER_SCOPE
+
 
 def _generated_media_dir(memory_obj) -> "Path":
     import tempfile
@@ -121,9 +168,24 @@ def mem() -> Memory:
 # процессор стоял на 100 % (6 ч процессорного времени за 7 ч), и карточки Студии оставались «…».
 # Теперь обзор считает один поток, результат живёт _OVERVIEW_TTL секунд, а пока идёт пересчёт,
 # остальные запросы сразу получают прежний результат вместо нового тяжёлого подсчёта.
-_OVERVIEW_TTL = float(os.environ.get("PADAM_OVERVIEW_TTL", "15") or 15)
+#
+# 29.11.2026, слово Папы «Чини эту шляпу!!!»: при TTL 15 с один пересчёт шёл ~13 с (замер на копии базы 47 738
+# записей: doctor 6,2 с — из-за PRAGMA quick_check по всему файлу, stats 5,2 с, conflicts 1,4 с), то есть сервер
+# почти без перерыва перечитывал базу на E: (~150 МБ/с, 30 697 ГБ за 38 ч). Теперь: TTL 120 с, и даже по его истечении
+# обзор НЕ пересчитывается, пока база не менялась (PRAGMA data_version — коммиты других соединений, total_changes —
+# свои). quick_check — не чаще раза в час (memory.doctor_report). Кнопка «обновить» (fresh=1) по-прежнему считает сразу.
+_OVERVIEW_TTL = float(os.environ.get("PADAM_OVERVIEW_TTL", "120") or 120)
 _overview_lock = threading.Lock()
 _overview_cache: dict = {}
+
+
+def _db_version(m: Memory):
+    """Отпечаток изменений базы: коммиты других соединений + свои изменения этого соединения."""
+    try:
+        with m.store._lock:
+            return (m.store.conn.execute("PRAGMA data_version").fetchone()[0], m.store.conn.total_changes)
+    except Exception:
+        return None
 
 
 def _overview_compute(m: Memory, actor) -> dict:
@@ -151,6 +213,10 @@ def _overview_cached(m: Memory, actor, fresh: bool = False) -> dict:
     now = _t.monotonic()
     if hit and not fresh and now - hit[0] < _OVERVIEW_TTL:
         return hit[1]
+    версия = _db_version(m)
+    if hit and not fresh and версия is not None and len(hit) > 2 and hit[2] == версия:
+        _overview_cache[key] = (now, hit[1], версия)  # база не менялась — прежний обзор верен, пересчёт не нужен
+        return hit[1]
     if hit and not _overview_lock.acquire(blocking=False):
         return hit[1]  # пересчёт уже идёт — отдаём прежний результат, второй подсчёт не начинаем
     if not hit:
@@ -159,8 +225,14 @@ def _overview_cached(m: Memory, actor, fresh: bool = False) -> dict:
         hit2 = _overview_cache.get(key)
         if hit2 and not fresh and _t.monotonic() - hit2[0] < _OVERVIEW_TTL:
             return hit2[1]
+        if fresh:  # кнопка «обновить»: целостность файла проверяется заново, а не из часового кэша
+            try:
+                from . import memory as _pm
+                _pm._QUICK_CHECK_CACHE.pop(str(m.store.path), None)
+            except Exception:
+                pass
         data = _overview_compute(m, actor)
-        _overview_cache[key] = (_t.monotonic(), data)
+        _overview_cache[key] = (_t.monotonic(), data, _db_version(m))
         return data
     finally:
         _overview_lock.release()
@@ -239,6 +311,57 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _oauth_base_url(self) -> str:
+        host = (self.headers.get("Host") or "127.0.0.1").strip()
+        return f"http://{host}"
+
+    def _send_oauth_html(self, html_text: str, redirect_uri: str = "") -> None:
+        body = html_text.encode("utf-8")
+        redir_parts = []
+        if redirect_uri:
+            rp = urlsplit(redirect_uri)
+            if rp.scheme and rp.netloc:
+                redir_parts.append(f"{rp.scheme}://{rp.netloc}")
+            elif rp.scheme in ("chrome-extension", "moz-extension") and rp.netloc:
+                redir_parts.append(f"{rp.scheme}://{rp.netloc}")
+        form_action = " ".join(["'self'"] + redir_parts)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header(
+            "Content-Security-Policy",
+            f"default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; base-uri 'none'; form-action {form_action}; frame-ancestors 'none'",
+        )
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_redirect(self, location: str) -> None:
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _read_oauth_params(self) -> tuple[dict, bool]:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length < 0 or length > MAX_BODY:
+            raise ValueError("payload too large")
+        self._тело_прочитано = self.headers
+        raw = self.rfile.read(length) if length else b""
+        ctype = (self.headers.get("Content-Type") or "").lower()
+        if "application/x-www-form-urlencoded" in ctype:
+            qs = parse_qs(raw.decode("utf-8"), keep_blank_values=True)
+            return {k: (v[0] if v else "") for k, v in qs.items()}, True
+        if not raw:
+            return {}, False
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("body must be a JSON object")
+        return data, False
+
     def _дочитать_тело(self) -> None:
         """Отказ до чтения тела (403, 401, 415…) — тело всё равно дочитывается, если оно в пределе.
         Найдено 11.11.2026: на Windows закрытие сокета с непрочитанными входными данными шлёт клиенту RST, и
@@ -276,6 +399,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _resolve_actor(self) -> tuple[roles.ActorContext | None, bool]:
         """Определить субъект и роль исключительно по проверенному Bearer-токену."""
+        self._oauth_grant = None
         token = _state["token"]
         header = (self.headers.get("Authorization") or "").strip()
         if header:
@@ -284,6 +408,12 @@ class Handler(BaseHTTPRequestHandler):
             raw_tok = header[7:].strip()
             if token and hmac.compare_digest(header.encode("utf-8"), f"Bearer {token}".encode("utf-8")):
                 return roles.OWNER_ACTOR, True
+            if raw_tok.startswith("padam_oa_") and token:
+                grant = _studio_oauth().verify_bearer_info(raw_tok)
+                if grant is not None:
+                    self._oauth_grant = grant
+                    return roles.ActorContext(role="owner", subject=f"oauth:{grant['client_id']}", workspace_id=None, via_token=True), True
+                return None, False
             member_actor = mem().authenticate_token(raw_tok)
             if member_actor is not None:
                 return member_actor, True
@@ -399,6 +529,20 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return None
+        if путь.path == "/.well-known/oauth-protected-resource":
+            return self._send(200, _studio_oauth().protected_resource_metadata(self._oauth_base_url()))
+        if путь.path == "/.well-known/oauth-authorization-server":
+            return self._send(200, _studio_oauth().authorization_server_metadata(self._oauth_base_url()))
+        if путь.path == "/oauth/authorize":
+            if not _state.get("token"):
+                return self._send(403, NEEDS_TOKEN)
+            q_oa = parse_qs(путь.query, keep_blank_values=True)
+            flat_oa = {k: (v[0] if v else "") for k, v in q_oa.items()}
+            try:
+                auth_req = _studio_oauth().validate_authorize_request(flat_oa)
+            except ValueError as e_oa:
+                return self._send(400, {"error": "invalid_request", "error_description": str(e_oa)})
+            return self._send_oauth_html(_studio_oauth().render_consent_html(auth_req), auth_req["redirect_uri"])
         if путь.path == "/api/v2/lan-sync/pull":
             from . import qr_svg as _qrs
             qs_ls = parse_qs(путь.query)
@@ -411,6 +555,16 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorized():
             return self._send(401, {"error": "unauthorized"})
         actor = getattr(self, "_actor", None)
+        oauth_grant = getattr(self, "_oauth_grant", None)
+        if oauth_grant is not None:
+            req_path_clean = urlsplit(self.path).path
+            if req_path_clean == "/records":
+                q_rec_oa = parse_qs(urlsplit(self.path).query)
+                need_sc = "padam:read" if q_rec_oa.get("view", ["active"])[0] == "active" else "padam:owner"
+            else:
+                need_sc = _oauth_required_scope(self.command, req_path_clean)
+            if need_sc not in oauth_grant["scopes"]:
+                return self._send(403, {"error": "insufficient_scope", "required_scope": need_sc})
         if not _state["token"] and (actor is None or not actor.via_token):
             q0 = parse_qs(путь.query)
             if путь.path in OWNER_GET or (путь.path == "/records" and q0.get("view", ["active"])[0] != "active"):
@@ -1230,7 +1384,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, studio_help.help_payload((parse_qs(путь.query).get("lang", ["ru"])[0] or "ru").lower()))
             if путь.path == "/doctor":
                 roles.require_owner(actor, "doctor")
-                return self._send(200, mem().doctor_report())
+                return self._send(200, mem().doctor_report(
+                    fresh=(parse_qs(путь.query).get("fresh", ["0"])[0] or "0") == "1"))
             if путь.path == "/overview":
                 m = mem()
                 if roles.is_owner(actor) and (_state.get("token") or (actor and actor.via_token)):
@@ -1243,16 +1398,17 @@ class Handler(BaseHTTPRequestHandler):
             if путь.path == "/graph":
                 q = parse_qs(путь.query)
                 try:
-                    with mem().store._lock:
-                        gr_payload = mem().graph(
-                            center_id=q.get("id", [None])[0] or None,
-                            limit=int(q.get("limit", ["200"])[0]),
-                            as_of=q.get("as_of", [None])[0] or None,
-                            actor=actor,
-                            agent_id=q.get("agent_id", [None])[0] or None,
-                            mode=q.get("mode", ["all"])[0] or "all",
-                            topic=q.get("topic", [None])[0] or None,
-                        )
+                    # 04.12.2026: граф только читает базу; держать общую блокировку все 3–5 с расчёта значило
+                    # останавливать ВСЕ остальные запросы Студии — отсюда «кнопки не нажимаются».
+                    gr_payload = mem().graph(
+                        center_id=q.get("id", [None])[0] or None,
+                        limit=int(q.get("limit", ["200"])[0]),
+                        as_of=q.get("as_of", [None])[0] or None,
+                        actor=actor,
+                        agent_id=q.get("agent_id", [None])[0] or None,
+                        mode=q.get("mode", ["all"])[0] or "all",
+                        topic=q.get("topic", [None])[0] or None,
+                    )
                     return self._send(200, gr_payload)
                 except ValueError as e:
                     return self._send(400, {"error": str(e)})
@@ -1407,6 +1563,11 @@ class Handler(BaseHTTPRequestHandler):
                     "content": row_q["content"] or "",
                     **info_q,
                 })
+            if путь.path == "/api/v2/oauth/grants":
+                roles.require_owner(actor, "oauth_grants")
+                if getattr(self, "_oauth_grant", None) is not None:
+                    return self._send(403, {"error": "owner_token_required"})
+                return self._send(200, {"ok": True, "grants": _studio_oauth().list_grants()})
             if путь.path == "/api/v2/cloud/status":
                 roles.require_owner(actor, "cloud_sync")
                 from . import cloud_sync as _cs
@@ -1493,12 +1654,50 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(403, {"error": str(e)})
             except Exception as e:
                 return self._send(400, {"error": str(e)})
+        if self.path in ("/oauth/register", "/oauth/authorize", "/oauth/token"):
+            if not _state.get("token"):
+                self._дочитать_тело()
+                return self._send(403, NEEDS_TOKEN)
+            try:
+                oa_params, is_form = self._read_oauth_params()
+            except ValueError as e_oa:
+                return self._send(413 if "too large" in str(e_oa) else 400, {"error": "invalid_request", "error_description": str(e_oa)})
+            except Exception as e_oa:
+                return self._send(400, {"error": "invalid_request", "error_description": str(e_oa)})
+            if self.path == "/oauth/register":
+                try:
+                    return self._send(201, _studio_oauth().register_client(oa_params))
+                except ValueError as e_oa:
+                    return self._send(400, {"error": "invalid_client_metadata", "error_description": str(e_oa)})
+            if self.path == "/oauth/authorize":
+                try:
+                    redir = _studio_oauth().approve_or_deny(oa_params)
+                except PermissionError as e_oa:
+                    return self._send(403, {"error": "access_denied", "error_description": str(e_oa)})
+                except ValueError as e_oa:
+                    return self._send(400, {"error": "invalid_request", "error_description": str(e_oa)})
+                return self._send_redirect(redir) if is_form else self._send(200, {"ok": True, "redirect_uri": redir})
+            if self.path == "/oauth/token":
+                try:
+                    return self._send(200, _studio_oauth().exchange_code(oa_params))
+                except ValueError as e_oa:
+                    return self._send(400, {"error": "invalid_grant", "error_description": str(e_oa)})
         ctype = (self.headers.get("Content-Type") or "").lower()
         if int(self.headers.get("Content-Length") or 0) and "application/json" not in ctype:
             return self._send(415, {"error": "Content-Type must be application/json"})
         if not self._authorized():
             return self._send(401, {"error": "unauthorized"})
         actor = getattr(self, "_actor", None)
+        oauth_grant = getattr(self, "_oauth_grant", None)
+        if oauth_grant is not None:
+            req_path_clean = urlsplit(self.path).path
+            if req_path_clean == "/records":
+                q_rec_oa = parse_qs(urlsplit(self.path).query)
+                need_sc = "padam:read" if q_rec_oa.get("view", ["active"])[0] == "active" else "padam:owner"
+            else:
+                need_sc = _oauth_required_scope(self.command, req_path_clean)
+            if need_sc not in oauth_grant["scopes"]:
+                return self._send(403, {"error": "insufficient_scope", "required_scope": need_sc})
         if not _state["token"] and (actor is None or not actor.via_token) and self.path in OWNER_POST:
             return self._send(403, NEEDS_TOKEN)
         try:
@@ -1507,6 +1706,13 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 return self._send(413 if "too large" in str(e) else 400, {"error": str(e)})
             m = mem()
+
+            if self.path == "/api/v2/oauth/revoke":
+                roles.require_owner(actor, "oauth_revoke")
+                if getattr(self, "_oauth_grant", None) is not None:
+                    return self._send(403, {"error": "owner_token_required"})
+                ok_rv = _studio_oauth().revoke_grant(str(data.get("key_id") or ""))
+                return self._send(200 if ok_rv else 404, {"ok": ok_rv, "revoked": ok_rv})
 
             if self.path == "/ask":
                 question = str(data.get("question") or data.get("query") or "").strip()
@@ -1556,6 +1762,8 @@ class Handler(BaseHTTPRequestHandler):
                 # Раздел 11 (14.11.2026): если запрос пришёл из браузерного расширения
                 # (Origin: chrome-extension://<32 буквы>), сервер САМ принудительно ставит origin = "external",
                 # не веря значению в теле запроса, чтобы расширение не могло писать как владелец в обход очереди проверки.
+                if getattr(self, "_oauth_grant", None) is not None and origin == "user":
+                    origin = "agent"
                 req_origin = (self.headers.get("Origin") or "").strip().lower()
                 if req_origin.startswith(("chrome-extension://", "moz-extension://")):
                     origin = "external"
@@ -5095,6 +5303,14 @@ def _start_chat_autosync_daemon() -> None:
             if m_init is not None:
                 m_init.canonicalize_all_agents()
                 _touch_owner_session("studio_start")
+                # 04.12.2026: первый заход в «Память» ждал холодный обзор 7,4 с (замер на базе Папы, 44 704 записи).
+                # Обзор и граф считаются заранее, в фоне, пока владелец ещё не открыл экран.
+                try:
+                    _overview_cached(m_init, roles.OWNER_ACTOR)
+                    for _gm in ("spheres", "all", "intersections"):
+                        m_init.graph(limit=200, actor=roles.OWNER_ACTOR, mode=_gm)
+                except Exception:
+                    pass
         except Exception:
             pass
         while True:

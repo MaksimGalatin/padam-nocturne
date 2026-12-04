@@ -29,6 +29,9 @@ _ollama_checked_at: float = 0.0
 _ПЕРЕПРОВЕРКА_СЕК = 60.0
 
 
+_LATIN_ACCENT_OR_COMB_RE = re.compile(r"[\u00C0-\u024F\u1E00-\u1EFF\u0300-\u036F]")
+
+
 def fold_diacritics(text: str) -> str:
     """Складывает латинские диакритики (cédula -> cedula, ñ -> n, ü -> u) и русскую ё -> е.
 
@@ -37,14 +40,13 @@ def fold_diacritics(text: str) -> str:
     """
     if not text:
         return ""
+    if "ё" in text or "Ё" in text:
+        text = text.replace("ё", "е").replace("Ё", "Е")
+    # Быстрый C-путь для 99.9% ASCII и кириллических текстов без латинской диакритики
+    if _LATIN_ACCENT_OR_COMB_RE.search(text) is None:
+        return text
     out: list[str] = []
     for ch in text:
-        if ch == "ё":
-            out.append("е")
-            continue
-        if ch == "Ё":
-            out.append("Е")
-            continue
         if ord(ch) < 128:
             out.append(ch)
             continue

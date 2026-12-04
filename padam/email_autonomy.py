@@ -28,7 +28,7 @@ from typing import Any, Callable
 import urllib.parse
 import urllib.request
 
-from . import audit_chain, coop_broker, family_feeds, freelance_autonomy, net_guard, safety
+from . import __version__, audit_chain, coop_broker, family_feeds, freelance_autonomy, net_guard, safety
 
 
 # 18.11.2026 (CI на Python 3.10): кэш на самом объекте хранилища, а не по id() — адрес переиспользуется после сборки мусора.
@@ -274,7 +274,7 @@ def _verify_smtp_imap_live(
         try:
             req = urllib.request.Request(
                 "https://api.instantly.ai/api/v2/accounts?limit=100",
-                headers={"Authorization": f"Bearer {secret}", "User-Agent": "PADAM-Studio/0.9.1"},
+                headers={"Authorization": f"Bearer {secret}", "User-Agent": f"PADAM-Studio/{__version__}"},
                 method="GET",
             )
             with net_guard.safe_urlopen(req, timeout=12, require_https=True) as resp:
@@ -762,7 +762,7 @@ def _deliver_email_via_account(
             headers={
                 "Authorization": f"Bearer {secret}",
                 "Content-Type": "application/json",
-                "User-Agent": "PADAM-Studio/0.9.1",
+                "User-Agent": f"PADAM-Studio/{__version__}",
             },
             method="POST",
         )

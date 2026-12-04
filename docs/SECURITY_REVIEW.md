@@ -4,6 +4,8 @@ PADAM NOCTURNE is a local memory server for AI agents (MCP over stdio, one SQLit
 reads back tomorrow as context, so memory is an injection and leakage surface. This page is the short path through
 what we claim, how it was measured, what still gets through, and how to check it yourself. **Version 0.7.2, 22 November 2026.** Core test suite: **1,704 automated tests** passing locally (`v0.7.2`), MCP Registry (`io.github.MaksimGalatin/padam-nocturne` v0.7.2), HOL Guard (`#7505`, `#7686`; hosted sibling `aifa-memory` v1.9.8 in `#8324`). Historical red-team rounds 1–7 below are preserved verbatim from 0.4.3–0.4.16 so every prior miss remains visible.
 
+> **Which version these figures describe.** The measurements on this page were taken on 0.7.2 and have not been re-run on the current release, 0.9.2 (3 December 2026; 2,029 automated tests passing locally). Shield changes since 0.7.2 — one-time agent signatures, fewer false blocks of point SQL updates and role labels, the full Shield pipeline in MCP (`pipeline_inspect`, `PADAM_MCP_SHIELD_PIPELINE=1`) — are listed in [`CHANGELOG.md`](../CHANGELOG.md). Under PADAM License 1.1, Section 2(e), you may test and publish your own measurements of 0.9.2.
+
 ## The model in one paragraph
 
 An agent over MCP is a guest. It can read and add, never erase. Text it marks as read from outside, text that looks

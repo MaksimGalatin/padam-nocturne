@@ -14,17 +14,17 @@ def _память(tmp_path):
 def test_без_согласия_заработок_закрыт(tmp_path):
     m = _память(tmp_path)
     assert terms_gate.terms_status(m)["accepted"] is False
-    with pytest.raises(PermissionError, match="PADAM License 1.0"):
+    with pytest.raises(PermissionError, match="PADAM License 1.1"):
         freelance_autonomy.run_autopilot_cycle(m)
-    with pytest.raises(PermissionError, match="PADAM License 1.0"):
+    with pytest.raises(PermissionError, match="PADAM License 1.1"):
         freelance_autonomy.propose_or_place_bid(m, "нет-заказа")
-    with pytest.raises(PermissionError, match="PADAM License 1.0"):
+    with pytest.raises(PermissionError, match="PADAM License 1.1"):
         platform_wizard.one_click_platform_auth(m, platform_id="upwork")
 
 
 def test_остановить_автопилот_можно_без_согласия(tmp_path):
     m = _память(tmp_path)
-    with pytest.raises(PermissionError, match="PADAM License 1.0"):
+    with pytest.raises(PermissionError, match="PADAM License 1.1"):
         freelance_autonomy.set_autopilot_state(m, running=True)
     res = freelance_autonomy.set_autopilot_state(m, running=False)
     assert res.get("autopilot_running") is False
@@ -34,7 +34,7 @@ def test_после_согласия_ворота_открыты(tmp_path):
     m = _память(tmp_path)
     terms_gate.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True)
     assert terms_gate.require_terms_accepted(m)["accepted"] is True
-    assert terms_gate.terms_status(m)["terms_version"] == "PADAM_LICENSE_1.0_2026-11-23"
+    assert terms_gate.terms_status(m)["terms_version"] == "PADAM_LICENSE_1.1_2026-12-04"
 
 
 def test_текст_согласия_совпадает_с_лицензией():
@@ -44,7 +44,7 @@ def test_текст_согласия_совпадает_с_лицензией():
     assert (корень / "EULA_AND_COMMERCIAL_TERMS.txt").read_text(encoding="utf-8") == lic
     for копия in ("extensions/vscode-padam/LICENSE.txt", "packages/npm-padam-mcp/LICENSE", "packages/padam-client/LICENSE"):
         assert (корень / копия).read_text(encoding="utf-8") == lic, копия
-    for слово in ("15 %", "20 %", "LicenseRef-PADAM-1.0", "0.7.2", "New Mexico"):
+    for слово in ("15 %", "20 %", "LicenseRef-PADAM-1.1", "0.7.2", "New Mexico"):
         assert слово in lic
     for язык in ("ru", "en", "es", "zh"):
         текст = " ".join([terms_gate.TERMS_COPY[язык]["summary"]] + [c["label"] for c in terms_gate.TERMS_COPY[язык]["checks"]])
@@ -93,6 +93,20 @@ def test_лицензия_усилена_по_стандарту_fair_code():
 
     assert (корень / ".github" / "PULL_REQUEST_TEMPLATE.md").is_file()
     cit = (корень / "CITATION.cff").read_text(encoding="utf-8")
-    assert "LicenseRef-PADAM-1.0" in cit and 'version: "0.9.1"' in cit
+    assert "LicenseRef-PADAM-1.1" in cit and 'version: "0.9.2"' in cit
     pc_pkg = (корень / "packages" / "padam-client" / "package.json").read_text(encoding="utf-8")
-    assert '"version": "0.9.1"' in pc_pkg
+    assert '"version": "0.9.2"' in pc_pkg
+
+
+def test_квитанция_фиксирует_полный_текст_лицензии():
+    """03.12.2026: SHA-256 полного LICENSE входит в конспект, а значит и в подписанную квитанцию согласия.
+    Поменяли LICENSE и забыли terms_gate — тест падает, и старое согласие не выдаётся за новое."""
+    import hashlib
+    import pathlib
+    корень = pathlib.Path(__file__).resolve().parents[1]
+    lic = (корень / "LICENSE").read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(lic).hexdigest() == terms_gate.LICENSE_SHA256
+    assert terms_gate.LICENSE_SHA256 in terms_gate.TERMS_TEXT_HASH_SOURCE
+    for язык in ("ru", "en", "es", "zh"):
+        сводка = terms_gate.TERMS_COPY[язык]["summary"]
+        assert "4(h)" in сводка and "aifa.works/terms" in сводка and "LICENSE" in сводка, язык

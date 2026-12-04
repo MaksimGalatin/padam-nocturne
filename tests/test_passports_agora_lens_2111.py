@@ -218,6 +218,9 @@ def test_mcp_and_studio_playwright_end_to_end(tmp_path):
                     # Вкладка Заработок: 6 вопросов с «На усмотрение агента» и потолок $500
                     page.click("#tab-earning")
                     page.wait_for_selector("#earn-wiz-q-spec-sel", timeout=10000)
+                    # 03.12.2026: мастер Заработка заполняет поля асинхронно; под нагрузкой ответ приходил после select_option
+                    # и перезаписывал выбор значением по умолчанию. Ждём заполнения поля, как его видит человек, и только потом выбираем.
+                    page.wait_for_function("() => (document.querySelector('#earn-wiz-q-spec')?.value || '').length > 0", timeout=10000)
                     page.select_option("#earn-wiz-q-spec-sel", "На усмотрение агента")
                     assert page.input_value("#earn-wiz-q-spec") == "На усмотрение агента"
                     assert page.input_value("#earn-wiz-max-bid") == "500"

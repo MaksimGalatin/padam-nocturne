@@ -11,6 +11,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "es": "Arca de Conciencia del agente de IA: despertar unificado padam_wake_up, metas, relevo familiar firmado, puntos de control con archivo sin pérdida, esquema de Shamir sin huella del secreto, cadena de auditoría con anclaje HMAC-SHA256 y simulacro Fénix (todo opcional, desactivado por defecto).",
         "zh": "AI 智能体意识方舟：单次唤醒 padam_wake_up、目标账本、HMAC 签名家族接力、无损归档压缩、无秘密指纹泄露的 Shamir 分片、带 HMAC-SHA256 锚点的审计链以及零成本凤凰演练（全部默认关闭，按需开启）。",
     },
+    "0.9.2": {
+        "ru": "Лицензия PADAM 1.1: бесплатно для людей и команд, комиссия только с необязательного Заработка, каждый выпуск через 24 месяца становится Apache-2.0; «тихая гавань» для исследований безопасности и ясные правила для форков. Плюс одноразовая подпись агента, меньше ложных блокировок Щита и поиск по перепискам.",
+        "es": "Licencia PADAM 1.1: gratis para personas y equipos, comisión solo en las funciones opcionales de Ganancias, cada versión pasa a Apache-2.0 a los 24 meses; puerto seguro para la investigación de seguridad y reglas claras para los forks. Además, firma de agente de un solo uso, menos bloqueos falsos del Escudo y búsqueda en las conversaciones.",
+        "zh": "PADAM 许可证 1.1：个人和团队免费使用，仅对可选的收益功能收取佣金，每个版本 24 个月后转为 Apache-2.0；为安全研究提供安全港，并明确分叉规则。另有一次性智能体签名、更少的护盾误拦截以及可搜索的对话记忆。",
+    },
     "0.9.1": {
         "ru": "Нет нарушений — нет письма: рассылка пишет сайту, только если замер нашёл нарушения, лид хранит свой замер, а текст письма совпадает с прайсом и простыми словами объясняет 39 частых правил доступности.",
         "es": "Sin hallazgos, sin correo: la prospección escribe a un sitio solo si su medición encontró infracciones, cada contacto guarda su medición y el correo coincide con la lista de precios y explica 39 reglas frecuentes de accesibilidad.",

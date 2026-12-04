@@ -183,6 +183,9 @@ def rank_semantic(query_vec: np.ndarray, rows: list, limit: int,
     min_sim = 0.0 if (not query_model or is_builtin) else MIN_NEURAL_SIM
 
     # Выбираем матрицу строго совместимой модели эмбеддингов (плюс legacy-записи с пустой моделью)
+    ens = getattr(rows, "ensure_matrices", None)
+    if callable(ens):
+        ens()
     матрицы_мод = getattr(rows, "матрицы_по_модели", None)
     M = None
     ids = None
@@ -296,6 +299,16 @@ class Кандидаты(list):
     """Список кандидатов поиска с матрицей векторов: (размерность, матрица, id в порядке строк)."""
     матрица = None
     матрицы_по_модели = None
+    _matrix_builder = None
+    _matrices_built = False
+
+    def ensure_matrices(self) -> None:
+        if self._matrices_built:
+            return
+        self._matrices_built = True
+        builder = self._matrix_builder
+        if callable(builder):
+            builder(self)
 
 
 _СЛУЖЕБНЫЕ = frozenset("""
@@ -370,17 +383,28 @@ def rank_lexical(store, user_id: str, scope: str, query: str,
 def rank_entity(query: str, rows: list, limit: int) -> list[str]:
     """Точное совпадение идентификаторов. Ловит то, что теряют оба выше."""
     q_ent = entities(query)
-    if not q_ent:
+    if not q_ent or limit <= 0:
         return []
+    loader = getattr(rows, "_ents_loader", None)
+    q_tup = tuple(q_ent)
     scored = []
-    for r in rows:
-        # 0.4.4: Memory передаёт уже разобранные сущности записи (_ents) — разбирать заново на каждый поиск дорого.
-        ents = r["_ents"] if "_ents" in r else entities(r["content"] or "")
+    for pos, r in enumerate(rows):
+        ents = r.get("_ents")
+        if ents is None:
+            content = r.get("content") or ""
+            c_low = content.lower()
+            # Быстрая отсечка на Си: любая сущность из q_ent является подстрокой content.lower()
+            if not any(e in c_low for e in q_tup):
+                continue
+            ents = loader(r["id"], content) if callable(loader) else entities(content)
+            r["_ents"] = ents
         overlap = q_ent & ents
         if overlap:
-            scored.append((len(overlap), r["id"]))
-    scored.sort(key=lambda x: x[0], reverse=True)       # ничьи — в порядке сохранения, см. rank_semantic
-    return [rid for _, rid in scored[:limit]]
+            scored.append((-len(overlap), pos, r["id"]))
+    if not scored:
+        return []
+    scored.sort()       # больше совпадений выше; ничьи — в порядке сохранения
+    return [rid for _, _, rid in scored[:limit]]
 
 
 # --- компактная выдача ------------------------------------------------
@@ -434,9 +458,17 @@ def hybrid_rank(store, user_id: str, scope: str, query: str,
                 ) -> tuple[dict[str, float], dict[str, list[str]]]:
     """Возвращает (баллы RRF, вклад каждой стратегии) — второе для --explain."""
     qvec, qmodel = embeddings.embed_with_model(query)
-    sem_ids = rank_semantic(qvec, rows, pool, query_model=qmodel, query_text=query)
-    lex_ids = rank_lexical(store, user_id, scope, query, pool, statuses)
-    ent_ids = rank_entity(query, rows, pool)
+    is_builtin_q = bool(qmodel and qmodel.startswith("builtin"))
+    if weights is None and is_builtin_q:
+        # При builtin и weights=None (BUILTIN_SEMANTIC_WEIGHT=0.0) вектор нужен только как запасной путь,
+        # когда ни лексический поиск, ни идентификаторы ничего не нашли — не умножаем матрицу вхолостую.
+        lex_ids = rank_lexical(store, user_id, scope, query, pool, statuses)
+        ent_ids = rank_entity(query, rows, pool)
+        sem_ids = rank_semantic(qvec, rows, pool, query_model=qmodel, query_text=query) if (not lex_ids and not ent_ids) else []
+    else:
+        sem_ids = rank_semantic(qvec, rows, pool, query_model=qmodel, query_text=query)
+        lex_ids = rank_lexical(store, user_id, scope, query, pool, statuses)
+        ent_ids = rank_entity(query, rows, pool)
     # 0.7.2: если активна нейросеть, но база в основном старая (builtin) и ничего не нашлось — запасной путь builtin
     if not sem_ids and not lex_ids and not ent_ids and not qmodel.startswith("builtin"):
         bdim = getattr(embeddings.config, "EMBED_DIM", 768)

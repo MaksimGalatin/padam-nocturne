@@ -1,7 +1,7 @@
 {
   "name": "@padam/shield",
   "version": "0.1.0",
-  "description": "Zero-telemetry local Agentic Shield middleware for Node.js, LangChain.js, and Vercel AI SDK (4 defense rings + EVM/Solana ABI + Taint CFI)",
+  "description": "Zero-telemetry local guard for Node.js, LangChain.js and Vercel AI SDK agents: hidden-Unicode and injection pre-filter, taint tracking after sensitive reads, secret/SSRF/markdown-image exfiltration and dangerous-shell blocking, EVM approval checks",
   "type": "module",
   "main": "./index.js",
   "types": "./index.d.ts",

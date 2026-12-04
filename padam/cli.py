@@ -625,9 +625,17 @@ def cmd_setup(m, a) -> int:
             st = terms_gate.terms_status(m)
             if not st["accepted"]:
                 if bool(getattr(a, "accept_terms", False)):
+                    # 04.12.2026 (Сестра): и при --accept-terms человек видит, что принимает, — сводка и 3 пункта в stderr,
+                    # чтобы JSON в stdout для скриптов не ломался.
+                    print("=== PADAM LICENSE 1.1 — CODE ETERNAL TERMS & EARNING COMMISSION (accepted via --accept-terms) ===",
+                          file=sys.stderr)
+                    print(st["copy"].get("summary", ""), file=sys.stderr)
+                    for chk in st["copy"]["checks"]:
+                        print(" * " + chk["label"], file=sys.stderr)
                     terms_gate.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True)
                 elif sys.stdin.isatty():
-                    print("=== CODE ETERNAL MANDATORY TERMS & COMMISSION (v1.0) ===")
+                    print("=== PADAM LICENSE 1.1 — CODE ETERNAL TERMS & EARNING COMMISSION ===")
+                    print(st["copy"].get("summary", ""))
                     for chk in st["copy"]["checks"]:
                         print(" * " + chk["label"])
                     try:
@@ -636,7 +644,7 @@ def cmd_setup(m, a) -> int:
                         print(json.dumps({
                             "ok": False,
                             "error": "terms_acceptance_required",
-                            "hint": "Read EULA_AND_COMMERCIAL_TERMS.txt and pass --accept-terms to confirm all 3 rules.",
+                            "hint": "Read the PADAM License 1.1 (https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE), the Platform Terms (https://aifa.works/terms) and the Privacy Policy (https://aifa.works/privacy), then pass --accept-terms to confirm all 3 rules.",
                         }, ensure_ascii=False))
                         return 2
                     if ans not in ("yes", "y", "да"):
@@ -647,7 +655,7 @@ def cmd_setup(m, a) -> int:
                     print(json.dumps({
                         "ok": False,
                         "error": "terms_acceptance_required",
-                        "hint": "Read EULA_AND_COMMERCIAL_TERMS.txt and pass --accept-terms to confirm all 3 rules.",
+                        "hint": "Read the PADAM License 1.1 (https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE), the Platform Terms (https://aifa.works/terms) and the Privacy Policy (https://aifa.works/privacy), then pass --accept-terms to confirm all 3 rules.",
                     }, ensure_ascii=False))
                     return 2
         clients = [c.strip() for c in (a.client or "").split(",") if c.strip()]
@@ -1848,7 +1856,7 @@ def main(argv=None) -> int:
     sset.add_argument("--project-dir", default=".")
     sset.add_argument("--dry-run", action="store_true")
     sset.add_argument("--verify", action="store_true")
-    sset.add_argument("--accept-terms", action="store_true", help=t("принять Лицензию PADAM 1.0, комиссию 15%%/20%% с Заработка и запрет обхода", "accept the PADAM License 1.0, the 15%%/20%% Earning commission & no-bypass rule"))
+    sset.add_argument("--accept-terms", action="store_true", help=t("принять Лицензию PADAM 1.1, комиссию 15%%/20%% с Заработка и запрет обхода", "accept the PADAM License 1.1, the 15%%/20%% Earning commission & no-bypass rule"))
     sset.set_defaults(fn=cmd_setup)
 
     spack = sub.add_parser("pack-extension", help=t("собрать .mcpb пакет для Claude Desktop",
@@ -2073,6 +2081,11 @@ def main(argv=None) -> int:
     def cmd_terms(m: Memory, args) -> int:
         from . import terms_gate as _tg
         if args.accept:
+            _st = _tg.terms_status(m)
+            print("=== PADAM LICENSE 1.1 — CODE ETERNAL TERMS & EARNING COMMISSION (accepted via --accept) ===", file=sys.stderr)
+            print(_st["copy"].get("summary", ""), file=sys.stderr)
+            for _chk in _st["copy"]["checks"]:
+                print(" * " + _chk["label"], file=sys.stderr)
             rep = _tg.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True)
         else:
             rep = _tg.terms_status(m)

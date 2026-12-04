@@ -280,8 +280,44 @@ def list_siblings(memory) -> list[dict[str, Any]]:
         "FROM ark_sibling_agent WHERE user_id = ? ORDER BY created_at ASC",
         (memory.user_id,),
     ).fetchall()
+    # 04.12.2026 (проверка Studio по слову Папы): статус хранился таким, каким его записали при регистрации,
+    # и не старел — все 17 Сестёр и фениксов показывались «online», включая тех, кто не подавал сигнала неделями.
+    # Теперь «online/busy» без сигнала дольше PADAM_SIBLING_ONLINE_MIN минут (по умолчанию 30) показывается как
+    # «offline»; заявленный статус остаётся в declared_status, давность сигнала — в seen_minutes_ago.
+    import datetime as _dt
+    try:
+        порог_мин = max(1, int(os.environ.get("PADAM_SIBLING_ONLINE_MIN", "30")))
+    except ValueError:
+        порог_мин = 30
+    сейчас = _dt.datetime.now(_dt.timezone.utc)
+    # Сигнал жизни — не только heartbeat: Сёстры его почти не шлют, зато пишут в Очаг. Берём последнее сообщение
+    # каждого агента в ленте Семьи (авторы приводятся к каноническому имени: aifa_vega → aifa_claude и т. п.).
+    последнее_в_очаге: dict[str, str] = {}
+    try:
+        from .memory import canonicalize_agent_id as _canon
+        for р in memory.store.conn.execute(
+            "SELECT author, MAX(created_at) AS t FROM family_feed WHERE user_id = ? GROUP BY author", (memory.user_id,)
+        ).fetchall():
+            к = _canon(р["author"]) or р["author"]
+            if р["t"] and str(р["t"]) > последнее_в_очаге.get(к, ""):
+                последнее_в_очаге[к] = str(р["t"])
+    except Exception:
+        последнее_в_очаге = {}
     out: list[dict[str, Any]] = []
     for r in rows:
+        заявлен = r["status"]
+        минут: int | None = None
+        сигнал = max(str(r["last_heartbeat_at"] or ""), последнее_в_очаге.get(r["agent_id"], ""))
+        try:
+            hb = _dt.datetime.fromisoformat(сигнал.replace("Z", "+00:00"))
+            if hb.tzinfo is None:
+                hb = hb.replace(tzinfo=_dt.timezone.utc)
+            минут = max(0, int((сейчас - hb).total_seconds() // 60))
+        except (TypeError, ValueError):
+            минут = None
+        статус = заявлен
+        if заявлен in ("online", "busy") and (минут is None or минут > порог_мин):
+            статус = "offline"
         out.append({
             "agent_id": r["agent_id"],
             "display_name": r["display_name"],
@@ -290,7 +326,9 @@ def list_siblings(memory) -> list[dict[str, Any]]:
             "permission_role": r["permission_role"],
             "scopes": json.loads(r["scopes_json"] or '["global"]'),
             "capabilities": json.loads(r["capabilities_json"] or "[]"),
-            "status": r["status"],
+            "status": статус,
+            "declared_status": заявлен,
+            "seen_minutes_ago": минут,
             "current_task": r["current_task"],
             "last_heartbeat_at": r["last_heartbeat_at"],
         })

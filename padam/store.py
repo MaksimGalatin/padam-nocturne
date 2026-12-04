@@ -579,7 +579,12 @@ class Store:
         # Без этого затёртый текст остаётся в свободных страницах файла и читается простым
         # поиском по байтам: «забвение» было бы только в интерфейсе.
         self.conn.execute("PRAGMA secure_delete = ON")
-        self.conn.execute("PRAGMA cache_size = -16384")
+        self.conn.execute("PRAGMA cache_size = -65536")
+        try:
+            self.conn.execute("PRAGMA mmap_size = 268435456")
+            self.conn.execute("PRAGMA wal_autocheckpoint = 2000")
+        except sqlite3.Error:
+            pass
         self.conn.execute("PRAGMA temp_store = MEMORY")
         # 18.11.2026: замер «20 процессов пишут в один файл» упал на «trigger memory_fts_delete already exists» —
         # процессы одновременно создавали схему отдельными командами. Теперь вся схема создаётся в ОДНОЙ транзакции
@@ -643,6 +648,61 @@ class Store:
         self.conn.execute(
             """CREATE INDEX IF NOT EXISTS memory_vis
                ON memory (user_id, workspace_id, visibility, status)""")
+        # Ранний триггер ревизии (без owner_sig/refuted_count) сносится, только если он есть (Мира, 04.12.2026):
+        # без лишней DDL-записи при каждом открытии базы.
+        try:
+            if self.conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'memory_rev_update'").fetchone():
+                self.conn.execute("DROP TRIGGER memory_rev_update")
+        except sqlite3.Error:
+            pass
+        # Индексы для больших баз (50k+ записей) и изолированная ревизия таблицы memory
+        for _stmt in (
+            """CREATE INDEX IF NOT EXISTS memory_user_status_created
+               ON memory (user_id, status, created_at DESC, rowid DESC)""",
+            """CREATE INDEX IF NOT EXISTS memory_user_status_kind
+               ON memory (user_id, status, kind)""",
+            """CREATE INDEX IF NOT EXISTS memory_user_agent_created
+               ON memory (user_id, agent_id, status, created_at)""",
+            """CREATE INDEX IF NOT EXISTS memory_user_refuted
+               ON memory (user_id, kind, refuted_count) WHERE refuted_count > 0""",
+            """CREATE INDEX IF NOT EXISTS memory_user_emb_model
+               ON memory (user_id, embedding_model)""",
+            """CREATE INDEX IF NOT EXISTS memory_no_emb
+               ON memory (user_id) WHERE embedding IS NULL AND content IS NOT NULL""",
+            """CREATE INDEX IF NOT EXISTS memory_user_supersedes
+               ON memory (user_id, supersedes) WHERE supersedes IS NOT NULL""",
+            """CREATE INDEX IF NOT EXISTS audit_log_user_agent_action
+               ON audit_log (user_id, agent_id, action)""",
+            """CREATE TABLE IF NOT EXISTS _meta_rev (
+                   k TEXT PRIMARY KEY,
+                   v INTEGER NOT NULL DEFAULT 0
+               )""",
+            "INSERT OR IGNORE INTO _meta_rev(k, v) VALUES ('memory', 0)",
+            """CREATE TRIGGER IF NOT EXISTS memory_rev_insert AFTER INSERT ON memory BEGIN
+                   INSERT INTO _meta_rev(k, v) VALUES ('memory', 1)
+                   ON CONFLICT(k) DO UPDATE SET v = v + 1;
+               END""",
+            """CREATE TRIGGER IF NOT EXISTS memory_rev_delete AFTER DELETE ON memory BEGIN
+                   INSERT INTO _meta_rev(k, v) VALUES ('memory', 1)
+                   ON CONFLICT(k) DO UPDATE SET v = v + 1;
+               END""",
+            # 04.12.2026 (приёмка Веги): owner_sig, refuted_count, quarantine_reason и якоря тоже меняют то, что
+            # показывают кэши (unsigned_protected, ранжирование, карантин, якоря) — без них кэш устаревал после подписи.
+            # Новое имя триггера, чтобы базы с ранним списком колонок получили полный; ранний удаляется.
+            """CREATE TRIGGER IF NOT EXISTS memory_rev_update2 AFTER UPDATE OF
+                   user_id, scope, kind, content, embedding, embedding_model, importance, confidence,
+                   last_confirmed_at, expires_at, valid_from, valid_to, learned_at, invalidated_at,
+                   status, supersedes, superseded_by, session_id, origin, факт_ключ,
+                   visibility, workspace_id, agent_id, owner_sig, refuted_count, quarantine_reason,
+                   anchor_tx, anchor_slot, content_hash, source_episode_id ON memory BEGIN
+                   INSERT INTO _meta_rev(k, v) VALUES ('memory', 1)
+                   ON CONFLICT(k) DO UPDATE SET v = v + 1;
+               END""",
+        ):
+            try:
+                self.conn.execute(_stmt)
+            except sqlite3.Error:
+                pass
         self.conn.execute(
             """CREATE TABLE IF NOT EXISTS app_access_policy (
                    client_id TEXT PRIMARY KEY,
@@ -684,6 +744,17 @@ class Store:
         """Отметка состояния базы: свои коммиты и data_version (меняется, когда коммитит другое соединение)."""
         with self._lock:
             return self.writes, self.conn.execute("PRAGMA data_version").fetchone()[0]
+
+    def memory_stamp(self) -> int | tuple[int, int]:
+        """Ревизия содержимого таблицы memory: игнорирует чужие записи в family_feed/audit_log и счётчики access_count."""
+        with self._lock:
+            try:
+                row = self.conn.execute("SELECT v FROM _meta_rev WHERE k = 'memory'").fetchone()
+                if row is not None:
+                    return int(row[0])
+            except sqlite3.Error:
+                pass
+            return self.stamp()
 
     def execute(self, sql: str, params: tuple = ()):
         with self._lock:

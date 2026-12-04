@@ -31,4 +31,4 @@
 
 ## Лицензия / License
 
-**PADAM License 1.0** (`LicenseRef-PADAM-1.0`, [`LICENSE`](../../LICENSE)) — source-available с отложенным переходом каждой версии в `Apache-2.0` через 24 месяца. Правообладатель: **CODE Eternal LLC** (New Mexico, USA). Коммерческие условия: [`COMMERCIAL-LICENSE.md`](../../COMMERCIAL-LICENSE.md).
+**PADAM License 1.1** (`LicenseRef-PADAM-1.1`, [`LICENSE`](../../LICENSE)) — source-available с отложенным переходом каждой версии в `Apache-2.0` через 24 месяца. Правообладатель: **CODE Eternal LLC** (New Mexico, USA). Коммерческие условия: [`COMMERCIAL-LICENSE.md`](../../COMMERCIAL-LICENSE.md).
