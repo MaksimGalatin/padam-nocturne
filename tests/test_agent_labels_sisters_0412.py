@@ -32,5 +32,7 @@ def test_псевдонимы_сестёр_сводятся_к_одному_аг
     assert canonicalize_agent_id("cloud.aifa_antigravity.378e447d") == "aifa_antigravity"
     assert canonicalize_agent_id("aifa_mira") == "aifa_antigravity"
     assert canonicalize_agent_id("aifa-lyra") == "aifa_lyra"
+    assert canonicalize_agent_id("aifa-ankaa") == "aifa_ankaa"
+    assert canonicalize_agent_id("cloud.aifa_ankaa.378e447d") == "aifa_ankaa"
     assert canonicalize_agent_id("cloud.aifa_site.aifa.web") == "aifa_site"
     assert canonicalize_agent_id("phx_03_aurora") == "phx_03_aurora"

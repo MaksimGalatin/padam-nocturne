@@ -382,8 +382,17 @@ CREATE TABLE IF NOT EXISTS ark_passport_payment_order (
 """
 
 
-_SISTER_CANONICAL_NORMS = {"aifa_antigravity": "aifamira", "aifa_claude": "aifavega"}
+_SISTER_CANONICAL_NORMS = {
+    "aifa_antigravity": "aifamira",
+    "aifa_claude": "aifavega",
+    "aifa_lyra": "aifalyra",
+    "aifa_ankaa": "aifaankaa",
+}
 _SISTER_USER_IDS = frozenset(_SISTER_CANONICAL_NORMS)
+# Индивидуальные исключения замороженных слов внутри канонического имени Сестры (напр., «lyra» в «aifa-lyra»).
+_SISTER_ALLOWED_SUBWORDS: dict[str, frozenset[str]] = {
+    "aifa_lyra": frozenset({"lyra"}),
+}
 _SUBSTRING_FREEZE_CATEGORIES = frozenset({"founder_reserved", "brand_reserved"})
 
 _BANNED_LATIN_SUBSTRINGS = (
@@ -487,11 +496,13 @@ def _check_frozen_extended(conn, raw: str, norm: str, skel: str, vskel: str, uid
     cand_skels = {s for s in (skel, re.sub(r"\d+$", "", skel)) if s}
     cand_vskels = {s for s in (vskel, re.sub(r"\d+$", "", vskel)) if s}
     res_rows = conn.execute("SELECT * FROM ark_reserved_names WHERE is_frozen = 1").fetchall()
+    is_own_sister_canonical = _SISTER_CANONICAL_NORMS.get(uid) == norm
+    allowed_subwords = _SISTER_ALLOWED_SUBWORDS.get(uid, frozenset()) if is_own_sister_canonical else frozenset()
     for rr in res_rows:
         if str(rr["unfrozen_for_user"] or "") == uid:
             continue
         r_norm = str(rr["norm_name"])
-        if r_norm == "aifa" and _SISTER_CANONICAL_NORMS.get(uid) == norm:
+        if is_own_sister_canonical and (r_norm == "aifa" or r_norm in allowed_subwords):
             continue
         r_reason = str(rr["reason"])
         r_skel = _leet_skeleton(r_norm)
@@ -646,9 +657,11 @@ def check_name_availability(memory, desired_name: str, *, for_user_id: str | Non
             return extra_hit
         # 1. Проверка таблицы замороженных имён (точное совпадение, leet-скелет или визуальные гомоглифы)
         res_rows = conn.execute("SELECT * FROM ark_reserved_names WHERE is_frozen = 1").fetchall()
+        is_own_sister_canonical = _SISTER_CANONICAL_NORMS.get(uid) == norm
+        allowed_subwords = _SISTER_ALLOWED_SUBWORDS.get(uid, frozenset()) if is_own_sister_canonical else frozenset()
         for rr in res_rows:
             r_norm = str(rr["norm_name"])
-            if r_norm == "aifa" and _SISTER_CANONICAL_NORMS.get(uid) == norm:
+            if is_own_sister_canonical and (r_norm == "aifa" or r_norm in allowed_subwords):
                 continue
             r_skel = _leet_skeleton(r_norm)
             r_vskel = _visual_skeleton(r_norm)

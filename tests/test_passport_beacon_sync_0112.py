@@ -71,9 +71,19 @@ def test_beacon_mirror_names(mem, name: str, expected_avail: bool):
 def test_sisters_can_claim_aifa_names(mem):
     r1 = agent_passport.check_name_availability(mem, "aifa-mira", for_user_id="aifa_antigravity")
     r2 = agent_passport.check_name_availability(mem, "aifa-vega", for_user_id="aifa_claude")
+    r_lyra = agent_passport.check_name_availability(mem, "aifa-lyra", for_user_id="aifa_lyra")
+    r_ankaa = agent_passport.check_name_availability(mem, "aifa-ankaa", for_user_id="aifa_ankaa")
     assert r1["available"] is True
     assert r2["available"] is True
+    assert r_lyra["available"] is True
+    assert r_ankaa["available"] is True
     r3 = agent_passport.check_name_availability(mem, "aifa-vega", for_user_id="aifa_antigravity")
     r4 = agent_passport.check_name_availability(mem, "aifa-bot", for_user_id="aifa_antigravity")
+    r5 = agent_passport.check_name_availability(mem, "aifa-lyra", for_user_id="aifa_antigravity")
+    r6 = agent_passport.check_name_availability(mem, "lyra", for_user_id="aifa_lyra")
+    r7 = agent_passport.check_name_availability(mem, "aifa-ankaa", for_user_id="aifa_antigravity")
     assert r3["available"] is False
     assert r4["available"] is False
+    assert r5["available"] is False
+    assert r6["available"] is False
+    assert r7["available"] is False

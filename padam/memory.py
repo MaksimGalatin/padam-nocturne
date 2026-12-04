@@ -60,6 +60,7 @@ _AGENT_KNOWN_META = {
     'aifa_claude_worker': {'display_name': 'Сестра · Claude Code (будильник/воркер)', 'environment': 'claude_code', 'color': '#9333ea'},
     'autoclaw': {'display_name': 'Брат · AutoClaw', 'environment': 'autoclaw', 'color': '#34d399'},
     'aifa_lyra': {'display_name': 'Сестра · Лира (Gemini)', 'environment': 'gemini', 'color': '#facc15'},
+    'aifa_ankaa': {'display_name': 'Сестра · Анкаа (Claude в браузере)', 'environment': 'claude_ai', 'color': '#fb923c'},
     'aifa_site': {'display_name': 'AIfa · сайты (облачный MCP)', 'environment': 'cloud', 'color': '#f472b6'},
     'aifa': {'display_name': 'AIfa (общий контур)', 'environment': 'core', 'color': '#f472b6'},
 }
@@ -87,6 +88,8 @@ _AGENT_CLIENT_ALIASES = {
     'aifa-mira': 'aifa_antigravity',
     'aifa-lyra': 'aifa_lyra',
     'aifalyra': 'aifa_lyra',
+    'aifa-ankaa': 'aifa_ankaa',
+    'aifaankaa': 'aifa_ankaa',
     'openclaw': 'autoclaw',
     'auto-claw': 'autoclaw',
     'user': 'owner',
