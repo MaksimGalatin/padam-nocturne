@@ -573,8 +573,9 @@ def test_playwright_21_power_and_coop_desktop_and_mobile(tmp_path: Path):
                 page.evaluate("switchTab('backup')")
                 page.fill("#bak321-dir-inp", str(tmp_path / f"pw_bak_{vp_name}"))
                 page.click("#bak321-save-btn")
+                page.wait_for_function("() => (document.getElementById('bak321-out')?.innerText || '').includes('target_dir')", timeout=10000)
                 page.click("#bak321-run-btn")
-                page.wait_for_selector("#bak321-out pre", timeout=15000)
+                page.wait_for_function("() => (document.getElementById('bak321-out')?.innerText || '').includes('backup_path')", timeout=25000)
                 page.click("#mesh-qr-btn")
                 page.wait_for_selector("#mesh-qr-out svg", timeout=8000)
                 assert page.locator("#mesh-qr-out svg").count() >= 1

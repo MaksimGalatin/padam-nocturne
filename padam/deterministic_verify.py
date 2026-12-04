@@ -106,6 +106,118 @@ def verify_sha256(data: bytes | str, expected_hex: str) -> dict[str, Any]:
     }
 
 
+def verify_python_ast(
+    code: str,
+    *,
+    expected_functions: list[str] | tuple[str, ...] | None = None,
+) -> dict[str, Any]:
+    """Безопасно разбирает Python-код через ast.parse (без выполнения) и проверяет наличие функций."""
+    src = str(code or "")
+    if not src.strip():
+        return {
+            "kind": "python_ast",
+            "valid": False,
+            "functions": [],
+            "classes": [],
+            "missing_functions": list(expected_functions or []),
+            "error": "empty_code",
+        }
+    try:
+        tree = ast.parse(src, mode="exec")
+    except SyntaxError as exc:
+        return {
+            "kind": "python_ast",
+            "valid": False,
+            "functions": [],
+            "classes": [],
+            "missing_functions": list(expected_functions or []),
+            "error": f"syntax_error:{exc.msg} (line {exc.lineno})",
+        }
+    funcs = sorted({
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    })
+    classes = sorted({
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef)
+    })
+    exp = [str(x).strip() for x in (expected_functions or []) if str(x).strip()]
+    missing = [fn for fn in exp if fn not in funcs]
+    return {
+        "kind": "python_ast",
+        "valid": len(missing) == 0,
+        "functions": funcs,
+        "classes": classes,
+        "missing_functions": missing,
+        "node_count": sum(1 for _ in ast.walk(tree)),
+    }
+
+
+def verify_date_consistency(
+    raw_date: str,
+    *,
+    expected_year: int | None = None,
+) -> dict[str, Any]:
+    """Проверяет календарную корректность даты (ISO-8601 или DD.MM.YYYY) и совпадение с ожидаемым годом."""
+    s = (raw_date or "").strip()
+    if not s:
+        return {
+            "kind": "date",
+            "valid": False,
+            "input": s,
+            "year": None,
+            "expected_year": expected_year,
+            "reasons": ["empty_date"],
+        }
+    iso_res = verify_iso_date(s)
+    parsed_year: int | None = None
+    normalized: str | None = None
+    if iso_res.get("valid"):
+        normalized = str(iso_res["normalized"])
+        parsed_year = int(normalized[:4])
+    else:
+        m_ru = re.fullmatch(r"(\d{2})\.(\d{2})\.(\d{4})", s)
+        if m_ru:
+            try:
+                d = date(int(m_ru.group(3)), int(m_ru.group(2)), int(m_ru.group(1)))
+                normalized = d.isoformat()
+                parsed_year = d.year
+            except ValueError as exc:
+                return {
+                    "kind": "date",
+                    "valid": False,
+                    "input": s,
+                    "year": None,
+                    "expected_year": expected_year,
+                    "error": str(exc),
+                    "reasons": ["invalid_calendar_date"],
+                }
+        else:
+            return {
+                "kind": "date",
+                "valid": False,
+                "input": s,
+                "year": None,
+                "expected_year": expected_year,
+                "error": str(iso_res.get("error") or "invalid_date_format"),
+                "reasons": ["invalid_date_format"],
+            }
+    reasons: list[str] = []
+    if expected_year is not None and parsed_year != int(expected_year):
+        reasons.append(f"year_mismatch:{parsed_year}!={int(expected_year)}")
+    return {
+        "kind": "date",
+        "valid": len(reasons) == 0,
+        "input": s,
+        "normalized": normalized,
+        "year": parsed_year,
+        "expected_year": int(expected_year) if expected_year is not None else None,
+        "reasons": reasons,
+    }
+
+
 def verify_file_claim(
     path: str | Path,
     *,

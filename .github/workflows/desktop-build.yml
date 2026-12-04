@@ -119,6 +119,10 @@ jobs:
               shutil.rmtree(rt)
           (rt / "app").mkdir(parents=True, exist_ok=True)
           shutil.copytree(root / "padam", rt / "app" / "padam")
+          aifa_dst = rt / "app" / "padam" / "aifa_security"
+          aifa_dst.mkdir(parents=True, exist_ok=True)
+          for py_f in (root / "benchmarks" / "aifa_security").glob("*.py"):
+              shutil.copy2(py_f, aifa_dst / py_f.name)
           print(f"Synced macOS Tauri version -> {ver}")
           PY
 
@@ -193,6 +197,10 @@ jobs:
               shutil.rmtree(rt)
           (rt / "app").mkdir(parents=True, exist_ok=True)
           shutil.copytree(root / "padam", rt / "app" / "padam")
+          aifa_dst = rt / "app" / "padam" / "aifa_security"
+          aifa_dst.mkdir(parents=True, exist_ok=True)
+          for py_f in (root / "benchmarks" / "aifa_security").glob("*.py"):
+              shutil.copy2(py_f, aifa_dst / py_f.name)
           print(f"Synced Linux Tauri version -> {ver}")
           PY
 

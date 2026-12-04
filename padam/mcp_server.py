@@ -33,6 +33,7 @@ import re
 import sys
 import threading
 import traceback
+from typing import Any
 
 from . import __version__, config, retrieval, safety
 from .memory import Memory, parse_as_of, register_change_listener
@@ -829,9 +830,10 @@ SHIELD_TOOL_DEF = {
                     "privacy_shield",
                     "acl_matrix",
                     "exec_report",
+                    "pipeline_inspect",
                 ],
                 "default": "status",
-                "description": "status|kill_switch_trip|outbound_check|outbound_list|allowlist_list|scan_supply_chain|scan_mcp_tools|scan_unicode|webhook_status|webhook_test|proof_pack (unlock/approve/reject/allowlist_add/pin_mcp_tools are owner-only)",
+                "description": "status|kill_switch_trip|outbound_check|outbound_list|allowlist_list|scan_supply_chain|scan_mcp_tools|scan_unicode|webhook_status|webhook_test|proof_pack|pipeline_inspect (unlock/approve/reject/allowlist_add/pin_mcp_tools are owner-only)",
             },
             "tools": {"description": "MCP tools array or mcpServers config JSON/path for scan_mcp_tools"},
             "server_name": {**_S, "description": "Server name for MCP tool pinning"},
@@ -846,6 +848,8 @@ SHIELD_TOOL_DEF = {
             "entry_type": {**_S, "description": "Type (domain|wallet|iban|payee)"},
             "value": {**_S, "description": "Allowlist value"},
             "agent_id": _S,
+            "mode": {**_S, "description": "ShieldPipeline mode (enforce|shadow|audit)"},
+            "tenant_id": {**_S, "description": "Optional tenant_id for cross-tenant isolation check"},
             "use_playwright": {"type": "boolean", "default": False},
             "allow_localhost": {"type": "boolean", "default": False},
             "block_writes": {"type": "boolean", "default": False},
@@ -3858,6 +3862,30 @@ _KILL_SWITCH_BLOCKED_ACTIONS: dict[str, frozenset[str]] = {
 }
 
 
+def _run_shield_pipeline_gate(m: Memory, tool_name: str, args: dict, agent_id: str) -> dict:
+    """Единый вызов ShieldPipeline для MCP-инструментов и действия `pipeline_inspect`."""
+    from .shield.pipeline import ShieldPipeline as _ShieldPipeline
+
+    a = args or {}
+    pipe = _ShieldPipeline(
+        m,
+        mode=str(a.get("mode") or "enforce"),
+        agent_id=agent_id,
+        tenant_id=str(a.get("tenant_id") or ""),
+    )
+    return pipe.inspect_tool_call(
+        tool_name,
+        target=str(a.get("target") or a.get("to") or a.get("domain") or ""),
+        payload=str(a.get("payload") or a.get("text") or a.get("content") or ""),
+        url=str(a.get("url") or ""),
+        path=str(a.get("path") or a.get("file_path") or ""),
+        sql=str(a.get("sql") or ""),
+        command=str(a.get("command") or ""),
+        capability_token=str(a.get("capability_token") or ""),
+        approval_receipt=str(a.get("approval_receipt") or ""),
+    )
+
+
 def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
     m = mem()
     _флаг = _ФЛАГ_ИНСТРУМЕНТА.get(name)
@@ -3871,6 +3899,11 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
     if bool(_ash._default_state(m).get("lockdown")):
         if name in _KILL_SWITCH_BLOCKED_TOOLS or _sh_act in _KILL_SWITCH_BLOCKED_ACTIONS.get(name, frozenset()):
             raise PermissionError("PADAM_KILL_SWITCH_ACTIVE: external/outbound MCP tool blocked until owner unlock in Studio/CLI")
+    if config.mcp_shield_pipeline_enabled() and name != "padam_agentic_shield":
+        verdict = _run_shield_pipeline_gate(m, name, args or {}, _sh_agent)
+        if verdict.get("blocked"):
+            top = (verdict.get("findings") or [{}])[0]
+            raise PermissionError(f"SHIELD_PIPELINE_BLOCKED [{top.get('rule_id', 'BLOCK')}]: {top.get('detail', 'blocked by ShieldPipeline')}")
     _cache_key = None
     if name in _READ_CACHE_SAFE_TOOLS:
         _actor_k = (actor.role, actor.subject, actor.workspace_id) if actor is not None else ("owner", "", None)
@@ -6001,6 +6034,14 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             from . import studio_power as _spw
             payload = _spw.build_executive_report_html(m, kind=str(args.get("action_type") or "security_audit"), client_name=str(args.get("target") or "Client"))
             payload.pop("html", None)
+        elif act_sh == "pipeline_inspect":
+            if args.get("text") and not any(args.get(k) for k in ("action_type", "url", "path", "target", "command", "sql")):
+                from .shield.pipeline import ShieldPipeline as _ShieldPipeline
+                pipe = _ShieldPipeline(m, mode=str(args.get("mode") or "audit"), agent_id=aid_sh, tenant_id=str(args.get("tenant_id") or ""))
+                payload = pipe.inspect_input(str(args.get("text") or ""), source_name="mcp:pipeline_inspect")
+            else:
+                act_target_tool = str(args.get("action_type") or "mcp_tool")
+                payload = _run_shield_pipeline_gate(m, act_target_tool, args, aid_sh)
         else:
             payload = _ash.get_shield_status(m)
         return json.dumps(payload, ensure_ascii=False, indent=2), payload

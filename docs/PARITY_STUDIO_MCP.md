@@ -5,12 +5,12 @@
 ## Сводка по всем инструментам и действиям MCP
 
 - Всего инструментов MCP (с учётом всех 6 флагов, `_ALL_TOOLS_BY_NAME`): **47** (по умолчанию: **9**, `PADAM_MCP_ARK_TOOLS=1`: **34** и **31987/27000** символов в `tools/list`, с `PADAM_MCP_PARTNER_TOOLS=1`: **40**).
-- Всего пар `(инструмент, action)`: **234**.
-- Есть в MCP: **234 из 234**
-- Есть в Studio (вкладка + кнопка/поле): **234 из 234**
-- Есть в API (`padam/api.py`): **234 из 234**
-- Покрыто автотестами: **230 из 234**
-- Проверено реальным нажатием в Playwright (1280×800 и 390×844): **207 из 234**
+- Всего пар `(инструмент, action)`: **235**.
+- Есть в MCP: **235 из 235**
+- Есть в Studio (вкладка + кнопка/поле): **235 из 235**
+- Есть в API (`padam/api.py`): **235 из 235**
+- Покрыто автотестами: **231 из 235**
+- Проверено реальным нажатием в Playwright (1280×800 и 390×844): **208 из 235**
 - Контролов Studio только для владельца (намеренно закрытых в MCP по аудиту GLM): **25**
 
 ## 1. Полная таблица MCP → Studio → API
@@ -251,6 +251,7 @@
 | `padam_agentic_shield` | `privacy_shield` | Да | Да: `panel-attacks` → `#privacy-pill-btn, #sh-airgap-btn` | Да: `GET /api/v2/power/status, POST /api/v2/power/action` | Да | Да |
 | `padam_agentic_shield` | `acl_matrix` | Да | Да: `panel-attacks` → `#sh-acl-save-btn` | Да: `GET /api/v2/power/status, POST /api/v2/power/action` | Да | Да |
 | `padam_agentic_shield` | `exec_report` | Да | Да: `panel-attacks` → `#sh-exec-rep-btn` | Да: `POST /api/v2/power/action` | Да | Да |
+| `padam_agentic_shield` | `pipeline_inspect` | Да | Да: `panel-attacks` → `#sh-pipeline-btn, #sh-pw-inp` | Да: `POST /api/v2/shield/pipeline` | Да | Да |
 
 ## 2. Обратный аудит Studio / Владелец → MCP (намеренные ограничения безопасности)
 

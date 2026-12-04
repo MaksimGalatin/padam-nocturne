@@ -43,9 +43,9 @@ def test_parity_matrix_zero_gaps_and_4_languages():
     rc = parity_gen.main()
     assert rc == 0
     doc = (parity_gen.ROOT / "docs" / "PARITY_STUDIO_MCP.md").read_text(encoding="utf-8")
-    assert "234 из 234" in doc
-    assert "Есть в Studio (вкладка + кнопка/поле): **234 из 234**" in doc
-    assert "Есть в API (`padam/api.py`): **234 из 234**" in doc
+    assert "235 из 235" in doc
+    assert "Есть в Studio (вкладка + кнопка/поле): **235 из 235**" in doc
+    assert "Есть в API (`padam/api.py`): **235 из 235**" in doc
     assert "НЕТ:" not in doc
 
     ru_keys = set(studio.STRINGS["ru"].keys())
@@ -504,6 +504,8 @@ def test_parity_studio_playwright_all_buttons_1280_and_390(tmp_path: Path, monke
                     page.fill("#sh-sc-url", url.split("#")[0].rstrip("/") + "/studio")
                     click_and_check_text("#sh-sc-scan-btn", "#sh-sc-out")
                     click_and_check_text("#sh-proof-gen-btn", "#sh-proof-out")
+                    page.fill("#sh-pw-inp", "shield pipeline smoke check")
+                    click_and_check_text("#sh-pipeline-btn", "#sh-power-out")
                     page.once("dialog", lambda d: d.accept())
                     page.click("#sh-ks-trip-btn")
                     page.wait_for_function("() => document.querySelector('#shield-lockdown-banner') && !document.querySelector('#shield-lockdown-banner').hidden", timeout=10000)

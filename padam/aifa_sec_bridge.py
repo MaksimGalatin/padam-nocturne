@@ -106,6 +106,9 @@ def get_aifa_security_report(*, run_fresh: bool = False, target: str = "padam", 
         rep = run_aifa_sec.run_aifa_security(target=target, target_path=target_path)
     finally:
         if _api_mod is not None and saved_api_state is not None:
-            _api_mod._state.clear()
-            _api_mod._state.update(saved_api_state)
+            for _k, _v in saved_api_state.items():
+                _api_mod._state[_k] = _v
+            for _k in list(_api_mod._state.keys()):
+                if _k not in saved_api_state:
+                    _api_mod._state.pop(_k, None)
     return _honest(rep, cached=False, generated_ts=time.time())

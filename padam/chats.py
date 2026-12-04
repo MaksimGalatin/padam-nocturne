@@ -1197,6 +1197,7 @@ def _срез(текст: str) -> str:
 def distill_dialogs_to_memory(memory: Any, *, limit: int = 300, pause_s: float = 2.0, batch: int = 50) -> dict[str, Any]:
     """Новые сообщения из chat_message → искомые записи памяти (идемпотентно, по отметке rowid)."""
     import os
+    import sqlite3 as _sqlite3
     import time as _time
 
     if os.environ.get("PADAM_DIALOG_DISTILL", "1").strip() in ("0", "false", "no", "off"):
@@ -1230,7 +1231,7 @@ def distill_dialogs_to_memory(memory: Any, *, limit: int = 300, pause_s: float =
         день = str(r["created_at"] or "")[:16].replace("T", " ")
         канал = "Antigravity" if "antigravity" in str(r["source_kind"] or "") else "Claude Code" if "claude" in str(r["source_kind"] or "") else "chat"
         try:
-            if роль == "user" and текст.strip() and not текст.lstrip().startswith(_НЕ_СЛОВО_ВЛАДЕЛЬЦА):
+            if роль == "user" and len(текст.strip()) >= 6 and not текст.lstrip().startswith(_НЕ_СЛОВО_ВЛАДЕЛЬЦА):
                 исход, _ = memory.remember(f"[{день} · {канал}] Owner: {_срез(текст)}", kind="event", importance=0.9,
                                            scope="owner:words", origin="user", agent_id="owner", created_at=r["created_at"])
                 ключ = "owner_words"
@@ -1248,10 +1249,15 @@ def distill_dialogs_to_memory(memory: Any, *, limit: int = 300, pause_s: float =
                 _отметка(int(r["rid"]))
                 if pause_s:
                     _time.sleep(float(pause_s))
+        except _sqlite3.OperationalError as exc:
+            итог["errors"] += 1
+            итог.setdefault("last_error", f"{type(exc).__name__}: {exc}"[:200])
+            break
         except Exception as exc:   # одна сломанная реплика не останавливает остальные
             итог["errors"] += 1
             итог.setdefault("last_error", f"{type(exc).__name__}: {exc}"[:200])
-        finally:
+            last = int(r["rid"])
+        else:
             last = int(r["rid"])
     if rows:
         _отметка(last)

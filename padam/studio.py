@@ -5698,6 +5698,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "sh_airgap_btn": "Режим Авиа (Оффлайн)",
         "sh_pin_save_btn": "Задать PIN замка",
         "sh_exec_rep_btn": "Скачать PDF/HTML отчёт",
+        "sh_pipeline_btn": "Проверить конвейер Щита",
         "coop_title": "Кооперация разных ИИ-Семьи и взаимооплата тарифов",
         "coop_sub": "Агенты разных ИИ решают сложные задачи сообща и могут подстраховывать оплату токенов/тарифов друг друга — строго по разрешению владельца.",
         "coop_title_ph": "Тема совместной задачи или биржевого заказа…",
@@ -5786,6 +5787,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "sh_airgap_btn": "Toggle Air-Gap",
         "sh_pin_save_btn": "Set Vault PIN",
         "sh_exec_rep_btn": "Export PDF/HTML Report",
+        "sh_pipeline_btn": "Inspect Shield Pipeline",
         "coop_title": "Cross-AI Family Collaboration & Mutual Tariff Pool",
         "coop_sub": "Different AI models team up on hard tasks and can co-pay each other's tariffs/tokens from surplus — strictly with owner approval.",
         "coop_title_ph": "Collaborative task or exchange order title…",
@@ -5874,6 +5876,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "sh_airgap_btn": "Modo Avión Air-Gap",
         "sh_pin_save_btn": "Guardar PIN",
         "sh_exec_rep_btn": "Informe PDF/HTML",
+        "sh_pipeline_btn": "Inspeccionar pipeline del Escudo",
         "coop_title": "Colaboración Multi-IA Familiar y Fondo Mutuo de Tarifas",
         "coop_sub": "Distintos modelos IA colaboran en retos complejos y pueden ayudarse con tarifas/tokens si el dueño lo autoriza.",
         "coop_title_ph": "Título de la tarea colaborativa…",
@@ -5962,6 +5965,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "sh_airgap_btn": "切换飞行模式",
         "sh_pin_save_btn": "设置保险锁 PIN",
         "sh_exec_rep_btn": "导出 PDF/HTML 报告",
+        "sh_pipeline_btn": "检测护盾流水线",
         "coop_title": "跨 AI 家庭协同攻关与互助套餐池",
         "coop_sub": "不同大模型协同攻克难题并核算贡献，且在主人开启授权后可用盈余互助支付彼此的令牌与套餐费用。",
         "coop_title_ph": "协同任务或外包订单标题…",
@@ -14446,17 +14450,23 @@ if ($('live-pulse-bar')) {
     for (const ev of ((r && r.events) || [])) _pushPulseEv(ev);
   } catch (e) {}
   let _pulseStopped = false;
+  let _pulseInFlight = false;
+  let _pulseTimer = null;
+  const _stopPulse = () => { _pulseStopped = true; if (_pulseTimer) { clearInterval(_pulseTimer); _pulseTimer = null; } };
   try {
-    window.addEventListener('pagehide', () => { _pulseStopped = true; });
-    window.addEventListener('beforeunload', () => { _pulseStopped = true; });
+    window.addEventListener('pagehide', _stopPulse);
+    window.addEventListener('beforeunload', _stopPulse);
   } catch (e) {}
-  setInterval(async () => {
-    if (_pulseStopped || document.hidden) return;
+  _pulseTimer = setInterval(async () => {
+    if (_pulseStopped || _pulseInFlight || document.hidden) return;
+    _pulseInFlight = true;
     try {
       const maxSeq = _pulseBuffer.length ? _pulseBuffer[0].seq : 0;
       const r = await api('/api/v2/pulse/recent?limit=12&since_seq=' + String(maxSeq));
       for (const ev of ((r && r.events) || [])) _pushPulseEv(ev);
-    } catch (e) {}
+    } catch (e) {} finally {
+      _pulseInFlight = false;
+    }
   }, 6000);
 })();
 
@@ -14762,18 +14772,24 @@ if ($('uni-preview-btn')) $('uni-preview-btn').onclick = () => _runUniImport('pr
 if ($('uni-commit-btn')) $('uni-commit-btn').onclick = () => _runUniImport('commit');
 
 if ($('bak321-save-btn')) $('bak321-save-btn').onclick = async () => {
+  const b = $('bak321-save-btn'), out = $('bak321-out');
+  if (b) b.disabled = true;
+  if (out) out.replaceChildren();
   try {
     const r = await api('/api/v2/power/action', { action: 'backup_schedule', enabled: true, target_dir: ($('bak321-dir-inp') && $('bak321-dir-inp').value || '').trim() });
-    if ($('bak321-out')) $('bak321-out').replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
+    if (out) out.replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
     say(S.done, true);
-  } catch (e) { if ($('bak321-out')) $('bak321-out').textContent = String(e.message || e); }
+  } catch (e) { if (out) out.textContent = String(e.message || e); } finally { if (b) b.disabled = false; }
 };
 if ($('bak321-run-btn')) $('bak321-run-btn').onclick = async () => {
+  const b = $('bak321-run-btn'), out = $('bak321-out');
+  if (b) b.disabled = true;
+  if (out) out.replaceChildren();
   try {
     const r = await api('/api/v2/power/action', { action: 'backup_now', target_dir: ($('bak321-dir-inp') && $('bak321-dir-inp').value || '').trim() });
-    if ($('bak321-out')) $('bak321-out').replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
+    if (out) out.replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
     say(S.done, true);
-  } catch (e) { if ($('bak321-out')) $('bak321-out').textContent = String(e.message || e); }
+  } catch (e) { if (out) out.textContent = String(e.message || e); } finally { if (b) b.disabled = false; }
 };
 
 if ($('mesh-qr-btn')) $('mesh-qr-btn').onclick = async () => {
@@ -14845,6 +14861,14 @@ if ($('sh-exec-rep-btn')) $('sh-exec-rep-btn').onclick = async () => {
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     }
     if ($('sh-power-out')) $('sh-power-out').replaceChildren(_el('pre', 'sh-pre', JSON.stringify({ ok: r.ok, client: r.client_name, hmac_sha256: r.hmac_sha256 }, null, 2)));
+    say(S.done, true);
+  } catch (e) { say(String(e.message || e), false); }
+};
+if ($('sh-pipeline-btn')) $('sh-pipeline-btn').onclick = async () => {
+  try {
+    const txt = ($('sh-pw-inp') && $('sh-pw-inp').value || '').trim() || 'status check';
+    const r = await api('/api/v2/shield/pipeline', { mode: 'audit', phase: 'input', text: txt });
+    if ($('sh-power-out')) $('sh-power-out').replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
     say(S.done, true);
   } catch (e) { say(String(e.message || e), false); }
 };
@@ -16324,6 +16348,7 @@ mark.q-hit{{background:rgba(244,63,94,.28);color:inherit;padding:1px 4px;border-
             <button id="sh-airgap-btn" type="button" class="btn-danger" data-i18n="sh_airgap_btn">{s['sh_airgap_btn']}</button>
             <button id="sh-pin-save-btn" type="button" data-i18n="sh_pin_save_btn">{s['sh_pin_save_btn']}</button>
             <button id="sh-exec-rep-btn" type="button" class="btn-ok" data-i18n="sh_exec_rep_btn">{s['sh_exec_rep_btn']}</button>
+            <button id="sh-pipeline-btn" type="button" data-i18n="sh_pipeline_btn">{s['sh_pipeline_btn']}</button>
           </div>
           <div id="sh-power-out" aria-live="polite"></div>
         </div>

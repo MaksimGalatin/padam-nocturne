@@ -77,11 +77,30 @@ def build_executive_scorecard(memory: Any) -> Dict[str, Any]:
     att_res = verify_attestation_chain(memory)
     att_ok = bool(att_res.get("valid"))
 
+    # Считаем только модули Щита, которые конвейер действительно импортирует
+    # (`from .X import …` или `from . import X`), а не любое упоминание имени
+    # в тексте: подстрока засчитывала и сам pipeline.py, и слова из докстрингов.
+    from . import pipeline as _pipe
+    import ast as _ast
+
+    pipe_src = Path(_pipe.__file__).read_text(encoding="utf-8", errors="ignore")
+    imported_stems: set[str] = set()
+    try:
+        for node in _ast.walk(_ast.parse(pipe_src)):
+            if isinstance(node, _ast.ImportFrom) and node.level == 1:
+                if node.module:
+                    imported_stems.add(node.module.split(".")[0])
+                else:
+                    imported_stems.update(a.name for a in node.names)
+    except SyntaxError:
+        imported_stems = set()
+    standalone_wired = [fn for fn in all_py if Path(fn).stem in imported_stems]
     coverage_pct = round((covered_count / len(OWASP_ASI_MODULES)) * 100.0, 2)
     report: Dict[str, Any] = {
         "ok": covered_count == len(OWASP_ASI_MODULES) and not missing_refs and seal_ok and att_ok,
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "total_shield_modules_on_disk": len(all_py),
+        "pipeline_wired_modules_count": len(standalone_wired),
         "owasp_asi_covered": covered_count,
         "owasp_asi_total": len(OWASP_ASI_MODULES),
         "owasp_coverage_pct": coverage_pct,

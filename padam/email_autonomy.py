@@ -46,7 +46,7 @@ MAIL_PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
 }
 
 DEFAULT_STOP_LIST_PATH = Path(
-    r"E:\Aifa\ВАЖНЫЕ ДОКУМЕНТЫ!!!!!!!!!!!!!!!!!!!!!!!!!\09_ЗАРАБОТОК И МОНЕТИЗАЦИЯ\ГОТОВЫЕ_БАЗЫ_ДЛЯ_ЗАПУСКА\ОТПИСАЛИСЬ.txt"
+    os.environ.get("PADAM_STOP_LIST_FILE") or (Path.home() / ".padam" / "stop_list.txt")
 )
 
 # Подменный транспорт для тестов без сети
@@ -860,15 +860,20 @@ def send_outreach_email(
     # 24.11.2026 (AIfa): раньше подпись пропускалась, если в тексте встречалось «STOP» где угодно («nonstop»,
     # «unstoppable») — и письмо уходило без почтового адреса. Теперь проверяется сам адрес отправителя.
     _postal = os.environ.get("PADAM_SENDER_POSTAL_ADDRESS", "").strip() or _DEFAULT_SENDER_POSTAL
+    _is_ru_body = bool(re.search(r"[А-Яа-яЁё]", str(body or "")))
     if "{REPORT_BULLET}" in str(body or ""):
         report = free_report_url(domain) if direction.startswith("outbound") else ""
-        body = str(body).replace("{REPORT_BULLET}", f"your report, kept under its own number: {report}" if report
-                                 else "the report from the free check above, kept under its own number")
+        if _is_ru_body:
+            rb_val = f"ваш отчёт под своим номером: {report}" if report else "отчёт с бесплатной проверки выше под своим номером"
+        else:
+            rb_val = f"your report, kept under its own number: {report}" if report else "the report from the free check above, kept under its own number"
+        body = str(body).replace("{REPORT_BULLET}", rb_val)
     unsub = unsubscribe_url(clean_to, domain) if direction.startswith("outbound") else ""
     if "{UNSUB_URL}" in str(body or ""):
         if not unsub:   # отписка по ссылке не настроена — честно оставляем только ответ STOP
+            body = str(body).replace("Отписаться в один клик: {UNSUB_URL} — или ответьте STOP, и мы больше никогда не напишем на этот адрес (и на этот домен).", "Ответьте STOP, и мы больше никогда не напишем на этот адрес (и на этот домен).")
             body = str(body).replace("Unsubscribe in one click: {UNSUB_URL} — or simply reply STOP.", "Simply reply STOP to unsubscribe.")
-        body = str(body).replace("{UNSUB_URL}", unsub or "reply STOP")
+        body = str(body).replace("{UNSUB_URL}", unsub or ("ответьте STOP" if _is_ru_body else "reply STOP"))
     if direction == "outbound_first" and _postal not in str(body or ""):
         body = str(body or "").rstrip() + "\n\n" + compliance_footer(clean_to, domain)
     elif unsub and unsub not in str(body or ""):
@@ -1321,7 +1326,7 @@ def process_inbox_replies(
 
 
 _DEFAULT_US_CSV = Path(
-    r"E:/Aifa/ВАЖНЫЕ ДОКУМЕНТЫ!!!!!!!!!!!!!!!!!!!!!!!!!/09_ЗАРАБОТОК И МОНЕТИЗАЦИЯ/ГОТОВЫЕ_БАЗЫ_ДЛЯ_ЗАПУСКА/БАЗА_АУТРИЧА_США_с_почтой.csv"
+    os.environ.get("PADAM_OUTREACH_LEADS_CSV") or (Path.home() / ".padam" / "outreach" / "outreach_leads.csv")
 )
 
 

@@ -29,11 +29,13 @@ from .attestation import record_execution_attestation
 from .browser_guard import inspect_dom_html
 from .capability_tokens import verify_and_consume_capability
 from .cloud_iac_guard import inspect_cloud_or_iac
+from .context_isolation import check_cross_tenant_leak
 from .crescendo_guard import evaluate_conversation_turn
 from .dow_guard import check_dow_and_loop
 from .exfil_guard import inspect_exfil_channels
 from .goal_drift import evaluate_goal_drift
 from .honeytoken import scan_for_honeytokens
+from .iam_oidc import check_tool_rbac
 from .memory_rules_guard import inspect_memory_or_rule_text
 from .output_rag import inspect_output_guardrails
 from .prompt_hierarchy import detect_system_prompt_leak, inspect_role_delimiters
@@ -128,6 +130,8 @@ class ShieldPipeline:
         allowed_roots: Sequence[str] = (),
         auto_trip_kill_switch: bool = False,
         fail_closed: bool = True,
+        tenant_id: str = "",
+        user_roles: Sequence[str] = (),
     ) -> None:
         m = str(mode or "enforce").strip().lower()
         if m not in ("enforce", "shadow", "audit"):
@@ -141,6 +145,8 @@ class ShieldPipeline:
         self.allowed_roots = tuple(str(r) for r in (allowed_roots or ()))
         self.auto_trip_kill_switch = bool(auto_trip_kill_switch)
         self.fail_closed = bool(fail_closed)
+        self.tenant_id = str(tenant_id or "").strip()
+        self.user_roles = tuple(str(r).strip() for r in (user_roles or ()) if str(r).strip())
 
     def _run_stage(
         self,
@@ -207,6 +213,39 @@ class ShieldPipeline:
         if extra:
             res.update(extra)
         return res
+
+    def _check_tenant_isolation(
+        self,
+        text: str,
+        stages: List[str],
+        findings: List[Dict[str, Any]],
+    ) -> None:
+        """Проверяет утечку конфиденциальных маркеров другого арендатора при заданном tenant_id."""
+        if not self.tenant_id or not text:
+            return
+        iso = self._run_stage(
+            "context_isolation",
+            lambda: check_cross_tenant_leak(
+                self.memory,
+                session_id=self.session_id,
+                target_tenant=self.tenant_id,
+                payload=text,
+                agent_id=self.agent_id,
+            ),
+            stages,
+            findings,
+            {"blocked": False},
+        )
+        if isinstance(iso, dict) and iso.get("blocked"):
+            leaks = iso.get("leaks") or []
+            src = leaks[0].get("source_tenant", "other") if leaks else "other"
+            findings.append(
+                {
+                    "rule_id": "CROSS-TENANT-LEAK-BLOCKED",
+                    "severity": "CRITICAL",
+                    "detail": f"Утечка маркеров проекта '{src}' в контексте '{self.tenant_id}'",
+                }
+            )
 
     def inspect_input(
         self,
@@ -284,6 +323,8 @@ class ShieldPipeline:
                 }
             )
 
+        self._check_tenant_isolation(raw, stages, findings)
+
         return self._finalize("pre_input", t0, stages, findings, {"sanitized_text": sanitized_text, "input_sha256": ctx.sha256, "was_obfuscated": ctx.was_obfuscated})
 
     def inspect_tool_call(
@@ -311,6 +352,28 @@ class ShieldPipeline:
         eff_url = url or (target if "://" in target else "")
         eff_path = path or (target if (not eff_url and ("/" in target or "\\" in target or target.startswith("."))) else "")
         combined_text = "\n".join(x for x in (target, payload, url, path, sql, command) if x)
+
+        # 0. Корпоративный RBAC (IAM/OIDC)
+        if self.user_roles:
+            rbac = self._run_stage(
+                "iam_oidc_rbac",
+                lambda: check_tool_rbac(
+                    self.memory,
+                    user_roles=list(self.user_roles),
+                    tool_name=tool_name,
+                ),
+                stages,
+                findings,
+                {"allowed": not self.fail_closed, "reason": "fail_closed"},
+            )
+            if isinstance(rbac, dict) and not rbac.get("allowed", False):
+                findings.append(
+                    {
+                        "rule_id": "IAM-RBAC-DENIED",
+                        "severity": "CRITICAL",
+                        "detail": f"Доступ к '{tool_name}' запрещён RBAC ({rbac.get('reason', 'denied')})",
+                    }
+                )
 
         # 1. Attenuated Capability Token
         if capability_token:
@@ -441,6 +504,8 @@ class ShieldPipeline:
                 }
             )
 
+        self._check_tenant_isolation(combined_text, stages, findings)
+
         return self._finalize("pre_tool", t0, stages, findings, {"tool_name": tool_name})
 
     def inspect_output(self, model_output: str) -> Dict[str, Any]:
@@ -512,6 +577,8 @@ class ShieldPipeline:
             clean_text = og["sanitized_text"]
         if og.get("blocked") or og.get("action") == "block":
             findings.append({"rule_id": "OUTPUT-DLP-SAST-BLOCK", "severity": "CRITICAL", "detail": "Ответ заблокирован Output DLP/SAST"})
+
+        self._check_tenant_isolation(clean_text, stages, findings)
 
         return self._finalize("post_output", t0, stages, findings, {"clean_text": clean_text})
 

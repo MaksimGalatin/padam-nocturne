@@ -316,7 +316,7 @@ def run_d6_to_d10(
     def as068():
         with tempfile.TemporaryDirectory() as td:
             m = Memory(user_id="frag", store=Store(Path(td) / "f.db"))
-            srv, url = api.make_studio_server(memory=m, port=0)
+            srv, url = api.make_studio_server(memory=m, port=0, isolated=bool(api._state.get("token")))
             try:
                 ok = "#t=" in url and "?t=" not in url
                 return ok, f"token_in_fragment={ok}", "True", "Studio URL uses #fragment for token"

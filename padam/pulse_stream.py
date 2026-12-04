@@ -48,7 +48,11 @@ def _resolve_sessions_sqlite(db_path: str | Path | None = None) -> str | None:
     return cand + ".sessions.sqlite"
 
 
-def _connect_pulse_db(sessions_path: str) -> sqlite3.Connection:
+def _connect_pulse_db(sessions_path: str, *, readonly: bool = False) -> sqlite3.Connection:
+    if readonly:
+        conn = sqlite3.connect(f"file:{sessions_path}?mode=ro", uri=True, timeout=2.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        return conn
     conn = sqlite3.connect(sessions_path, timeout=2.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
@@ -175,7 +179,7 @@ def recent_pulse(limit: int = 30, *, since_seq: int = 0, db_path: str | Path | N
     if sess_file and os.path.exists(sess_file):
         try:
             with _DB_LOCK:
-                conn = _connect_pulse_db(sess_file)
+                conn = _connect_pulse_db(sess_file, readonly=True)
                 try:
                     rows = conn.execute(
                         "SELECT * FROM pulse_events WHERE seq > ? ORDER BY seq DESC LIMIT ?",

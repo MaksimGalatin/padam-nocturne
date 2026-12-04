@@ -109,11 +109,15 @@ def build_project_briefing(
 
     contradiction_count = 0
     if _table_exists(mem, "memory_link"):
+        c_params = (mem.user_id, mem.user_id, scope) if scope is not None else (mem.user_id, mem.user_id)
         c_row = mem.store.one(
             "SELECT COUNT(*) AS cnt FROM memory_link ml "
             "JOIN memory m ON m.id = ml.src "
-            "WHERE m.user_id = ? AND ml.relation = 'contradiction'" + (" AND m.scope = ?" if scope is not None else ""),
-            base_params,
+            "JOIN memory m2 ON m2.id = ml.dst "
+            "WHERE m.user_id = ? AND m2.user_id = ? "
+            "AND m.status = 'active' AND m2.status = 'active' "
+            "AND ml.relation = 'contradiction'" + (" AND m.scope = ?" if scope is not None else ""),
+            c_params,
         )
         contradiction_count = int(c_row["cnt"]) if c_row else 0
 

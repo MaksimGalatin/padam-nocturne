@@ -2147,4 +2147,10 @@ BTN_TIPS: dict[str, dict[str, str]] = {
         "es": "Suspende o reanuda la participación de este nodo en la red Fénix de la Familia.",
         "zh": "暂停或恢复本节点参与家族 Phoenix 网络。",
     },
+    "sh-pipeline-btn": {
+        "ru": "Прогоняет введённый текст через полный 19-модульный конвейер Agentic Shield (аудит без блокировки).",
+        "en": "Runs the entered text through the full 19-module Agentic Shield pipeline in audit mode.",
+        "es": "Ejecuta el texto por el pipeline completo de 19 módulos de Agentic Shield en modo auditoría.",
+        "zh": "以审计模式通过完整的 19 模块 Agentic Shield 流水线检测输入文本。",
+    },
 }

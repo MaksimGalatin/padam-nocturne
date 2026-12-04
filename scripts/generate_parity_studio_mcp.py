@@ -307,6 +307,7 @@ PARITY_MAP: dict[tuple[str, str], tuple[str, str, str, str]] = {
     ("padam_agentic_shield", "privacy_shield"): ("panel-attacks", "#privacy-pill-btn | #sh-airgap-btn", "GET /api/v2/power/status | POST /api/v2/power/action", "padam.studio_power"),
     ("padam_agentic_shield", "acl_matrix"): ("panel-attacks", "#sh-acl-save-btn", "GET /api/v2/power/status | POST /api/v2/power/action", "padam.studio_power"),
     ("padam_agentic_shield", "exec_report"): ("panel-attacks", "#sh-exec-rep-btn", "POST /api/v2/power/action", "padam.studio_power"),
+    ("padam_agentic_shield", "pipeline_inspect"): ("panel-attacks", "#sh-pipeline-btn | #sh-pw-inp", "POST /api/v2/shield/pipeline", "padam.shield.pipeline"),
 }
 
 # Обратная таблица: функции Studio, которые намеренно ограничены владельцем или являются UI-сервисом

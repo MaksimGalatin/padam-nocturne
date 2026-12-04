@@ -76,6 +76,9 @@ if (-not $SkipRuntime) {
 
     $PadamDst = Join-Path $RuntimeDir "app\padam"
     Copy-Item -Recurse -Force (Join-Path $RepoRoot "padam") $PadamDst
+    $AifaSecDst = Join-Path $PadamDst "aifa_security"
+    New-Item -ItemType Directory -Force -Path $AifaSecDst | Out-Null
+    Copy-Item -Force (Join-Path $RepoRoot "benchmarks\aifa_security\*.py") $AifaSecDst
     Get-ChildItem -Path $PadamDst -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
 } else {
     # Даже при -SkipRuntime обновляем копию пакета padam в runtime\app\padam
@@ -84,6 +87,9 @@ if (-not $SkipRuntime) {
         Remove-Item -Recurse -Force $PadamDst
     }
     Copy-Item -Recurse -Force (Join-Path $RepoRoot "padam") $PadamDst
+    $AifaSecDst = Join-Path $PadamDst "aifa_security"
+    New-Item -ItemType Directory -Force -Path $AifaSecDst | Out-Null
+    Copy-Item -Force (Join-Path $RepoRoot "benchmarks\aifa_security\*.py") $AifaSecDst
     Get-ChildItem -Path $PadamDst -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
 }
 

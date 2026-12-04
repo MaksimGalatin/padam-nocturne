@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import ast
+import os
 import sys
+import webbrowser
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -55,13 +57,21 @@ def test_android_project_files_and_manifest_safety() -> None:
 
 
 def test_android_runtime_starts_studio_with_keystore_and_loopback_only(tmp_path: Path) -> None:
+    from padam import api as _padam_api
+
     py_dir = str(ANDROID_DIR / "app" / "src" / "main" / "python")
+    env_keys = ("HOME", "PADAM_DB", "PADAM_NO_OLLAMA", "PADAM_BENCH_INPROC")
+    prev_env = {k: os.environ.get(k) for k in env_keys}
+    prev_open = webbrowser.open
+    prev_api_state = dict(_padam_api._state)
+    android_runtime = None
     sys.path.insert(0, py_dir)
     try:
         import android_runtime  # type: ignore
 
         android_runtime._SERVER = None
         android_runtime._SERVER_URL = None
+        android_runtime._MEMORY = None
 
         class _FakeVault:
             def __init__(self) -> None:
@@ -98,11 +108,29 @@ def test_android_runtime_starts_studio_with_keystore_and_loopback_only(tmp_path:
         assert cabinet.load_session()["token"] == "secret_android_tok"
         cabinet.clear_session()
         cabinet.clear_keystore_backend()
-        if android_runtime._SERVER is not None:
-            android_runtime._SERVER.shutdown()
-            android_runtime._SERVER.server_close()
-            android_runtime._SERVER = None
-            android_runtime._SERVER_URL = None
     finally:
+        if android_runtime is not None:
+            if android_runtime._SERVER is not None:
+                android_runtime._SERVER.shutdown()
+                android_runtime._SERVER.server_close()
+                android_runtime._SERVER = None
+                android_runtime._SERVER_URL = None
+            if android_runtime._MEMORY is not None:
+                try:
+                    android_runtime._MEMORY.close()
+                except Exception:
+                    pass
+                android_runtime._MEMORY = None
+        webbrowser.open = prev_open
+        for k, v in prev_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        for k, v in prev_api_state.items():
+            _padam_api._state[k] = v
+        for k in list(_padam_api._state.keys()):
+            if k not in prev_api_state:
+                _padam_api._state.pop(k, None)
         if py_dir in sys.path:
             sys.path.remove(py_dir)

@@ -43,6 +43,7 @@ import threading
 import sys
 import webbrowser
 from http.server import BaseHTTPRequestHandler
+from pathlib import Path
 from ._httpserver import ThreadingHTTPServer  # без DNS при запуске (macOS)
 from urllib.parse import parse_qs, urlsplit
 from . import code_freshness as _code_freshness  # noqa: F401  — отпечаток кода в момент запуска
@@ -295,7 +296,11 @@ class Handler(BaseHTTPRequestHandler):
         return None, True
 
     def _authorized(self) -> bool:
-        actor, ok = self._resolve_actor()
+        try:
+            actor, ok = self._resolve_actor()
+        except Exception:
+            self._actor = None
+            return False
         self._actor = actor
         return ok
 
@@ -2017,6 +2022,8 @@ class Handler(BaseHTTPRequestHandler):
                 roles.require_owner(actor, "agentic_shield")
                 from .shield import pipeline as _pl
                 try:
+                    _ur = data.get("user_roles")
+                    _ur_tuple = tuple(str(x) for x in _ur) if isinstance(_ur, (list, tuple)) else ()
                     pipe = _pl.ShieldPipeline(
                         mem(),
                         mode=str(data.get("mode") or "enforce"),
@@ -2024,6 +2031,8 @@ class Handler(BaseHTTPRequestHandler):
                         session_id=str(data.get("session_id") or "default"),
                         system_prompt=str(data.get("system_prompt") or ""),
                         sql_read_only=bool(data.get("sql_read_only", False)),
+                        user_roles=_ur_tuple,
+                        tenant_id=str(data.get("tenant_id") or ""),
                     )
                     ph = str(data.get("phase") or "input").lower()
                     if ph == "tool":
@@ -5103,23 +5112,25 @@ def _start_chat_autosync_daemon() -> None:
     threading.Thread(target=_worker, name="padam-chat-autosync", daemon=True).start()
 
 
-def make_studio_server(memory: Memory | None = None, port: int = 8078) -> tuple[ThreadingHTTPServer, str]:
+def make_studio_server(memory: Memory | None = None, port: int = 8078, *, isolated: bool = False) -> tuple[ThreadingHTTPServer, str]:
     """Сервер приложения PADAM Studio: только 127.0.0.1, одноразовый токен в якоре ссылки."""
-    _state["token"] = secrets.token_urlsafe(24)
-    _state["local"] = True
-    _state["ui"] = True
-    _state["studio_default"] = True
-    if memory is not None:
-        _state["memory"] = memory
-        try:
-            from . import freelance_autonomy as _fa
-            if _fa.get_autopilot_state(memory).get("autopilot_running"):
-                _fa.ensure_autopilot_worker(lambda: _state["memory"])
-        except Exception:
-            pass
-    _start_chat_autosync_daemon()
+    tok = secrets.token_urlsafe(24)
+    if not isolated:
+        _state["token"] = tok
+        _state["local"] = True
+        _state["ui"] = True
+        _state["studio_default"] = True
+        if memory is not None:
+            _state["memory"] = memory
+            try:
+                from . import freelance_autonomy as _fa
+                if _fa.get_autopilot_state(memory).get("autopilot_running"):
+                    _fa.ensure_autopilot_worker(lambda: _state["memory"])
+            except Exception:
+                pass
+        _start_chat_autosync_daemon()
     srv = _bind_browser_safe(port, Handler)
-    return srv, f"http://127.0.0.1:{srv.server_address[1]}/studio#t={_state['token']}"
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}/studio#t={tok}"
 
 
 def main(argv=None, memory: Memory | None = None) -> int:

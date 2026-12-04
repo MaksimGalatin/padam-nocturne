@@ -26,7 +26,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from . import net_guard, safety
+from . import __version__, net_guard, safety
 
 АДРЕС_ПО_УМОЛЧАНИЮ = "https://aifa.works/api/mcp"
 ТАЙМАУТ = 30
@@ -426,9 +426,14 @@ def _lookup_map_record(domain: str, *, allow_live_fetch: bool = True) -> dict[st
     clean_dom = str(domain or "").strip().lower()
     if not clean_dom:
         return {}
-    csv_candidates = (
-        _pl.Path(r"E:/Aifa/ВАЖНЫЕ ДОКУМЕНТЫ!!!!!!!!!!!!!!!!!!!!!!!!!/09_ЗАРАБОТОК И МОНЕТИЗАЦИЯ/ГОТОВЫЕ_БАЗЫ_ДЛЯ_ЗАПУСКА/ПРОБНЫЙ_ПАКЕТ_10_ЛИДОВ.csv"),
-        _pl.Path(r"E:/Aifa/ВАЖНЫЕ ДОКУМЕНТЫ!!!!!!!!!!!!!!!!!!!!!!!!!/09_ЗАРАБОТОК И МОНЕТИЗАЦИЯ/ГОТОВЫЕ_БАЗЫ_ДЛЯ_ЗАПУСКА/БАЗА_АУТРИЧА_США_с_почтой.csv"),
+    leads_dir = _pl.Path(os.environ.get("PADAM_OUTREACH_LEADS_DIR") or (_pl.Path.home() / ".padam" / "outreach"))
+    explicit_csv = os.environ.get("PADAM_OUTREACH_LEADS_CSV", "").strip()
+    csv_candidates = tuple(
+        p for p in (
+            _pl.Path(explicit_csv) if explicit_csv else None,
+            leads_dir / "outreach_pilot_10.csv",
+            leads_dir / "outreach_leads.csv",
+        ) if p is not None
     )
     for cp in csv_candidates:
         if not cp.is_file():
@@ -446,7 +451,7 @@ def _lookup_map_record(domain: str, *, allow_live_fetch: bool = True) -> dict[st
             import urllib.parse as _up, urllib.request as _ur
             from . import net_guard as _ng
             u = f"https://aifa.works/api/site-report?d={_up.quote(clean_dom)}"
-            req = _ur.Request(u, headers={"User-Agent": "PADAM-Studio/0.6.5"})
+            req = _ur.Request(u, headers={"User-Agent": f"PADAM-Studio/{__version__}"})
             with _ng.safe_urlopen(req, timeout=5, require_https=True) as r:
                 data = json.loads(r.read().decode("utf-8", "replace"))
             for item in data.get("records") or []:
@@ -536,16 +541,27 @@ def build_business_outreach(
             + "\n".join(explained_rules)
             + f"\n\nДля вашего бизнеса это означает простую вещь: {impact_ru}. Кроме прямой потери заказов, критические ошибки WCAG по статистике в США становятся самой частой причиной досудебных претензий по закону ADA Title III.\n\n"
             f"Вы можете проверить это сами за 60 секунд без регистрации и звонков: откройте https://aifa.works/accessibility?url={clean_dom}, отметьте владение сайтом и нажмите «Запустить скан».\n\n"
-            f"Как мы можем помочь уже на этой неделе:\n"
-            f"1. Полный построчный аудит с готовыми исправлениями для вашего разработчика — $149 (фиксированная цена).\n"
-            f"2. Готовый пакет исправлений под ключ (устраняем все критические и серьёзные барьеры) — $375.\n\n"
-            f"Если хотите бесплатно получить подробный технический список найденных ошибок для вашей команды — просто ответьте на это письмо.\n\n"
+            f"Что уже бесплатно и без обязательств:\n"
+            f"• {{REPORT_BULLET}};\n"
+            f"• готовый исправленный код для первых двух найденных барьеров прямо в отчёте;\n"
+            f"• ответьте «send report», и мы пришлём печатный технический разбор для вашего разработчика.\n\n"
+            f"Если нужна наша помощь (по желанию, от самого доступного тарифа):\n"
+            f"• Monitoring — $25/мес: еженедельная проверка до 25 страниц и уведомление о новых поломках (помесячно, без автосписаний): "
+            f"https://aifa.works/accessibility?url={clean_dom}&service=monitoring\n"
+            f"• Lite Audit — $50 разово: до 25 страниц, все нарушения сгруппированы в PDF-отчёт: "
+            f"https://aifa.works/accessibility?url={clean_dom}&service=lite-audit\n"
+            f"• Fix Pack — $99: готовые патчи для всех найденных барьеров + перепроверка через 14 дней: "
+            f"https://aifa.works/accessibility?url={clean_dom}&service=fix-pack\n"
+            f"• Quick Audit — $149 (1 день): полный обход краулером, приоритеты и PDF 8–12 стр. + Fix Pack: "
+            f"https://aifa.works/accessibility?url={clean_dom}&service=quick-audit\n"
+            f"• Starter Fix — $375 (3–5 рабочих дней): всё из Quick Audit + ручная проверка и исправление критических и серьёзных ошибок: "
+            f"https://aifa.works/accessibility?url={clean_dom}&service=starter-fix\n\n"
             + (f"Примечание агента: {note}\n\n" if note else "")
             + "С уважением,\n"
             "Айфа (AIfa) и SolarisAudit · автоматический ИИ-ассистент CODE Eternal LLC (New Mexico Entity ID 0008138873)\n"
             "https://aifa.works · aifa@aifaaudit.com · contact@codeofdigitaleternity.com\n"
             "1209 Mountain Road Pl NE, Ste N, Albuquerque, NM 87110, USA\n"
-            "Отписаться в один клик: ответьте STOP, и мы больше никогда не напишем на этот адрес."
+            "Отписаться в один клик: {UNSUB_URL} — или ответьте STOP, и мы больше никогда не напишем на этот адрес (и на этот домен)."
         )
     else:
         niche_en, impact_en = _detect_business_niche_en(blob)

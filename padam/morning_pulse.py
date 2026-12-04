@@ -168,9 +168,13 @@ def build_morning_pulse(
         contradictions = (
             _safe_count(
                 conn,
-                "SELECT COUNT(*) FROM memory_link ml JOIN memory m ON m.id = ml.src "
-                "WHERE m.user_id = ? AND ml.relation = 'contradiction'",
-                (uid,),
+                "SELECT COUNT(*) FROM memory_link ml "
+                "JOIN memory m ON m.id = ml.src "
+                "JOIN memory m2 ON m2.id = ml.dst "
+                "WHERE m.user_id = ? AND m2.user_id = ? "
+                "AND m.status = 'active' AND m2.status = 'active' "
+                "AND ml.relation = 'contradiction'",
+                (uid, uid),
             )
             if _table_exists(conn, "memory_link")
             else 0
