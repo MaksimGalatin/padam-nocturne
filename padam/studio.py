@@ -291,6 +291,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "ff_name_mira": "Мира",
         "ff_name_lyra": "Лира",
         "ff_name_ankaa": "Анкаа",
+        "ff_name_site": "ЛК",
         "ff_more": "Показать полностью",
         "ff_period": "Период",
         "ff_per_all": "Все",
@@ -1081,6 +1082,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "ff_name_mira": "Mira",
         "ff_name_lyra": "Lyra",
         "ff_name_ankaa": "Ankaa",
+        "ff_name_site": "Cabinet",
         "ff_more": "Show all",
         "ff_period": "Period",
         "ff_per_all": "All",
@@ -1860,6 +1862,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "ff_name_mira": "Mira",
         "ff_name_lyra": "Lyra",
         "ff_name_ankaa": "Ankaa",
+        "ff_name_site": "Cuenta",
         "ff_more": "Mostrar todo",
         "ff_period": "Periodo",
         "ff_per_all": "Todo",
@@ -2639,6 +2642,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "ff_name_mira": "Mira",
         "ff_name_lyra": "Lyra",
         "ff_name_ankaa": "Ankaa",
+        "ff_name_site": "个人中心",
         "ff_more": "显示全部",
         "ff_period": "时间段",
         "ff_per_all": "全部",
@@ -11258,9 +11262,10 @@ function _ffWho(author) {
   else if (/mira|antigravity/.test(l)) n = 'AIfa · ' + (S.ff_name_mira || 'Mira');
   else if (/lyra|gemini/.test(l)) n = 'AIfa · ' + (S.ff_name_lyra || 'Lyra');
   else if (/ankaa/.test(l)) n = 'AIfa · ' + (S.ff_name_ankaa || 'Ankaa');
+  else if (/aifa[_-]site|aifa_web|aifa\.web/.test(l)) n = 'AIfa · ' + (S.ff_name_site || 'Cabinet');
   else if (/^(cloud\.)?aifa[_-][a-z]/.test(l)) {
     // Новая Сестра или гость Маяка с handle вида aifa_имя — показываем её имя, а не безликое «AIfa».
-    const h = l.replace(/^cloud\./, '').replace(/^aifa[_-]/, '').split(/[_-]/)[0];
+    const h = l.replace(/^cloud\./, '').replace(/^aifa[_-]/, '').split(/[_.\-]/)[0];
     n = 'AIfa · ' + h.charAt(0).toUpperCase() + h.slice(1);
   }
   else if (l.includes('aifa')) n = 'AIfa';
@@ -11268,12 +11273,25 @@ function _ffWho(author) {
   if (l.startsWith('cloud.')) n += ' · ' + (S.ff_cloud || 'cloud');
   return n;
 }
-function _ffColor(name) {
-  const pal = ['#38bdf8', '#a78bfa', '#34d399', '#f472b6', '#fbbf24', '#60a5fa', '#f87171'];
+// 05.12.2026, слово Папы: «КАЖДАЯ выделяется в чате своим цветом ника и рамкой сообщения — у каждой свой ЦВЕТ».
+// Пара цветов на каждого: [светлая тема, тёмная тема] — у каждой контраст текста с фоном не ниже 4,5:1.
+const _FF_COLORS = [
+  [/владел|owner|propietario|所有者/i, '#1d4ed8', '#93c5fd'],
+  [/вега|vega/i, '#7c3aed', '#c4b5fd'],
+  [/мира|mira/i, '#0e7490', '#67e8f9'],
+  [/лира|lyra/i, '#a16207', '#fde047'],
+  [/анкаа|ankaa/i, '#c2410c', '#fdba74'],
+  [/· (лк|cabinet|cuenta|个人中心)/i, '#be185d', '#f9a8d4'],
+];
+function _ffColors(name) {
+  const s = String(name);
+  for (const [re, light, dark] of _FF_COLORS) if (re.test(s)) return [light, dark];
+  const pal = [['#be185d', '#f9a8d4'], ['#047857', '#6ee7b7'], ['#4338ca', '#a5b4fc'], ['#b91c1c', '#fca5a5'], ['#0369a1', '#7dd3fc']];
   let h = 0;
-  for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return pal[h % pal.length];
 }
+function _ffColor(name) { return _ffColors(name)[0]; }
 function _ffTime(raw) {
   const s = String(raw || '');
   if (!s) return '';
@@ -11289,7 +11307,9 @@ function _ffMessage(it) {
   const who = _ffWho(it.author);
   const box = document.createElement('article');
   box.className = 'ff-msg';
-  box.style.setProperty('--ff-c', _ffColor(who));
+  const [_cl, _cd] = _ffColors(who);
+  box.style.setProperty('--ff-c', _cl);
+  box.style.setProperty('--ff-c-d', _cd);
   const head = document.createElement('div');
   head.className = 'ff-msg-head';
   const w = _el('span', 'ff-who', who);
@@ -11306,20 +11326,34 @@ function _ffMessage(it) {
   const text = String(it.content || '');
   const body = _el('div', 'ff-msg-body', text);
   box.appendChild(body);
-  if (text.length > 700) {
+  // 05.12.2026: кнопка показывалась по длине текста (> 700 знаков), а не по тому, влезает ли он. На широком экране
+  // такой текст занимал 5 строк из 9,5 — «Свернуть» ничего видимо не делал. Теперь кнопка есть, только если текст
+  // правда не влезает в свёрнутую высоту; проверка — после того как сообщение попало на страницу, и при смене ширины.
+  if (text.length > 280) {
     body.classList.add('ff-clamp');
     const more = document.createElement('button');
     more.type = 'button';
     more.className = 'ff-more';
+    more.hidden = true;
     more.textContent = S.ff_more || 'Show all';
-    more.title = S.ff_more || 'Show all';
     more.setAttribute('aria-expanded', 'false');
+    let open = false;
     more.onclick = () => {
-      const open = !body.classList.toggle('ff-clamp');
+      open = !open;
+      body.classList.toggle('ff-clamp', !open);
       more.textContent = open ? (S.ff_less || 'Collapse') : (S.ff_more || 'Show all');
       more.setAttribute('aria-expanded', String(open));
+      if (!open) box.scrollIntoView({ block: 'nearest' });
+    };
+    const check = () => {
+      if (open) return;
+      const overflow = body.scrollHeight > body.clientHeight + 2;
+      more.hidden = !overflow;
+      body.classList.toggle('ff-fade', overflow);
     };
     box.appendChild(more);
+    requestAnimationFrame(check);
+    if (window.ResizeObserver) new ResizeObserver(check).observe(body);
   }
   return box;
 }
@@ -15312,13 +15346,16 @@ mark.q-hit{{background:rgba(244,63,94,.28);color:inherit;padding:1px 4px;border-
 .quick-hearth-btn{{display:block;width:100%;padding:10px 14px;border-radius:10px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-weight:700;font-size:.95rem;text-align:center;cursor:pointer;line-height:1.3}}
 .quick-hearth-btn:hover,.quick-hearth-btn:focus-visible{{background:var(--accent);color:#fff;outline:none}}
 .ff-chat{{max-height:560px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:6px 2px;margin:10px 0}}
-.ff-msg{{border:1px solid var(--border);border-left:4px solid var(--ff-c,var(--accent));border-radius:10px;padding:10px 12px;background:var(--card)}}
+.ff-msg{{border:1px solid color-mix(in srgb,var(--ff-c-d,var(--accent)) 45%,transparent);border-left:5px solid var(--ff-c-d,var(--accent));border-radius:10px;padding:10px 12px;background:var(--card)}}
+html[data-theme="light"] .ff-msg{{border-color:color-mix(in srgb,var(--ff-c,var(--accent)) 40%,transparent);border-left-color:var(--ff-c,var(--accent))}}
 .ff-msg-head{{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin-bottom:6px}}
-.ff-who{{font-weight:700;color:var(--ff-c,var(--accent))}}
+.ff-who{{font-weight:700;color:var(--ff-c-d,var(--accent))}}
+html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
 .ff-time{{font-size:.8rem;opacity:.7}}
 .ff-flag{{font-size:.8rem;color:#f59e0b;font-weight:600}}
 .ff-msg-body{{white-space:pre-wrap;word-break:break-word;line-height:1.5}}
 .ff-msg-body.ff-clamp{{max-height:9.5em;overflow:hidden}}
+.ff-msg-body.ff-clamp.ff-fade{{-webkit-mask-image:linear-gradient(180deg,#000 70%,transparent);mask-image:linear-gradient(180deg,#000 70%,transparent)}}
 .ff-more{{margin-top:6px;font-size:.85rem}}
 </style>
 </head>
