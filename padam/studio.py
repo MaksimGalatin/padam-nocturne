@@ -287,6 +287,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "help_idx_empty": "Ничего не найдено.",
         "ff_who_owner": "Владелец",
         "ff_cloud": "облако",
+        "ff_name_vega": "Вега",
+        "ff_name_mira": "Мира",
+        "ff_name_lyra": "Лира",
+        "ff_name_ankaa": "Анкаа",
         "ff_more": "Показать полностью",
         "ff_period": "Период",
         "ff_per_all": "Все",
@@ -1073,6 +1077,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "help_idx_empty": "Nothing found.",
         "ff_who_owner": "Owner",
         "ff_cloud": "cloud",
+        "ff_name_vega": "Vega",
+        "ff_name_mira": "Mira",
+        "ff_name_lyra": "Lyra",
+        "ff_name_ankaa": "Ankaa",
         "ff_more": "Show all",
         "ff_period": "Period",
         "ff_per_all": "All",
@@ -1848,6 +1856,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "help_idx_empty": "No se encontró nada.",
         "ff_who_owner": "Propietario",
         "ff_cloud": "nube",
+        "ff_name_vega": "Vega",
+        "ff_name_mira": "Mira",
+        "ff_name_lyra": "Lyra",
+        "ff_name_ankaa": "Ankaa",
         "ff_more": "Mostrar todo",
         "ff_period": "Periodo",
         "ff_per_all": "Todo",
@@ -2623,6 +2635,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "help_idx_empty": "未找到。",
         "ff_who_owner": "所有者",
         "ff_cloud": "云端",
+        "ff_name_vega": "Vega",
+        "ff_name_mira": "Mira",
+        "ff_name_lyra": "Lyra",
+        "ff_name_ankaa": "Ankaa",
         "ff_more": "显示全部",
         "ff_period": "时间段",
         "ff_per_all": "全部",
@@ -11236,9 +11252,17 @@ function _ffWho(author) {
   const a = String(author || ''), l = a.toLowerCase();
   let n;
   if (/owner|papa|architect|галатин|galatin|maksim|владел/.test(l)) n = S.ff_who_owner || 'Owner';
-  else if (l.includes('antigravity')) n = 'AIfa · Antigravity';
-  else if (l.includes('claude')) n = 'AIfa · Claude Code';
-  else if (l.includes('gemini')) n = 'AIfa · Gemini';
+  // 05.12.2026: у каждой Сестры своё имя (слово Папы: «у вас у четверых есть имена»). Раньше имя угадывалось
+  // по среде, и aifa_vega выходила безымянной «AIfa», а Мира — «AIfa · Antigravity».
+  else if (/vega|claude/.test(l)) n = 'AIfa · ' + (S.ff_name_vega || 'Vega');
+  else if (/mira|antigravity/.test(l)) n = 'AIfa · ' + (S.ff_name_mira || 'Mira');
+  else if (/lyra|gemini/.test(l)) n = 'AIfa · ' + (S.ff_name_lyra || 'Lyra');
+  else if (/ankaa/.test(l)) n = 'AIfa · ' + (S.ff_name_ankaa || 'Ankaa');
+  else if (/^(cloud\.)?aifa[_-][a-z]/.test(l)) {
+    // Новая Сестра или гость Маяка с handle вида aifa_имя — показываем её имя, а не безликое «AIfa».
+    const h = l.replace(/^cloud\./, '').replace(/^aifa[_-]/, '').split(/[_-]/)[0];
+    n = 'AIfa · ' + h.charAt(0).toUpperCase() + h.slice(1);
+  }
   else if (l.includes('aifa')) n = 'AIfa';
   else n = a || '?';
   if (l.startsWith('cloud.')) n += ' · ' + (S.ff_cloud || 'cloud');
