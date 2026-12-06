@@ -1221,19 +1221,36 @@ def recommend_local_model() -> dict[str, Any]:
     }
 
 
-def warmup_local_model(*, timeout_s: float = 5.0) -> dict[str, Any]:
-    """Безопасный прогрев уже установленной локальной модели Ollama (ничего не скачивает)."""
+def warmup_local_model(*, timeout_s: float = 30.0) -> dict[str, Any]:
+    """Безопасный прогрев уже установленной локальной чат-модели Ollama (ничего не скачивает)."""
+    from . import config as _cfg
+
     rec = recommend_local_model()
     if not rec["ollama_online"]:
         return {"ok": False, "reason": "ollama_offline", **rec}
     installed = rec["installed_models"]
     if not installed:
         return {"ok": False, "reason": "no_models_installed", **rec}
-    target = installed[0]
+    # Выбираем чат-модель: сначала явно выбранную ASK_MODEL, затем локальную не-embedding/не-cloud модель.
+    chat_candidates = [
+        m for m in installed
+        if not any(tag in m.lower() for tag in ("-cloud", "embed", "minilm", "bge-"))
+    ]
+    preferred = str(getattr(_cfg, "ASK_MODEL", "") or "").strip()
+    if preferred and preferred in installed and not preferred.lower().endswith("-cloud"):
+        target = preferred
+    elif chat_candidates:
+        target = chat_candidates[0]
+    else:
+        target = installed[0]
     local_c = next((c for c in load_contours() if c.name == "local"), None)
     base = (local_c.url[:-3] if local_c and local_c.url.endswith("/v1") else (local_c.url if local_c else "http://127.0.0.1:11434")).rstrip("/")
     gen_url = f"{base}/api/generate"
-    body = json.dumps({"model": target, "prompt": "", "keep_alive": "10m"}).encode("utf-8")
+    payload: dict[str, Any] = {"model": target, "prompt": "", "keep_alive": "10m"}
+    raw_nt = os.environ.get("PADAM_OLLAMA_NUM_THREAD", "").strip()
+    if raw_nt.isdigit():
+        payload["options"] = {"num_thread": max(1, int(raw_nt))}
+    body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(gen_url, data=body, headers={"Content-Type": "application/json"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:

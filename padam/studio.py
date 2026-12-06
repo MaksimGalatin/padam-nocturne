@@ -8053,6 +8053,12 @@ async function runAsk() {
         el('div', 'setting-name', '🤖 ' + S.ask_answer_title + (r.model ? (' [' + r.model + ']') : '')),
         el('div', 'rec-text', r.answer)
       );
+    } else if (r.ollama_error) {
+      ansBox.hidden = false;
+      ansBox.append(
+        el('div', 'setting-name', '⚠️ ' + S.ask_answer_title + (r.model ? (' [' + r.model + ']') : '')),
+        el('div', 'rec-text', String(r.ollama_error))
+      );
     }
     const rows = r.records || [];
     if (!rows.length) {
@@ -8663,7 +8669,9 @@ function drawGraph() {
     // 26.11.2026, слово Папы «весь слипшийся»: подписи всех мостов сразу закрывали центр графа десятками плашек.
     // Теперь подписи только у мостов агента под курсором (не больше 6) — остальное видно по линиям.
     const labeledBridgePairs = new Set();
-    const _focusNode = (graphData.nodes || []).find(nd => nd.id === G3.hover) || null;
+    const _focusNode = (G3.hover && typeof G3.hover === 'object')
+      ? G3.hover
+      : ((graphData.nodes || []).find(nd => nd.id === G3.hover) || null);
     const _focusAg = _focusNode ? String(_focusNode.agent_id || 'owner') : '';
     for (const e of E) {
       if ((e.type === 'cross_agent' || e.bridge) && Array.isArray(e.topics) && e.topics.length) {
@@ -11123,16 +11131,20 @@ if ($('brain-mode-toggle-btn')) {
       const next = (st && st.mode === 'local_only') ? 'auto' : 'local_only';
       await api('/api/v2/brain/mode', { mode: next });
       loadBrain();
-    } catch (e) {}
+    } catch (e) { say(S.failed + ': ' + (e.message || e), false); }
   };
 }
 if ($('brain-warmup-btn')) {
   $('brain-warmup-btn').onclick = async () => {
     const outEl = $('brain-distill-out');
+    if (outEl) outEl.textContent = '...';
     try {
       const r = await api('/api/v2/brain/warmup', {});
       if (outEl) outEl.textContent = 'Warmup: ' + JSON.stringify(r);
-    } catch (e) {}
+    } catch (e) {
+      if (outEl) outEl.textContent = String(e.message || e);
+      say(S.failed + ': ' + (e.message || e), false);
+    }
   };
 }
 if ($('ark-drill-btn')) {
@@ -11546,7 +11558,10 @@ if ($('ark-branch-create-btn')) {
       const _cr = await api('/api/v2/ark/branches', { action: 'create', name: nm });
       if (_cr && _cr.branch_id) { window._lastBranchId = _cr.branch_id; if ($('ark-branch-id-inp')) $('ark-branch-id-inp').value = _cr.branch_id; }
       await refreshArkBranches();
-    } catch (e) {}
+    } catch (e) {
+      if ($('ark-branch-out')) $('ark-branch-out').textContent = String(e.message || e);
+      say(S.failed + ': ' + (e.message || e), false);
+    }
   };
 }
 if ($('ark-branch-list-btn')) {

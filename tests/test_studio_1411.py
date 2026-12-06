@@ -1971,6 +1971,8 @@ def test_g10_ask_memory_with_and_without_ollama_and_settings(tmp_path, monkeypat
             assert r_ol["model"] == "qwen2.5:3b"
             assert "[1]" in r_ol["answer"]
             assert len(captured_prompts) == 1
+            assert captured_prompts[0].get("keep_alive") == "10m"
+            assert "num_thread" not in (captured_prompts[0].get("options") or {})
             prompt_sent = captured_prompts[0]["prompt"]
             assert len(fence_open.findall(prompt_sent)) == 1
             assert fence_open.findall(prompt_sent) == fence_close.findall(prompt_sent)
@@ -1994,6 +1996,16 @@ def test_g10_ask_memory_with_and_without_ollama_and_settings(tmp_path, monkeypat
             finally:
                 srv.shutdown()
                 srv.server_close()
+
+            # Проверка warmup_local_model: выбирает чат-модель (не embedding), шлёт пустой prompt без num_thread
+            from padam import router as _router
+            monkeypatch.setenv("PADAM_LLM_LOCAL_URL", f"http://127.0.0.1:{ol_port}/v1")
+            captured_prompts.clear()
+            w_res = _router.warmup_local_model(timeout_s=5.0)
+            assert w_res["ok"] is True
+            assert w_res["model"] == "qwen2.5:3b"
+            assert captured_prompts and captured_prompts[0].get("prompt") == ""
+            assert "options" not in captured_prompts[0]
         finally:
             ol_srv.shutdown()
             ol_srv.server_close()

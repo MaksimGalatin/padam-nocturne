@@ -4646,22 +4646,26 @@ class Memory:
                 "sufficiency": sufficiency,
             }
 
+        ollama_err: str | None = None
         if ollama_info["available"] and chosen_model and not chosen_model.lower().endswith("-cloud"):
             base_url = ollama_info["url"]
             parsed = urlsplit(base_url)
             host = (parsed.hostname or "").lower()
             if host in ("127.0.0.1", "localhost", "::1") or host.startswith("127."):
                 prompt_text = self.build_qa_prompt(q, records, fenced=True)
-                max_threads = max(1, (_os.cpu_count() or 4) // 2)
+                # Не передаём num_thread по умолчанию: смена runner options заставляет Ollama
+                # перезагружать уже прогретую модель (reloading model) и рвёт ответ по таймауту.
+                gen_opts: dict[str, Any] = {"temperature": 0.1}
+                raw_nt = _os.environ.get("PADAM_OLLAMA_NUM_THREAD", "").strip()
+                if raw_nt.isdigit():
+                    gen_opts["num_thread"] = max(1, int(raw_nt))
                 try:
                     req_body = json.dumps({
                         "model": chosen_model,
                         "prompt": prompt_text,
                         "stream": False,
-                        "options": {
-                            "num_thread": max_threads,
-                            "temperature": 0.1,
-                        },
+                        "keep_alive": "10m",
+                        "options": gen_opts,
                     }).encode("utf-8")
                     req = urllib.request.Request(
                         f"{base_url}/api/generate",
@@ -4669,7 +4673,7 @@ class Memory:
                         headers={"Content-Type": "application/json"},
                         method="POST",
                     )
-                    with urllib.request.urlopen(req, timeout=25.0) as r:
+                    with urllib.request.urlopen(req, timeout=45.0) as r:
                         resp_data = json.loads(r.read().decode("utf-8", "replace"))
                     ans = str(resp_data.get("response") or "").strip()
                     if ans:
@@ -4684,10 +4688,10 @@ class Memory:
                             "intent": intent,
                             "sufficiency": sufficiency,
                         }
-                except Exception:
-                    pass
+                except Exception as exc:
+                    ollama_err = f"{type(exc).__name__}: {exc}"[:180]
 
-        return {
+        res_fallback: dict[str, Any] = {
             "question": q,
             "answer": None,
             "mode": "search_explain",
@@ -4698,6 +4702,9 @@ class Memory:
             "intent": intent,
             "sufficiency": sufficiency,
         }
+        if ollama_err:
+            res_fallback["ollama_error"] = ollama_err
+        return res_fallback
 
     def entities_catalog(self, scope: str | None = None, query: str | None = None,
                          limit: int = 100, actor: roles.ActorContext | None = None,
