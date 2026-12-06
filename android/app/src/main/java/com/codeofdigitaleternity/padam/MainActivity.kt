@@ -122,18 +122,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isTrustedLocalStudioUri(uri: Uri?): Boolean {
-        if (uri == null) return false
-        val scheme = uri.scheme?.lowercase() ?: return false
-        if (scheme != "http" && scheme != "https") return false
-        if (!uri.userInfo.isNullOrEmpty()) return false
-        val host = uri.host?.lowercase() ?: return false
-        if (host != "127.0.0.1" && host != "localhost") return false
-        return localStudioPort <= 0 || uri.port == localStudioPort
+        return StudioSecurityPolicy.isTrustedLocalStudioUrl(uri?.toString(), localStudioPort)
     }
 
     fun openExternalUrl(rawUrl: String): Boolean {
+        if (!StudioSecurityPolicy.isSafeExternalUrl(rawUrl)) return false
         val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
-        if (uri.scheme?.lowercase() != "https") return false
         return try {
             runOnUiThread {
                 startActivity(Intent(Intent.ACTION_VIEW, uri))
@@ -280,7 +274,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (intent.action == Intent.ACTION_VIEW) {
             val dataStr = intent.dataString?.trim()
-            if (!dataStr.isNullOrEmpty() && (dataStr.startsWith("padam://") || dataStr.startsWith("padam-sync://"))) {
+            if (StudioSecurityPolicy.isTrustedLanPairUri(dataStr) && !dataStr.isNullOrEmpty()) {
                 if (studioReady) {
                     dispatchLanPairUri(dataStr)
                 } else {

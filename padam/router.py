@@ -1104,12 +1104,25 @@ SovereignModelRouter = SovereignRouter
 _DEFAULT_ROUTER = SovereignRouter()
 
 
+def _local_ollama_health_summary() -> tuple[list[dict[str, Any]], list[dict[str, Any]], set[str]]:
+    """Локальная проверка целостности моделей Ollama без обращения в сеть."""
+    try:
+        from . import local_model as _lm
+        health = _lm.check_ollama_model_health()
+    except Exception:
+        health = []
+    broken = [h for h in health if not h.get("healthy")]
+    broken_names = {str(h.get("name") or "") for h in broken if h.get("name")}
+    return health, broken, broken_names
+
+
 def probe_local_backend(timeout_s: float = 0.6) -> dict[str, Any]:
-    """Проверяет доступность локального Ollama / OpenAI-совместимого бэкенда."""
+    """Проверяет доступность локального Ollama / OpenAI-совместимого бэкенда и целостность GGUF-слоёв."""
+    health, broken, _ = _local_ollama_health_summary()
     contours = load_contours()
     local_c = next((c for c in contours if c.name == "local"), None)
     if local_c is None or not local_c.enabled:
-        return {"online": False, "url": "", "models": [], "error": "local contour disabled"}
+        return {"online": False, "url": "", "models": [], "health": health, "broken_models": broken, "error": "local contour disabled"}
     base = local_c.url[:-3] if local_c.url.endswith("/v1") else local_c.url
     tags_url = f"{base.rstrip('/')}/api/tags"
     try:
@@ -1117,9 +1130,9 @@ def probe_local_backend(timeout_s: float = 0.6) -> dict[str, Any]:
             raw = resp.read().decode("utf-8", errors="replace")
             data = json.loads(raw) if raw else {}
             models = [str(m.get("name") or "") for m in (data.get("models") or []) if isinstance(m, dict) and m.get("name")]
-            return {"online": True, "url": local_c.url, "models": models, "error": ""}
+            return {"online": True, "url": local_c.url, "models": models, "health": health, "broken_models": broken, "error": ""}
     except Exception as exc:
-        return {"online": False, "url": local_c.url, "models": [], "error": f"{type(exc).__name__}: {exc}"}
+        return {"online": False, "url": local_c.url, "models": [], "health": health, "broken_models": broken, "error": f"{type(exc).__name__}: {exc}"}
 
 
 def models_payload(*, include_local_probe: bool = False) -> dict[str, Any]:
@@ -1211,18 +1224,27 @@ def recommend_local_model() -> dict[str, Any]:
     else:
         recommended = "llama3.2:1b"
     installed = list(probe.get("models") or [])
+    broken = list(probe.get("broken_models") or [])
+    broken_names = {str(b.get("name") or "") for b in broken if b.get("name")}
+    healthy_chat = [
+        m for m in installed
+        if m not in broken_names
+        and not any(tag in m.lower() for tag in ("-cloud", "embed", "minilm", "bge-", "nomic"))
+    ]
     return {
         "ollama_online": bool(probe.get("online")),
         "installed_models": installed,
+        "healthy_models": healthy_chat,
+        "broken_models": broken,
         "gpu_name": gpu_name,
         "free_vram_mib": free_mib,
-        "recommended_model": installed[0] if installed else recommended,
+        "recommended_model": healthy_chat[0] if healthy_chat else (installed[0] if installed and installed[0] not in broken_names else recommended),
         "pull_command": f"ollama pull {recommended}",
     }
 
 
 def warmup_local_model(*, timeout_s: float = 30.0) -> dict[str, Any]:
-    """Безопасный прогрев уже установленной локальной чат-модели Ollama (ничего не скачивает)."""
+    """Безопасный прогрев уже установленной и здоровой локальной чат-модели Ollama (без битых и cloud)."""
     from . import config as _cfg
 
     rec = recommend_local_model()
@@ -1231,18 +1253,29 @@ def warmup_local_model(*, timeout_s: float = 30.0) -> dict[str, Any]:
     installed = rec["installed_models"]
     if not installed:
         return {"ok": False, "reason": "no_models_installed", **rec}
-    # Выбираем чат-модель: сначала явно выбранную ASK_MODEL, затем локальную не-embedding/не-cloud модель.
+    broken_names = {str(b.get("name") or "") for b in (rec.get("broken_models") or []) if b.get("name")}
+    # Отсеиваем битые blob-модели, облачные *-cloud и embedding-модели.
     chat_candidates = [
         m for m in installed
-        if not any(tag in m.lower() for tag in ("-cloud", "embed", "minilm", "bge-"))
+        if m not in broken_names
+        and not any(tag in m.lower() for tag in ("-cloud", "embed", "minilm", "bge-", "nomic"))
     ]
     preferred = str(getattr(_cfg, "ASK_MODEL", "") or "").strip()
-    if preferred and preferred in installed and not preferred.lower().endswith("-cloud"):
+    if (
+        preferred
+        and preferred in installed
+        and preferred not in broken_names
+        and not any(tag in preferred.lower() for tag in ("-cloud", "embed", "minilm", "bge-", "nomic"))
+    ):
         target = preferred
     elif chat_candidates:
         target = chat_candidates[0]
     else:
-        target = installed[0]
+        return {
+            "ok": False,
+            "reason": "broken_models_only" if broken_names else "no_healthy_chat_models",
+            **rec,
+        }
     local_c = next((c for c in load_contours() if c.name == "local"), None)
     base = (local_c.url[:-3] if local_c and local_c.url.endswith("/v1") else (local_c.url if local_c else "http://127.0.0.1:11434")).rstrip("/")
     gen_url = f"{base}/api/generate"

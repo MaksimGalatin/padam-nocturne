@@ -333,6 +333,11 @@ BTN_TIPS: dict[str, dict[str, str]] = {
         "en": "Shows how well memory finds the right fact on the open LongMemEval and LoCoMo sets (a recorded run, offline).",
         "es": "Muestra qué tan bien la memoria encuentra el dato correcto en LongMemEval y LoCoMo (ejecución registrada, sin red).",
         "zh": "显示记忆在公开数据集 LongMemEval 和 LoCoMo 上找到正确事实的能力（记录的运行，离线）。"},
+    "cmp-live-run": {
+        "ru": "Запускает воспроизводимый оффлайн-бенчмарк ($0) прямо сейчас: сравнивает гибридный поиск PADAM, BM25, чистый вектор и поиск подстрокой с SHA-256 печатью отчёта.",
+        "en": "Runs a reproducible offline benchmark ($0) right now: compares PADAM hybrid search, BM25, vector-only and substring lookup with a SHA-256 report hash.",
+        "es": "Ejecuta un benchmark reproducible sin conexión ($0) ahora mismo: compara la búsqueda híbrida PADAM, BM25, vector puro y subcadena con huella SHA-256.",
+        "zh": "立即运行可复现的离线基准测试（$0）：对比 PADAM 混合检索、BM25、纯向量和子串检索，并附带 SHA-256 报告校验。"},
     "att-fuzz-run": {
         "ru": "Бросает в память 300 атак прямо сейчас и сравнивает защиту PADAM с простым фильтром и обычным хранилищем.",
         "en": "Throws 300 attacks at memory right now and compares PADAM's defense with a basic filter and a plain store.",

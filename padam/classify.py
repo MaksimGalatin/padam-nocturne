@@ -267,21 +267,54 @@ def разобрать_факт(текст: str):
     # масштабируемым: перечислять каждый глагол под конкретный набор данных
     # было бы подгонкой, а это правило работает на любом тексте.
     низ = " " + т.lower() + " "
-    if not any(п in низ for п in _ПРИЗНАКИ):
+    if any(п in низ for п in _ПРИЗНАКИ):
+        лучший, длина = -1, 0
+        for предлог in _ПРЕДЛОГИ:
+            i = т.rfind(предлог)
+            if i > лучший:
+                лучший, длина = i, len(предлог)
+        if лучший > 0:
+            ключ = т[:лучший + длина].strip().lower()
+            значение = т[лучший + длина:].strip().lower().rstrip(".")
+            if ключ and значение and len(значение.split()) <= 8:
+                return ключ, значение
+    return _разобрать_пару_ключ_значение(текст)
+
+
+_DIALOG_PREFIXES = frozenset({
+    "owner", "user", "assistant", "system", "agent", "note", "notes", "warning", "error", "info",
+    "todo", "http", "https", "ftp", "file", "пользователь", "агент", "система", "владелец", "папа",
+    "примечание", "предупреждение", "ошибка",
+})
+
+
+def _разобрать_пару_ключ_значение(текст: str):
+    """Проход 3: короткие структурированные карточки 'Ключ: Значение' и 'Ключ = Значение' (RU/EN).
+
+    Отсекает многострочные тексты, временные метки диалога '[2026-...]' и URL, чтобы не ловить шум.
+    """
+    т = (текст or "").strip().rstrip(".")
+    if not т or len(т) > 140 or "\n" in т or "\r" in т:
         return None, None
-    лучший, длина = -1, 0
-    for предлог in _ПРЕДЛОГИ:
-        i = т.rfind(предлог)
-        if i > лучший:
-            лучший, длина = i, len(предлог)
-    if лучший <= 0:
+    if т.startswith("[") and re.match(r"^\[\d{4}-\d{2}-\d{2}", т):
         return None, None
-    ключ = т[:лучший + длина].strip().lower()
-    значение = т[лучший + длина:].strip().lower().rstrip(".")
-    # значение — это имя, место или число, а не продолжение повествования
-    if not ключ or not значение or len(значение.split()) > 8:
-        return None, None
-    return ключ, значение
+    for sep in (" = ", ": "):
+        pos = т.find(sep)
+        if pos <= 0:
+            continue
+        raw_k = т[:pos].strip().lower()
+        raw_v = т[pos + len(sep):].strip().lower().rstrip(".")
+        if not raw_k or not raw_v:
+            continue
+        if "://" in raw_k or raw_k in _DIALOG_PREFIXES:
+            continue
+        k_words = raw_k.split()
+        if not (1 <= len(k_words) <= 6) or len(raw_k) > 60:
+            continue
+        if len(raw_v.split()) > 8 or raw_v.startswith("//"):
+            continue
+        return f"{raw_k} =", raw_v
+    return None, None
 
 
 def структурный_вердикт(new: str, old: str):

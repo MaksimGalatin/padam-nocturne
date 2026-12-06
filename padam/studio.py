@@ -199,6 +199,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "cmp_title": "Сравнение с другими слоями памяти для агентов",
         "cmp_sub": "Зелёным — где PADAM сильнее, жёлтым — где пока уступаем или нет замера. У других продуктов указано устройство из их документации; чужих чисел мы не придумываем.",
         "cmp_col_k": "Что сравниваем",
+        "cmp_live_btn": "Запустить сравнительный бенчмарк ($0)",
         "cmp_plan_title": "Где уступаем и что делаем",
         "cmp_plan": "• Рой агентов: 18.11 нашли и починили потери записей при 20 процессах — теперь 0 из 1000, тест в наборе. • Точность ответов с моделью (LOCOMO) не публиковали: прогоним, когда будет разрешена локальная модель без перегрева. • Свыше 100 000 записей: добавим индекс ближайших соседей, поиск — 47,5 мс p95 на 10 000 и 54 мс на 20 000 (18.11 ускорен в 11 раз). • Сравнение с Mem0 на 400 отложенных вопросах — честный замер, ещё не сделан. • Облако и кластер — сознательно нет: память живёт у владельца.",
         "bench_json": "Скачать отчёт JSON",
@@ -461,6 +462,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_partner_copied": "Письмо скопировано",
         "brain_local_no_models": "Ollama не видит ни одной модели: перезапустите Ollama из трея, чтобы она прочитала OLLAMA_MODELS",
         "brain_local_model_missing": "модель не скачана",
+        "brain_local_broken_blob": "Битый blob — нужен ollama pull",
+        "lm_health_ok": "Все модели Ollama целы (GGUF OK)",
+        "lm_broken_blob": "Битый blob — требуется ollama pull",
         "earn_wiz_tier_autopilot": "автопилот",
         "earn_wiz_tier_assisted": "черновик и кнопка",
         "earn_wiz_tier_na": "пока нельзя",
@@ -1003,6 +1007,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "cmp_title": "Comparison with other agent memory layers",
         "cmp_sub": "Green — where PADAM is stronger; yellow — where we still trail or have no measurement. For other products we state the design from their docs; we never invent their numbers.",
         "cmp_col_k": "What we compare",
+        "cmp_live_btn": "Run live comparison benchmark ($0)",
         "cmp_plan_title": "Where we trail and what we do",
         "cmp_plan": "• Agent swarm: on 18.11 we found and fixed lost writes at 20 processes — now 0 of 1000, test in the suite. • LLM answer accuracy (LOCOMO) not published: we'll run it once a local model is allowed without overheating. • Above 100,000 records: we'll add a nearest-neighbour index; search is 47.5 ms p95 at 10,000 and 54 ms at 20,000 (11× faster since 18.11). • Mem0 comparison on the 400 held-out questions — the fair run, not done yet. • Cloud and cluster — deliberately no: memory stays with its owner.",
         "bench_json": "Download JSON report",
@@ -1265,6 +1270,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_partner_copied": "Email copied",
         "brain_local_no_models": "Ollama sees no models: restart Ollama from the tray so it reads OLLAMA_MODELS",
         "brain_local_model_missing": "model not pulled",
+        "brain_local_broken_blob": "Broken blob — run ollama pull",
+        "lm_health_ok": "All Ollama models healthy (GGUF OK)",
+        "lm_broken_blob": "Broken blob — ollama pull required",
         "earn_wiz_tier_autopilot": "autopilot",
         "earn_wiz_tier_assisted": "draft and button",
         "earn_wiz_tier_na": "not yet",
@@ -1796,6 +1804,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "cmp_title": "Comparación con otras memorias para agentes",
         "cmp_sub": "Verde: PADAM es más fuerte; amarillo: aún no, o sin medición. De otros productos citamos su diseño documentado; no inventamos cifras.",
         "cmp_col_k": "Qué comparamos",
+        "cmp_live_btn": "Ejecutar comparativa en vivo ($0)",
         "cmp_plan_title": "Dónde perdemos y qué hacemos",
         "cmp_plan": "• Enjambre: el 18.11 hallamos y corregimos pérdidas con 20 procesos; ahora 0 de 1000. • Precisión con LLM (LOCOMO) no publicada aún. • Más de 100 000 registros: añadiremos índice de vecinos; hoy 47,5 ms p95 con 10 000 y 54 ms con 20 000. • Comparación con Mem0 en 400 preguntas reservadas: pendiente. • Nube y clúster: deliberadamente no.",
         "bench_json": "Descargar informe JSON",
@@ -2058,6 +2067,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_partner_copied": "Correo copiado",
         "brain_local_no_models": "Ollama no ve ningún modelo: reinicie Ollama desde la bandeja para que lea OLLAMA_MODELS",
         "brain_local_model_missing": "modelo no descargado",
+        "brain_local_broken_blob": "Blob dañado — ejecute ollama pull",
+        "lm_health_ok": "Todos los modelos Ollama sanos (GGUF OK)",
+        "lm_broken_blob": "Blob dañado — se requiere ollama pull",
         "earn_wiz_tier_autopilot": "piloto automático",
         "earn_wiz_tier_assisted": "borrador y botón",
         "earn_wiz_tier_na": "aún no",
@@ -2589,6 +2601,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "cmp_title": "与其他代理记忆层的对比",
         "cmp_sub": "绿色——PADAM更强；黄色——仍落后或无实测。其他产品只列其文档中的设计，绝不编造数字。",
         "cmp_col_k": "对比项",
+        "cmp_live_btn": "运行实时对比基准 ($0)",
         "cmp_plan_title": "落后之处与对策",
         "cmp_plan": "• 多代理：18.11发现并修复了20进程下的写入丢失，现在1000次中0丢失，已加测试。• 带模型的答案准确率（LOCOMO）未发布：待允许本地模型且不过热时运行。• 超过10万条：将加近邻索引；目前1万条p95为47.5毫秒，2万条为54毫秒。• 与Mem0在400道保留题上的对比尚未完成。• 云与集群——刻意不做：记忆归所有者。",
         "bench_json": "下载JSON报告",
@@ -2851,6 +2864,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_partner_copied": "邮件已复制",
         "brain_local_no_models": "Ollama 看不到任何模型：请从托盘重启 Ollama，使其读取 OLLAMA_MODELS",
         "brain_local_model_missing": "模型未下载",
+        "brain_local_broken_blob": "Blob 已损坏 — 需要执行 ollama pull",
+        "lm_health_ok": "所有 Ollama 模型完整 (GGUF OK)",
+        "lm_broken_blob": "Blob 已损坏 — 需要 ollama pull",
         "earn_wiz_tier_autopilot": "自动驾驶",
         "earn_wiz_tier_assisted": "草稿与按钮",
         "earn_wiz_tier_na": "暂不可用",
@@ -9265,6 +9281,18 @@ function _lmPaint(r) {
     }
     if (r.last_error) st.appendChild(_el('p', 'panel-sub', '⚠ ' + String(r.last_error).slice(0, 200)));
     else if (r.next_step === 'choose_model' && !(r.models_found || []).length) st.appendChild(_el('p', 'panel-sub', S.lm_need_model || ''));
+    const oh = r.ollama_health || [];
+    if (oh.length) {
+      const broken = oh.filter(h => !h.healthy);
+      const okCnt = oh.length - broken.length;
+      if (!broken.length) {
+        st.appendChild(_el('p', 'panel-sub', 'OK · ' + (S.lm_health_ok || 'GGUF OK') + ' (' + okCnt + ')'));
+      } else {
+        for (const bh of broken) {
+          st.appendChild(_el('p', 'panel-sub', '⚠ ' + bh.name + ' — ' + (S.lm_broken_blob || 'Broken blob — ollama pull required') + ' (' + (bh.reason || 'broken') + ') · ollama pull ' + bh.name));
+        }
+      }
+    }
   }
   const sel = $('lm-model');
   if (sel) {
@@ -9842,6 +9870,33 @@ async function verifyEdSeal() {
 }
 // 20.11: подгрузка кошельков в #panel-earning
 const _origLoadEarning = (typeof loadEarning === 'function') ? loadEarning : null;
+async function runCompareLive() {
+  const out = $('cmp-live-out');
+  if (out) out.textContent = S.loading || 'Running benchmark...';
+  try {
+    const r = await api('/api/v2/bench/compare', { size: 2000, seed: 42 });
+    if (!out) return;
+    out.textContent = '';
+    out.appendChild(_el('p', 'panel-sub',
+      'OK · size=' + r.size + ' · ingest=' + r.ingest_ms + ' ms (' + r.writes_per_sec + ' rec/s)'
+      + ' · conflicts=' + r.conflicts_detected + '/' + r.conflicts_expected
+      + ' · safety=' + r.injections_quarantined + '/' + r.injections_total
+      + ' · SHA-256: ' + String(r.report_sha256 || '').slice(0, 16) + '…'
+    ));
+    const eng = r.engines || {};
+    for (const name of Object.keys(eng)) {
+      const e = eng[name];
+      out.appendChild(_el('p', 'panel-sub',
+        name + ': Recall@5=' + Math.round((e.recall_at_5 || 0) * 1000) / 10 + '% (' + e.hits + '/' + e.queries + ')'
+        + ' · p50=' + e.p50_ms + ' ms · p95=' + e.p95_ms + ' ms'
+      ));
+    }
+  } catch (e) {
+    if (out) out.textContent = String(e.message || e);
+  }
+}
+const _cmpLiveBtn = $('cmp-live-run');
+if (_cmpLiveBtn) _cmpLiveBtn.addEventListener('click', () => runCompareLive());
 const _qaBtn = $('att-qa-load');
 if (_qaBtn) _qaBtn.addEventListener('click', () => loadQaBench());
 const _fuzzBtn = $('att-fuzz-run');
@@ -11160,15 +11215,32 @@ async function loadBrain() {
       if (c.name === 'local' && probe) {
         const mList = probe.models || [];
         const mCount = mList.length;
+        const hBroken = (probe.broken_models || []);
         rightText = (probe.online ? 'ONLINE' : 'OFFLINE') + ' · ' + String(mCount) + ' models';
         // 18.11.2026: «ONLINE · 0 models» читалось как «модель стоит» — объясняем, чего не хватает
         if (probe.online && mCount === 0) rightText += ' — ' + (S.brain_local_no_models || 'Ollama sees no models');
         else if (probe.online && c.model && !mList.some(n => n === c.model || n.split(':')[0] === String(c.model).split(':')[0])) rightText += ' — ' + (S.brain_local_model_missing || 'model not pulled') + ': ' + c.model;
+        if (hBroken.length) {
+          rightText += ' · ⚠ ' + (S.brain_local_broken_blob || 'Broken blob — run ollama pull') + ': ' + hBroken.map(b => b.name).join(', ');
+        } else if ((probe.health || []).length) {
+          rightText += ' · OK';
+        }
       }
       const right = _el('span', 'att-val', rightText);
       row.appendChild(left);
       row.appendChild(right);
       cBox.appendChild(row);
+    }
+    const hList = (probe && probe.health) || [];
+    for (const h of hList) {
+      const hRow = _el('div', 'att-row');
+      const hLeft = _el('span', 'att-name');
+      hLeft.appendChild(_el('span', 'brain-dot ' + (h.healthy ? 'brain-dot-on' : 'brain-dot-off')));
+      hLeft.appendChild(document.createTextNode('OLLAMA · ' + h.name + (h.size_gb ? ' · ' + h.size_gb + ' GB' : '')));
+      const hState = h.healthy ? 'OK' : ('⚠ ' + (S.brain_local_broken_blob || 'Broken blob — run ollama pull') + ' (' + (h.reason || 'broken') + ')');
+      hRow.appendChild(hLeft);
+      hRow.appendChild(_el('span', 'att-val', hState));
+      cBox.appendChild(hRow);
     }
   }
   const mBox = $('brain-metrics');
@@ -16498,6 +16570,10 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
           <h3 class="box-title" data-i18n="cmp_title">{s['cmp_title']}</h3>
           <p class="panel-sub" data-i18n="cmp_sub">{s['cmp_sub']}</p>
           <div class="cmp-wrap"><table class="cmp-table" id="cmp-table"></table></div>
+          <div class="rec-actions">
+            <button id="cmp-live-run" class="btn-primary" type="button" data-i18n="cmp_live_btn">{s['cmp_live_btn']}</button>
+          </div>
+          <div id="cmp-live-out" class="panel-sub" aria-live="polite"></div>
           <h4 class="cmp-plan-title" data-i18n="cmp_plan_title">{s['cmp_plan_title']}</h4>
           <p class="panel-sub" data-i18n="cmp_plan">{s['cmp_plan']}</p>
         </div>

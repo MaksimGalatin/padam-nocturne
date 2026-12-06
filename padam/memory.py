@@ -8,6 +8,7 @@ import math
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone, timedelta
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -996,12 +997,32 @@ class Memory:
         принятие записи с проверки и ручные правки базы. Сон их находит и называет; какая верна,
         решает человек или следующее подтверждение.
         """
+        import json as _json
         vis_sql, vis_params, vis_key = roles.visibility_sql(actor)
         st = self.store.memory_stamp()
+        auto_on = bool(config.auto_conflicts_enabled())
         cf_cache = self.__dict__.setdefault("_conflicts_cache", {})
-        c_key = (st, vis_key, bool(config.auto_conflicts_enabled()))
+        c_key = (st, vis_key, auto_on)
         if c_key in cf_cache:
             return [dict(g, records=[dict(r) for r in g["records"]]) for g in cf_cache[c_key]]
+        # Холодный кэш в SQLite по (memory_stamp, contradiction_links), чтобы stats/self_report не крутили 5000 текстов повторно
+        link_row = self.store.one(
+            "SELECT COUNT(*) AS n FROM memory_link WHERE relation = 'contradiction'"
+        )
+        link_cnt = int(link_row["n"] or 0) if link_row else 0
+        disk_key = f"conflicts:{self.user_id}:{vis_key}:{1 if auto_on else 0}"
+        disk_stamp = f"{st}:{link_cnt}"
+        try:
+            cached_row = self.store.one(
+                "SELECT stamp, val FROM _padam_fast_cache WHERE k = ?", (disk_key,)
+            )
+            if cached_row and cached_row["stamp"] == disk_stamp:
+                parsed = _json.loads(cached_row["val"])
+                if isinstance(parsed, list):
+                    cf_cache[c_key] = parsed
+                    return [dict(g, records=[dict(r) for r in g["records"]]) for g in parsed]
+        except Exception:
+            pass
         группы = self.store.query(
             f"""SELECT scope, факт_ключ, COUNT(*) AS n FROM memory
                WHERE user_id = ? AND status = 'active' AND факт_ключ IS NOT NULL{vis_sql}
@@ -1034,7 +1055,7 @@ class Memory:
                 continue
             итог.append({"scope": записи[0]["scope"], "key": "link:" + "|".join(i[:8] for i in ids),
                          "records": [dict(r) for r in записи]})
-        if config.auto_conflicts_enabled():
+        if auto_on:
             уже_пары = {frozenset(r["id"] for r in г["records"]) for г in итог}
             for г in self._авто_противоречия(vis_sql, vis_params):
                 if frozenset(r["id"] for r in г["records"]) not in уже_пары:
@@ -1042,6 +1063,19 @@ class Memory:
         if len(cf_cache) >= 4:
             cf_cache.clear()
         cf_cache[c_key] = итог
+        try:
+            with self.store._lock:
+                self.store.conn.execute(
+                    "CREATE TABLE IF NOT EXISTS _padam_fast_cache (k TEXT PRIMARY KEY, stamp TEXT NOT NULL, val TEXT NOT NULL)"
+                )
+                self.store.conn.execute(
+                    "INSERT INTO _padam_fast_cache (k, stamp, val) VALUES (?, ?, ?) "
+                    "ON CONFLICT(k) DO UPDATE SET stamp=excluded.stamp, val=excluded.val",
+                    (disk_key, disk_stamp, _json.dumps(итог, ensure_ascii=False)),
+                )
+                self.store.conn.commit()
+        except Exception:
+            pass
         return [dict(g, records=[dict(r) for r in g["records"]]) for g in итог]
 
     def _авто_противоречия(self, vis_sql: str, vis_params: tuple) -> list[dict]:
@@ -1062,12 +1096,14 @@ class Memory:
             return [dict(г, records=[dict(r) for r in г["records"]]) for г in кэш[1]]
         строки = self.store.query(
             f"""SELECT id, scope, kind, content, origin, confidence, created_at FROM memory
-               WHERE user_id = ? AND status = 'active' AND content IS NOT NULL
-                 AND length(content) <= 400{vis_sql}
+               WHERE user_id = ? AND status = 'active'{vis_sql}
                ORDER BY created_at DESC LIMIT 5000""", (self.user_id, *vis_params))
         разбор = []
         for r in строки:
-            основы, отр, n = _основы_и_полярность(r["content"])
+            txt = r["content"]
+            if not txt or len(txt) > 400:
+                continue
+            основы, отр, n = _основы_и_полярность(txt)
             if 2 <= n <= 40:
                 разбор.append((dict(r), основы, отр))
         индекс: dict[tuple, list[int]] = {}
@@ -1121,10 +1157,14 @@ class Memory:
         опровергают = {r["kind"]: r["n"] for r in self.store.query(
             """SELECT kind, SUM(refuted_count) AS n FROM memory WHERE user_id = ? AND refuted_count > 0
                GROUP BY kind ORDER BY n DESC""", (self.user_id,))}
+        # Считаем unsigned_protected ДО conflicts(), чтобы при первичном создании ключа подписи
+        # обновление owner_sig не инвалидировало только что посчитанный кэш конфликтов.
+        unsigned_cnt = len(self.unsigned_protected())
+        conflicts_cnt = len(self.conflicts())
         return {"days": days, "searches": row["s"], "searches_with_nothing_found": row["e"],
                 "empty_share": round(row["e"] / row["s"], 3) if row["s"] else 0.0,
-                "refutations_by_kind": опровергают, "conflicts": len(self.conflicts()),
-                "unsigned_protected": len(self.unsigned_protected())}
+                "refutations_by_kind": опровергают, "conflicts": conflicts_cnt,
+                "unsigned_protected": unsigned_cnt}
 
     def pending_episodes(self) -> int:
         row = self.store.one("SELECT COUNT(*) FROM episode WHERE user_id = ? AND processed = 0", (self.user_id,))
@@ -1609,6 +1649,59 @@ class Memory:
 
     # -- L2: поиск ------------------------------------------------------
 
+    def _подмешать_граф(self, найдено: list[Record], limit: int, *, scope: str | None = None,
+                        actor: roles.ActorContext | None = None) -> list[Record]:
+        """Добавляет 1-hop связанных соседей (graph_bridge) когда прямых попаданий меньше limit."""
+        if not найдено or len(найдено) >= limit:
+            return найдено
+        top_score = max(float(r.score or 0.0) for r in найдено)
+        if top_score < 0.25:
+            return найдено
+        need = max(1, int(limit) - len(найдено))
+        seen = {r.id for r in найдено}
+        seeds = [r.id for r in найдено[:2]]
+        g = self.expand_graph(seeds, hops=1, max_neighbors=min(8, need * 2), actor=actor)
+        cand_ids = [str(n.get("id") or "") for n in (g.get("nodes") or []) if str(n.get("id") or "") not in seen]
+        if not cand_ids:
+            return найдено
+        min_direct = min(float(r.score or 0.0) for r in найдено)
+        ph = ",".join("?" * len(cand_ids))
+        vis_sql, vis_params, _ = roles.visibility_sql(actor)
+        rows_extra = self.store.query(
+            f"""SELECT id, scope, kind, content, importance, confidence, last_confirmed_at, expires_at,
+                       origin, created_at, status
+                FROM memory WHERE user_id = ? AND status = 'active' AND id IN ({ph}){vis_sql}""",
+            (self.user_id, *cand_ids, *vis_params),
+        )
+        by_id_ex = {str(r["id"]): r for r in rows_extra}
+        added: list[Record] = []
+        for cid in cand_ids:
+            row = by_id_ex.get(cid)
+            if row is None:
+                continue
+            if scope and row["scope"] != scope:
+                continue
+            confirmed = parse_ts(row["last_confirmed_at"])
+            expired = bool(row["expires_at"] and parse_ts(row["expires_at"]) < datetime.now(timezone.utc))
+            bridge_sc = round(max(0.01, min_direct * 0.85 - 0.001 * len(added)), 6)
+            added.append(Record(
+                str(row["id"]),
+                str(row["kind"]),
+                str(row["content"] or ""),
+                float(row["importance"] or 0.5),
+                float(row["confidence"] or 0.5),
+                confirmed,
+                bridge_sc,
+                strategies=("graph_bridge",),
+                expired=expired,
+                origin=str(row["origin"] or "user"),
+                created_at=str(row["created_at"] or ""),
+                status=str(row["status"] or "active"),
+            ))
+            if len(added) >= need:
+                break
+        return [*найдено, *added]
+
     def recall(self, query: str, scope: str = "global",
                kind: str | None = None, limit: int = 10,
                session_id: str | None = None,
@@ -1616,7 +1709,8 @@ class Memory:
                agent_id: str | None = None,
                actor: roles.ActorContext | None = None,
                known_at: str | datetime | None = None,
-               diverse: bool = False) -> list[Record]:
+               diverse: bool = False,
+               graph_bridge: bool = False) -> list[Record]:
         """Поиск в одной области памяти. Подробности — в `_recall`.
 
         Запрос дополняется синонимами терминов (`add_alias`); каждая найденная запись получает
@@ -1634,6 +1728,8 @@ class Memory:
             найдено = retrieval.rerank_records(
                 query, найдено, top_k=config.RERANK_TOP_K, model_dir=config.RERANK_MODEL
             )
+        if graph_bridge and not as_of and not known_at and not agent_id and not kind:
+            найдено = self._подмешать_граф(найдено, limit, scope=scope, actor=actor)
         self._пометить(найдено)
         if diverse and len(найдено) > limit:
             найдено = retrieval.mmr_diversify(найдено, limit)
@@ -1695,20 +1791,47 @@ class Memory:
     def recall_many(self, query: str, scopes: list[str], kind: str | None = None,
                     limit: int = 10, as_of: str | datetime | None = None,
                     actor: roles.ActorContext | None = None) -> list[Record]:
-        """Поиск сразу в нескольких областях — явный мост между ролями («работа» и «дом»).
+        """Поиск сразу в нескольких областях единым SQL+FTS5 проходом (0.9.2).
 
-        Без него области не смешиваются: каждая ищется отдельно, итог сводится по баллу,
-        у каждой записи видна её область.
+        При живом поиске (без as_of) все выбранные области запрашиваются единым запросом
+        `scope IN (...)` с ленивой догрузкой векторов; для `as_of` сохраняется поканальный
+        исторический проход.
         """
         запрос = self._расширить(query)
-        всё: list[Record] = []
+        uniq_scopes = [s for s in dict.fromkeys(scopes) if s][:10]
         self.__dict__["_показы"] = []
-        for s in list(dict.fromkeys(scopes))[:10]:
-            всё += self._recall(запрос, s, kind, limit, None, as_of, actor=actor)
-        всё.sort(key=lambda x: x.score, reverse=True)
-        self._учесть_поиск(not всё if as_of is None else None)
-        self._пометить(всё[:limit])
-        return всё[:limit]
+        if not uniq_scopes:
+            self._учесть_поиск(True if as_of is None else None)
+            return []
+        всё: list[Record] = []
+        if as_of is None and len(uniq_scopes) > 1:
+            sc_ph = ",".join("?" * len(uniq_scopes))
+            where_core = f"user_id = ? AND scope IN ({sc_ph}) AND status = 'active'"
+            params: list = [self.user_id, *uniq_scopes]
+            vis_sql, vis_params, vis_key = roles.visibility_sql(actor)
+            if kind:
+                where_core += " AND kind = ?"
+                params.append(kind)
+            if vis_sql:
+                where_core += vis_sql
+                params.extend(vis_params)
+            sql_nob = f"""SELECT id, kind, content, NULL AS embedding, embedding_model, importance, confidence,
+                            last_confirmed_at, expires_at, session_id, origin, created_at,
+                            status, valid_from, valid_to, learned_at, invalidated_at
+                     FROM memory
+                     WHERE {where_core} ORDER BY rowid"""
+            emb_sql = f"SELECT id, embedding FROM memory WHERE {where_core} AND embedding IS NOT NULL ORDER BY rowid"
+            rows, статусы = self._кандидаты(sql_nob, tuple(params), cache_tag=("many", vis_key), emb_sql=emb_sql)
+            if rows:
+                всё = self._ранжировать(запрос, tuple(uniq_scopes), ("active",), rows, статусы, None, limit, None)
+        else:
+            for s in uniq_scopes:
+                всё += self._recall(запрос, s, kind, limit, None, as_of, actor=actor)
+            всё.sort(key=lambda x: x.score, reverse=True)
+        итог = всё[:limit]
+        self._учесть_поиск(not итог if as_of is None else None)
+        self._пометить(итог)
+        return итог
 
     def _пометить(self, записи: list[Record]) -> None:
         if not записи:
@@ -1777,30 +1900,35 @@ class Memory:
         момент = parse_as_of(as_of) if as_of is not None else None
         момент_знания = parse_as_of(known_at) if (known_at is not None and config.mcp_bitemporal_enabled()) else None
         statuses = ("active", "superseded") if (момент or момент_знания) else ("active",)
+        where_core = f"user_id = ? AND scope = ? AND status IN ({','.join('?' * len(statuses))})"
+        params: list = [self.user_id, scope, *statuses]
+        vis_sql, vis_params, vis_key = roles.visibility_sql(actor)
+        if kind:
+            where_core += " AND kind = ?"
+            params.append(kind)
+        if agent_id:
+            where_core += " AND agent_id = ?"
+            params.append(agent_id)
+        if vis_sql:
+            where_core += vis_sql
+            params.extend(vis_params)
+
+        if not момент and not момент_знания:
+            sql_nob = f"""SELECT id, kind, content, NULL AS embedding, embedding_model, importance, confidence,
+                            last_confirmed_at, expires_at, session_id, origin, created_at,
+                            status, valid_from, valid_to, learned_at, invalidated_at
+                     FROM memory
+                     WHERE {where_core} ORDER BY rowid"""
+            emb_sql = f"SELECT id, embedding FROM memory WHERE {where_core} AND embedding IS NOT NULL ORDER BY rowid"
+            rows, статусы = self._кандидаты(sql_nob, tuple(params), cache_tag=vis_key, emb_sql=emb_sql)
+            if not rows:
+                return []
+            return self._ранжировать(query, scope, statuses, rows, статусы, session_id, limit, момент)
         sql = f"""SELECT id, kind, content, embedding, embedding_model, importance, confidence,
                         last_confirmed_at, expires_at, session_id, origin, created_at,
                         status, valid_from, valid_to, learned_at, invalidated_at
                  FROM memory
-                 WHERE user_id = ? AND scope = ? AND status IN ({",".join("?" * len(statuses))})"""
-        # Порядок строк задан явно (0.4.4): от него зависит, какая из равных записей выше.
-        params: list = [self.user_id, scope, *statuses]
-        vis_sql, vis_params, vis_key = roles.visibility_sql(actor)
-        if kind:
-            sql += " AND kind = ?"
-            params.append(kind)
-        if agent_id:
-            sql += " AND agent_id = ?"
-            params.append(agent_id)
-        if vis_sql:
-            sql += vis_sql
-            params.extend(vis_params)
-        sql += " ORDER BY rowid"
-
-        if not момент and not момент_знания:
-            rows, статусы = self._кандидаты(sql, tuple(params), cache_tag=vis_key)
-            if not rows:
-                return []
-            return self._ранжировать(query, scope, statuses, rows, статусы, session_id, limit, момент)
+                 WHERE {where_core} ORDER BY rowid"""
         raw = self.store.query(sql, tuple(params))
         if момент:
             # Сравнение по разобранному времени, а не по строкам: у строк ISO разная точность.
@@ -1829,10 +1957,9 @@ class Memory:
         return self._ранжировать(query, scope, statuses, rows, статусы, session_id, limit, момент)
 
 
-    def _кандидаты(self, sql, params, cache_tag=("owner", None)):
-        """0.4.10 + 0.9.2: кэш кандидатов поиска с изолированной ревизией memory_stamp(), ленивыми сущностями и матрицами.
-        Не сбрасывается от записей в family_feed, audit_log или обновлений access_count; сбрасывается при любом
-        изменении содержимого/векторов/статусов таблицы memory. Держит до 4 областей в LRU, чтобы не копить RAM."""
+    def _кандидаты(self, sql, params, cache_tag=("owner", None), emb_sql: str | None = None):
+        """0.4.10 + 0.9.2: кэш кандидатов поиска с изолированной ревизией memory_stamp(), ленивой догрузкой BLOB,
+        ленивыми сущностями и матрицами. При builtin + FTS/entity совпадениях BLOB embedding вообще не читается с диска."""
         кэш = self.__dict__.setdefault("_ккэш", {})
         отметка = self.store.memory_stamp()
         ключ_кэша = (cache_tag, params)
@@ -1854,16 +1981,65 @@ class Memory:
         )
         rows._ents_loader = self._сущности_записи
         rows._matrix_builder = Memory._с_матрицей_inplace
+        if emb_sql:
+            rows._lazy_emb_query = (emb_sql, params)
+            rows._lazy_emb_store = self.store
+            rows._qidx_meta_fn = self._сделать_qidx_meta_fn(отметка, cache_tag, params, len(rows))
         if len(кэш) >= 4:
             # LRU: убираем самый давний ключ, чтобы не держать в памяти лишние области по 200+ МБ
             кэш.pop(next(iter(кэш)), None)
         кэш[ключ_кэша] = (отметка, sql, rows, статусы)
         return rows, статусы
 
+    def _сделать_qidx_meta_fn(self, отметка: int, cache_tag, params: tuple, row_count: int):
+        """0.9.2: возвращает фабрику (cache_path, stamp, vector_loader) для дискового QuantizedIndex (.qidx.npz)."""
+        db_raw = getattr(self.store, "path", None)
+        db_str = str(db_raw) if db_raw is not None else ""
+        if not db_str or db_str == ":memory:":
+            return None
+        db_p = Path(db_str)
+        base_stamp = f"{отметка}:{row_count}"
+
+        def _load_vecs(target_ids: list[str]) -> dict[str, np.ndarray]:
+            if not target_ids:
+                return {}
+            out_v: dict[str, np.ndarray] = {}
+            chunk = 400
+            for start in range(0, len(target_ids), chunk):
+                part = target_ids[start:start + chunk]
+                ph = ",".join("?" * len(part))
+                for er in self.store.query(
+                    f"SELECT id, embedding FROM memory WHERE user_id = ? AND id IN ({ph}) AND embedding IS NOT NULL",
+                    (self.user_id, *part),
+                ):
+                    v = unpack(er["embedding"])
+                    if v is not None:
+                        out_v[er["id"]] = v
+            return out_v
+
+        def _meta(query_model: str = ""):
+            sig = hashlib.sha256(
+                f"{self.user_id}|{cache_tag}|{params}|{query_model}".encode("utf-8", errors="ignore")
+            ).hexdigest()[:12]
+            c_path = db_p.parent / f"{db_p.name}.qidx.{sig}.npz"
+            return (c_path, base_stamp, _load_vecs)
+
+        return _meta
+
     @staticmethod
     def _с_матрицей_inplace(rows: retrieval.Кандидаты) -> retrieval.Кандидаты:
-        """0.4.13 + 0.7.2 + 0.9.2: лениво распаковывает BLOB-векторы и строит матрицы по embedding_model."""
+        """0.4.13 + 0.7.2 + 0.9.2: лениво догружает BLOB-векторы (если нужен матричный путь) и строит матрицы."""
         rows._matrices_built = True
+        if getattr(rows, "_lazy_emb_query", None) and not getattr(rows, "_lazy_emb_loaded", False):
+            rows._lazy_emb_loaded = True
+            q_sql, q_params = rows._lazy_emb_query
+            st_obj = getattr(rows, "_lazy_emb_store", None)
+            if st_obj is not None:
+                by_id_raw = {r["id"]: r for r in rows}
+                for er in st_obj.query(q_sql, q_params):
+                    target_r = by_id_raw.get(er["id"])
+                    if target_r is not None and target_r.get("_vec") is None:
+                        target_r["_raw_emb"] = er["embedding"]
         размеры: dict[int, int] = {}
         по_модели: dict[str, list] = {}
         for r in rows:
@@ -2920,13 +3096,20 @@ class Memory:
             (self.user_id,)) if roles.is_owner(actor) else 0
         cur_mtag = embeddings.метка_модели()
         # Индексный подсчёт stale_vectors без сканирования 3KB BLOB-страниц:
-        # 1) embedding IS NULL по частичному индексу memory_no_emb;
+        # 1) embedding IS NULL по покрывающему частичному индексу memory_no_emb (мгновенно вместо table scan);
         # 2) непустой embedding, но NULL/< /> cur_mtag по индексу memory_user_emb_model.
-        stale_cnt = (
-            scalar(
-                "SELECT COUNT(*) FROM memory WHERE user_id=? AND content IS NOT NULL AND embedding IS NULL",
+        try:
+            no_emb_cnt = scalar(
+                "SELECT COUNT(*) FROM memory INDEXED BY memory_no_emb WHERE user_id=? AND embedding IS NULL AND content IS NOT NULL",
                 (self.user_id,),
             )
+        except Exception:
+            no_emb_cnt = scalar(
+                "SELECT COUNT(*) FROM memory WHERE user_id=? AND embedding IS NULL AND content IS NOT NULL",
+                (self.user_id,),
+            )
+        stale_cnt = (
+            no_emb_cnt
             + scalar(
                 """SELECT COUNT(*) FROM memory WHERE user_id=? AND embedding IS NOT NULL AND content IS NOT NULL
                    AND embedding_model IS NULL""",

@@ -199,12 +199,14 @@ def list_gguf_files(extra_dirs: list[str | Path] | None = None) -> list[dict[str
 
 
 def overview(extra_dirs: list[str | Path] | None = None) -> dict[str, Any]:
-    """Всё для экрана Studio: что выбрано, что найдено, что делать дальше."""
+    """Всё для экрана Studio: что выбрано, что найдено, здоровье локальных моделей Ollama."""
     from . import cpu_engine
 
     eff = effective()
     status = cpu_engine.cpu_engine_status()
     models = [m for m in list_ollama_models() if m["kind"] == "chat"] + list_gguf_files(extra_dirs)
+    ollama_health = check_ollama_model_health()
+    broken_models = [h for h in ollama_health if not h.get("healthy")]
     cores = status["cpu_cores"]
     return {
         "power": eff["power"],
@@ -216,6 +218,9 @@ def overview(extra_dirs: list[str | Path] | None = None) -> dict[str, Any]:
         "system_ram_gb": status["system_ram_gb"],
         "recommended": status["recommended_quant_profile"],
         "models_found": models,
+        "ollama_health": ollama_health,
+        "ollama_broken_models": broken_models,
+        "ollama_health_ok": not broken_models,
         "last_error": status.get("last_error", ""),
         "next_step": (
             "install" if not status["llama_cpp_installed"]

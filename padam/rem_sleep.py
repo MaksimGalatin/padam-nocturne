@@ -237,6 +237,11 @@ def run_rem_cycle(
             continue
         adj: dict[str, set[str]] = {it["id"]: set() for it in items}
         id_map = {it["id"]: it for it in items}
+        tok_df: dict[str, int] = {}
+        for it in items:
+            for tk in it["_toks"]:
+                tok_df[tk] = tok_df.get(tk, 0) + 1
+        rare_toks = {tk for tk, cnt in tok_df.items() if 2 <= cnt <= 4 and len(tk) >= 5}
 
         for i in range(len(items)):
             a = items[i]
@@ -248,6 +253,7 @@ def run_rem_cycle(
                     continue
                 cos = _cosine(a["_vec"], b["_vec"])
                 shared_toks = a["_toks"] & b["_toks"]
+                shared_rare = shared_toks & rare_toks
                 union_toks = a["_toks"] | b["_toks"]
                 jaccard = (len(shared_toks) / len(union_toks)) if union_toks else 0.0
 
@@ -280,11 +286,12 @@ def run_rem_cycle(
                         compressed_list.append({"dropped_id": drop["id"], "kept_id": keep["id"], "scope": sc})
                     continue
 
-                # 1b. Скрытая смысловая связь между разрозненными записями
+                # 1b. Скрытая смысловая связь между разрозненными записями (включая редкие общие сущности)
                 if (
                     (len(shared_toks) >= 2 and cos >= 0.25)
                     or cos >= 0.55
                     or len(shared_toks) >= 3
+                    or len(shared_rare) >= 2
                 ):
                     adj[a["id"]].add(b["id"])
                     adj[b["id"]].add(a["id"])

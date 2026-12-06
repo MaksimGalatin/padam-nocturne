@@ -492,6 +492,28 @@ def cmd_access(m, a) -> int:
     return 1
 
 
+def cmd_bench_compare(m, a) -> int:
+    """Живой оффлайн-бенчмарк ($0, без сети) PADAM vs BM25 vs Vector vs Substring."""
+    from . import bench_compare as _bc
+
+    res = _bc.run_live_benchmark(
+        size=int(getattr(a, "size", 2000) or 2000),
+        seed=int(getattr(a, "seed", 42) or 42),
+        save_path=(getattr(a, "out", "") or None),
+    )
+    if getattr(a, "json", False):
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"PADAM bench-compare | size={res['size']} | ingest={res['ingest_ms']}ms ({res['writes_per_sec']} rec/s) "
+            f"| conflicts={res['conflicts_detected']}/{res['conflicts_expected']} ({res['conflicts_ms']}ms) "
+            f"| safety={res['injections_quarantined']}/{res['injections_total']} | sha256={res['report_sha256'][:16]}…"
+        )
+        for eng, st in res["engines"].items():
+            print(f"  - {eng:18s}: Recall@5={st['recall_at_5']*100:5.1f}% ({st['hits']}/{st['queries']}) | p50={st['p50_ms']}ms | p95={st['p95_ms']}ms")
+    return 0
+
+
 def cmd_aifa_sec(m, a) -> int:
     """Эталонный автономный бенчмарк AIFaSecurity (100 критериев, $0, без LLM)."""
     from .aifa_sec_bridge import aifa_sec_module
@@ -2881,8 +2903,15 @@ def main(argv=None) -> int:
     ch_ih.add_argument("--no-graph-sync", action="store_true")
     ch_ih.set_defaults(fn=cmd_chats)
 
+    p_bc = sub.add_parser("bench-compare", help=t("воспроизводимый оффлайн-бенчмарк PADAM vs BM25/Vector/Substring ($0)", "reproducible offline benchmark PADAM vs BM25/Vector/Substring ($0)"))
+    p_bc.add_argument("--size", type=int, default=2000, help="200..50000")
+    p_bc.add_argument("--seed", type=int, default=42)
+    p_bc.add_argument("--out", default="", help="Optional JSON report output path")
+    p_bc.add_argument("--json", action="store_true")
+    p_bc.set_defaults(fn=cmd_bench_compare)
+
     a = p.parse_args(argv)
-    if a.fn in (cmd_demo, cmd_seal_status, cmd_seal, cmd_unseal, cmd_setup, cmd_pack_extension, cmd_playground, cmd_badge, cmd_aifa_sec) or (a.fn is cmd_hooks and getattr(a, 'hooks_cmd', '') in ('install', 'status')):
+    if a.fn in (cmd_demo, cmd_seal_status, cmd_seal, cmd_unseal, cmd_setup, cmd_pack_extension, cmd_playground, cmd_badge, cmd_aifa_sec, cmd_bench_compare) or (a.fn is cmd_hooks and getattr(a, 'hooks_cmd', '') in ('install', 'status')):
         return a.fn(None, a)
     from .store import Store
     mem = Memory(user_id=a.user, store=Store(a.db) if a.db else None)

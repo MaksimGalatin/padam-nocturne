@@ -177,6 +177,7 @@ TOOLS = [
                 "scopes": {"type": "array", "maxItems": 10, "items": {"type": "string", "minLength": 1, "maxLength": 200}, "description": "Search across multiple named scopes at once (up to 10)."},
                 "agent_id": {"type": "string", "description": "Optional filter for memories authored by a specific agent ID."},
                 "graph_hops": {"type": "integer", "minimum": 0, "maximum": 2, "description": "Number of relation-graph hops to expand (0..2; default 0)."},
+                "graph_bridge": {"type": "boolean", "description": "Auto-bridge 1-hop graph neighbors when direct search returns fewer than limit records (default true for live single-scope recall)."},
                 "max_tokens": {"type": "integer", "minimum": 50, "maximum": 32000, "description": "Approximate output token budget cap (50..32000)."},
                 "known_at": {"type": "string", "maxLength": 40, "pattern": _AS_OF_PATTERN, "description": "ISO-8601 bi-temporal cutoff for when a fact was recorded."},
                 "reflect": {"type": "boolean", "description": "When true, synthesizes higher-level observations across matches."},
@@ -515,7 +516,7 @@ WAKE_UP_TOOL_DEF = {
     "name": "padam_wake_up", "title": _TITLES["padam_wake_up"], "description": "Brief",
     "inputSchema": {"type": "object", "properties": {
         "agent": _S, "scope": _S, "query": _S,
-        "max_tokens": {**_I, "description": "Tok cap"}, "max_chars": {**_I, "description": "Char cap"},
+        "max_tokens": {**_I, "description": "Tok cap"}, "token_budget": {**_I, "description": "Tok cap"}, "max_chars": {**_I, "description": "Char cap"},
     }},
     "annotations": _RO,
 }
@@ -651,6 +652,7 @@ SESSION_PACK_TOOL_DEF = {
     "inputSchema": {"type": "object", "properties": {
         "agent_id": _S, "topic": _S, "current_task": _S, "scope": _S,
         "max_tokens": {"type": "integer", "minimum": 150, "maximum": 8000, "description": "Token cap"},
+        "token_budget": {"type": "integer", "minimum": 150, "maximum": 8000, "description": "Token cap"},
     }},
     "annotations": _RO,
 }
@@ -4007,10 +4009,16 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                                   limit=int(args.get("limit", 5)), as_of=args.get("as_of"), actor=actor)
         else:
             eff_scope = _check_session_scope(args.get("scope"))
+            use_bridge = (
+                bool(args.get("graph_bridge"))
+                if args.get("graph_bridge") is not None
+                else (args.get("as_of") is None and args.get("known_at") is None)
+            )
             found = m.recall(args["query"], scope=eff_scope,
                              kind=args.get("kind"), limit=int(args.get("limit", 5)),
                              as_of=args.get("as_of"), agent_id=args.get("agent_id"), actor=actor,
-                             known_at=args.get("known_at") if config.mcp_bitemporal_enabled() else None)
+                             known_at=args.get("known_at") if config.mcp_bitemporal_enabled() else None,
+                             graph_bridge=use_bridge)
         if not found:
             return ("Nothing found in memory for this query." + _sleep_hint(m), {
                 "query": args["query"],
@@ -4757,7 +4765,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             scope=str(args.get("scope") or "global"),
             max_chars=int(args.get("max_chars") or 4000),
             query=args.get("query"),
-            max_tokens=args.get("max_tokens"),
+            max_tokens=args.get("token_budget") if args.get("token_budget") is not None else args.get("max_tokens"),
         )
         try:
             from . import pulse_stream as _ps
@@ -5159,12 +5167,14 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         from . import session_pack as _sp
         if _IN_READONLY_BATCH_CTX.get() and args.get("current_task") is not None:
             raise PermissionError("current_task is not allowed inside read-only padam_batch")
+        _tb = args.get("token_budget") if args.get("token_budget") is not None else args.get("max_tokens")
         payload = _sp.build_session_pack(
             m,
             agent_id=str(args.get("agent_id") or _default_agent_id()),
             topic=str(args.get("topic") or ""),
             scope=_check_session_scope(args.get("scope")) or "global",
-            max_tokens=int(args.get("max_tokens") or 1200),
+            max_tokens=int(_tb or 1200),
+            token_budget=int(_tb) if _tb is not None else None,
             current_task=args.get("current_task"),
             touch_heartbeat=(not _IN_READONLY_BATCH_CTX.get()),
         )

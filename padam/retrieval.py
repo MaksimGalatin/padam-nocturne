@@ -213,6 +213,62 @@ def rank_semantic(query_vec: np.ndarray, rows: list, limit: int,
     is_builtin = bool(query_model and query_model.startswith("builtin"))
     min_sim = 0.0 if (not query_model or is_builtin) else MIN_NEURAL_SIM
 
+    def _finish_quant_hits(qi_obj) -> list[str]:
+        fetch_lim = min(qi_obj.count, limit * 4) if (is_builtin and query_text) else limit
+        cand_pairs = qi_obj.search_with_scores(q, fetch_lim, min_sim=min_sim)
+        if not cand_pairs:
+            return []
+        if is_builtin and query_text:
+            q_feats = _builtin_query_features(query_text)
+            if q_feats:
+                by_id = getattr(rows, "_by_id", None)
+                if by_id is None:
+                    by_id = {r["id"]: r for r in rows}
+                    try:
+                        rows._by_id = by_id
+                    except Exception:
+                        pass
+                filtered: list[str] = []
+                for rid, sim_v in cand_pairs:
+                    if sim_v >= 0.25:
+                        filtered.append(rid)
+                    else:
+                        rec_d = by_id.get(rid)
+                        if rec_d is None or _text_has_any_builtin_feature(rec_d.get("content") or "", q_feats):
+                            filtered.append(rid)
+                    if len(filtered) >= limit:
+                        break
+                return filtered
+        return [rid for rid, _ in cand_pairs[:limit]]
+
+    from . import config as _cfg
+    quant_env_on = _cfg.mcp_quant_index_enabled()
+    auto_quant_rows = (not is_builtin) and len(rows) > 2000
+    q_meta_fn = getattr(rows, "_qidx_meta_fn", None)
+    if (quant_env_on or auto_quant_rows) and callable(q_meta_fn):
+        qkey = f"qdisk:{query_model or ''}"
+        qmap = getattr(rows, "_quant_by_model", None)
+        if qmap is None:
+            qmap = {}
+            try:
+                rows._quant_by_model = qmap
+            except Exception:
+                pass
+        qi = qmap.get(qkey)
+        if qi is None:
+            meta = q_meta_fn(query_model or "")
+            if meta is not None:
+                c_path, c_stamp, vec_loader = meta
+                if c_path is not None:
+                    from .quant_index import QuantizedIndex
+                    qi = QuantizedIndex.load_cache(c_path, expected_stamp=c_stamp, vector_loader=vec_loader)
+                    if qi is not None and qi.dim == q.shape[0] and ((quant_env_on and qi.count > 400) or (auto_quant_rows and qi.count > 2000)):
+                        qmap[qkey] = qi
+                    else:
+                        qi = None
+        if qi is not None:
+            return _finish_quant_hits(qi)
+
     # Выбираем матрицу строго совместимой модели эмбеддингов (плюс legacy-записи с пустой моделью)
     ens = getattr(rows, "ensure_matrices", None)
     if callable(ens):
@@ -234,23 +290,29 @@ def rank_semantic(query_vec: np.ndarray, rows: list, limit: int,
             M, ids = parts_M[0], parts_ids
         else:
             M, ids = np.concatenate(parts_M, axis=0), parts_ids
-        if len(ids) > 400 and min_sim == 0.0 and not is_builtin:
-            from . import config as _cfg
-            if _cfg.mcp_quant_index_enabled():
-                qkey = f"qi:{query_model}"
-                qmap = getattr(rows, "_quant_by_model", None)
-                if qmap is None:
-                    qmap = {}
-                    try:
-                        rows._quant_by_model = qmap
-                    except Exception:
-                        pass
-                qi = qmap.get(qkey)
-                if qi is None:
-                    from .quant_index import QuantizedIndex
-                    qi = QuantizedIndex(M, ids)
-                    qmap[qkey] = qi
-                return qi.search(q, limit)
+        use_quant_here = (quant_env_on and len(ids) > 400 and not is_builtin) or ((not is_builtin) and len(ids) > 2000)
+        if use_quant_here:
+            qkey = f"qi:{query_model}"
+            qmap = getattr(rows, "_quant_by_model", None)
+            if qmap is None:
+                qmap = {}
+                try:
+                    rows._quant_by_model = qmap
+                except Exception:
+                    pass
+            qi = qmap.get(qkey)
+            if qi is None:
+                from .quant_index import QuantizedIndex
+                qi = QuantizedIndex(M, ids)
+                qmap[qkey] = qi
+                if callable(q_meta_fn):
+                    meta = q_meta_fn(query_model or "")
+                    if meta is not None and meta[0] is not None:
+                        try:
+                            qi.save_cache(meta[0], stamp=meta[1])
+                        except Exception:
+                            pass
+            return _finish_quant_hits(qi)
         sims = np.clip(M @ q, -1.0, 1.0)
     else:
         матрица = getattr(rows, "матрица", None)
@@ -258,18 +320,23 @@ def rank_semantic(query_vec: np.ndarray, rows: list, limit: int,
             _, M, ids = матрица
             if not ids:
                 return []
-            if len(ids) > 400:
-                from . import config as _cfg
-                if _cfg.mcp_quant_index_enabled():
-                    qi = getattr(rows, "quant_index", None)
-                    if qi is None:
-                        from .quant_index import QuantizedIndex
-                        qi = QuantizedIndex(M, ids)
-                        try:
-                            rows.quant_index = qi
-                        except Exception:
-                            pass
-                    return qi.search(q, limit)
+            if (quant_env_on and len(ids) > 400) or ((not is_builtin) and len(ids) > 2000):
+                qi = getattr(rows, "quant_index", None)
+                if qi is None:
+                    from .quant_index import QuantizedIndex
+                    qi = QuantizedIndex(M, ids)
+                    try:
+                        rows.quant_index = qi
+                    except Exception:
+                        pass
+                    if callable(q_meta_fn):
+                        meta = q_meta_fn("")
+                        if meta is not None and meta[0] is not None:
+                            try:
+                                qi.save_cache(meta[0], stamp=meta[1])
+                            except Exception:
+                                pass
+                return _finish_quant_hits(qi)
             sims = np.clip(M @ q, -1.0, 1.0)
         else:
             годные = []
@@ -338,6 +405,10 @@ class Кандидаты(list):
     матрицы_по_модели = None
     _matrix_builder = None
     _matrices_built = False
+    _lazy_emb_query = None
+    _lazy_emb_store = None
+    _lazy_emb_loaded = False
+    _qidx_meta_fn = None
 
     def ensure_matrices(self) -> None:
         if self._matrices_built:
@@ -359,9 +430,9 @@ might must not no yes so than then too very just also any some all each other su
 """.split())
 
 
-def rank_lexical(store, user_id: str, scope: str, query: str,
+def rank_lexical(store, user_id: str, scope: str | tuple[str, ...] | list[str], query: str,
                  limit: int, statuses: tuple[str, ...] = ("active",)) -> list[str]:
-    """BM25 через FTS5 с нормализацией диакритики и учётом охвата терминов запроса (0.7.2)."""
+    """BM25 через FTS5 с нормализацией диакритики и учётом охвата терминов запроса (0.7.2 + 0.9.2 multi-scope)."""
     orig_terms, stems = _query_terms_and_stems(query)
     if not stems:
         return []
@@ -369,6 +440,17 @@ def rank_lexical(store, user_id: str, scope: str, query: str,
     # OR по терминам: пусть BM25 сам взвесит редкие выше частых, а затем поднимем записи с полным охватом терминов
     match = " OR ".join(f'"{t}"*' for t in terms)
     st_placeholders = ",".join("?" * len(statuses))
+    if isinstance(scope, (tuple, list)):
+        scopes_list = [s for s in dict.fromkeys(scope) if s]
+        if not scopes_list:
+            return []
+        scope_cond_plain = f"scope IN ({','.join('?' * len(scopes_list))})"
+        scope_cond_join = f"m.scope IN ({','.join('?' * len(scopes_list))})"
+        scope_params: tuple = tuple(scopes_list)
+    else:
+        scope_cond_plain = "scope = ?"
+        scope_cond_join = "m.scope = ?"
+        scope_params = (scope,)
     try:
         # 0.5.2: сначала отбираем верхние rowid из FTS5 без чтения BLOB-страниц большой таблицы memory;
         # по rowid IN (...) проверяем user_id/scope/status, и только если верхушку заняли чужие записи — полный JOIN.
@@ -383,18 +465,18 @@ def rank_lexical(store, user_id: str, scope: str, query: str,
         rowid_ph = ",".join("?" * len(rank_map))
         m_rows = store.query(
             f"""SELECT rowid, id, content FROM memory
-               WHERE rowid IN ({rowid_ph}) AND user_id = ? AND scope = ?
+               WHERE rowid IN ({rowid_ph}) AND user_id = ? AND {scope_cond_plain}
                  AND status IN ({st_placeholders})""",
-            (*rank_map.keys(), user_id, scope, *statuses),
+            (*rank_map.keys(), user_id, *scope_params, *statuses),
         )
         if len(m_rows) < limit and len(fts_rows) >= pre_limit:
             m_rows = store.query(
                 f"""SELECT m.rowid, m.id, m.content, bm25(memory_fts) AS r FROM memory_fts f
                    JOIN memory m ON m.rowid = f.rowid
-                   WHERE memory_fts MATCH ? AND m.user_id = ? AND m.scope = ?
+                   WHERE memory_fts MATCH ? AND m.user_id = ? AND {scope_cond_join}
                      AND m.status IN ({st_placeholders})
                    ORDER BY r, m.rowid LIMIT ?""",
-                (match, user_id, scope, *statuses, max(limit * 2, limit)),
+                (match, user_id, *scope_params, *statuses, max(limit * 2, limit)),
             )
             rank_map = {int(mr["rowid"]): (float(mr["r"]), idx) for idx, mr in enumerate(m_rows)}
 
