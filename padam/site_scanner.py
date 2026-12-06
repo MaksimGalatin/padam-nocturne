@@ -3,10 +3,12 @@ from __future__ import annotations
 
 from collections import deque
 import html
+from html.parser import HTMLParser
 import os
 from pathlib import Path
 from typing import Any
 import urllib.parse
+import urllib.request
 
 from . import net_guard
 
@@ -273,23 +275,26 @@ def scan_website_accessibility(
 
     try:
         from playwright.sync_api import sync_playwright
-    except Exception as exc:
-        return {
-            "ok": False,
-            "error": f"playwright_unavailable: {exc}",
-            "url": start_url,
-            "pages_scanned": 0,
-            "total_violations": 0,
-            "critical_count": 0,
-            "serious_count": 0,
-            "issues_by_rule": [],
-            "pages": [],
-            "text_summary": "",
-            "html_report": "",
-        }
+    except Exception:
+        return _scan_html_without_playwright(
+            start_url,
+            base_parsed=base_parsed,
+            limit_pages=limit_pages,
+            allow_localhost=allow_localhost,
+            timeout_ms=timeout_ms,
+        )
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        try:
+            browser = p.chromium.launch(headless=True)
+        except Exception:
+            return _scan_html_without_playwright(
+                start_url,
+                base_parsed=base_parsed,
+                limit_pages=limit_pages,
+                allow_localhost=allow_localhost,
+                timeout_ms=timeout_ms,
+            )
         try:
             context = browser.new_context(viewport={"width": 1280, "height": 800})
             page = context.new_page()
@@ -392,6 +397,180 @@ def scan_website_accessibility(
         "ok": True,
         "url": start_url,
         "engine": "axe-core" if axe_path is not None else "dom-fallback",
+        "pages_scanned": len(pages_result),
+        "total_violations": total_v,
+        "critical_count": counts["critical"],
+        "serious_count": counts["serious"],
+        "moderate_count": counts["moderate"],
+        "minor_count": counts["minor"],
+        "issues_by_rule": issues_sorted,
+        "patches": build_fix_patches(issues_sorted),
+        "pages": pages_result,
+        "text_summary": text_summary,
+        "html_report": html_report,
+    }
+
+
+class _HtmlA11yParser(HTMLParser):
+    """Лёгкий парсер HTML для проверки базовых правил WCAG без браузера."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.has_lang = False
+        self.in_title = False
+        self.title_parts: list[str] = []
+        self.missing_alt = 0
+        self.missing_label = 0
+        self.label_fors: set[str] = set()
+        self.inputs_with_id_pending: list[str] = []
+        self.label_depth = 0
+        self.links: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        ad = {k.lower(): (v or "") for k, v in attrs}
+        if t == "html" and ad.get("lang", "").strip():
+            self.has_lang = True
+        elif t == "title":
+            self.in_title = True
+        elif t == "img" and "alt" not in ad:
+            self.missing_alt += 1
+        elif t == "label":
+            self.label_depth += 1
+            if ad.get("for", "").strip():
+                self.label_fors.add(ad["for"].strip())
+        elif t in ("input", "select", "textarea"):
+            itype = ad.get("type", "").strip().lower()
+            if t == "input" and itype in ("hidden", "submit", "button", "reset", "image"):
+                return
+            has_aria = bool(ad.get("aria-label", "").strip() or ad.get("aria-labelledby", "").strip())
+            if not has_aria and self.label_depth == 0:
+                el_id = ad.get("id", "").strip()
+                if el_id:
+                    self.inputs_with_id_pending.append(el_id)
+                else:
+                    self.missing_label += 1
+        elif t == "a" and ad.get("href", "").strip():
+            self.links.append(ad["href"].strip())
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t == "title":
+            self.in_title = False
+        elif t == "label" and self.label_depth > 0:
+            self.label_depth -= 1
+
+    def handle_data(self, data: str) -> None:
+        if self.in_title:
+            self.title_parts.append(data)
+
+
+def _scan_html_without_playwright(
+    start_url: str,
+    *,
+    base_parsed: urllib.parse.SplitResult,
+    limit_pages: int,
+    allow_localhost: bool,
+    timeout_ms: int,
+) -> dict[str, Any]:
+    """Безопасный HTTP+HTML fallback-сканер доступности (WCAG), когда Playwright/Chromium не установлен."""
+    queue: deque[str] = deque([start_url])
+    queued_set: set[str] = {start_url}
+    visited: set[str] = set()
+    pages_result: list[dict[str, Any]] = []
+    agg_rules: dict[str, dict[str, Any]] = {}
+    counts = {"critical": 0, "serious": 0, "moderate": 0, "minor": 0}
+    timeout_s = max(2.0, min(15.0, float(timeout_ms or 12000) / 1000.0))
+
+    while queue and len(visited) < limit_pages:
+        cur_url = queue.popleft()
+        if cur_url in visited:
+            continue
+        visited.add(cur_url)
+        try:
+            req = urllib.request.Request(cur_url, headers={"User-Agent": "PADAM-A11yScanner/1.0", "Accept": "text/html"}, method="GET")
+            with net_guard.safe_urlopen(
+                req,
+                max_redirects=0,
+                timeout=timeout_s,
+                allow_localhost=allow_localhost,
+                allow_ipv6_loopback=False,
+                allow_http_localhost=True,
+                require_https=True,
+            ) as resp:
+                raw_bytes = resp.read(2 * 1024 * 1024)
+            html_txt = raw_bytes.decode("utf-8", errors="replace")
+        except Exception as exc:
+            pages_result.append({"url": cur_url, "title": "", "error": str(exc), "violations": []})
+            continue
+
+        parser = _HtmlA11yParser()
+        try:
+            parser.feed(html_txt)
+        except Exception:
+            pass
+
+        page_title = " ".join(parser.title_parts).strip()
+        missing_label_total = parser.missing_label + sum(1 for eid in parser.inputs_with_id_pending if eid not in parser.label_fors)
+        raw_v: list[dict[str, Any]] = []
+        if not parser.has_lang:
+            raw_v.append({"id": "html-has-lang", "impact": "serious", "help": "Добавьте атрибут lang на тег <html>.", "nodes_count": 1, "sample_selector": "html"})
+        if not page_title:
+            raw_v.append({"id": "document-title", "impact": "serious", "help": "Добавьте осмысленный <title> в <head>.", "nodes_count": 1, "sample_selector": "head > title"})
+        if parser.missing_alt > 0:
+            raw_v.append({"id": "image-alt", "impact": "critical", "help": "Добавьте атрибут alt для всех <img>.", "nodes_count": parser.missing_alt, "sample_selector": "img"})
+        if missing_label_total > 0:
+            raw_v.append({"id": "label", "impact": "serious", "help": "Свяжите каждое поле ввода с <label> или aria-label.", "nodes_count": missing_label_total, "sample_selector": "input"})
+
+        for v in raw_v:
+            counts[v["impact"]] += int(v["nodes_count"])
+            entry = agg_rules.get(v["id"])
+            if entry is None:
+                agg_rules[v["id"]] = {**v, "pages_count": 1}
+            else:
+                entry["nodes_count"] += int(v["nodes_count"])
+                entry["pages_count"] += 1
+
+        if len(visited) + len(queue) < limit_pages * 3:
+            for href in parser.links[:80]:
+                next_url = _same_origin_url(base_parsed, href, allow_localhost=allow_localhost)
+                if next_url and next_url not in visited and next_url not in queued_set:
+                    queued_set.add(next_url)
+                    queue.append(next_url)
+
+        pages_result.append({
+            "url": cur_url,
+            "title": page_title,
+            "violations_count": sum(int(x["nodes_count"]) for x in raw_v),
+            "violations": raw_v,
+        })
+
+    if all("error" in p for p in pages_result):
+        return {
+            "ok": False,
+            "error": pages_result[0]["error"] if pages_result else "fetch_failed",
+            "url": start_url,
+            "engine": "html-parser-fallback",
+            "pages_scanned": 0,
+            "total_violations": 0,
+            "critical_count": 0,
+            "serious_count": 0,
+            "issues_by_rule": [],
+            "pages": pages_result,
+            "text_summary": "",
+            "html_report": "",
+        }
+
+    issues_sorted = sorted(
+        agg_rules.values(),
+        key=lambda r: (_IMPACT_ORDER.get(r["impact"], 9), -int(r["nodes_count"]), r["id"]),
+    )
+    text_summary, html_report = _render_reports(start_url, pages_result, issues_sorted, counts)
+    total_v = sum(counts.values())
+    return {
+        "ok": True,
+        "url": start_url,
+        "engine": "html-parser-fallback",
         "pages_scanned": len(pages_result),
         "total_violations": total_v,
         "critical_count": counts["critical"],

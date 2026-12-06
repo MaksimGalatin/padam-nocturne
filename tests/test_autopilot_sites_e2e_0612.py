@@ -226,6 +226,40 @@ def test_fetch_agentverse_post_search_and_url_audit_autopilot_delivery(tmp_path:
         mem.close()
 
 
+def test_site_scanner_html_parser_fallback_without_playwright(monkeypatch):
+    import sys
+    from padam import site_scanner
+
+    class _Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            return
+
+        def do_GET(self):
+            html = b"<html><body><img src='a.png'><input type='text'></body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(html)))
+            self.end_headers()
+            self.wfile.write(html)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
+    try:
+        monkeypatch.setenv("PADAM_FREELANCE_ALLOW_LOCALHOST", "1")
+        monkeypatch.setitem(sys.modules, "playwright.sync_api", None)
+        res = site_scanner.scan_website_accessibility(url, max_pages=5, allow_localhost=True)
+        assert res["ok"] is True
+        assert res["engine"] == "html-parser-fallback"
+        assert res["pages_scanned"] == 1
+        assert res["critical_count"] >= 1
+        assert res["total_violations"] >= 4
+        assert "Проверено страниц: 1" in res["text_summary"]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 def test_studio_autopilot_cards_api_buttons_and_readiness_playwright(tmp_path: Path):
     pw = pytest.importorskip("playwright.sync_api")
     mem = _mem(tmp_path, "studio_wiz_e2e.db")

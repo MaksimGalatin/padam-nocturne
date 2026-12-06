@@ -3050,7 +3050,7 @@ def run_autopilot_cycle(memory, *, allow_localhost: bool = False) -> dict[str, A
                                 f"Pages scanned: {int(scan_res.get('pages_scanned') or 1)} | "
                                 f"Total issues: {int(scan_res.get('total_violations') or 0)} | "
                                 f"Critical: {int(scan_res.get('critical_count') or 0)}\n"
-                                f"Summary: {str(scan_res.get('summary_ru') or scan_res.get('summary') or 'Scan completed.')}"
+                                f"Summary: {str(scan_res.get('text_summary') or scan_res.get('summary_ru') or scan_res.get('summary') or 'Scan completed.')}"
                             )
                             pkg_res = package_safe_delivery(
                                 memory,
