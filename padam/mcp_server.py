@@ -715,7 +715,7 @@ FREELANCE_HUB_TOOL_DEF = {
             "fetch_jobs", "recommend_spend", "propose_subscription", "bind_referral",
             "reconcile_payout", "stores_status", "connect_store", "seed_drafts", "create_product_draft", "publish_product", "sync_store_sales",
             "wizard_catalog", "wizard_connect", "wizard_questionnaire", "wizard_publish_profile", "wizard_autopick_jobs",
-            "signup", "login", "autopilot_config", "autopilot_dispatch",
+            "signup", "login", "autopilot_config", "autopilot_dispatch", "autopilot_readiness",
             "sample_prepare", "sample_reject", "official_api", "client_reply_draft", "client_reply_list",
             "mail_status", "pause_mail", "check_inbox", "add_stop", "build_outreach", "auto_roi", "client_risk", "auto_digest", "delivery_bundle",
         ], "default": "dashboard", "description": "jobs|wizard"},
@@ -3895,7 +3895,7 @@ _BATCH_ALLOWED_READONLY_ACTIONS: dict[str, tuple[str, frozenset[str]]] = {
     "padam_family_feed": ("read", frozenset({"read", "counts", "reflex_list", "reflex_match", "agora_status", "agora_read"})),
     "padam_token_budget": ("status", frozenset({"status", "list_proposals"})),
     "padam_local_model": ("status", frozenset({"status"})),
-    "padam_freelance_hub": ("dashboard", frozenset({"dashboard", "list_accounts", "list_orders", "monetization", "recommend_spend", "client_lock_status", "agent_ledger", "stores_status", "wizard_catalog", "autopilot_config", "mail_status"})),
+    "padam_freelance_hub": ("dashboard", frozenset({"dashboard", "list_accounts", "list_orders", "monetization", "recommend_spend", "client_lock_status", "agent_ledger", "stores_status", "wizard_catalog", "autopilot_config", "autopilot_readiness", "mail_status"})),
     "padam_agentic_shield": ("status", frozenset({"status", "outbound_list", "allowlist_list", "proof_pack"})),
     "padam_code_anchor": ("check", frozenset({"check", "verify_claim"})),
 }
@@ -5581,6 +5581,9 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         elif act == "autopilot_config":
             from . import platform_wizard as _pw
             payload = _pw.get_platform_autopilot_config(m, str(args.get("platform") or "upwork"))
+        elif act == "autopilot_readiness":
+            from . import platform_wizard as _pw
+            payload = _pw.autopilot_readiness_summary(m)
         elif act == "_disabled_autopilot_toggle":
             raise PermissionError("owner-only")
         elif act == "autopilot_tick":

@@ -83,6 +83,7 @@ OFFICIAL_PLATFORM_APIS: dict[str, dict[str, Any]] = {
         "base_url": "https://agentverse.ai/v1",
         "whoami_path": "/agents",
         "jobs_search_path": "/almanac/search",
+        "search_method": "POST",
         "place_bid_path": "",
         "auth_header": "Bearer",
         "allows_api_bidding": False,
@@ -302,6 +303,7 @@ def call_official_platform_api(
         headers["Authorization"] = f"Bearer {clean_tok}"
 
     operation = str(op or "whoami").strip().lower()
+    fallback_get_req: urllib.request.Request | None = None
     if operation == "whoami":
         url = f"{base}{spec['whoami_path']}"
         req = urllib.request.Request(url, headers=headers, method="GET")
@@ -317,10 +319,20 @@ def call_official_platform_api(
             url = root + resource + "/?" + urllib.parse.urlencode({"projects[]": ident, "limit": 100})
         req = urllib.request.Request(url, headers=headers, method="GET")
     elif operation == "search_jobs":
-        q_str = urllib.parse.urlencode({"query": query or "AI website", "limit": 10})
-        sep = "&" if "?" in spec["jobs_search_path"] else "?"
-        url = f"{base}{spec['jobs_search_path']}{sep}{q_str}"
-        req = urllib.request.Request(url, headers=headers, method="GET")
+        if str(spec.get("search_method") or "GET").upper() == "POST":
+            # Fetch.ai Agentverse Almanac /almanac/search принимает POST JSON {"text": ...}
+            url = f"{base}{spec['jobs_search_path']}"
+            search_body = json.dumps({"text": query or "AI agent", "limit": 10}, ensure_ascii=False).encode("utf-8")
+            post_hdrs = {**headers, "Content-Type": "application/json; charset=utf-8"}
+            req = urllib.request.Request(url, data=search_body, headers=post_hdrs, method="POST")
+            q_str = urllib.parse.urlencode({"query": query or "AI website", "limit": 10})
+            sep = "&" if "?" in spec["jobs_search_path"] else "?"
+            fallback_get_req = urllib.request.Request(f"{base}{spec['jobs_search_path']}{sep}{q_str}", headers=headers, method="GET")
+        else:
+            q_str = urllib.parse.urlencode({"query": query or "AI website", "limit": 10})
+            sep = "&" if "?" in spec["jobs_search_path"] else "?"
+            url = f"{base}{spec['jobs_search_path']}{sep}{q_str}"
+            req = urllib.request.Request(url, headers=headers, method="GET")
     elif operation == "place_bid":
         if not spec.get("allows_api_bidding") or not spec.get("place_bid_path"):
             return {
@@ -370,15 +382,30 @@ def call_official_platform_api(
         return {"ok": False, "platform_id": pid, "error": f"Неизвестная операция API: {operation}"}
 
     try:
-        with net_guard.safe_urlopen(
-            req,
-            max_redirects=0,
-            timeout=10,
-            allow_localhost=allow_local,
-            allow_ipv6_loopback=False,
-            allow_http_localhost=True,
-            require_https=True,
-        ) as resp:
+        try:
+            resp_ctx = net_guard.safe_urlopen(
+                req,
+                max_redirects=0,
+                timeout=10,
+                allow_localhost=allow_local,
+                allow_ipv6_loopback=False,
+                allow_http_localhost=True,
+                require_https=True,
+            )
+        except urllib.error.HTTPError as e405:
+            if int(e405.code) == 405 and fallback_get_req is not None:
+                resp_ctx = net_guard.safe_urlopen(
+                    fallback_get_req,
+                    max_redirects=0,
+                    timeout=10,
+                    allow_localhost=allow_local,
+                    allow_ipv6_loopback=False,
+                    allow_http_localhost=True,
+                    require_https=True,
+                )
+            else:
+                raise
+        with resp_ctx as resp:
             status_code = int(resp.status)
             maximum = 4 * 1024 * 1024
             raw = resp.read(maximum + 1)

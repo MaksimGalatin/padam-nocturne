@@ -1918,6 +1918,7 @@ def dispatch_platform_autopilot_action(
     simulated_captcha: bool = False,
     now_ts: float | None = None,
     agent_id: str = "aifa",
+    allow_localhost: bool = False,
 ) -> dict[str, Any]:
     """Выполняет шаг автопилота площадки с проверкой переключателя (15%/20%), суточного лимита, паузы, 429/капчи и платных действий."""
     from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.1: Заработок — только после согласия
@@ -2107,15 +2108,52 @@ def dispatch_platform_autopilot_action(
         if pid in _ds.STORE_SPECS:
             st_row = _ds._find_store_row(memory, pid)
             if st_row is not None:
-                sync_res = _ds.sync_store_sales(memory, str(st_row["store_account_id"]))
+                sync_res = _ds.sync_store_sales(
+                    memory,
+                    str(st_row["store_account_id"]),
+                    allow_localhost=allow_localhost,
+                )
                 if sync_res.get("ok") and sync_res.get("pull_supported") is False:
-                    return {"ok": True, "sent": False, "status": "awaiting_store_webhook",
-                            "platform_id": pid, "order_id": order_id}
+                    return {
+                        "ok": True,
+                        "sent": False,
+                        "status": "awaiting_store_webhook",
+                        "platform_id": pid,
+                        "order_id": order_id,
+                        "webhook_endpoint_path": f"/api/v2/ark/stores/webhook?store_type={pid}&account_id={st_row['store_account_id']}",
+                    }
                 if sync_res.get("ok"):
-                    return {"ok": True, "sent": False, "status": "store_sales_synced",
-                            "platform_id": pid, "order_id": order_id}
-                elif int(sync_res.get("status_code") or 0) == 429:
+                    return {
+                        "ok": True,
+                        "sent": False,
+                        "status": "store_sales_synced",
+                        "platform_id": pid,
+                        "order_id": order_id,
+                        "imported_count": int(sync_res.get("imported_count") or sync_res.get("synced_count") or 0),
+                    }
+                if int(sync_res.get("status_code") or 0) == 429:
                     tr_status = 429
+                else:
+                    return {
+                        "ok": False,
+                        "sent": False,
+                        "status": "store_sync_error",
+                        "platform_id": pid,
+                        "order_id": order_id,
+                        "error": str(sync_res.get("error") or "Ошибка синхронизации цифрового магазина."),
+                    }
+            else:
+                return {
+                    "ok": False,
+                    "sent": False,
+                    "status": "store_api_key_required",
+                    "platform_id": pid,
+                    "order_id": order_id,
+                    "error": (
+                        f"Для полного автопилота {spec['title']} подключите API-ключ и webhook "
+                        "в разделе «7. Цифровые магазины» (или по кнопке в карточке)."
+                    ),
+                }
         elif pid in _bs.OFFICIAL_PLATFORM_APIS and _bs.OFFICIAL_PLATFORM_APIS[pid].get("allows_api_bidding"):
             ord_row = freelance_autonomy._get_order(memory, order_id)
             ext_id = str(ord_row.get("external_job_id") or "")
@@ -2130,6 +2168,7 @@ def dispatch_platform_autopilot_action(
                     project_id=ext_id,
                     bid_amount_usdt=float(budget_usdt or 0.0),
                     pitch_text=str(draft.get("bid_text") or ""),
+                    allow_localhost=allow_localhost,
                 )
                 if api_res.get("status") == "project_currency_unconfirmed":
                     with freelance_autonomy._lock_of(memory):
@@ -2143,9 +2182,30 @@ def dispatch_platform_autopilot_action(
                 tr_status = int(api_res.get("status_code") or tr_status)
                 if api_res.get("ok"):
                     data = api_res.get("data")
-                    result = data.get("result") if isinstance(data, dict) and data.get("status") == "success" else None
-                    if isinstance(result, dict):
-                        receipt = freelance_autonomy._bid_receipt(result.get("id"))
+                    if isinstance(data, dict) and data.get("status") == "success" and isinstance(data.get("result"), dict):
+                        receipt = freelance_autonomy._bid_receipt(data["result"].get("id"))
+                    elif isinstance(data, dict) and data.get("status") != "error":
+                        raw_id = data.get("id") or data.get("bid_id") or data.get("external_bid_id")
+                        if raw_id:
+                            receipt = freelance_autonomy._bid_receipt(raw_id)
+        elif pid == "fetch_agentverse" and not tr_captcha and tr_status != 429:
+            api_res = official_platform_api_action(
+                memory,
+                platform_id=pid,
+                op="search_jobs",
+                query=str(title or "AI agent"),
+                allow_localhost=allow_localhost,
+            )
+            tr_status = int(api_res.get("status_code") or tr_status)
+            if api_res.get("ok"):
+                return {
+                    "ok": True,
+                    "sent": False,
+                    "status": "agentverse_almanac_synced",
+                    "platform_id": pid,
+                    "order_id": order_id,
+                    "data": api_res.get("data"),
+                }
 
     if tr_captcha or tr_status == 429:
         reason = "captcha_required" if tr_captcha else "http_429_rate_limit"
@@ -2426,24 +2486,40 @@ def official_platform_api_action(
     if not tok and api_base_url and api_base_url.strip().rstrip("/") != configured_base:
         return {"ok": False, "sent": False, "status": "separate_environment_token_required",
                 "error": "Для тестовой среды требуется отдельная авторизация."}
-    if not tok:
-        with freelance_autonomy._lock_of(memory):
+    resolved_base = str(api_base_url or "").strip()
+    with freelance_autonomy._lock_of(memory):
+        if not tok:
             row = memory.store.conn.execute(
                 "SELECT credential_enc FROM ark_platform_wizard_connection "
                 "WHERE user_id = ? AND platform_id = ? AND credential_enc != '' "
                 "ORDER BY updated_at DESC LIMIT 1",
                 (memory.user_id, pid),
             ).fetchone()
-        if row and row["credential_enc"]:
-            try:
-                tok = freelance_autonomy._unseal_secret(memory, str(row["credential_enc"]))
-            except Exception:
-                tok = ""
+            if row and row["credential_enc"]:
+                try:
+                    tok = freelance_autonomy._unseal_secret(memory, str(row["credential_enc"]))
+                except Exception:
+                    tok = ""
+        if not tok or not resolved_base:
+            ex_row = memory.store.conn.execute(
+                "SELECT token_enc, api_base_url FROM ark_exchange_account "
+                "WHERE user_id = ? AND LOWER(platform) = ? AND status = 'active' "
+                "ORDER BY updated_at DESC LIMIT 1",
+                (memory.user_id, pid),
+            ).fetchone()
+            if ex_row is not None:
+                if not tok and ex_row["token_enc"]:
+                    try:
+                        tok = freelance_autonomy._unseal_secret(memory, str(ex_row["token_enc"]))
+                    except Exception:
+                        tok = ""
+                if not resolved_base and ex_row["api_base_url"]:
+                    resolved_base = str(ex_row["api_base_url"])
     return _bs.call_official_platform_api(
         platform_id=pid,
         op=op,
         token=tok,
-        api_base_url=api_base_url,
+        api_base_url=resolved_base,
         query=query,
         project_id=project_id,
         bid_amount_usdt=bid_amount_usdt,
@@ -2452,6 +2528,134 @@ def official_platform_api_action(
         pitch_text=pitch_text,
         allow_localhost=allow_localhost,
     )
+
+
+def autopilot_readiness_summary(memory) -> dict[str, Any]:
+    """Честная сводка готовности всех 6 autopilot-площадок и 28 остальных площадок прямо сейчас."""
+    _ensure_stage3_schema(memory)
+    from . import digital_stores as _ds
+
+    global_state = freelance_autonomy.get_autopilot_state(memory)
+    stores_list = _ds.list_connected_stores(memory)
+    stores_by_type: dict[str, list[dict[str, Any]]] = {}
+    for st in stores_list:
+        stores_by_type.setdefault(str(st.get("store_type") or "").lower(), []).append(st)
+
+    with freelance_autonomy._lock_of(memory):
+        wiz_rows = memory.store.conn.execute(
+            "SELECT platform_id, auth_method, status, updated_at "
+            "FROM ark_platform_wizard_connection WHERE user_id = ? ORDER BY updated_at DESC",
+            (memory.user_id,),
+        ).fetchall()
+        ap_rows = memory.store.conn.execute(
+            "SELECT platform_id, autopilot_enabled, halted_reason, max_bid_usdt, daily_bid_limit "
+            "FROM ark_platform_autopilot_config WHERE user_id = ?",
+            (memory.user_id,),
+        ).fetchall()
+        ex_rows = memory.store.conn.execute(
+            "SELECT platform, status, api_base_url FROM ark_exchange_account WHERE user_id = ? AND status = 'active'",
+            (memory.user_id,),
+        ).fetchall()
+
+    wiz_by_pid: dict[str, list[dict[str, Any]]] = {}
+    for r in wiz_rows:
+        wiz_by_pid.setdefault(str(r["platform_id"] or "").lower(), []).append(dict(r))
+    ap_by_pid = {str(r["platform_id"] or "").lower(): dict(r) for r in ap_rows}
+    ex_by_pid = {str(r["platform"] or "").lower(): dict(r) for r in ex_rows}
+
+    autopilot_items: list[dict[str, Any]] = []
+    by_platform: dict[str, dict[str, Any]] = {}
+    for spec in PLATFORM_CATALOG:
+        pid = spec["platform_id"]
+        tier = spec["automation_tier"]
+        conns = wiz_by_pid.get(pid, [])
+        has_wiz_active = any(str(c.get("status")) in ("connected", "session_active") for c in conns)
+        st_accs = stores_by_type.get(pid, [])
+        active_stores = [s for s in st_accs if str(s.get("status") or "") in ("verified", "active", "connected")]
+        has_store = bool(active_stores)
+        has_exchange = pid in ex_by_pid
+        ap_cfg = ap_by_pid.get(pid, {})
+        ap_enabled = bool(ap_cfg.get("autopilot_enabled"))
+        halted = str(ap_cfg.get("halted_reason") or "")
+
+        is_store = pid in _ds.STORE_SPECS
+        store_spec = _ds.STORE_SPECS.get(pid, {})
+        connected = bool(has_store or has_wiz_active or has_exchange)
+
+        auto_caps: list[str] = []
+        manual_steps: list[str] = []
+        if tier == "not_available":
+            manual_steps.append(spec["reason_ru"])
+        elif is_store:
+            if store_spec.get("supports_sales_pull"):
+                auto_caps.append("auto_sales_pull")
+            if store_spec.get("supports_product_write"):
+                auto_caps.append("api_product_publish_after_owner_click")
+            else:
+                manual_steps.append("Создание/изменение карточки товара на сайте витрины (API не поддерживает запись)")
+            if pid == "payhip":
+                auto_caps.append("webhook_ingest_and_delivery_link")
+                manual_steps.append("Подтверждение выплаты Payhip кнопкой владельца (подпись sha256 статична)")
+            else:
+                auto_caps.append("verified_hmac_webhook_and_auto_accounting")
+            if not has_store:
+                manual_steps.append("Один раз ввести API-ключ и секрет/URL вебхука в разделе «7. Цифровые магазины»")
+        elif pid == "fetch_agentverse":
+            auto_caps.extend(["almanac_search_api", "agent_discovery_and_drafts"])
+            if not connected:
+                manual_steps.append("Один раз ввести Agentverse API Token (docs.agentverse.ai)")
+            manual_steps.append("Деплой/крипто-операции uAgent с оплатой — только с согласия владельца")
+        else:
+            auto_caps.extend(["job_search_or_feed", "security_and_margin_filter", "memory_bid_draft", "sample_10pct_prep"])
+            manual_steps.append("Финальная отправка отклика кнопкой владельца (требование правил площадки / анти-бан)")
+
+        if is_store:
+            ready_now = bool(has_store and not halted)
+        elif tier == "autopilot":
+            ready_now = bool(connected and ap_enabled and not halted)
+        else:
+            ready_now = False
+
+        item = {
+            "platform_id": pid,
+            "num": spec["num"],
+            "title": spec["title"],
+            "automation_tier": tier,
+            "auth_method": spec["auth_method"],
+            "is_digital_store": is_store,
+            "connected": connected,
+            "store_connected": has_store,
+            "store_account_id": active_stores[0]["store_account_id"] if active_stores else "",
+            "webhook_endpoint_path": active_stores[0].get("webhook_endpoint_path", "") if active_stores else "",
+            "wizard_connected": has_wiz_active,
+            "autopilot_enabled": ap_enabled,
+            "halted_reason": halted,
+            "ready_for_autonomous_run": ready_now,
+            "auto_capabilities": auto_caps,
+            "manual_steps_ru": manual_steps,
+        }
+        by_platform[pid] = item
+        if tier == "autopilot":
+            autopilot_items.append(item)
+
+    return {
+        "ok": True,
+        "global_autopilot_running": bool(global_state.get("autopilot_running")),
+        "autopilot_last_note": str(global_state.get("autopilot_last_note") or ""),
+        "autopilot_platforms_total": len(autopilot_items),
+        "autopilot_connected_count": sum(1 for x in autopilot_items if x["connected"]),
+        "autopilot_ready_count": sum(1 for x in autopilot_items if x["ready_for_autonomous_run"]),
+        "autopilot_platforms": autopilot_items,
+        "by_platform": by_platform,
+        "honest_boundaries_ru": (
+            "Полностью без участия человека после однократного ввода API-ключа/вебхука работают: "
+            "учёт и аудит продаж 5 витрин (Gumroad, Lemon Squeezy, Whop, Sellfy и приём вебхуков Payhip), "
+            "подбор ссылок цифровой выдачи, поиск агентов Fetch.ai Agentverse и авто-сканирование/аудит URL-сайтов. "
+            "Нельзя автоматизировать без человека: первичную регистрацию/Google OAuth/KYC/выплаты, "
+            "создание товара на Lemon Squeezy и Payhip (нет API записи), сверку выплат Payhip, КАПЧУ и "
+            "автоотправку откликов на 21 бирже (запрещено правилами ToS)."
+        ),
+    }
 
 
 def platform_wizard_snapshot(memory) -> dict[str, Any]:
@@ -2487,6 +2691,7 @@ def platform_wizard_snapshot(memory) -> dict[str, Any]:
         "intakes": [dict(r) for r in intakes],
         "profile_drafts": [_public_profile_draft(dict(r)) for r in drafts],
         "autopilot_configs": {str(r["platform_id"]): get_platform_autopilot_config(memory, str(r["platform_id"])) for r in ap_rows},
+        "autopilot_readiness": autopilot_readiness_summary(memory),
         "client_messages": list_client_negotiations(memory, limit=25),
     }
 

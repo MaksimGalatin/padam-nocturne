@@ -223,6 +223,7 @@ PARITY_MAP: dict[tuple[str, str], tuple[str, str, str, str]] = {
     ("padam_freelance_hub", "signup"): ("panel-earning", "#earn-wiz-google-btn | [data-wiz-action='signup']", "POST /api/v2/ark/wizard/action", "padam.platform_wizard"),
     ("padam_freelance_hub", "login"): ("panel-earning", "#earn-wiz-login-btn | [data-wiz-action='login']", "POST /api/v2/ark/wizard/action", "padam.platform_wizard"),
     ("padam_freelance_hub", "autopilot_config"): ("panel-earning", "#earn-auto-cfg-btn", "POST /api/v2/ark/wizard/action", "padam.platform_wizard"),
+    ("padam_freelance_hub", "autopilot_readiness"): ("panel-earning", "#earn-wiz-summary | [data-wiz-action='toggle_autopilot']", "POST /api/v2/ark/wizard/action", "padam.platform_wizard"),
     ("padam_freelance_hub", "autopilot_tick"): ("panel-earning", "#earn-auto-tick-btn", "POST /api/v2/ark/freelance/action", "padam.freelance_autonomy"),
     ("padam_freelance_hub", "autopilot_dispatch"): ("panel-earning", "#earn-wiz-disp-btn", "POST /api/v2/ark/wizard/action", "padam.platform_wizard"),
     ("padam_freelance_hub", "sample_prepare"): ("panel-earning", "[data-order-action='sample_prepare']", "POST /api/v2/ark/wizard/action", "padam.platform_wizard"),

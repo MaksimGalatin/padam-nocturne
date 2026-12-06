@@ -460,6 +460,7 @@ def _public_store_dict(row: dict[str, Any]) -> dict[str, Any]:
         "has_webhook_secret": bool(row.get("webhook_secret_enc")),
         "docs_url": spec.get("docs_url", ""),
         "webhook_sig_scheme": spec.get("webhook_sig_scheme", ""),
+        "webhook_endpoint_path": f"/api/v2/ark/stores/webhook?store_type={row['store_type']}&account_id={row['store_account_id']}",
         "capabilities": caps or {
             "supports_product_read": bool(spec.get("supports_product_read")),
             "supports_product_write": bool(spec.get("supports_product_write")),
@@ -1249,6 +1250,27 @@ def _ingest_autopilot_sale_or_refund(
                 (memory.user_id, account_id, ext_id, json.dumps(norm_items, ensure_ascii=False)),
             )
             memory.store.conn.commit()
+    # Подбираем цифровую ссылку выдачи из черновиков/опубликованных товаров этой витрины
+    matched_delivery_url = ""
+    matched_file_ref = ""
+    try:
+        prod_low = str(product_title or "").strip().lower()
+        dr_rows = memory.store.conn.execute(
+            "SELECT title, delivery_url, file_ref, status FROM ark_digital_product_draft "
+            "WHERE user_id = ? AND store_type = ? ORDER BY owner_approved DESC, updated_at DESC LIMIT 20",
+            (memory.user_id, st),
+        ).fetchall()
+        for dr_r in dr_rows:
+            t_low = str(dr_r["title"] or "").strip().lower()
+            if prod_low and t_low and (prod_low in t_low or t_low in prod_low):
+                matched_delivery_url = str(dr_r["delivery_url"] or "")
+                matched_file_ref = str(dr_r["file_ref"] or "")
+                break
+        if not matched_delivery_url and dr_rows:
+            matched_delivery_url = str(dr_rows[0]["delivery_url"] or "")
+            matched_file_ref = str(dr_rows[0]["file_ref"] or "")
+    except Exception:
+        pass
     # Замечание 1 (Payhip): подпись sha256(api_key) постоянная и не зависит от тела, а API продаж у Payhip нет.
     # Продажи с Payhip помечаются «не подтверждена» (verified=False) и НЕ начисляются в итоговые суммы до кнопки владельца.
     if st == "payhip":
@@ -1270,9 +1292,25 @@ def _ingest_autopilot_sale_or_refund(
             "work_mode": "autopilot",
             "code_fee_pct": freelance_autonomy.AUTOPILOT_FEE_PCT,
             "gross_usdt": price,
+            "delivery_url": matched_delivery_url,
+            "file_ref": matched_file_ref,
             "note": "Payhip: продажа не подтверждена (verified=false) — подпись sha256(api_key) статична; доли и комиссия не начислены до подтверждения владельцем.",
             "client_lock": ingested.get("client_lock"),
         }
+
+    if matched_delivery_url or matched_file_ref:
+        try:
+            deliv_note, _ = freelance_autonomy.sanitize_for_delivery(
+                f"Цифровая выдача {spec['title']}: ссылка={matched_delivery_url or 'на витрине'} файл={matched_file_ref or 'digital_item'}"
+            )
+            with freelance_autonomy._lock_of(memory):
+                memory.store.conn.execute(
+                    "UPDATE ark_freelance_order SET delivery_preview = ? WHERE user_id = ? AND order_id = ?",
+                    (deliv_note[:1000], memory.user_id, order_id),
+                )
+                memory.store.conn.commit()
+        except Exception:
+            pass
 
     settled = freelance_autonomy.settle_paid_order(
         memory,
@@ -1296,6 +1334,8 @@ def _ingest_autopilot_sale_or_refund(
         "work_mode": "autopilot",
         "code_fee_pct": freelance_autonomy.AUTOPILOT_FEE_PCT,
         "gross_usdt": price,
+        "delivery_url": matched_delivery_url,
+        "file_ref": matched_file_ref,
         "settled": settled,
         "accepted": accepted,
         "client_lock": ingested.get("client_lock"),

@@ -4,13 +4,13 @@
 
 ## Сводка по всем инструментам и действиям MCP
 
-- Всего инструментов MCP (с учётом всех 6 флагов, `_ALL_TOOLS_BY_NAME`): **47** (по умолчанию: **9**, `PADAM_MCP_ARK_TOOLS=1`: **34** и **32007/27000** символов в `tools/list`, с `PADAM_MCP_PARTNER_TOOLS=1`: **40**).
-- Всего пар `(инструмент, action)`: **236**.
-- Есть в MCP: **236 из 236**
-- Есть в Studio (вкладка + кнопка/поле): **236 из 236**
-- Есть в API (`padam/api.py`): **236 из 236**
-- Покрыто автотестами: **232 из 236**
-- Проверено реальным нажатием в Playwright (1280×800 и 390×844): **209 из 236**
+- Всего инструментов MCP (с учётом всех 6 флагов, `_ALL_TOOLS_BY_NAME`): **47** (по умолчанию: **9**, `PADAM_MCP_ARK_TOOLS=1`: **34** и **32030/27000** символов в `tools/list`, с `PADAM_MCP_PARTNER_TOOLS=1`: **40**).
+- Всего пар `(инструмент, action)`: **237**.
+- Есть в MCP: **237 из 237**
+- Есть в Studio (вкладка + кнопка/поле): **237 из 237**
+- Есть в API (`padam/api.py`): **237 из 237**
+- Покрыто автотестами: **233 из 237**
+- Проверено реальным нажатием в Playwright (1280×800 и 390×844): **209 из 237**
 - Контролов Studio только для владельца (намеренно закрытых в MCP по аудиту GLM): **25**
 
 ## 1. Полная таблица MCP → Studio → API
@@ -182,6 +182,7 @@
 | `padam_freelance_hub` | `login` | Да | Да: `panel-earning` → `#earn-wiz-login-btn, [data-wiz-action='login']` | Да: `POST /api/v2/ark/wizard/action` | Да | Да |
 | `padam_freelance_hub` | `autopilot_config` | Да | Да: `panel-earning` → `#earn-auto-cfg-btn` | Да: `POST /api/v2/ark/wizard/action` | Да | Да |
 | `padam_freelance_hub` | `autopilot_dispatch` | Да | Да: `panel-earning` → `#earn-wiz-disp-btn` | Да: `POST /api/v2/ark/wizard/action` | Да | Да |
+| `padam_freelance_hub` | `autopilot_readiness` | Да | Да: `panel-earning` → `#earn-wiz-summary, [data-wiz-action='toggle_autopilot']` | Да: `POST /api/v2/ark/wizard/action` | Да | Нет |
 | `padam_freelance_hub` | `sample_prepare` | Да | Да: `panel-earning` → `[data-order-action='sample_prepare']` | Да: `POST /api/v2/ark/wizard/action` | Да | Да |
 | `padam_freelance_hub` | `sample_reject` | Да | Да: `panel-earning` → `[data-order-action='sample_reject']` | Да: `POST /api/v2/ark/wizard/action` | Да | Да |
 | `padam_freelance_hub` | `official_api` | Да | Да: `panel-earning` → `#earn-wiz-off-btn, #earn-wiz-off-op` | Да: `POST /api/v2/ark/wizard/action` | Да | Да |

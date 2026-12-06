@@ -4663,6 +4663,7 @@ class Handler(BaseHTTPRequestHandler):
                             simulated_http_status=int(data.get("simulated_http_status") or 200),
                             simulated_captcha=bool(data.get("simulated_captcha", False)),
                             agent_id=aid,
+                            allow_localhost=bool(data.get("allow_localhost", False)),
                         )
                     elif act == "sample_prepare":
                         res_wz = _pw.prepare_10pct_sample(
@@ -4716,6 +4717,8 @@ class Handler(BaseHTTPRequestHandler):
                             pitch_text=str(data.get("pitch_text") or ""),
                             allow_localhost=bool(data.get("allow_localhost", False)),
                         )
+                    elif act == "readiness":
+                        res_wz = _pw.autopilot_readiness_summary(mem())
                     else:
                         res_wz = _pw.platform_wizard_snapshot(mem())
                 return self._send(200, res_wz)

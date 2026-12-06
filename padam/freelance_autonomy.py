@@ -3009,22 +3009,59 @@ def run_autopilot_cycle(memory, *, allow_localhost: bool = False) -> dict[str, A
                     brief=str(orow["brief_redacted"] or ""),
                     budget_usdt=float(orow["budget_usdt"] or 0.0),
                     agent_id=str(orow["assigned_agent"] or "aifa"),
+                    allow_localhost=allow_localhost,
                 )
                 if d_res.get("sent"):
                     bids_dispatched += 1
 
-        # Шаг 4: исполнение и безопасная сдача принятых автопилотных заказов
+        # Шаг 4: исполнение принятых автопилотных заказов + авто-упаковка реальных URL-аудитов WCAG (без выдуманных заглушек)
         work_orders = memory.store.conn.execute(
-            "SELECT * FROM ark_freelance_order WHERE user_id = ? AND platform_fee_pct >= 20.0 AND status = 'awarded' ORDER BY created_at ASC LIMIT 5",
+            "SELECT * FROM ark_freelance_order WHERE user_id = ? AND platform_fee_pct >= 20.0 "
+            "AND status IN ('awarded', 'in_progress') ORDER BY created_at ASC LIMIT 5",
             (memory.user_id,),
         ).fetchall()
         for wrow in work_orders:
             oid = str(wrow["order_id"])
             aid = str(wrow["assigned_agent"] or "aifa")
-            ex_res = execute_order_with_swarm(memory, oid, agent_id=aid)
-            if ex_res.get("ok"):
-                orders_executed += 1
-                # Исполнитель передаёт фактический результат через package_safe_delivery.
+            cur_st = str(wrow["status"] or "")
+            if cur_st == "awarded":
+                ex_res = execute_order_with_swarm(memory, oid, agent_id=aid)
+                if ex_res.get("ok"):
+                    orders_executed += 1
+                    cur_st = "in_progress"
+            if cur_st == "in_progress" and not str(wrow["delivery_preview"] or "").strip():
+                title_txt = str(wrow["title"] or "")
+                brief_txt = str(wrow["brief_redacted"] or "")
+                combo = f"{title_txt}\n{brief_txt}"
+                is_audit = any(k in combo.lower() for k in ("wcag", "audit", "аудит", "доступн", "accessib", "scan"))
+                m_url = re.search(r"https?://[^\s<>'\"\)\]]+", combo, flags=re.IGNORECASE)
+                if is_audit and m_url:
+                    target_url = m_url.group(0).rstrip(".,;:")
+                    try:
+                        from . import site_scanner as _ss
+                        scan_res = _ss.scan_website_accessibility(
+                            target_url,
+                            max_pages=10,
+                            allow_localhost=allow_localhost,
+                        )
+                        if isinstance(scan_res, dict) and scan_res.get("ok"):
+                            report_txt = (
+                                f"WCAG Accessibility Audit: {target_url}\n"
+                                f"Pages scanned: {int(scan_res.get('pages_scanned') or 1)} | "
+                                f"Total issues: {int(scan_res.get('total_violations') or 0)} | "
+                                f"Critical: {int(scan_res.get('critical_count') or 0)}\n"
+                                f"Summary: {str(scan_res.get('summary_ru') or scan_res.get('summary') or 'Scan completed.')}"
+                            )
+                            pkg_res = package_safe_delivery(
+                                memory,
+                                oid,
+                                deliverable_text=report_txt,
+                                agent_id=aid,
+                            )
+                            if pkg_res.get("ok"):
+                                deliveries_packaged += 1
+                    except Exception:
+                        pass
     except Exception as _ap_exc:
         raise RuntimeError(f'autopilot_step_error: {_ap_exc}') from _ap_exc
 

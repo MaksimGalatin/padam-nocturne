@@ -487,6 +487,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_wiz_pub_profile_btn": "Опубликовать профиль (одобрено владельцем)",
         "earn_wiz_google_btn": "Зарегистрироваться через Google",
         "earn_wiz_login_btn": "Войти",
+        "earn_wiz_api_btn": "Настроить API-ключ",
+        "earn_wiz_ap_on_btn": "Автопилот 20%: ВКЛ",
+        "earn_wiz_ap_off_btn": "Включить автопилот 20%",
+        "earn_wiz_sync_btn": "Синхронизировать продажи",
+        "earn_wiz_ready_ok": "Автопилот готов",
+        "earn_wiz_ready_need_key": "Нужен API-ключ",
+        "earn_wiz_ready_manual": "Черновик + кнопка (ToS)",
+        "earn_wiz_ready_blocked": "Недоступно",
         "earn_wiz_autopilot_lbl": "Автопилот: отклики и публикации без кнопки (комиссия CODE 20%)",
         "earn_wiz_bot_warn_lbl": "правила площадки запрещают автоматику, риск блокировки аккаунта",
         "earn_btn_sample10": "Образец 10% / Этап 10%",
@@ -1283,6 +1291,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_wiz_pub_profile_btn": "Approve & Publish Profile",
         "earn_wiz_google_btn": "Sign Up with Google",
         "earn_wiz_login_btn": "Sign In",
+        "earn_wiz_api_btn": "Configure API Key",
+        "earn_wiz_ap_on_btn": "Autopilot 20%: ON",
+        "earn_wiz_ap_off_btn": "Enable Autopilot 20%",
+        "earn_wiz_sync_btn": "Sync Sales Now",
+        "earn_wiz_ready_ok": "Autopilot Ready",
+        "earn_wiz_ready_need_key": "API Key Needed",
+        "earn_wiz_ready_manual": "Draft + Button (ToS)",
+        "earn_wiz_ready_blocked": "Unavailable",
         "earn_wiz_autopilot_lbl": "Autopilot: bids & posts without button (20% CODE fee)",
         "earn_wiz_bot_warn_lbl": "platform rules forbid automation, risk of account suspension",
         "earn_btn_sample10": "10% Sample / Paid Milestone",
@@ -2068,6 +2084,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_wiz_pub_profile_btn": "Aprobar y Publicar Perfil",
         "earn_wiz_google_btn": "Registrarse con Google",
         "earn_wiz_login_btn": "Iniciar Sesion",
+        "earn_wiz_api_btn": "Configurar Clave API",
+        "earn_wiz_ap_on_btn": "Piloto 20%: ACTIVO",
+        "earn_wiz_ap_off_btn": "Activar Piloto 20%",
+        "earn_wiz_sync_btn": "Sincronizar Ventas",
+        "earn_wiz_ready_ok": "Piloto Listo",
+        "earn_wiz_ready_need_key": "Falta Clave API",
+        "earn_wiz_ready_manual": "Borrador + Botón (ToS)",
+        "earn_wiz_ready_blocked": "No Disponible",
         "earn_wiz_autopilot_lbl": "Piloto automatico: ofertas y publicaciones sin boton (20% CODE)",
         "earn_wiz_bot_warn_lbl": "las reglas de la plataforma prohíben la automatización, riesgo de bloqueo de la cuenta",
         "earn_btn_sample10": "Muestra 10% / Hito 10%",
@@ -2853,6 +2877,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_wiz_pub_profile_btn": "批准并发布平台档案",
         "earn_wiz_google_btn": "通过 Google 注册",
         "earn_wiz_login_btn": "登录",
+        "earn_wiz_api_btn": "配置 API 密钥",
+        "earn_wiz_ap_on_btn": "自动驾驶 20%：开启",
+        "earn_wiz_ap_off_btn": "开启 20% 自动驾驶",
+        "earn_wiz_sync_btn": "立即同步销售",
+        "earn_wiz_ready_ok": "自动驾驶就绪",
+        "earn_wiz_ready_need_key": "需要 API 密钥",
+        "earn_wiz_ready_manual": "草稿与按钮 (ToS)",
+        "earn_wiz_ready_blocked": "暂不可用",
         "earn_wiz_autopilot_lbl": "自动驾驶：无需按钮自动投标与发布（20% CODE 费率）",
         "earn_wiz_bot_warn_lbl": "平台规则禁止自动化，有账号被封风险",
         "earn_btn_sample10": "10% 样品 / 付费里程碑",
@@ -12296,6 +12328,11 @@ function _renderEarningDashboard(snap, sibData, coopData) {
           + ' · ' + String(st.currency || 'USD')
           + (st.owner_email ? ' · ' + String(st.owner_email) : '');
         card.appendChild(_el('div', 'earn-meta', capTxt));
+        if (st.webhook_endpoint_path) {
+          const whEl = _el('div', 'earn-meta', 'Webhook: ' + String(st.webhook_endpoint_path));
+          whEl.style.overflowWrap = 'anywhere';
+          card.appendChild(whEl);
+        }
         const row = _el('div', 'att-row');
         if (caps.supports_sales_pull) {
           const bSync = _el('button', '', S.earn_store_sync_btn || 'Sync Sales');
@@ -12357,12 +12394,19 @@ function _renderEarningDashboard(snap, sibData, coopData) {
   const pw = (snap && snap.platform_wizard) || {};
   const plats = pw.platforms || [];
   const counts = pw.counts || {};
+  const readiness = pw.autopilot_readiness || {};
+  const readyByPlat = readiness.by_platform || {};
   const sumEl = $('earn-wiz-summary');
   if (sumEl && counts.total) {
-    sumEl.textContent = String(counts.total) + ' (' + String(counts.methodology_30) + '+' + String(counts.agent_exchanges) + '): '
+    let sumTxt = String(counts.total) + ' (' + String(counts.methodology_30) + '+' + String(counts.agent_exchanges) + '): '
       + _wizTier('autopilot') + '=' + String(counts.autopilot || 0)
       + ' · ' + _wizTier('assisted_button') + '=' + String(counts.assisted_button || 0)
       + ' · ' + _wizTier('not_available') + '=' + String(counts.not_available || 0);
+    if (readiness.autopilot_platforms_total) {
+      sumTxt += ' · ' + (S.earn_wiz_ready_ok || 'Autopilot ready') + ': '
+        + String(readiness.autopilot_connected_count || 0) + '/' + String(readiness.autopilot_platforms_total);
+    }
+    sumEl.textContent = sumTxt;
   }
   const selPlat = $('earn-wiz-platform');
   const filterVal = ($('earn-wiz-filter') && $('earn-wiz-filter').value) || 'all';
@@ -12445,21 +12489,43 @@ function _renderEarningDashboard(snap, sibData, coopData) {
     }
   }
   try { if (typeof loadWalletsFor === 'function') loadWalletsFor('wal-earn-list', null); } catch (e) {}
+  const apCfgsMap = pw.autopilot_configs || {};
   const catListEl = $('earn-wiz-catalog-list');
   if (catListEl && filteredPlats.length) {
     catListEl.textContent = '';
+    const storeIds = new Set(['lemonsqueezy', 'gumroad', 'payhip', 'sellfy', 'whop']);
     for (const p of filteredPlats) {
+      const pid = String(p.platform_id);
+      const rd = readyByPlat[pid] || {};
+      const apCfgCard = apCfgsMap[pid] || {};
+      const isApOn = Boolean(rd.autopilot_enabled || apCfgCard.autopilot_enabled);
       const item = _el('div', 'earn-item');
-      item.setAttribute('data-platform-id', String(p.platform_id));
+      item.setAttribute('data-platform-id', pid);
       item.setAttribute('data-automation-tier', String(p.automation_tier));
       item.appendChild(_el('strong', '', '#' + String(p.num) + ' ' + String(_wt(p, 'title')) + ' (' + String(p.score) + '/10) — ' + _wizTier(p.automation_tier, _wl(p, 'automation_label'))));
+      const statusBadge = p.automation_tier === 'not_available'
+        ? (S.earn_wiz_ready_blocked || 'Unavailable')
+        : (p.automation_tier === 'assisted_button'
+            ? (S.earn_wiz_ready_manual || 'Draft + Button') + (rd.connected ? ' · OK' : '')
+            : (rd.store_connected || (rd.connected && isApOn)
+                ? (S.earn_wiz_ready_ok || 'Autopilot Ready')
+                : (S.earn_wiz_ready_need_key || 'API Key Needed')));
+      const badgeEl = _el('span', 'badge', statusBadge);
+      badgeEl.style.marginLeft = '6px';
+      item.firstChild.appendChild(badgeEl);
       item.appendChild(_el('div', 'earn-meta', String(_wl(p, 'auth_hint')) + ' · ' + String(_wl(p, 'reason'))));
+      if (p.automation_tier === 'autopilot' && Array.isArray(rd.manual_steps_ru) && rd.manual_steps_ru.length && currentLang === 'ru') {
+        const manEl = _el('div', 'earn-meta', 'Вручную: ' + rd.manual_steps_ru.join('; '));
+        manEl.style.overflowWrap = 'anywhere';
+        item.appendChild(manEl);
+      }
       if (p.forbids_bots) {
         const wLine = _el('div', 'earn-meta', String(_wl(p, 'bot_warning') || S.earn_wiz_bot_warn_lbl) + ' (' + String(p.bot_warning_url || p.docs_url) + ')');
         wLine.setAttribute('data-bot-warning', '1');
         item.appendChild(wLine);
       }
       const actRow = _el('div', 'att-row');
+      actRow.style.flexWrap = 'wrap';
       const bGoog = _el('button', 'btn-primary', S.earn_wiz_google_btn || 'Sign Up with Google');
       bGoog.setAttribute('data-wiz-action', 'signup');
       bGoog.onclick = async () => {
@@ -12490,6 +12556,57 @@ function _renderEarningDashboard(snap, sibData, coopData) {
       };
       actRow.appendChild(bGoog);
       actRow.appendChild(bLog);
+      if (p.auth_method === 'api_key' || p.automation_tier === 'autopilot') {
+        const bApi = _el('button', '', S.earn_wiz_api_btn || 'Configure API Key');
+        bApi.setAttribute('data-wiz-action', 'focus_api');
+        bApi.onclick = () => {
+          if (storeIds.has(pid) && $('earn-store-type')) {
+            $('earn-store-type').value = pid;
+            const targetInp = $('earn-store-key') || $('earn-store-type');
+            targetInp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            if ($('earn-store-key')) $('earn-store-key').focus();
+          } else if ($('earn-wiz-platform')) {
+            $('earn-wiz-platform').value = pid;
+            if ($('earn-wiz-auth-method')) $('earn-wiz-auth-method').value = 'api_key';
+            const secInp = $('earn-wiz-secret') || $('earn-wiz-platform');
+            secInp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            if ($('earn-wiz-secret')) $('earn-wiz-secret').focus();
+          }
+        };
+        actRow.appendChild(bApi);
+      }
+      if (p.automation_tier === 'autopilot') {
+        const bAp = _el('button', isApOn ? 'btn-ok' : '', isApOn ? (S.earn_wiz_ap_on_btn || 'Autopilot 20%: ON') : (S.earn_wiz_ap_off_btn || 'Enable Autopilot 20%'));
+        bAp.setAttribute('data-wiz-action', 'toggle_autopilot');
+        bAp.onclick = async () => {
+          bAp.disabled = true;
+          try {
+            await api('/api/v2/ark/wizard/action', {
+              action: 'set_autopilot',
+              platform_id: pid,
+              autopilot_enabled: !isApOn,
+              daily_bid_limit: Number(($('earn-wiz-daily-limit') && $('earn-wiz-daily-limit').value) || 8),
+              min_pause_s: 180,
+            });
+            say(S.done);
+            await loadEarning();
+          } catch (e) { say(String(e.message || e), false); } finally { bAp.disabled = false; }
+        };
+        actRow.appendChild(bAp);
+      }
+      if (rd.store_connected && rd.store_account_id && Array.isArray(p.store_operations) && p.store_operations.includes('sales_pull')) {
+        const bSyncCard = _el('button', '', S.earn_wiz_sync_btn || 'Sync Sales Now');
+        bSyncCard.setAttribute('data-wiz-action', 'sync_store');
+        bSyncCard.onclick = async () => {
+          bSyncCard.disabled = true;
+          try {
+            const r = await api('/api/v2/ark/stores/action', { action: 'sync_sales', store_account_id: rd.store_account_id });
+            say(String(p.title) + ': +' + String(r.imported_count || 0));
+            await loadEarning();
+          } catch (e) { say(String(e.message || e), false); } finally { bSyncCard.disabled = false; }
+        };
+        actRow.appendChild(bSyncCard);
+      }
       item.appendChild(actRow);
       catListEl.appendChild(item);
     }
