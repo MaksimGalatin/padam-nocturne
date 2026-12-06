@@ -495,12 +495,36 @@ CREATE TABLE IF NOT EXISTS ark_sibling_session (
 """
 
 
+import os as _os
+import threading as _threading
+
+_SESSIONS_INIT_LOCK = _threading.Lock()
+_SESSIONS_INIT_DONE: set[str] = set()
+
+
 def _sessions_conn(memory):
     base = str(getattr(memory.store, "path", "") or "")
     if not base or base == ":memory:":
         return None
-    c = _sqlite3.connect(base + ".sessions.sqlite", timeout=5.0)
-    c.execute(_DDL_SESSION)
+    sess_path = base + ".sessions.sqlite"
+    with _SESSIONS_INIT_LOCK:
+        need_init = (
+            sess_path not in _SESSIONS_INIT_DONE
+            or not _os.path.exists(sess_path)
+            or _os.path.getsize(sess_path) == 0
+        )
+    c = _sqlite3.connect(sess_path, timeout=2.0)
+    try:
+        c.execute("PRAGMA busy_timeout = 2000")
+        c.execute("PRAGMA synchronous = NORMAL")
+        if need_init:
+            with _SESSIONS_INIT_LOCK:
+                c.execute("PRAGMA journal_mode = WAL")
+                c.execute(_DDL_SESSION)
+                _SESSIONS_INIT_DONE.add(sess_path)
+    except Exception:
+        c.close()
+        raise
     return c
 
 
