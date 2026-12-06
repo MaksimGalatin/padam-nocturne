@@ -126,3 +126,89 @@ def compact_events(
         "events_superseded": events_superseded,
         "summary_ids": summary_ids,
     }
+
+
+def deduplicate_exact_active(
+    mem: Memory,
+    *,
+    scope: str | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Безопасно переводит точные активные дубликаты (один scope + content_hash) в superseded.
+
+    Из каждой группы близнецов сохраняет самую ценную запись: с подписью владельца ->
+    не карантинную -> с большей важностью/уверенностью -> самую свежую по подтверждению.
+    """
+    sql = (
+        "SELECT scope, content_hash, COUNT(*) AS n FROM memory "
+        "WHERE user_id = ? AND status = 'active' AND content_hash IS NOT NULL "
+    )
+    params: list[Any] = [mem.user_id]
+    if scope is not None:
+        sql += "AND scope = ? "
+        params.append(scope)
+    sql += "GROUP BY scope, content_hash HAVING n > 1"
+    groups = mem.store.query(sql, tuple(params))
+
+    now_iso = _utc_now().isoformat()
+    merged_groups = 0
+    deduplicated = 0
+    kept_ids: list[str] = []
+    superseded_ids: list[str] = []
+
+    for grp in groups:
+        sc = str(grp["scope"] or "global")
+        ch = grp["content_hash"]
+        rows = mem.store.query(
+            """SELECT id, content, owner_sig, quarantine_reason, importance, confidence,
+                      last_confirmed_at, created_at
+               FROM memory
+               WHERE user_id = ? AND scope = ? AND status = 'active' AND content_hash = ?""",
+            (mem.user_id, sc, ch),
+        )
+        if len(rows) < 2:
+            continue
+        # Защита от редкой коллизии или разного текста — группируем строго по байтовому content
+        by_text: dict[str, list] = defaultdict(list)
+        for r in rows:
+            by_text[str(r["content"] or "")].append(r)
+        for _txt, twins in by_text.items():
+            if len(twins) < 2:
+                continue
+            twins.sort(
+                key=lambda r: (
+                    1 if r["owner_sig"] else 0,
+                    0 if r["quarantine_reason"] else 1,
+                    float(r["importance"] or 0.0),
+                    float(r["confidence"] or 0.0),
+                    str(r["last_confirmed_at"] or r["created_at"] or ""),
+                    str(r["id"]),
+                ),
+                reverse=True,
+            )
+            keeper = twins[0]
+            dups = twins[1:]
+            merged_groups += 1
+            kept_ids.append(str(keeper["id"]))
+            superseded_ids.extend(str(d["id"]) for d in dups)
+            deduplicated += len(dups)
+            if dry_run:
+                continue
+            for d in dups:
+                did = str(d["id"])
+                kid = str(keeper["id"])
+                mem.store.atomic([
+                    ("UPDATE memory SET status = 'superseded', invalidated_at = ?, superseded_by = ? WHERE id = ?",
+                     (now_iso, kid, did)),
+                    ("INSERT OR IGNORE INTO memory_link (src, dst, relation, created_at) VALUES (?, ?, 'supersedes', ?)",
+                     (kid, did, now_iso)),
+                ])
+
+    return {
+        "dry_run": bool(dry_run),
+        "scope": scope,
+        "groups": merged_groups,
+        "deduplicated": deduplicated,
+        "kept_ids": kept_ids,
+        "superseded_ids": superseded_ids,
+    }

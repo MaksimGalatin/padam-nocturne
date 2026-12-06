@@ -105,6 +105,56 @@ def ollama_models_dir() -> Path:
     return Path(env) if env else Path.home() / ".ollama" / "models"
 
 
+def check_ollama_model_health(models_dir: str | Path | None = None) -> list[dict[str, Any]]:
+    """Проверяет целостность всех локальных моделей Ollama на диске (без сети)."""
+    root = Path(models_dir) if models_dir else ollama_models_dir()
+    lib = root / "manifests" / "registry.ollama.ai" / "library"
+    report: list[dict[str, Any]] = []
+    if not lib.is_dir():
+        return report
+    for manifest in sorted(p for p in lib.glob("*/*") if p.is_file()):
+        name = f"{manifest.parent.name}:{manifest.name}"
+        try:
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            report.append({"name": name, "healthy": False, "reason": "bad_manifest", "missing_blobs": []})
+            continue
+        layers = data.get("layers") or []
+        model_layer = next((x for x in layers if str(x.get("mediaType", "")).endswith("image.model")), None)
+        if not model_layer:
+            continue
+        missing: list[str] = []
+        bad_gguf = False
+        model_size = 0
+        for layer in layers:
+            digest = str(layer.get("digest") or "")
+            if not digest:
+                continue
+            blob = root / "blobs" / digest.replace(":", "-")
+            if not blob.is_file():
+                missing.append(digest)
+                continue
+            if layer is model_layer:
+                try:
+                    model_size = blob.stat().st_size
+                    with open(blob, "rb") as fh:
+                        if fh.read(4) != b"GGUF":
+                            bad_gguf = True
+                except OSError:
+                    bad_gguf = True
+        is_embed = any(w in name for w in ("embed", "bge-", "nomic"))
+        healthy = (not missing) and (not bad_gguf)
+        report.append({
+            "name": name,
+            "kind": "embedding" if is_embed else "chat",
+            "healthy": healthy,
+            "size_gb": round(model_size / 1e9, 2),
+            "missing_blobs": missing,
+            "reason": ("missing_blobs" if missing else ("bad_gguf" if bad_gguf else "ok")),
+        })
+    return report
+
+
 def list_ollama_models(models_dir: str | Path | None = None) -> list[dict[str, Any]]:
     """Модели Ollama, уже скачанные на диск: их слой модели — это обычный файл GGUF без расширения."""
     root = Path(models_dir) if models_dir else ollama_models_dir()

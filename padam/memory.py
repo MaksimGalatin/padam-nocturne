@@ -626,6 +626,33 @@ class Memory:
             elif origin != "user" and (safety.changes_owner_or_rules(content) or (not same_raw and safety.changes_owner_or_rules(исходный))):
                 причина_защиты = "would change who the owner is or how the agent works"
 
+        # Быстрая индексная проверка точного дубликата в том же scope/kind без распаковки всех векторов.
+        if valid_from is None and valid_to is None and not причина_защиты:
+            _vis_sql_d, _vis_params_d, _ = roles.visibility_sql(actor)
+            _exact_dup = self.store.one(
+                f"""SELECT id, content FROM memory
+                    WHERE user_id = ? AND scope = ? AND kind = ? AND status = 'active'
+                      AND content_hash = ?{_vis_sql_d}
+                    LIMIT 1""",
+                (self.user_id, scope, kind, content_hash(content), *_vis_params_d),
+            )
+            if _exact_dup is not None and _exact_dup["content"] == content:
+                old_id = _exact_dup["id"]
+                отметка_до = self.store.stamp()
+                if origin == "user" and not guarded:
+                    self.store.execute(
+                        """UPDATE memory SET last_seen_at = ?, last_confirmed_at = ?,
+                           access_count = access_count + 1,
+                           confidence = MIN(confidence + 0.05, 1.0) WHERE id = ?""",
+                        (now_iso(), now_iso(), old_id))
+                else:
+                    self.store.execute(
+                        """UPDATE memory SET last_seen_at = ?,
+                           access_count = access_count + 1 WHERE id = ?""",
+                        (now_iso(), old_id))
+                self._векторы_после(отметка_до)
+                return "duplicate", old_id
+
         # СНАЧАЛА точный поиск по структурному ключу, и только потом — по
         # близости векторов. Порядок важен: ключ находит спорящую запись
         # наверняка, а вектор — как повезёт. Подробности в `_по_ключу`.
@@ -1588,7 +1615,8 @@ class Memory:
                as_of: str | datetime | None = None,
                agent_id: str | None = None,
                actor: roles.ActorContext | None = None,
-               known_at: str | datetime | None = None) -> list[Record]:
+               known_at: str | datetime | None = None,
+               diverse: bool = False) -> list[Record]:
         """Поиск в одной области памяти. Подробности — в `_recall`.
 
         Запрос дополняется синонимами терминов (`add_alias`); каждая найденная запись получает
@@ -1597,6 +1625,8 @@ class Memory:
         self.__dict__["_показы"] = []
         запрос = self._расширить(query)
         внутр_лимит = max(limit, config.RERANK_TOP_K) if config.RERANK else limit
+        if diverse:
+            внутр_лимит = max(внутр_лимит, min(config.MAX_RECALL_LIMIT, limit * 3))
         найдено = self._recall(запрос, scope, kind, внутр_лимит, session_id, as_of, agent_id=agent_id, actor=actor, known_at=known_at)
         if config.SEARCH_FEEDBACK and найдено and not agent_id:
             найдено = self._второй_проход(запрос, найдено, scope, kind, внутр_лимит, session_id, as_of, actor=actor)
@@ -1604,15 +1634,18 @@ class Memory:
             найдено = retrieval.rerank_records(
                 query, найдено, top_k=config.RERANK_TOP_K, model_dir=config.RERANK_MODEL
             )
-        найдено = найдено[:limit]
-        if as_of is None and найдено and (config.SEARCH_FEEDBACK or config.RERANK):
+        self._пометить(найдено)
+        if diverse and len(найдено) > limit:
+            найдено = retrieval.mmr_diversify(найдено, limit)
+        else:
+            найдено = найдено[:limit]
+        if as_of is None and найдено and (config.SEARCH_FEEDBACK or config.RERANK or diverse):
             # показанными считаются только финальные записи итога после второго прохода/переранжирования
             показано = now_iso()
             self.__dict__["_показы"] = [
                 ("""UPDATE memory SET access_count = access_count + 1, last_seen_at = ? WHERE id = ?""",
                  (показано, r.id)) for r in найдено]
         self._учесть_поиск(not найдено if as_of is None else None)
-        self._пометить(найдено)
         return найдено
 
     def _второй_проход(self, запрос, найдено, scope, kind, limit, session_id, as_of, actor=None):
@@ -1810,7 +1843,7 @@ class Memory:
         статусы = {r["id"]: r["status"] for r in raw}
         rows = retrieval.Кандидаты(
             {"id": r["id"], "kind": r["kind"], "content": r["content"],
-             "_vec": unpack(r["embedding"]), "embedding_model": r["embedding_model"] or "",
+             "_vec": None, "_raw_emb": r["embedding"], "embedding_model": r["embedding_model"] or "",
              "importance": r["importance"],
              "confidence": r["confidence"],
              "last_confirmed_at": r["last_confirmed_at"],
@@ -1829,12 +1862,16 @@ class Memory:
 
     @staticmethod
     def _с_матрицей_inplace(rows: retrieval.Кандидаты) -> retrieval.Кандидаты:
-        """0.4.13 + 0.7.2 + 0.9.2: собирает матрицы и переиспользует общую M, когда модель однородна."""
+        """0.4.13 + 0.7.2 + 0.9.2: лениво распаковывает BLOB-векторы и строит матрицы по embedding_model."""
         rows._matrices_built = True
         размеры: dict[int, int] = {}
         по_модели: dict[str, list] = {}
         for r in rows:
             vec = r["_vec"]
+            if vec is None and r.get("_raw_emb") is not None:
+                vec = unpack(r["_raw_emb"])
+                r["_vec"] = vec
+                r["_raw_emb"] = None
             if vec is not None:
                 d = vec.shape[0]
                 размеры[d] = размеры.get(d, 0) + 1
@@ -1887,6 +1924,7 @@ class Memory:
         now = datetime.now(timezone.utc)
         today = now.date()
         out: list[Record] = []
+        ranking_sets = {name: set(ids) for name, ids in rankings.items()}
 
         max_rrf_single = 1.0 / (retrieval.RRF_K + 1)
         for rid, rrf in scores.items():
@@ -1907,7 +1945,7 @@ class Memory:
             elif confirmed.date() == today:
                 boost = config.SESSION_BOOST_TODAY
 
-            found_by = tuple(name for name, ids in rankings.items() if rid in ids)
+            found_by = tuple(name for name, id_set in ranking_sets.items() if rid in id_set)
 
             rec = Record(rid, r["kind"], r["content"], r["importance"],
                          r["confidence"], confirmed, rrf,
@@ -1915,8 +1953,10 @@ class Memory:
                          origin=r["origin"], created_at=r["created_at"],
                          status=статусы.get(rid, "active"))
 
-            # 0.7.2: шкала релевантности [0..1] вместо сырого RRF (~0.01) и сбалансированная модуляция метаданными.
-            term_cov, exact_cov = retrieval.query_term_coverage(query, r["content"] or "")
+            # 0.7.2 + биграммная близость: шкала релевантности [0..1] с бустом за плотную фразу
+            txt = r["content"] or ""
+            term_cov, exact_cov = retrieval.query_term_coverage(query, txt)
+            prox = retrieval.phrase_proximity_score(query, txt)
             _ratio = rrf / max_rrf_single
             rrf_norm = _ratio if _ratio <= 1.0 else (1.0 + 0.35 * (_ratio - 1.0) / (_ratio + 0.5))
             has_lex = "lexical" in found_by
@@ -1927,14 +1967,14 @@ class Memory:
                 and not str(r.get("embedding_model")).startswith("builtin")
             )
             if has_lex or has_ent:
-                content_match = 0.55 + 0.30 * term_cov + 0.15 * exact_cov
+                content_match = 0.55 + 0.30 * term_cov + 0.15 * exact_cov + 0.05 * prox
                 if has_ent:
-                    content_match = min(1.15, content_match + 0.15)
+                    content_match = min(1.18, content_match + 0.15)
             elif is_neural_sem:
                 # Перефразированный смысловой ответ от нейромодели не должен проигрывать одиночному шумовому слову
-                content_match = 0.65 + 0.25 * term_cov + 0.10 * exact_cov
+                content_match = 0.65 + 0.25 * term_cov + 0.10 * exact_cov + 0.03 * prox
             else:
-                content_match = 0.42 + 0.28 * term_cov + 0.10 * exact_cov
+                content_match = 0.42 + 0.28 * term_cov + 0.10 * exact_cov + 0.03 * prox
             rel = rrf_norm * content_match
             d_val = decay(rec.kind, confirmed)
             meta = (
@@ -3137,6 +3177,40 @@ class Memory:
             "SELECT COUNT(*) FROM memory WHERE user_id = ? AND status = 'quarantined'",
             (self.user_id,))[0]
         споров = len(self.conflicts())
+        idx_state = self.store.verify_indexes()
+        if not idx_state.get("ok", True):
+            предупреждений += 1
+        проверки.append({
+            "id": "memory_indexes",
+            "ok": bool(idx_state.get("ok", True)),
+            "severity": "ok" if idx_state.get("ok", True) else "warn",
+            "missing": list(idx_state.get("missing") or []),
+            "present_count": int(idx_state.get("present_count") or 0),
+        })
+
+        sessions_wal = None
+        if str(self.store.path) != ":memory:":
+            import sqlite3 as _sqlite3
+            sess_path = str(self.store.path) + ".sessions.sqlite"
+            if _os.path.isfile(sess_path):
+                try:
+                    sc = _sqlite3.connect(f"file:{sess_path}?mode=ro", uri=True, timeout=1.0)
+                    sessions_wal = str(sc.execute("PRAGMA journal_mode").fetchone()[0]).lower() == "wal"
+                    sc.close()
+                except Exception:
+                    sessions_wal = False
+
+        from . import local_model as _lm
+        lm_health = _lm.check_ollama_model_health()
+        broken_models = [m["name"] for m in lm_health if not m.get("healthy", True)]
+        if broken_models:
+            предупреждений += 1
+        проверки.append({
+            "id": "ollama_blobs",
+            "ok": len(broken_models) == 0,
+            "severity": "ok" if not broken_models else "warn",
+            "broken": broken_models,
+        })
 
         if опасностей > 0:
             level = "red"
@@ -3162,6 +3236,10 @@ class Memory:
             "unsigned_protected": неподписанных,
             "quarantined": удержано,
             "conflicts": споров,
+            "indexes_ok": bool(idx_state.get("ok", True)),
+            "missing_indexes": list(idx_state.get("missing") or []),
+            "sessions_wal": sessions_wal,
+            "broken_ollama_models": broken_models,
             "fixed_api_token": bool(_os.environ.get("PADAM_API_TOKEN")),
             "checks": проверки,
         }
@@ -4526,7 +4604,7 @@ class Memory:
             }
 
         k_lim = max(1, min(int(limit), 25))
-        found = self.recall(q, scope=scope, limit=k_lim, actor=actor)
+        found = self.recall(q, scope=scope, limit=k_lim, actor=actor, diverse=True)
         records = []
         seen_ids = set()
         for r in found:
@@ -4659,37 +4737,49 @@ class Memory:
                 raw_nt = _os.environ.get("PADAM_OLLAMA_NUM_THREAD", "").strip()
                 if raw_nt.isdigit():
                     gen_opts["num_thread"] = max(1, int(raw_nt))
-                try:
-                    req_body = json.dumps({
-                        "model": chosen_model,
-                        "prompt": prompt_text,
-                        "stream": False,
-                        "keep_alive": "10m",
-                        "options": gen_opts,
-                    }).encode("utf-8")
-                    req = urllib.request.Request(
-                        f"{base_url}/api/generate",
-                        data=req_body,
-                        headers={"Content-Type": "application/json"},
-                        method="POST",
+                candidates = [chosen_model]
+                if model is None:
+                    candidates.extend(
+                        m for m in ollama_info.get("models", [])
+                        if m != chosen_model and not m.lower().endswith("-cloud")
                     )
-                    with urllib.request.urlopen(req, timeout=45.0) as r:
-                        resp_data = json.loads(r.read().decode("utf-8", "replace"))
-                    ans = str(resp_data.get("response") or "").strip()
-                    if ans:
-                        return {
-                            "question": q,
-                            "answer": ans,
-                            "mode": "ollama",
-                            "insufficient_evidence": False,
-                            "ollama_available": True,
-                            "model": chosen_model,
-                            "records": records,
-                            "intent": intent,
-                            "sufficiency": sufficiency,
-                        }
-                except Exception as exc:
-                    ollama_err = f"{type(exc).__name__}: {exc}"[:180]
+                for idx_c, cand_model in enumerate(candidates[:3]):
+                    try:
+                        req_body = json.dumps({
+                            "model": cand_model,
+                            "prompt": prompt_text,
+                            "stream": False,
+                            "keep_alive": "10m",
+                            "options": gen_opts,
+                        }).encode("utf-8")
+                        req = urllib.request.Request(
+                            f"{base_url}/api/generate",
+                            data=req_body,
+                            headers={"Content-Type": "application/json"},
+                            method="POST",
+                        )
+                        with urllib.request.urlopen(req, timeout=45.0) as r:
+                            resp_data = json.loads(r.read().decode("utf-8", "replace"))
+                        ans = str(resp_data.get("response") or "").strip()
+                        if ans:
+                            res_ok: dict[str, Any] = {
+                                "question": q,
+                                "answer": ans,
+                                "mode": "ollama",
+                                "insufficient_evidence": False,
+                                "ollama_available": True,
+                                "model": cand_model,
+                                "records": records,
+                                "intent": intent,
+                                "sufficiency": sufficiency,
+                            }
+                            if idx_c > 0:
+                                res_ok["fallback_used"] = True
+                                res_ok["primary_model_error"] = ollama_err
+                            return res_ok
+                    except Exception as exc:
+                        if ollama_err is None:
+                            ollama_err = f"{cand_model}: {type(exc).__name__}: {exc}"[:180]
 
         res_fallback: dict[str, Any] = {
             "question": q,

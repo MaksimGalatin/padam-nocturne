@@ -655,10 +655,59 @@ class Store:
                 self.conn.execute("DROP TRIGGER memory_rev_update")
         except sqlite3.Error:
             pass
-        # Индексы для больших баз (50k+ записей) и изолированная ревизия таблицы memory
+        self._создать_индексы_и_триггеры(self.conn)
+        self.conn.execute(
+            """CREATE TABLE IF NOT EXISTS app_access_policy (
+                   client_id TEXT PRIMARY KEY,
+                   status TEXT NOT NULL DEFAULT 'allow',
+                   allowed_scopes_json TEXT,
+                   allowed_tools_json TEXT,
+                   note TEXT DEFAULT '',
+                   updated_at TEXT NOT NULL
+               )"""
+        )
+        self.conn.execute(
+            """CREATE INDEX IF NOT EXISTS audit_log_seq
+               ON audit_log (user_id, seq)""")
+        self.conn.execute(
+            """CREATE TABLE IF NOT EXISTS app_access_event (
+                   seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                   ts TEXT NOT NULL,
+                   client_id TEXT NOT NULL,
+                   tool_name TEXT NOT NULL,
+                   scope TEXT,
+                   decision TEXT NOT NULL,
+                   reason TEXT DEFAULT '',
+                   prev_hash TEXT NOT NULL,
+                   entry_hash TEXT NOT NULL
+               )"""
+        )
+
+    _CRITICAL_INDEXES = (
+        "memory_active",
+        "memory_факт_ключ",
+        "memory_agent_id",
+        "memory_vis",
+        "memory_user_status_created",
+        "memory_user_status_scope",
+        "memory_user_last_confirmed",
+        "memory_user_created",
+        "memory_user_kind_confirmed",
+        "memory_user_status_confirmed",
+        "memory_user_status_kind",
+        "memory_user_agent_created",
+        "memory_user_emb_model",
+        "memory_user_content_hash",
+    )
+
+    @staticmethod
+    def _создать_индексы_и_триггеры(conn) -> None:
+        """Создаёт критические индексы таблицы memory и триггеры ревизии _meta_rev."""
         for _stmt in (
             """CREATE INDEX IF NOT EXISTS memory_user_status_created
                ON memory (user_id, status, created_at DESC)""",
+            """CREATE INDEX IF NOT EXISTS memory_user_status_scope
+               ON memory (user_id, status, scope)""",
             """CREATE INDEX IF NOT EXISTS memory_user_last_confirmed
                ON memory (user_id, last_confirmed_at DESC)""",
             """CREATE INDEX IF NOT EXISTS memory_user_created
@@ -675,6 +724,8 @@ class Store:
                ON memory (user_id, kind, refuted_count) WHERE refuted_count > 0""",
             """CREATE INDEX IF NOT EXISTS memory_user_emb_model
                ON memory (user_id, embedding_model)""",
+            """CREATE INDEX IF NOT EXISTS memory_user_content_hash
+               ON memory (user_id, content_hash) WHERE content_hash IS NOT NULL""",
             """CREATE INDEX IF NOT EXISTS memory_no_emb
                ON memory (user_id) WHERE embedding IS NULL AND content IS NOT NULL""",
             """CREATE INDEX IF NOT EXISTS memory_user_supersedes
@@ -708,35 +759,28 @@ class Store:
                END""",
         ):
             try:
-                self.conn.execute(_stmt)
+                conn.execute(_stmt)
             except sqlite3.Error:
                 pass
-        self.conn.execute(
-            """CREATE TABLE IF NOT EXISTS app_access_policy (
-                   client_id TEXT PRIMARY KEY,
-                   status TEXT NOT NULL DEFAULT 'allow',
-                   allowed_scopes_json TEXT,
-                   allowed_tools_json TEXT,
-                   note TEXT DEFAULT '',
-                   updated_at TEXT NOT NULL
-               )"""
-        )
-        self.conn.execute(
-            """CREATE INDEX IF NOT EXISTS audit_log_seq
-               ON audit_log (user_id, seq)""")
-        self.conn.execute(
-            """CREATE TABLE IF NOT EXISTS app_access_event (
-                   seq INTEGER PRIMARY KEY AUTOINCREMENT,
-                   ts TEXT NOT NULL,
-                   client_id TEXT NOT NULL,
-                   tool_name TEXT NOT NULL,
-                   scope TEXT,
-                   decision TEXT NOT NULL,
-                   reason TEXT DEFAULT '',
-                   prev_hash TEXT NOT NULL,
-                   entry_hash TEXT NOT NULL
-               )"""
-        )
+
+    def verify_indexes(self) -> dict[str, object]:
+        """Проверяет наличие всех критических индексов в текущей базе."""
+        with self._lock:
+            present = {
+                r[0]
+                for r in self.conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'memory'"
+                )
+            }
+        missing = [idx for idx in self._CRITICAL_INDEXES if idx not in present]
+        return {"ok": len(missing) == 0, "present_count": len(present), "missing": missing}
+
+    def ensure_indexes(self) -> dict[str, object]:
+        """Досоздаёт недостающие индексы таблицы memory и возвращает результат проверки."""
+        with self._lock:
+            self._создать_индексы_и_триггеры(self.conn)
+            self.conn.commit()
+        return self.verify_indexes()
 
     def close(self) -> None:
         # 18.11.2026: закрытие без замка проскакивало посреди запроса другого потока (сервер Studio ещё отвечал) —

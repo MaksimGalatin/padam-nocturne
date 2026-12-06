@@ -46,12 +46,19 @@ def diagnose_database(db_path: str | Path) -> dict[str, Any]:
             msgs = [str(r[0]) for r in rows]
             healthy = (len(msgs) == 1 and msgs[0].lower() == "ok")
             cnt = _count_records_safe(p)
+            from .store import Store as _Store
+            present_idx = {
+                str(r[0])
+                for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'memory'")
+            }
+            missing_idx = [name for name in _Store._CRITICAL_INDEXES if name not in present_idx]
             return {
                 "exists": True,
                 "healthy": healthy,
                 "integrity": "ok" if healthy else "; ".join(msgs[:5]),
                 "wal_present": wal_exists,
                 "active_records": cnt,
+                "missing_indexes": missing_idx,
             }
     except Exception as exc:
         return {

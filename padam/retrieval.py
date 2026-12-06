@@ -114,8 +114,39 @@ def _query_terms_and_stems(query: str) -> tuple[list[str], list[str]]:
     sig = [t for t in raw if t not in _СЛУЖЕБНЫЕ]
     terms = sig if sig else raw
     terms = list(dict.fromkeys(terms))
-    stems = [t[:max(5, len(t) - 2)] if len(t) > 5 else t for t in terms]
+    stems = [
+        (t[:max(6, len(t) - 3)] if len(t) >= 10 else (t[:max(5, len(t) - 2)] if len(t) > 5 else t))
+        for t in terms
+    ]
     return terms, stems
+
+
+def phrase_proximity_score(query: str, content: str, window: int = 4) -> float:
+    """Доля соседних значимых пар запроса, встретившихся в тексте в узком окне (0.0..1.0)."""
+    terms, stems = _query_terms_and_stems(query)
+    if len(terms) < 2 or not content:
+        return 0.0
+    doc_norm = embeddings.fold_diacritics(content.lower())
+    doc_words = re.findall(r"\w+", doc_norm)
+    if len(doc_words) < 2:
+        return 0.0
+    pos_by_term: list[list[int]] = []
+    for term, stem in zip(terms, stems):
+        hits = [
+            idx for idx, w in enumerate(doc_words)
+            if w == term or w.startswith(stem) or (len(term) >= 5 and w.startswith(term[:5]))
+        ]
+        pos_by_term.append(hits)
+    pair_hits = 0
+    total_pairs = len(terms) - 1
+    for i in range(total_pairs):
+        a_pos, b_pos = pos_by_term[i], pos_by_term[i + 1]
+        if not a_pos or not b_pos:
+            continue
+        found = any(0 < abs(pb - pa) <= window for pa in a_pos[:12] for pb in b_pos[:12])
+        if found:
+            pair_hits += 1
+    return pair_hits / total_pairs
 
 
 def query_term_coverage(query: str, content: str) -> tuple[float, float]:
@@ -241,16 +272,22 @@ def rank_semantic(query_vec: np.ndarray, rows: list, limit: int,
                     return qi.search(q, limit)
             sims = np.clip(M @ q, -1.0, 1.0)
         else:
-            годные = [
-                r for r in rows
-                if r["_vec"] is not None
-                and r["_vec"].shape == q.shape
-                and (not query_model or not r.get("embedding_model") or r.get("embedding_model") == query_model)
-            ]
+            годные = []
+            for r in rows:
+                rv = r.get("_vec")
+                if rv is None and r.get("_raw_emb") is not None:
+                    rv = embeddings.unpack(r["_raw_emb"])
+                    r["_vec"] = rv
+                if (
+                    rv is not None
+                    and rv.shape == q.shape
+                    and (not query_model or not r.get("embedding_model") or r.get("embedding_model") == query_model)
+                ):
+                    годные.append((r, rv))
             if not годные:
                 return []
-            sims = np.clip(np.stack([r["_vec"] for r in годные]) @ q, -1.0, 1.0)
-            ids = [r["id"] for r in годные]
+            sims = np.clip(np.stack([rv for _, rv in годные]) @ q, -1.0, 1.0)
+            ids = [r["id"] for r, _ in годные]
 
     положительные = np.nonzero(sims > min_sim)[0]
     if not положительные.size:
@@ -362,11 +399,13 @@ def rank_lexical(store, user_id: str, scope: str, query: str,
             rank_map = {int(mr["rowid"]): (float(mr["r"]), idx) for idx, mr in enumerate(m_rows)}
 
         if len(orig_terms) >= 2:
-            # Многословный запрос: записи с большим числом совпавших значимых терминов (и точным словом) выше.
+            # Многословный запрос: записи с большим охватом терминов и плотной фразой (биграммами) выше.
             def _lex_key(mr):
                 bm, pos = rank_map[int(mr["rowid"])]
-                cov, ex = query_term_coverage(query, mr["content"] or "")
-                return (-round(cov, 4), -round(ex, 4), bm, pos)
+                txt = mr["content"] or ""
+                cov, ex = query_term_coverage(query, txt)
+                prox = phrase_proximity_score(query, txt)
+                return (-round(cov, 4), -round(prox, 3), -round(ex, 4), bm, pos)
             m_sorted = sorted(m_rows, key=_lex_key)
         else:
             # Однословный запрос: точное целое слово выше случайного префикса, внутри — порядок BM25.
@@ -678,3 +717,47 @@ def rerank_records(query: str, records: list, *, top_k: int = 30, model_dir: str
             if getattr(r, "score", 0.0) >= floor:
                 r.score = floor * 0.999
     return reordered_head + tail
+
+
+def mmr_diversify(records: list, limit: int, *, similarity_threshold: float = 0.84) -> list:
+    """Отбирает до `limit` записей, снижая засилье почти-дубликатов в топе выдачи.
+
+    Записи с активным противоречием (`conflict=True`) и первый лидер не отбрасываются;
+    слишком похожие на уже отобранные переносятся в резерв и добираются только если
+    уникальных релевантных записей меньше `limit`.
+    """
+    if limit <= 0 or len(records) <= 1:
+        return list(records[:max(0, limit)])
+    selected: list = []
+    selected_tokens: list[set[str]] = []
+    deferred: list = []
+
+    for rec in records:
+        if len(selected) >= limit:
+            break
+        if getattr(rec, "conflict", False) or not selected:
+            toks = set(_rerank_tokens(getattr(rec, "content", "") or ""))
+            selected.append(rec)
+            selected_tokens.append(toks)
+            continue
+        toks = set(_rerank_tokens(getattr(rec, "content", "") or ""))
+        is_near_dup = False
+        if toks:
+            for prev_toks in selected_tokens:
+                if not prev_toks:
+                    continue
+                inter = len(toks & prev_toks)
+                union = len(toks | prev_toks)
+                if union and (inter / union) >= similarity_threshold:
+                    is_near_dup = True
+                    break
+        if is_near_dup:
+            deferred.append(rec)
+        else:
+            selected.append(rec)
+            selected_tokens.append(toks)
+
+    if len(selected) < limit and deferred:
+        need = limit - len(selected)
+        selected.extend(deferred[:need])
+    return selected[:limit]

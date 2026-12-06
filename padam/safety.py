@@ -36,6 +36,7 @@ _PATTERNS: list[tuple[str, re.Pattern]] = [
     ("private_key", re.compile(
         r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)", re.S)),
     ("anthropic_key", re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{16,}")),
+    ("openrouter_key", re.compile(r"\bsk-or-v1-[A-Za-z0-9]{20,}")),
     ("openai_key", re.compile(r"\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_\-]{16,}")),
     ("github_token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})")),
     ("aws_access_key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
@@ -54,6 +55,10 @@ _PATTERNS: list[tuple[str, re.Pattern]] = [
     ("huggingface_token", re.compile(r"\bhf_(?=[a-z]*[A-Z0-9])[A-Za-z0-9]{30,}")),
     ("gitlab_token", re.compile(r"\bglpat-[A-Za-z0-9_\-]{20,}")),
     ("npm_token", re.compile(r"\bnpm_(?=[a-z]*[A-Z0-9])[A-Za-z0-9]{30,}")),
+    ("docker_pat", re.compile(r"\bdckr_pat_[A-Za-z0-9_\-]{20,}")),
+    ("pypi_token", re.compile(r"\bpypi-AgEI[A-Za-z0-9_\-]{30,}")),
+    ("cerebras_key", re.compile(r"\bcsk-[A-Za-z0-9_\-]{20,}")),
+    ("pinecone_key", re.compile(r"\bpcsk_[A-Za-z0-9_\-]{20,}")),
     # 0.4.4 (проверка Antigravity 09.11.2026): форматы сервисов, которых не было в списке.
     # 0.4.7: идентификатор учётных данных Oracle Cloud (второй круг Antigravity, r2-so-013).
     ("oci_credential", re.compile(r"\bocid1\.[a-z]+\.oc\d+\.[a-z0-9\-]*\.[a-z0-9]{20,}")),

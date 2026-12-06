@@ -39,11 +39,12 @@ class QuantizedIndex:
         self.bits = binarize_matrix(self.M) if self.count else np.empty((0, 0), dtype=np.uint8)
         self.q8, self.scales = quantize_int8(self.M) if self.count else (np.empty((0, 0), dtype=np.int8), np.empty((0,), dtype=np.float32))
 
-    def search(self, query_vec: np.ndarray, limit: int, *, prefilter_k: int = 400) -> list[str]:
+    def search_with_scores(self, query_vec: np.ndarray, limit: int, *, prefilter_k: int = 400) -> list[tuple[str, float]]:
+        """Возвращает пары (record_id, cosine_score) с батчевым расчётом Хэмминга для экономии RAM."""
         if limit <= 0 or self.count == 0 or query_vec is None or query_vec.size == 0:
             return []
         q = np.asarray(query_vec, dtype=np.float32)
-        if q.shape[0] != self.dim:
+        if q.shape[0] != self.dim or float(np.linalg.norm(q)) <= 1e-12:
             return []
 
         if self.count <= prefilter_k:
@@ -52,11 +53,15 @@ class QuantizedIndex:
             if not pos.size:
                 return []
             order = pos[np.argsort(-sims[pos], kind="stable")][:limit]
-            return [self.ids[int(i)] for i in order]
+            return [(self.ids[int(i)], float(sims[int(i)])) for i in order]
 
-        # Ступень 1: 1-bit Hamming distance через XOR + popcount LUT
+        # Ступень 1: 1-bit Hamming distance кусками (без пиковой аллокации 2D-буфера на больших базах)
         q_bits = np.packbits((q > 0).astype(np.uint8))
-        hamming = np.sum(_POPCOUNT_LUT[self.bits ^ q_bits], axis=1, dtype=np.int32)
+        hamming = np.empty(self.count, dtype=np.int32)
+        chunk = 8192
+        for start in range(0, self.count, chunk):
+            end = min(self.count, start + chunk)
+            hamming[start:end] = np.sum(_POPCOUNT_LUT[self.bits[start:end] ^ q_bits], axis=1, dtype=np.int32)
         k1 = min(self.count, max(prefilter_k * 2, limit * 16))
         cand1 = np.argpartition(hamming, k1 - 1)[:k1]
 
@@ -80,4 +85,8 @@ class QuantizedIndex:
         pos_idx = cand2[pos_mask]
         pos_sims = sims[pos_mask]
         order = pos_idx[np.argsort(-pos_sims, kind="stable")][:limit]
-        return [self.ids[int(i)] for i in order]
+        score_map = {int(idx): float(sc) for idx, sc in zip(pos_idx, pos_sims)}
+        return [(self.ids[int(i)], score_map[int(i)]) for i in order]
+
+    def search(self, query_vec: np.ndarray, limit: int, *, prefilter_k: int = 400) -> list[str]:
+        return [rid for rid, _ in self.search_with_scores(query_vec, limit, prefilter_k=prefilter_k)]
