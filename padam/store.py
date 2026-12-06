@@ -658,7 +658,15 @@ class Store:
         # Индексы для больших баз (50k+ записей) и изолированная ревизия таблицы memory
         for _stmt in (
             """CREATE INDEX IF NOT EXISTS memory_user_status_created
-               ON memory (user_id, status, created_at DESC, rowid DESC)""",
+               ON memory (user_id, status, created_at DESC)""",
+            """CREATE INDEX IF NOT EXISTS memory_user_last_confirmed
+               ON memory (user_id, last_confirmed_at DESC)""",
+            """CREATE INDEX IF NOT EXISTS memory_user_created
+               ON memory (user_id, created_at DESC)""",
+            """CREATE INDEX IF NOT EXISTS memory_user_kind_confirmed
+               ON memory (user_id, kind, last_confirmed_at DESC)""",
+            """CREATE INDEX IF NOT EXISTS memory_user_status_confirmed
+               ON memory (user_id, status, last_confirmed_at DESC)""",
             """CREATE INDEX IF NOT EXISTS memory_user_status_kind
                ON memory (user_id, status, kind)""",
             """CREATE INDEX IF NOT EXISTS memory_user_agent_created

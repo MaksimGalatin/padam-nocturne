@@ -377,6 +377,54 @@ def test_mcp_ideal_2_3_resource_annotations(tmp_path):
     finally:
         mcp_server._memory = old_mem
         mem.close()
+
+
+def test_store_creates_timestamp_indexes_and_fast_resources_list(tmp_path):
+    """Индексы времени подтверждения/создания реально создаются в SQLite, а resources/list использует их и кэш."""
+    store = Store(tmp_path / "idx.db")
+    try:
+        idx_names = {
+            row[0]
+            for row in store.conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'memory'")
+        }
+        expected = {
+            "memory_user_status_created",
+            "memory_user_last_confirmed",
+            "memory_user_created",
+            "memory_user_kind_confirmed",
+            "memory_user_status_confirmed",
+        }
+        assert expected.issubset(idx_names), f"Missing indexes: {expected - idx_names}"
+
+        mem = Memory(user_id="idx-user", store=store)
+        mem.remember("Prefer dark theme", kind="preference", scope="ui", origin="user")
+        plan = " ".join(
+            str(tuple(r))
+            for r in store.conn.execute(
+                "EXPLAIN QUERY PLAN SELECT last_confirmed_at AS ts FROM memory WHERE user_id = ? "
+                "ORDER BY last_confirmed_at DESC LIMIT 1",
+                ("idx-user",),
+            )
+        )
+        assert "memory_user_last_confirmed" in plan
+
+        old_mem = mcp_server._memory
+        mcp_server._memory = mem
+        try:
+            r1 = {x["uri"]: x["annotations"]["lastModified"] for x in mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": "resources/list"})["result"]["resources"]}
+            future_ts = "2099-01-01T00:00:00Z"
+            store.conn.execute("UPDATE memory SET last_confirmed_at = ? WHERE user_id = ?", (future_ts, "idx-user"))
+            store.conn.commit()
+            r2 = {x["uri"]: x["annotations"]["lastModified"] for x in mcp_server.handle({"jsonrpc": "2.0", "id": 2, "method": "resources/list"})["result"]["resources"]}
+            assert r2["padam://stats"] == future_ts
+            assert r2["padam://profile"] == future_ts
+            assert r1["padam://stats"] != r2["padam://stats"]
+        finally:
+            mcp_server._memory = old_mem
+    finally:
+        store.close()
+
+
 def test_mcp_ideal_2_6_cancellation_and_progress_notifications(tmp_path):
     """Пункт 2.6: progressToken шлёт notifications/progress, а notifications/cancelled отменяет операцию с кодом -32800."""
     import threading

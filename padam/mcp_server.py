@@ -2502,8 +2502,49 @@ def _norm_last_modified(ts: str | None) -> str:
     return _now_iso_utc()
 
 
+def _pick_max_ts_from_queries(m: Memory, queries: list[tuple[str, tuple]]) -> str | None:
+    """Возвращает максимальную строковую метку времени среди набора индексных LIMIT-1 запросов."""
+    best: str | None = None
+    for sql, params in queries:
+        row = m.store.one(sql, params)
+        val = str(row["ts"]).strip() if row and row["ts"] is not None else ""
+        if val and (best is None or val > best):
+            best = val
+    return best
+
+
 def _latest_memory_ts(m: Memory, vis_sql: str = "", vis_params: tuple = (), *, where_extra: str = "", extra_params: tuple = ()) -> str:
+    """Находит время последнего обновления памяти без полного сканирования больших таблиц."""
     try:
+        if not vis_sql and not extra_params:
+            if where_extra == "":
+                ts = _pick_max_ts_from_queries(
+                    m,
+                    [
+                        ("SELECT last_confirmed_at AS ts FROM memory WHERE user_id = ? ORDER BY last_confirmed_at DESC LIMIT 1", (m.user_id,)),
+                        ("SELECT created_at AS ts FROM memory WHERE user_id = ? ORDER BY created_at DESC LIMIT 1", (m.user_id,)),
+                    ],
+                )
+                return _norm_last_modified(ts)
+            if where_extra == " AND kind IN ('identity', 'preference', 'rule')":
+                ts = _pick_max_ts_from_queries(
+                    m,
+                    [
+                        ("SELECT last_confirmed_at AS ts FROM memory WHERE user_id = ? AND kind = ? ORDER BY last_confirmed_at DESC LIMIT 1", (m.user_id, k))
+                        for k in ("identity", "preference", "rule")
+                    ],
+                )
+                if ts:
+                    return _norm_last_modified(ts)
+            if where_extra == " AND status = 'quarantined'":
+                ts = _pick_max_ts_from_queries(
+                    m,
+                    [
+                        ("SELECT last_confirmed_at AS ts FROM memory WHERE user_id = ? AND status = 'quarantined' ORDER BY last_confirmed_at DESC LIMIT 1", (m.user_id,)),
+                        ("SELECT created_at AS ts FROM memory WHERE user_id = ? AND status = 'quarantined' ORDER BY created_at DESC LIMIT 1", (m.user_id,)),
+                    ],
+                )
+                return _norm_last_modified(ts)
         row = m.store.one(
             f"SELECT MAX(COALESCE(last_confirmed_at, created_at)) AS ts FROM memory WHERE user_id = ?{where_extra}{vis_sql}",
             (m.user_id, *extra_params, *vis_params),
@@ -2521,16 +2562,30 @@ def _make_annotations(audience: list[str], priority: float, last_modified: str |
     }
 
 
+_RESOURCES_TS_CACHE: dict[tuple, dict[str, str]] = {}
+
+
 def _list_resources_annotated() -> list[dict]:
     from . import roles
     try:
         m = mem()
         actor = _current_actor(m)
-        vis_sql, vis_params, _ = roles.visibility_sql(actor)
-        ts_all = _latest_memory_ts(m, vis_sql, vis_params)
-        ts_prof = _latest_memory_ts(m, vis_sql, vis_params, where_extra=" AND kind IN ('identity', 'preference', 'rule')")
-        ts_q = _latest_memory_ts(m, vis_sql, vis_params, where_extra=" AND status = 'quarantined'")
-        by_uri = {"padam://profile": ts_prof, "padam://review-queue": ts_q, "padam://stats": ts_all}
+        actor_key = (getattr(actor, "role", None), getattr(actor, "workspace_id", None)) if actor else None
+        cache_key = (id(m.store), str(getattr(m.store, "path", "")), m.store.memory_stamp(), m.user_id, actor_key)
+        with _state_lock:
+            cached = _RESOURCES_TS_CACHE.get(cache_key)
+        if cached is not None:
+            by_uri = dict(cached)
+        else:
+            vis_sql, vis_params, _ = roles.visibility_sql(actor)
+            ts_all = _latest_memory_ts(m, vis_sql, vis_params)
+            ts_prof = _latest_memory_ts(m, vis_sql, vis_params, where_extra=" AND kind IN ('identity', 'preference', 'rule')")
+            ts_q = _latest_memory_ts(m, vis_sql, vis_params, where_extra=" AND status = 'quarantined'")
+            by_uri = {"padam://profile": ts_prof, "padam://review-queue": ts_q, "padam://stats": ts_all}
+            with _state_lock:
+                if len(_RESOURCES_TS_CACHE) > 32:
+                    _RESOURCES_TS_CACHE.clear()
+                _RESOURCES_TS_CACHE[cache_key] = dict(by_uri)
     except Exception:
         now = _now_iso_utc()
         by_uri = {"padam://profile": now, "padam://review-queue": now, "padam://stats": now}
