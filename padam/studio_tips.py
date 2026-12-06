@@ -2153,4 +2153,10 @@ BTN_TIPS: dict[str, dict[str, str]] = {
         "es": "Ejecuta el texto por el pipeline completo de 19 módulos de Agentic Shield en modo auditoría.",
         "zh": "以审计模式通过完整的 19 模块 Agentic Shield 流水线检测输入文本。",
     },
+    "earn-reconcile-btn": {
+        "ru": "Сверяет отчёт площадки и фактическое поступление выплаты с поиском расхождений.",
+        "en": "Reconciles platform payout statements against actual settled deposits to detect discrepancies.",
+        "es": "Concilia el estado de pagos de la plataforma con los depósitos reales para detectar discrepancias.",
+        "zh": "核对平台结算账单与实际到账金额，自动排查差异。",
+    },
 }
