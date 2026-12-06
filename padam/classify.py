@@ -311,8 +311,15 @@ def _разобрать_пару_ключ_значение(текст: str):
         k_words = raw_k.split()
         if not (1 <= len(k_words) <= 6) or len(raw_k) > 60:
             continue
-        if len(raw_v.split()) > 8 or raw_v.startswith("//"):
+        v_words = raw_v.split()
+        if len(v_words) > 8 or raw_v.startswith("//"):
             continue
+        if sep == ": ":
+            # Двоеточие часто начинает заметку/заголовок («Проект X: заметка 1»); карточкой считаем короткое значение параметра.
+            if len(k_words) > 3 or len(v_words) > 2 or len(raw_v) > 32:
+                continue
+            if v_words[0] in {"note", "step", "part", "summary", "error", "warning", "todo", "заметка", "шаг", "пункт", "глава", "итог", "описание"}:
+                continue
         return f"{raw_k} =", raw_v
     return None, None
 
