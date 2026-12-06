@@ -333,6 +333,8 @@ def _ensure(memory) -> None:
                 _acs(conn, "ark_freelance_prefs", col, col_def)
         order_cols = {r["name"] for r in conn.execute("PRAGMA table_info(ark_freelance_order)").fetchall()}
         for col, col_def in (
+            ("bid_dispatch_state", "TEXT NOT NULL DEFAULT ''"),
+            ("external_bid_id", "TEXT NOT NULL DEFAULT ''"),
             ("estimated_hours", "REAL NOT NULL DEFAULT 4.0"),
             ("hourly_rate_usdt", "REAL NOT NULL DEFAULT 25.0"),
             ("exchange_fee_pct", "REAL NOT NULL DEFAULT 0.0"),
@@ -1076,6 +1078,18 @@ def fetch_jobs_from_exchange(
             client_domain=str(j.get("client_domain") or ""),
             client_external_id=str(j.get("client_id") or j.get("client_external_id") or ""),
         )
+        # Адаптер может передать назначение только для ранее подтверждённого отклика этого аккаунта.
+        assignment = j.get("assignment")
+        if isinstance(assignment, dict) and assignment.get("status") == "accepted":
+            bid_ref = _bid_receipt(assignment.get("bid_id"))
+            job_ref = _bid_receipt(j.get("id") or j.get("external_job_id"))
+            if bid_ref and job_ref:
+                memory.store.conn.execute(
+                    "UPDATE ark_freelance_order SET status='awarded', updated_at=? "
+                    "WHERE user_id=? AND account_id=? AND platform=? AND external_job_id=? "
+                    "AND external_bid_id=? AND bid_dispatch_state='confirmed' AND status='bid_placed'",
+                    (time.time(), memory.user_id, account_id, acc["platform"], job_ref, bid_ref))
+                memory.store.conn.commit()
         ingested.append(res)
         if not res["ok"]:
             rejected += 1
@@ -1481,7 +1495,7 @@ def draft_bid_from_memory(
         raw_pitch = " ".join(lines)
 
     clean_pitch, _ = sanitize_for_delivery(raw_pitch)
-    next_status = order["status"] if order["status"] in ("in_progress", "delivered", "paid") else "bid_draft"
+    next_status = order["status"] if order.get("bid_dispatch_state") or order["status"] in ("bid_placed", "awarded", "accepted", "in_progress", "delivery_prepared", "delivered", "paid", "closed_no_charge") else "bid_draft"
     with _lock_of(memory):
         memory.store.conn.execute(
             "UPDATE ark_freelance_order SET status = ?, bid_text = ?, updated_at = ? WHERE user_id = ? AND order_id = ?",
@@ -1509,6 +1523,25 @@ def draft_bid_from_memory(
     }
 
 
+def _claim_bid_dispatch(memory, order_id):
+    with _lock_of(memory):
+        conn = memory.store.conn
+        row = conn.execute(
+            "UPDATE ark_freelance_order SET bid_dispatch_state='pending' "
+            "WHERE user_id=? AND order_id=? AND bid_dispatch_state='' "
+            "AND status IN ('evaluated','ready_to_send','bid_draft')",
+            (memory.user_id, order_id))
+        conn.commit()
+        return row.rowcount == 1
+
+
+def _bid_receipt(value):
+    if type(value) not in (str, int):
+        return ""
+    receipt = str(value).strip()
+    return receipt if receipt and len(receipt) <= 256 else ""
+
+
 @_synchronized_memory
 def propose_or_place_bid(
     memory,
@@ -1524,6 +1557,9 @@ def propose_or_place_bid(
     if order["status"] == "rejected_security":
         return {"ok": False, "order_id": order_id, "error": "Нельзя делать ставку на отклонённый по безопасности заказ."}
 
+    if order.get("bid_dispatch_state") or order["status"] in ("bid_placed", "awarded", "accepted", "in_progress", "delivery_prepared", "delivered", "paid", "closed_no_charge"):
+        return {"ok": True, "order_id": order_id, "placed": False, "status": order["status"],
+                "dispatch_state": order.get("bid_dispatch_state"), "external_bid_id": order.get("external_bid_id")}
     price = round(max(1.0, float(proposed_usdt if proposed_usdt is not None else order["budget_usdt"])), 2)
     base_pitch = pitch_text.strip() or str(order.get("bid_text") or "").strip()
     if not base_pitch:
@@ -1544,8 +1580,8 @@ def propose_or_place_bid(
                   "Auto-sending without your click is off by default for safety.",
         }
     else:
-        new_status = "bid_placed"
-        placed = True
+        new_status = "ready_to_send"
+        placed = False
         note = "Отклик утверждён владельцем и отмечен к отправке через подключённый адаптер биржи."
         ui_hint = {"ru": "Отклик утверждён и отправляется.", "en": "The bid is approved and being sent."}
 
@@ -1584,7 +1620,7 @@ def dispatch_bid_http(
     """Отправляет ставку на реальный REST endpoint биржи (строго при снятом замке и одобрении владельца)."""
     from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.1: Заработок — только после согласия
     res = propose_or_place_bid(memory, order_id, owner_approved=owner_approved)
-    if not res.get("ok") or not res.get("placed"):
+    if not res.get("ok") or res.get("status") != "ready_to_send" or res.get("dispatch_state") or not owner_approved or freelance_locks_status()["freelance_autobid_locked"]:
         return {**res, "http_dispatched": False}
     order = _get_order(memory, order_id)
     if not order.get("account_id"):
@@ -1595,6 +1631,8 @@ def dispatch_bid_http(
         return {"ok": False, "order_id": order_id, "http_dispatched": False, "error": "У аккаунта не задан api_base_url."}
     token = _unseal_secret(memory, acc.get("token_enc") or "")
     adapter = ExchangeHttpAdapter(base_url, token, allow_localhost=allow_localhost)
+    if not _claim_bid_dispatch(memory, order_id):
+        return {**res, "http_dispatched": False, "status": "reconcile_bid"}
     st, body = adapter.request_json(
         "POST",
         "/bids",
@@ -1605,10 +1643,18 @@ def dispatch_bid_http(
             "pitch_text": res["bid_text"],
         },
     )
-    ok_http = 200 <= st < 300
+    receipt = _bid_receipt(body.get("bid_id")) if isinstance(body, dict) and body.get("ok") is not False else ""
+    ok_http = 200 <= st < 300 and bool(receipt)
+    if ok_http:
+        memory.store.conn.execute(
+            "UPDATE ark_freelance_order SET status='bid_placed', bid_dispatch_state='confirmed', external_bid_id=? "
+            "WHERE user_id=? AND order_id=?", (receipt, memory.user_id, order_id))
+        memory.store.conn.commit()
     return {
         **res,
         "ok": ok_http,
+        "placed": ok_http, "external_bid_id": receipt if ok_http else "",
+        "status": "bid_placed" if ok_http else "reconcile_bid",
         "http_dispatched": ok_http,
         "http_status": st,
         "exchange_response": body,
@@ -1704,6 +1750,9 @@ def package_safe_delivery(
     order = _get_order(memory, order_id)
     if order["status"] == "rejected_security":
         return {"ok": False, "order_id": order_id, "error": "Заказ заблокирован по безопасности."}
+    if order["status"] in ("accepted", "delivered", "paid", "refunded", "closed_no_charge"):
+        return {"ok": False, "order_id": order_id, "status": order["status"],
+                "error": "Заказ уже принят или закрыт; история сдачи сохранена."}
     raw = str(deliverable_text or "").strip()
     if not raw:
         raise ValueError("Необходимо передать текст/результат работы deliverable_text.")
@@ -1725,21 +1774,22 @@ def package_safe_delivery(
 
     with _lock_of(memory):
         memory.store.conn.execute(
-            "UPDATE ark_freelance_order SET status = 'delivered', delivery_sha256 = ?, delivery_preview = ?, updated_at = ? "
+            "UPDATE ark_freelance_order SET status = 'delivery_prepared', delivery_sha256 = ?, delivery_preview = ?, updated_at = ? "
             "WHERE user_id = ? AND order_id = ?",
             (digest, safe_text[:1500], time.time(), memory.user_id, order_id),
         )
         memory.store.conn.commit()
     audit_chain.append_audit(
         memory,
-        "freelance_order_delivered",
+        "freelance_delivery_prepared",
         {"order_id": order_id, "delivery_sha256": digest, "redacted_secrets": sec_meta["redacted_secrets"]},
         agent_id=str(agent_id or "aifa"),
     )
     return {
         "ok": True,
         "order_id": order_id,
-        "status": "delivered",
+        "status": "delivery_prepared",
+        "externally_delivered": False,
         "delivery_sha256": digest,
         "safe_text": safe_text,
         "sanitization": sec_meta,
@@ -2951,7 +3001,7 @@ def run_autopilot_cycle(memory, *, allow_localhost: bool = False) -> dict[str, A
             cand_orders = memory.store.conn.execute(
                 # 18.11 (слияние с черновиками Grok п. 1): заказ с готовым черновиком (bid_draft) на площадке с включённым
                 # автопилотом тоже уходит автооткликом; на остальных площадках черновик ждёт кнопки владельца.
-                "SELECT * FROM ark_freelance_order WHERE user_id = ? AND status IN ('new', 'evaluated', 'bid_draft') ORDER BY created_at ASC LIMIT 10",
+                "SELECT * FROM ark_freelance_order WHERE user_id = ? AND bid_dispatch_state='' AND status IN ('new', 'evaluated', 'bid_draft') AND platform IN (SELECT platform_id FROM ark_platform_autopilot_config WHERE user_id=ark_freelance_order.user_id AND autopilot_enabled=1 AND halted_reason='') ORDER BY created_at ASC LIMIT 10",
                 (memory.user_id,),
             ).fetchall()
             for orow in cand_orders:
@@ -2972,7 +3022,7 @@ def run_autopilot_cycle(memory, *, allow_localhost: bool = False) -> dict[str, A
 
         # Шаг 4: исполнение и безопасная сдача принятых автопилотных заказов
         work_orders = memory.store.conn.execute(
-            "SELECT * FROM ark_freelance_order WHERE user_id = ? AND platform_fee_pct >= 20.0 AND status IN ('accepted', 'bid_placed') ORDER BY created_at ASC LIMIT 5",
+            "SELECT * FROM ark_freelance_order WHERE user_id = ? AND platform_fee_pct >= 20.0 AND status = 'awarded' ORDER BY created_at ASC LIMIT 5",
             (memory.user_id,),
         ).fetchall()
         for wrow in work_orders:
@@ -2981,14 +3031,7 @@ def run_autopilot_cycle(memory, *, allow_localhost: bool = False) -> dict[str, A
             ex_res = execute_order_with_swarm(memory, oid, agent_id=aid)
             if ex_res.get("ok"):
                 orders_executed += 1
-                deliverable = (
-                    f"Выполнено автономно агентом {aid} для площадки {wrow['platform']}.\n"
-                    f"Задача: {wrow['title']}\n"
-                    f"Статус проверки: пройдено (Swarm Council + deterministic_verify)."
-                )
-                pkg_res = package_safe_delivery(memory, oid, deliverable_text=deliverable, agent_id=aid)
-                if pkg_res.get("ok"):
-                    deliveries_packaged += 1
+                # Исполнитель передаёт фактический результат через package_safe_delivery.
     except Exception as _ap_exc:
         raise RuntimeError(f'autopilot_step_error: {_ap_exc}') from _ap_exc
 

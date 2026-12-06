@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 import time
@@ -310,14 +311,28 @@ def call_official_platform_api(
                 "platform_id": pid,
                 "error": f"Официальный API {pid} не разрешает автоотправку откликов — отправка возможна только через браузер.",
             }
+        amount = float(bid_amount_usdt or 0)
+        if not str(project_id).strip() or not math.isfinite(amount) or round(amount, 2) <= 0:
+            return {"ok": False, "sent": False, "platform_id": pid,
+                    "error": "Для отклика нужны номер проекта и положительная сумма."}
         url = f"{base}{spec['place_bid_path']}"
         payload = {
             "project_id": int(project_id) if str(project_id).isdigit() else project_id,
-            "amount": round(float(bid_amount_usdt or 100.0), 2),
+            "amount": round(amount, 2),
             "period": int(period_days or 7),
             "milestone_percentage": 100,
             "description": str(pitch_text or ""),
         }
+        if pid == "freelancer":
+            identity = call_official_platform_api(platform_id=pid, op="whoami", token=clean_tok,
+                                                  api_base_url=base, allow_localhost=allow_local)
+            data = identity.get("data")
+            user = data.get("result") if isinstance(data, dict) and data.get("status") == "success" else None
+            bidder = user.get("id") if isinstance(user, dict) else None
+            if not identity.get("ok") or type(bidder) is not int or bidder <= 0:
+                return {"ok": False, "sent": False, "platform_id": pid,
+                        "error": "Площадка не подтвердила идентификатор исполнителя."}
+            payload["bidder_id"] = bidder
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         headers["Content-Type"] = "application/json; charset=utf-8"
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")

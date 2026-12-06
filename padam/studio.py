@@ -25,6 +25,10 @@ from .logo import code_logo_svg_inline
 
 STRINGS: dict[str, dict[str, str]] = {
     "ru": {
+        "earn_external_bid_receipt": "Квитанция биржи",
+        "earn_reconcile_bid": "Отправка требует сверки с площадкой",
+        "earn_delivery_prepared": "Результат подготовлен к передаче",
+        "earn_awarded": "Заказ назначен",
         "app_title": "PADAM · NOCTURNE Studio",
         "app_subtitle": "Локальная защищённая память ИИ-агентов · CODE Eternal",
         "nav_family": "Семья",
@@ -816,6 +820,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "conn_imported": "импортировано",
     },
     "en": {
+        "earn_external_bid_receipt": "Platform receipt",
+        "earn_reconcile_bid": "Submission needs verification with the platform",
+        "earn_delivery_prepared": "Result prepared for delivery",
+        "earn_awarded": "Job awarded",
         "app_title": "PADAM · NOCTURNE Studio",
         "app_subtitle": "Local-First Verifiable Memory for AI Agents · CODE Eternal",
         "nav_family": "Family",
@@ -1596,6 +1604,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "conn_imported": "imported",
     },
     "es": {
+        "earn_external_bid_receipt": "Recibo de la plataforma",
+        "earn_reconcile_bid": "Envío pendiente de verificación con la plataforma",
+        "earn_delivery_prepared": "Resultado preparado para entregar",
+        "earn_awarded": "Trabajo adjudicado",
         "app_title": "PADAM · NOCTURNE Studio",
         "app_subtitle": "Memoria local verificable para agentes de IA · CODE Eternal",
         "nav_family": "Familia",
@@ -2376,6 +2388,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "conn_imported": "importados",
     },
     "zh": {
+        "earn_external_bid_receipt": "平台回执",
+        "earn_reconcile_bid": "提交状态需与平台核对",
+        "earn_delivery_prepared": "成果已准备交付",
+        "earn_awarded": "任务已分配",
         "app_title": "PADAM · NOCTURNE Studio",
         "app_subtitle": "本地优先、可永久验证的 AI 智能体安全记忆系统 · CODE Eternal",
         "nav_family": "家族",
@@ -7197,7 +7213,12 @@ async function _apiFetch(path, body) {
     body: body !== undefined ? JSON.stringify(body) : undefined
   });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+  if (!r.ok) {
+    if (r.status === 401) {
+      try { sessionStorage.removeItem('padam_t'); } catch (e) {}
+    }
+    throw new Error(data.error || ('HTTP ' + r.status));
+  }
   return data;
 }
 async function api(path, body) {
@@ -11856,8 +11877,14 @@ function _renderEarningDashboard(snap, sibData, coopData) {
         const card = _el('div', 'earn-item');
         const head = _el('div', 'earn-item-head');
         head.appendChild(_el('strong', '', String(o.title || o.order_id)));
-        head.appendChild(_el('span', 'earn-pill', String(o.status) + ' · $' + String(o.budget_usdt)));
+        const orderLabel = { delivery_prepared: S.earn_delivery_prepared, awarded: S.earn_awarded }[o.status] || o.status;
+        head.appendChild(_el('span', 'earn-pill', String(orderLabel) + ' · $' + String(o.budget_usdt)));
         card.appendChild(head);
+        if (o.external_bid_id) {
+          card.appendChild(_el('div', 'earn-meta', S.earn_external_bid_receipt + ' · ' + String(o.external_bid_id)));
+        } else if (o.bid_dispatch_state === 'pending') {
+          card.appendChild(_el('div', 'earn-meta', S.earn_reconcile_bid));
+        }
         const totalFeePct = Number(o.platform_fee_pct || 10) + Number(o.exchange_fee_pct || 0);
         const hrs = o.estimated_hours ? String(o.estimated_hours) + 'h' : '—';
         const effRate = o.effective_hourly_usdt !== undefined ? '$' + String(o.effective_hourly_usdt) + '/h' : '—';
@@ -12316,7 +12343,7 @@ function _renderEarningDashboard(snap, sibData, coopData) {
   const counts = pw.counts || {};
   const sumEl = $('earn-wiz-summary');
   if (sumEl && counts.total) {
-    sumEl.textContent = String(counts.total) + ' (' + String(counts.methodology_30 || 30) + '+4): '
+    sumEl.textContent = String(counts.total) + ' (' + String(counts.methodology_30) + '+' + String(counts.agent_exchanges) + '): '
       + _wizTier('autopilot') + '=' + String(counts.autopilot || 0)
       + ' · ' + _wizTier('assisted_button') + '=' + String(counts.assisted_button || 0)
       + ' · ' + _wizTier('not_available') + '=' + String(counts.not_available || 0);
@@ -12336,6 +12363,7 @@ function _renderEarningDashboard(snap, sibData, coopData) {
       selPlat.value = prevVal;
     }
     const curSpec = plats.find(p => p.platform_id === selPlat.value) || filteredPlats[0];
+    _updateOfficialOperations(curSpec);
     const infoEl = $('earn-wiz-spec-info');
     if (infoEl && curSpec) {
       infoEl.textContent = '[' + _wizTier(curSpec.automation_tier, _wl(curSpec, 'automation_label')) + '] '
@@ -13007,6 +13035,7 @@ if ($('earn-wiz-platform')) {
     const pw = (window._lastEarnSnap && window._lastEarnSnap.platform_wizard) || {};
     const plats = pw.platforms || [];
     const curSpec = plats.find(p => p.platform_id === $('earn-wiz-platform').value);
+    _updateOfficialOperations(curSpec);
     const infoEl = $('earn-wiz-spec-info');
     if (infoEl && curSpec) {
       infoEl.textContent = '[' + _wizTier(curSpec.automation_tier, _wl(curSpec, 'automation_label')) + '] '
@@ -13753,6 +13782,17 @@ if ($('earn-phx-suspend-btn')) $('earn-phx-suspend-btn').onclick = async () => {
     _famShow('earn-phx-node-out', r);
   } catch (e) { say(String(e.message || e), false); }
 };
+function _updateOfficialOperations(spec) {
+  const select = $('earn-wiz-off-op');
+  const button = $('earn-wiz-off-btn');
+  if (!select || !button) return;
+  const ops = (spec && spec.official_api_operations) || [];
+  for (const option of select.options) option.disabled = !ops.includes(option.value) || option.value === 'place_bid';
+  if (!Array.from(select.options).some(o => !o.disabled && o.selected)) {
+    select.value = (Array.from(select.options).find(o => !o.disabled) || {}).value || '';
+  }
+  select.disabled = button.disabled = !select.value;
+}
 if ($('earn-wiz-off-btn')) $('earn-wiz-off-btn').onclick = async () => {
   try {
     const pid = ($('earn-wiz-platform') && $('earn-wiz-platform').value) || 'freelancer';
@@ -17333,7 +17373,7 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
             <div class="toolbar">
               <select id="earn-wiz-off-op" data-i18n-aria="earn_wiz_off_op_lbl" aria-label="{s['earn_wiz_off_op_lbl']}">
                 <option value="whoami">whoami</option>
-                <option value="search_projects">search_projects</option>
+                <option value="search_jobs">search_jobs</option>
                 <option value="place_bid">place_bid</option>
               </select>
               <button id="earn-wiz-off-btn" data-i18n="earn_wiz_off_btn">{s['earn_wiz_off_btn']}</button>

@@ -8008,21 +8008,46 @@ def _run_stdio_loop(stdin_stream, stdout_stream, *, async_mode: bool | None = No
                 _touch_session("mcp_alive")
         _ka_thread = threading.Thread(target=_session_keepalive, name="padam-mcp-keepalive", daemon=True)
         _ka_thread.start()
+    def _readline_cap(limit: int) -> str:
+        try:
+            return stdin_stream.readline(limit)
+        except TypeError:
+            return stdin_stream.readline()
+
+    def _read_bounded_line() -> tuple[str | None, bool]:
+        """Читает строку не длиннее MAX_MCP_MESSAGE_BYTES без накопления гигантских строк в ОЗУ."""
+        limit = config.MAX_MCP_MESSAGE_BYTES
+        chunk = _readline_cap(limit + 1)
+        if not chunk:
+            return None, False
+        if len(chunk) > limit:
+            tail = chunk
+            while tail and not tail.endswith("\n"):
+                tail = _readline_cap(65536)
+            return chunk, True
+        if len(chunk) == limit and not chunk.endswith("\n"):
+            tail = _readline_cap(65536)
+            if tail:
+                while tail and not tail.endswith("\n"):
+                    tail = _readline_cap(65536)
+                return chunk, True
+        return chunk, False
+
     try:
         while True:
-            line = stdin_stream.readline()
-            if not line:
+            line, too_large = _read_bounded_line()
+            if line is None:
                 break
-            line = line.strip()
-            if not line:
-                continue
-            if len(line.encode("utf-8", "replace")) > config.MAX_MCP_MESSAGE_BYTES:
+            if too_large or len(line.encode("utf-8", "replace")) > config.MAX_MCP_MESSAGE_BYTES:
                 _write_json_line(build_jsonrpc_error(
                     None, -32600,
                     f"request exceeds {config.MAX_MCP_MESSAGE_BYTES} bytes",
                     key="message_too_large",
                     detail=f">{config.MAX_MCP_MESSAGE_BYTES} bytes",
                 ))
+                continue
+            line = line.strip()
+            if not line:
                 continue
             try:
                 req = json.loads(line)

@@ -60,7 +60,7 @@ def test_google_signup_instant_autopilot_start_via_studio_api(tmp_path: Path, mo
     def _fake_transport(req: dict):
         if req.get("op") == "auth_window":
             return {"ok": True, "status": "session_active", "cookies": {"session_id": "goog_sess_123", "uid": "u99"}}
-        return {"ok": True, "sent": True, "status_code": 200}
+        return {"ok": True, "sent": True, "status_code": 200, "bid_id": "local-receipt"}
 
     platform_wizard.set_browser_session_transport(_fake_transport)
     try:
@@ -109,6 +109,7 @@ def test_full_end_to_end_autopilot_cycle_exchange_and_store(tmp_path: Path, monk
     monkeypatch.setenv("PADAM_FREELANCE_ALLOW_LOCALHOST", "1")
     mem = _make_mem(tmp_path)
     received_bids: list[dict] = []
+    assignment = {}
 
     class _MockServer(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
@@ -120,6 +121,7 @@ def test_full_end_to_end_autopilot_cycle_exchange_and_store(tmp_path: Path, monk
                     "jobs": [
                         {
                             "id": "job-e2e-101",
+                            "assignment": dict(assignment),
                             "title": "Build WCAG accessible landing page",
                             "brief": "Create fast accessible landing page for SaaS",
                             "budget_usdt": 350.0,
@@ -172,7 +174,7 @@ def test_full_end_to_end_autopilot_cycle_exchange_and_store(tmp_path: Path, monk
     def _fake_send_transport(req: dict):
         if req.get("op") == "send_bid":
             received_bids.append(req)
-            return {"ok": True, "sent": True, "status_code": 200}
+            return {"ok": True, "sent": True, "status_code": 200, "bid_id": "local-receipt"}
         return {"ok": True}
 
     platform_wizard.set_browser_session_transport(_fake_send_transport)
@@ -206,15 +208,22 @@ def test_full_end_to_end_autopilot_cycle_exchange_and_store(tmp_path: Path, monk
         assert cycle["stores_synced"] >= 1
         assert cycle["stores_sales_accepted"] >= 1
         assert cycle["bids_dispatched"] >= 1
-        assert cycle["orders_executed"] >= 1
-        assert cycle["deliveries_packaged"] >= 1
+        assert cycle["orders_executed"] == 0
+        assert cycle["deliveries_packaged"] == 0
         assert len(received_bids) >= 1
 
         # 3. Проверяем, что продажа магазина и заказ биржи дошли до конца без утечек
         orders = freelance_autonomy.list_orders(mem, limit=20)
         delivered = [o for o in orders if o["platform"] == "fetch_agentverse" and o["status"] == "delivered"]
-        assert len(delivered) == 1
-        assert "tok-e2e-secret-123" not in str(delivered[0].get("delivery_redacted") or "")
+        assert not delivered
+        assert any(o["external_bid_id"] == "local-receipt" for o in orders)
+        assignment.update(status="accepted", bid_id="different-bid")
+        assert freelance_autonomy.run_autopilot_cycle(mem, allow_localhost=True)["orders_executed"] == 0
+        assignment["bid_id"] = "local-receipt"
+        awarded = freelance_autonomy.run_autopilot_cycle(mem, allow_localhost=True)
+        assert awarded["orders_executed"] == 1
+        assert awarded["deliveries_packaged"] == 0
+        assert len(received_bids) == 1
 
         ps = freelance_autonomy.payout_summary(mem)
         assert float(ps["held_14d_usdt"]) + float(ps["releasable_usdt"]) > 0.0

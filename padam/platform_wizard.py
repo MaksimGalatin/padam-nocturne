@@ -746,7 +746,7 @@ def get_platform_spec(platform_id: str) -> dict[str, Any]:
     pid = str(platform_id or "").strip().lower()
     if pid not in CATALOG_BY_ID:
         raise ValueError(f"Неизвестная площадка: {platform_id!r}. Доступно площадок: {len(PLATFORM_CATALOG)}")
-    return dict(CATALOG_BY_ID[pid])
+    return dict(CATALOG_BY_ID[pid], **_adapter_capabilities(pid))
 
 
 # Grok-аудит 18.11, пп. 3/9: у каждой площадки — статус и следующий шаг понятным языком, а не только automation_tier.
@@ -766,6 +766,21 @@ _OWNER_STATUS = {
 }
 
 
+def _adapter_capabilities(pid: str) -> dict:
+    from .browser_session import OFFICIAL_PLATFORM_APIS
+    from .digital_stores import STORE_SPECS
+
+    spec = OFFICIAL_PLATFORM_APIS.get(pid, {})
+    ops = [op for op, key in (("whoami", "whoami_path"), ("search_jobs", "jobs_search_path"))
+           if spec.get(key)]
+    if spec.get("allows_api_bidding") and spec.get("place_bid_path"):
+        ops.append("place_bid")
+    store = STORE_SPECS.get(pid, {})
+    store_ops = [name for name in ("product_read", "product_write", "sales_pull")
+                 if store.get("supports_" + name)]
+    return {"official_api_operations": ops, "store_adapter": bool(store), "store_operations": store_ops}
+
+
 def _owner_status(p: dict) -> dict:
     st = _OWNER_STATUS.get(str(p.get("automation_tier") or ""), _OWNER_STATUS["not_available"])
     return {"owner_status_ru": st[0], "owner_status_en": st[1], "next_action_ru": st[2], "next_action_en": st[3]}
@@ -776,7 +791,7 @@ def list_platform_catalog(*, category: str = "", automation_tier: str = "") -> d
     cat = str(category or "").strip().lower()
     tier = str(automation_tier or "").strip().lower()
     items = [
-        dict(p, **_owner_status(p))
+        dict(p, **_owner_status(p), **_adapter_capabilities(p["platform_id"]))
         for p in PLATFORM_CATALOG
         if (not cat or p["category"] == cat) and (not tier or p["automation_tier"] == tier)
     ]
@@ -1937,11 +1952,15 @@ def dispatch_platform_autopilot_action(
             now_ts=now_s,
         )
         order_id = str(ev["order_id"])
-    draft = freelance_autonomy.draft_bid_from_memory(memory, order_id, proposed_usdt=budget_usdt)
+
 
     # 1б. Защита от повторного отклика на один и тот же заказ
     cur_ord = freelance_autonomy._get_order(memory, order_id)
-    if str(cur_ord.get("status") or "") in ("bid_placed", "accepted", "in_progress", "delivered", "paid", "closed_no_charge"):
+    if cur_ord["platform"] != pid or cur_ord["status"] == "rejected_security":
+        return {"ok": False, "sent": False, "status": "order_unavailable", "order_id": order_id}
+    if cur_ord.get("bid_dispatch_state") == "pending":
+        return {"ok": False, "sent": False, "status": "reconcile_bid", "order_id": order_id}
+    if cur_ord.get("external_bid_id") or str(cur_ord.get("status") or "") in ("bid_placed", "accepted", "in_progress", "delivery_prepared", "delivered", "paid", "closed_no_charge"):
         return {
             "ok": True,
             "sent": False,
@@ -1951,6 +1970,8 @@ def dispatch_platform_autopilot_action(
             "platform_id": pid,
             "note": "На этот заказ отклик уже отправлен или работа закрыта — повторная отправка заблокирована.",
         }
+
+    draft = freelance_autonomy.draft_bid_from_memory(memory, order_id, proposed_usdt=budget_usdt)
 
     # 1в. Очистка черновика от секретов, локальных путей, карт и KYC/паспортов
     clean_pitch, _ = freelance_autonomy.sanitize_for_delivery(str(draft.get("bid_text") or ""))
@@ -2031,8 +2052,8 @@ def dispatch_platform_autopilot_action(
     allows_official_bid = bool(
         pid in _bs_chk.OFFICIAL_PLATFORM_APIS and _bs_chk.OFFICIAL_PLATFORM_APIS[pid].get("allows_api_bidding")
     )
-    in_pytest = "PYTEST_CURRENT_TEST" in os.environ
-    if spec.get("forbids_bots") and not in_pytest and not allows_official_bid:
+    isolated_transport = _BROWSER_TRANSPORT is not None and "PYTEST_CURRENT_TEST" in os.environ
+    if spec.get("forbids_bots") and not isolated_transport and not allows_official_bid:
         with freelance_autonomy._lock_of(memory):
             memory.store.conn.execute(
                 "UPDATE ark_freelance_order SET status = 'bid_draft', platform_fee_pct = ?, updated_at = ? "
@@ -2044,6 +2065,7 @@ def dispatch_platform_autopilot_action(
             "ok": True,
             "sent": False,
             "status": "blocked_tos_assisted_only",
+            "bids_sent_today": sent_today,
             "work_mode": "assisted",
             "code_fee_pct": freelance_autonomy.ASSISTED_FEE_PCT,
             "order_id": order_id,
@@ -2058,8 +2080,12 @@ def dispatch_platform_autopilot_action(
     # 6. Вызов транспорта и реакция на 429 / капчу (капчу НИКОГДА не обходим!)
     tr_status = int(simulated_http_status or 200)
     tr_captcha = bool(simulated_captcha)
-    tr_confirmed_sent = False
+    receipt = ""
+    attempted = False
     if _BROWSER_TRANSPORT is not None:
+        if not freelance_autonomy._claim_bid_dispatch(memory, order_id):
+            return {"ok": False, "sent": False, "status": "reconcile_bid", "order_id": order_id}
+        attempted = True
         tr_resp = _BROWSER_TRANSPORT({
             "op": "send_bid",
             "platform_id": pid,
@@ -2068,8 +2094,9 @@ def dispatch_platform_autopilot_action(
         }) or {}
         tr_status = int(tr_resp.get("status_code") or tr_status)
         tr_captcha = bool(tr_resp.get("captcha") or tr_captcha)
-        if not tr_captcha and tr_status != 429 and tr_resp.get("sent", True) is not False and 200 <= tr_status < 300:
-            tr_confirmed_sent = True
+        if not tr_captcha and tr_status != 429 and (tr_resp.get("sent") is True or ("sent" not in tr_resp and "status_code" in tr_resp)) and 200 <= tr_status < 300:
+            if tr_resp.get("ok") is not False:
+                receipt = freelance_autonomy._bid_receipt(tr_resp.get("bid_id"))
     else:
         # Живой транспорт без подмены: официальные API площадок или синхронизация цифровых магазинов
         from . import browser_session as _bs, digital_stores as _ds
@@ -2077,25 +2104,35 @@ def dispatch_platform_autopilot_action(
             st_row = _ds._find_store_row(memory, pid)
             if st_row is not None:
                 sync_res = _ds.sync_store_sales(memory, str(st_row["store_account_id"]))
+                if sync_res.get("ok") and sync_res.get("pull_supported") is False:
+                    return {"ok": True, "sent": False, "status": "awaiting_store_webhook",
+                            "platform_id": pid, "order_id": order_id}
                 if sync_res.get("ok"):
-                    tr_confirmed_sent = True
+                    return {"ok": True, "sent": False, "status": "store_sales_synced",
+                            "platform_id": pid, "order_id": order_id}
                 elif int(sync_res.get("status_code") or 0) == 429:
                     tr_status = 429
         elif pid in _bs.OFFICIAL_PLATFORM_APIS and _bs.OFFICIAL_PLATFORM_APIS[pid].get("allows_api_bidding"):
             ord_row = freelance_autonomy._get_order(memory, order_id)
             ext_id = str(ord_row.get("external_job_id") or "")
             if ext_id:
+                if not freelance_autonomy._claim_bid_dispatch(memory, order_id):
+                    return {"ok": False, "sent": False, "status": "reconcile_bid", "order_id": order_id}
+                attempted = True
                 api_res = official_platform_api_action(
                     memory,
                     platform_id=pid,
                     op="place_bid",
                     project_id=ext_id,
-                    bid_amount_usdt=float(budget_usdt or 100.0),
+                    bid_amount_usdt=float(budget_usdt or 0.0),
                     pitch_text=str(draft.get("bid_text") or ""),
                 )
                 tr_status = int(api_res.get("status_code") or tr_status)
                 if api_res.get("ok"):
-                    tr_confirmed_sent = True
+                    data = api_res.get("data")
+                    result = data.get("result") if isinstance(data, dict) and data.get("status") == "success" else None
+                    if isinstance(result, dict):
+                        receipt = freelance_autonomy._bid_receipt(result.get("id"))
 
     if tr_captcha or tr_status == 429:
         reason = "captcha_required" if tr_captcha else "http_429_rate_limit"
@@ -2105,6 +2142,12 @@ def dispatch_platform_autopilot_action(
                 "WHERE user_id = ? AND platform_id = ?",
                 (reason, now_s, memory.user_id, pid),
             )
+            if attempted and not receipt:
+                memory.store.conn.execute(
+                    "UPDATE ark_freelance_order SET bid_dispatch_state = '', updated_at = ? "
+                    "WHERE user_id = ? AND order_id = ? AND bid_dispatch_state = 'pending'",
+                    (now_s, memory.user_id, order_id),
+                )
             memory.store.conn.commit()
         halt_msg = (
             f"СТОП автопилота на {spec['title']}: обнаружена {'капча (не обходим!)' if tr_captcha else 'ошибка 429 Too Many Requests'}. "
@@ -2129,7 +2172,9 @@ def dispatch_platform_autopilot_action(
         }
 
     # 7. Если живого транспорта/подтверждения площадки нет — НЕ помечаем отправленным ('ready_to_send', sent=False)
-    if not tr_confirmed_sent:
+    if attempted and not receipt:
+        return {"ok": False, "sent": False, "status": "reconcile_bid", "order_id": order_id}
+    if not receipt:
         with freelance_autonomy._lock_of(memory):
             memory.store.conn.execute(
                 "UPDATE ark_freelance_order SET status = 'ready_to_send', platform_fee_pct = ?, updated_at = ? "
@@ -2163,16 +2208,16 @@ def dispatch_platform_autopilot_action(
             (new_sent, today_str, now_s, now_s, memory.user_id, pid),
         )
         memory.store.conn.execute(
-            "UPDATE ark_freelance_order SET status = 'bid_placed', platform_fee_pct = ?, updated_at = ? "
+            "UPDATE ark_freelance_order SET status = 'bid_placed', bid_dispatch_state='confirmed', external_bid_id=?, platform_fee_pct = ?, updated_at = ? "
             "WHERE user_id = ? AND order_id = ?",
-            (freelance_autonomy.AUTOPILOT_FEE_PCT, now_s, memory.user_id, order_id),
+            (receipt, freelance_autonomy.AUTOPILOT_FEE_PCT, now_s, memory.user_id, order_id),
         )
         memory.store.conn.commit()
 
     return {
         "ok": True,
         "sent": True,
-        "status": "bid_placed",
+        "status": "bid_placed", "external_bid_id": receipt,
         "work_mode": "autopilot",
         "code_fee_pct": freelance_autonomy.AUTOPILOT_FEE_PCT,
         "bids_sent_today": new_sent,

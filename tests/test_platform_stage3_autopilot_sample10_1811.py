@@ -111,7 +111,7 @@ def test_one_click_google_signup_and_login_zero_password_leak(tmp_path: Path, mo
 def test_full_autopilot_toggle_limits_pause_429_captcha_and_paid_guard(tmp_path: Path):
     mem = Memory(user_id="s3_ap_u", store=Store(str(tmp_path / "s3_ap.db")))
     sent_bids: list[dict] = []
-    next_transport_reply: dict = {"status_code": 200, "captcha": False}
+    next_transport_reply: dict = {"status_code": 200, "captcha": False, "bid_id": "local-receipt"}
 
     def fake_transport(req: dict) -> dict:
         if req.get("op") == "send_bid":
@@ -161,8 +161,8 @@ def test_full_autopilot_toggle_limits_pause_429_captcha_and_paid_guard(tmp_path:
             mem, platform_id="upwork", title="No Transport Job", brief="Next.js site", budget_usdt=350.0, now_ts=t0 + 20
         )
         assert d_no_tr["sent"] is False
-        assert d_no_tr["status"] == "ready_to_send"
-        assert d_no_tr["reason"] == "нет живой сессии/транспорта"
+        assert d_no_tr["status"] == "blocked_tos_assisted_only"
+        assert d_no_tr["work_mode"] == "assisted"
         assert d_no_tr["bids_sent_today"] == 0
 
         # Подключаем транспорт и отправляем первый бесплатный отклик на автопилоте (комиссия 20%)
@@ -300,8 +300,9 @@ def test_official_freelancer_api_and_browser_session_no_network_in_tests(tmp_pat
         def do_POST(self):  # noqa: N802
             received_headers.append(dict(self.headers))
             # Тело дочитывается до ответа: без этого под Windows 1 ставка из ~10 падала с WinError 10053 (status_code 0).
-            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
             if self.path.startswith("/projects/0.1/bids/"):
+                assert payload["bidder_id"] == 777
                 body = json.dumps({"status": "success", "result": {"id": 5001}}).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")

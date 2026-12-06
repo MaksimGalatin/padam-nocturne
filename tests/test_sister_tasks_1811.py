@@ -132,8 +132,8 @@ def test_draft_bid_from_memory_and_profile_never_auto_sends(tmp_path: Path, monk
 
         # Явное утверждение владельцем отправляет
         approved = fa.propose_or_place_bid(mem, job["order_id"], owner_approved=True)
-        assert approved["placed"] is True
-        assert approved["status"] == "bid_placed"
+        assert approved["placed"] is False
+        assert approved["status"] == "ready_to_send"
     finally:
         mem.close()
 

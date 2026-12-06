@@ -94,8 +94,8 @@ def test_freelance_full_pipeline_locks_delivery_and_treasury(tmp_path, monkeypat
     # С открытым замком и owner_approved=True -> bid_placed
     monkeypatch.setenv("PADAM_FREELANCE_AUTOBID", "1")
     placed = freelance_autonomy.propose_or_place_bid(m, job["order_id"], owner_approved=True)
-    assert placed["placed"] is True
-    assert placed["status"] == "bid_placed"
+    assert placed["placed"] is False
+    assert placed["status"] == "ready_to_send"
 
     # Выполнение Роем
     started = freelance_autonomy.execute_order_with_swarm(m, job["order_id"], agent_id="aifa")
@@ -112,7 +112,8 @@ def test_freelance_full_pipeline_locks_delivery_and_treasury(tmp_path, monkeypat
     )
     deliv = freelance_autonomy.package_safe_delivery(m, job["order_id"], deliverable_text=leaked_text)
     assert deliv["ok"] is True
-    assert deliv["status"] == "delivered"
+    assert deliv["status"] == "delivery_prepared"
+    assert not deliv["externally_delivered"]
     assert r"C:\Users\Maksim" not in deliv["safe_text"]
     assert "TESTFAKEKEY" not in deliv["safe_text"]
     assert deliv["sanitization"]["local_paths_removed"] is True

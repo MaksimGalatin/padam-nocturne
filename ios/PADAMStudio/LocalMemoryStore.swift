@@ -78,46 +78,68 @@ public final class LocalMemoryStore {
         return result
     }
 
+    private func execSQL(_ sql: String) throws {
+        var errMsg: UnsafeMutablePointer<CChar>? = nil
+        let rc = sqlite3_exec(db, sql, nil, nil, &errMsg)
+        if rc != SQLITE_OK {
+            let msg = errMsg.map { String(cString: $0) } ?? "SQLite error \(rc)"
+            if errMsg != nil { sqlite3_free(errMsg) }
+            throw NSError(domain: "PADAMLocalStore", code: Int(rc), userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+    }
+
     public func remember(content: String, kind: String = "fact", scope: String = "global", hmacKey: SymmetricKey? = nil) throws -> String {
         let id = UUID().uuidString.lowercased()
         let clean = Self.redactSecrets(content)
         let now = ISO8601DateFormatter().string(from: Date())
         var sigHex: String? = nil
         if let key = hmacKey {
-            let msg = "\(id)\u{001F}\(kind)\u{001F}\(clean)".data(using: .utf8)!
+            // Подпись включает область scope, чтобы исключить перенос записи между областями.
+            let msg = "\(id)\u{001F}\(kind)\u{001F}\(scope)\u{001F}\(clean)".data(using: .utf8)!
             let mac = HMAC<SHA256>.authenticationCode(for: msg, using: key)
             sigHex = mac.map { String(format: "%02x", $0) }.joined()
         }
 
-        let sql = "INSERT INTO memory (id, kind, scope, content, status, created_at, owner_sig) VALUES (?, ?, ?, ?, 'active', ?, ?);"
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
-            throw NSError(domain: "PADAMLocalStore", code: 3, userInfo: nil)
-        }
-        defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_text(stmt, 1, (id as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 2, (kind as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 3, (scope as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 4, (clean as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 5, (now as NSString).utf8String, -1, nil)
-        if let s = sigHex {
-            sqlite3_bind_text(stmt, 6, (s as NSString).utf8String, -1, nil)
-        } else {
-            sqlite3_bind_null(stmt, 6)
-        }
-        guard sqlite3_step(stmt) == SQLITE_DONE else {
-            throw NSError(domain: "PADAMLocalStore", code: 4, userInfo: nil)
-        }
+        try execSQL("BEGIN IMMEDIATE;")
+        do {
+            let sql = "INSERT INTO memory (id, kind, scope, content, status, created_at, owner_sig) VALUES (?, ?, ?, ?, 'active', ?, ?);"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+                throw NSError(domain: "PADAMLocalStore", code: 3, userInfo: nil)
+            }
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_text(stmt, 1, (id as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(stmt, 2, (kind as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(stmt, 3, (scope as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(stmt, 4, (clean as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(stmt, 5, (now as NSString).utf8String, -1, nil)
+            if let s = sigHex {
+                sqlite3_bind_text(stmt, 6, (s as NSString).utf8String, -1, nil)
+            } else {
+                sqlite3_bind_null(stmt, 6)
+            }
+            guard sqlite3_step(stmt) == SQLITE_DONE else {
+                throw NSError(domain: "PADAMLocalStore", code: 4, userInfo: nil)
+            }
 
-        let ftsSql = "INSERT INTO memory_fts (id, content) VALUES (?, ?);"
-        var ftsStmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, ftsSql, -1, &ftsStmt, nil) == SQLITE_OK {
+            let ftsSql = "INSERT INTO memory_fts (id, content) VALUES (?, ?);"
+            var ftsStmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, ftsSql, -1, &ftsStmt, nil) == SQLITE_OK else {
+                throw NSError(domain: "PADAMLocalStore", code: 5, userInfo: nil)
+            }
+            defer { sqlite3_finalize(ftsStmt) }
             sqlite3_bind_text(ftsStmt, 1, (id as NSString).utf8String, -1, nil)
             sqlite3_bind_text(ftsStmt, 2, (clean as NSString).utf8String, -1, nil)
-            _ = sqlite3_step(ftsStmt)
-            sqlite3_finalize(ftsStmt)
+            guard sqlite3_step(ftsStmt) == SQLITE_DONE else {
+                throw NSError(domain: "PADAMLocalStore", code: 6, userInfo: nil)
+            }
+
+            try execSQL("COMMIT;")
+            return id
+        } catch {
+            _ = try? execSQL("ROLLBACK;")
+            throw error
         }
-        return id
     }
 
     public func search(query: String, limit: Int = 10) -> [MemoryRecord] {
@@ -146,27 +168,60 @@ public final class LocalMemoryStore {
         return out
     }
 
-    public func forget(id: String) -> String {
+    public func forget(id: String) throws -> String {
         let now = ISO8601DateFormatter().string(from: Date())
-        let digest = SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
-        var stmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, "UPDATE memory SET content = NULL, status = 'forgotten' WHERE id = ?;", -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (id as NSString).utf8String, -1, nil)
-            _ = sqlite3_step(stmt)
-            sqlite3_finalize(stmt)
+        try execSQL("BEGIN IMMEDIATE;")
+        do {
+            // Считываем исходное содержимое до обнуления: квитанция должна хранить SHA-256 содержимого, а не id.
+            var selStmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "SELECT content FROM memory WHERE id = ? AND status != 'forgotten';", -1, &selStmt, nil) == SQLITE_OK else {
+                throw NSError(domain: "PADAMLocalStore", code: 7, userInfo: nil)
+            }
+            defer { sqlite3_finalize(selStmt) }
+            sqlite3_bind_text(selStmt, 1, (id as NSString).utf8String, -1, nil)
+            guard sqlite3_step(selStmt) == SQLITE_ROW else {
+                throw NSError(domain: "PADAMLocalStore", code: 8, userInfo: [NSLocalizedDescriptionKey: "Memory record not found or already forgotten"])
+            }
+            let contentText = sqlite3_column_text(selStmt, 0).map { String(cString: $0) } ?? ""
+            let digest = SHA256.hash(data: Data(contentText.utf8)).map { String(format: "%02x", $0) }.joined()
+
+            var updStmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "UPDATE memory SET content = NULL, status = 'forgotten' WHERE id = ? AND status != 'forgotten';", -1, &updStmt, nil) == SQLITE_OK else {
+                throw NSError(domain: "PADAMLocalStore", code: 9, userInfo: nil)
+            }
+            defer { sqlite3_finalize(updStmt) }
+            sqlite3_bind_text(updStmt, 1, (id as NSString).utf8String, -1, nil)
+            guard sqlite3_step(updStmt) == SQLITE_DONE, sqlite3_changes(db) == 1 else {
+                throw NSError(domain: "PADAMLocalStore", code: 10, userInfo: [NSLocalizedDescriptionKey: "Failed to mark memory record as forgotten"])
+            }
+
+            var ftsStmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "DELETE FROM memory_fts WHERE id = ?;", -1, &ftsStmt, nil) == SQLITE_OK else {
+                throw NSError(domain: "PADAMLocalStore", code: 11, userInfo: nil)
+            }
+            defer { sqlite3_finalize(ftsStmt) }
+            sqlite3_bind_text(ftsStmt, 1, (id as NSString).utf8String, -1, nil)
+            guard sqlite3_step(ftsStmt) == SQLITE_DONE else {
+                throw NSError(domain: "PADAMLocalStore", code: 12, userInfo: nil)
+            }
+
+            var rcStmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO forget_receipt (memory_id, content_sha256, forgotten_at) VALUES (?, ?, ?);", -1, &rcStmt, nil) == SQLITE_OK else {
+                throw NSError(domain: "PADAMLocalStore", code: 13, userInfo: nil)
+            }
+            defer { sqlite3_finalize(rcStmt) }
+            sqlite3_bind_text(rcStmt, 1, (id as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(rcStmt, 2, (digest as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(rcStmt, 3, (now as NSString).utf8String, -1, nil)
+            guard sqlite3_step(rcStmt) == SQLITE_DONE else {
+                throw NSError(domain: "PADAMLocalStore", code: 14, userInfo: nil)
+            }
+
+            try execSQL("COMMIT;")
+            return digest
+        } catch {
+            _ = try? execSQL("ROLLBACK;")
+            throw error
         }
-        if sqlite3_prepare_v2(db, "DELETE FROM memory_fts WHERE id = ?;", -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (id as NSString).utf8String, -1, nil)
-            _ = sqlite3_step(stmt)
-            sqlite3_finalize(stmt)
-        }
-        if sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO forget_receipt (memory_id, content_sha256, forgotten_at) VALUES (?, ?, ?);", -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (id as NSString).utf8String, -1, nil)
-            sqlite3_bind_text(stmt, 2, (digest as NSString).utf8String, -1, nil)
-            sqlite3_bind_text(stmt, 3, (now as NSString).utf8String, -1, nil)
-            _ = sqlite3_step(stmt)
-            sqlite3_finalize(stmt)
-        }
-        return digest
     }
 }

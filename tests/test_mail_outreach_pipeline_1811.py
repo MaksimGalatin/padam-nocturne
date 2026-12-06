@@ -202,7 +202,7 @@ def test_sync_site_orders_from_aifa_digital_to_studio(tmp_path: Path, monkeypatc
         orders = freelance_autonomy.list_orders(mem, limit=10)
         matched = [o for o in orders if o.get("external_job_id") == "A11Y-QUICK-AUDIT-17990001"]
         assert len(matched) == 1
-        assert matched[0]["status"] == "delivered"
+        assert matched[0]["status"] == "delivery_prepared"
 
         # Повторный вызов не создаёт дубликат
         res2 = freelance_autonomy.sync_site_orders(
