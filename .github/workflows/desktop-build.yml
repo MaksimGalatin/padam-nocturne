@@ -48,7 +48,7 @@ jobs:
         run: ./desktop/build_windows_installer.ps1 -Native -ToolsRoot "$env:RUNNER_TEMP\tools"
 
       - name: Upload Windows installer artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: PADAM-Studio-Windows-setup
           path: desktop/PADAM-Studio-Setup.exe
@@ -134,7 +134,7 @@ jobs:
         run: cargo tauri build --bundles dmg
 
       - name: Upload macOS .dmg artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: PADAM-Studio-macOS-dmg
           path: desktop/tauri/target/release/bundle/dmg/*.dmg
@@ -212,7 +212,7 @@ jobs:
         run: cargo tauri build --bundles deb,appimage
 
       - name: Upload Linux .deb and .AppImage artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: PADAM-Studio-Linux-bundles
           path: |
