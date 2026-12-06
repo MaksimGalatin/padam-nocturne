@@ -1063,19 +1063,20 @@ class Memory:
         if len(cf_cache) >= 4:
             cf_cache.clear()
         cf_cache[c_key] = итог
-        try:
-            with self.store._lock:
-                self.store.conn.execute(
-                    "CREATE TABLE IF NOT EXISTS _padam_fast_cache (k TEXT PRIMARY KEY, stamp TEXT NOT NULL, val TEXT NOT NULL)"
-                )
-                self.store.conn.execute(
-                    "INSERT INTO _padam_fast_cache (k, stamp, val) VALUES (?, ?, ?) "
-                    "ON CONFLICT(k) DO UPDATE SET stamp=excluded.stamp, val=excluded.val",
-                    (disk_key, disk_stamp, _json.dumps(итог, ensure_ascii=False)),
-                )
-                self.store.conn.commit()
-        except Exception:
-            pass
+        if not self.__dict__.get("_ro_batch", False):
+            try:
+                with self.store._lock:
+                    self.store.conn.execute(
+                        "CREATE TABLE IF NOT EXISTS _padam_fast_cache (k TEXT PRIMARY KEY, stamp TEXT NOT NULL, val TEXT NOT NULL)"
+                    )
+                    self.store.conn.execute(
+                        "INSERT INTO _padam_fast_cache (k, stamp, val) VALUES (?, ?, ?) "
+                        "ON CONFLICT(k) DO UPDATE SET stamp=excluded.stamp, val=excluded.val",
+                        (disk_key, disk_stamp, _json.dumps(итог, ensure_ascii=False)),
+                    )
+                    self.store.conn.commit()
+            except Exception:
+                pass
         return [dict(g, records=[dict(r) for r in g["records"]]) for g in итог]
 
     def _авто_противоречия(self, vis_sql: str, vis_params: tuple) -> list[dict]:
@@ -1139,6 +1140,8 @@ class Memory:
         одной транзакцией. 0.4.12: замер 11.11.2026 на 10 000 записях — два commit с fsync на поиск
         (0,35 из 2,84 с на 30 поисков), в recall_many по десяти областям — одиннадцать. Пишется то же."""
         ops = self.__dict__.pop("_показы", [])
+        if self.__dict__.get("_ro_batch", False):
+            return
         if пусто is not None:
             день = datetime.now(timezone.utc).date().isoformat()
             ops.append((

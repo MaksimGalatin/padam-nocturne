@@ -53,7 +53,8 @@ CLI_HELP_ES: dict[str, str] = {
  "inspect": "escáner AST estático del código fuente de un servidor MCP antes de instalarlo",
  "pentest": "fuzzer Red-Team local (conjunto de ataques integrado; autoverificación, no una evaluación independiente)",
  "update-db": "actualización unidireccional de la base de firmas firmada (sin telemetría)",
- "scan-model": "escáner de pesos de modelos locales (.pkl/.pt/.safetensors/.gguf)"
+ "scan-model": "escáner de pesos de modelos locales (.pkl/.pt/.safetensors/.gguf)",
+ "bench-compare": "benchmark reproducible sin conexión: PADAM vs BM25/Vector/Substring ($0)"
 }
 
 CLI_HELP_ZH: dict[str, str] = {
@@ -108,5 +109,6 @@ CLI_HELP_ZH: dict[str, str] = {
  "inspect": "安装前对 MCP 服务器源码进行静态 AST 扫描",
  "pentest": "本地红队模糊测试（内置攻击集；自检，并非独立评估）",
  "update-db": "单向更新已签名的特征库（零遥测）",
- "scan-model": "本地模型权重扫描器（.pkl/.pt/.safetensors/.gguf）"
+ "scan-model": "本地模型权重扫描器（.pkl/.pt/.safetensors/.gguf）",
+ "bench-compare": "可复现的离线基准测试：PADAM 对比 BM25/向量/子串检索（$0）"
 }

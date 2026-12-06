@@ -516,7 +516,7 @@ WAKE_UP_TOOL_DEF = {
     "name": "padam_wake_up", "title": _TITLES["padam_wake_up"], "description": "Brief",
     "inputSchema": {"type": "object", "properties": {
         "agent": _S, "scope": _S, "query": _S,
-        "max_tokens": {**_I, "description": "Tok cap"}, "token_budget": {**_I, "description": "Tok cap"}, "max_chars": {**_I, "description": "Char cap"},
+        "max_tokens": {**_I, "description": "Tok cap"}, "token_budget": {**_I, "description": "Approximate output token budget cap"}, "max_chars": {**_I, "description": "Char cap"},
     }},
     "annotations": _RO,
 }
@@ -652,7 +652,7 @@ SESSION_PACK_TOOL_DEF = {
     "inputSchema": {"type": "object", "properties": {
         "agent_id": _S, "topic": _S, "current_task": _S, "scope": _S,
         "max_tokens": {"type": "integer", "minimum": 150, "maximum": 8000, "description": "Token cap"},
-        "token_budget": {"type": "integer", "minimum": 150, "maximum": 8000, "description": "Token cap"},
+        "token_budget": {"type": "integer", "minimum": 150, "maximum": 8000, "description": "Approximate output token budget cap"},
     }},
     "annotations": _RO,
 }
@@ -5249,9 +5249,12 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             if sub_name == "padam_session_pack" and sub_args.get("current_task") is not None:
                 raise PermissionError("padam_session_pack(current_task=...) is not allowed inside read-only padam_batch")
             _batch_tok = _IN_READONLY_BATCH_CTX.set(True)
+            _prev_ro = getattr(m, "_ro_batch", False)
+            m.__dict__["_ro_batch"] = True
             try:
                 sub_text, sub_struct = _call_tool_full_impl(sub_name, sub_args)
             finally:
+                m.__dict__["_ro_batch"] = _prev_ro
                 _IN_READONLY_BATCH_CTX.reset(_batch_tok)
             results.append({"index": idx, "name": sub_name, "structured": sub_struct, "text": sub_text[:1200]})
         payload = {"ok": True, "count": len(results), "results": results}
