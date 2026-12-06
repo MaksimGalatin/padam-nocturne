@@ -773,6 +773,8 @@ def _adapter_capabilities(pid: str) -> dict:
     spec = OFFICIAL_PLATFORM_APIS.get(pid, {})
     ops = [op for op, key in (("whoami", "whoami_path"), ("search_jobs", "jobs_search_path"))
            if spec.get(key)]
+    if pid == "freelancer":
+        ops.extend(("project_details", "project_bids", "project_milestones"))
     if spec.get("allows_api_bidding") and spec.get("place_bid_path"):
         ops.append("place_bid")
     store = STORE_SPECS.get(pid, {})
@@ -1788,10 +1790,12 @@ def set_platform_autopilot(
     spec = get_platform_spec(platform_id)
     pid = spec["platform_id"]
     if autopilot_enabled and spec.get("forbids_bots") and not allow_forbids_bots:
+        sent_today = get_platform_autopilot_config(memory, pid).get("bids_sent_today", 0)
         return {
             "ok": False,
             "blocked_forbids_bots": True,
             "status": "blocked_tos_assisted_only",
+            "bids_sent_today": sent_today,
             "error": (
                 f"Анти-бан защита: правила {spec['title']} запрещают автоотправку откликов ботами. "
                 "Разрешён только режим «черновик и кнопка владельца (15%)»."
@@ -2127,6 +2131,15 @@ def dispatch_platform_autopilot_action(
                     bid_amount_usdt=float(budget_usdt or 0.0),
                     pitch_text=str(draft.get("bid_text") or ""),
                 )
+                if api_res.get("status") == "project_currency_unconfirmed":
+                    with freelance_autonomy._lock_of(memory):
+                        memory.store.conn.execute(
+                            "UPDATE ark_freelance_order SET bid_dispatch_state='' "
+                            "WHERE user_id=? AND order_id=? AND bid_dispatch_state='pending'",
+                            (memory.user_id, order_id),
+                        )
+                        memory.store.conn.commit()
+                    return {**api_res, "platform_id": pid, "order_id": order_id}
                 tr_status = int(api_res.get("status_code") or tr_status)
                 if api_res.get("ok"):
                     data = api_res.get("data")
@@ -2399,13 +2412,20 @@ def official_platform_api_action(
     query: str = "",
     project_id: str = "",
     bid_amount_usdt: float = 0.0,
+    bid_currency: str = "USDT",
+    bid_amount_native: float | None = None,
     pitch_text: str = "",
     allow_localhost: bool = False,
 ) -> dict[str, Any]:
     """Вызов официального API площадки (Freelancer.com и др.): whoami, search_jobs, place_bid."""
     _ensure_stage3_schema(memory)
     pid = str(platform_id or "").strip().lower()
+    from . import browser_session as _bs
     tok = str(token or "").strip()
+    configured_base = _bs.OFFICIAL_PLATFORM_APIS.get(pid, {}).get("base_url")
+    if not tok and api_base_url and api_base_url.strip().rstrip("/") != configured_base:
+        return {"ok": False, "sent": False, "status": "separate_environment_token_required",
+                "error": "Для тестовой среды требуется отдельная авторизация."}
     if not tok:
         with freelance_autonomy._lock_of(memory):
             row = memory.store.conn.execute(
@@ -2419,7 +2439,6 @@ def official_platform_api_action(
                 tok = freelance_autonomy._unseal_secret(memory, str(row["credential_enc"]))
             except Exception:
                 tok = ""
-    from . import browser_session as _bs
     return _bs.call_official_platform_api(
         platform_id=pid,
         op=op,
@@ -2428,6 +2447,8 @@ def official_platform_api_action(
         query=query,
         project_id=project_id,
         bid_amount_usdt=bid_amount_usdt,
+        bid_currency=bid_currency,
+        bid_amount_native=bid_amount_native,
         pitch_text=pitch_text,
         allow_localhost=allow_localhost,
     )

@@ -713,12 +713,14 @@ FREELANCE_HUB_TOOL_DEF = {
             "draft_bid", "bid", "dispatch_bid", "execute_swarm", "deliver",
             "client_lock_status", "agent_ledger", "propose_profile", "monetization", "set_prefs",
             "fetch_jobs", "recommend_spend", "propose_subscription", "bind_referral",
-            "stores_status", "connect_store", "seed_drafts", "create_product_draft", "publish_product", "sync_store_sales",
+            "reconcile_payout", "stores_status", "connect_store", "seed_drafts", "create_product_draft", "publish_product", "sync_store_sales",
             "wizard_catalog", "wizard_connect", "wizard_questionnaire", "wizard_publish_profile", "wizard_autopick_jobs",
             "signup", "login", "autopilot_config", "autopilot_dispatch",
             "sample_prepare", "sample_reject", "official_api", "client_reply_draft", "client_reply_list",
             "mail_status", "pause_mail", "check_inbox", "add_stop", "build_outreach", "auto_roi", "client_risk", "auto_digest", "delivery_bundle",
         ], "default": "dashboard", "description": "jobs|wizard"},
+        "statement": {"type": "object", "description": "Normalized payout statement with platform, seller_id, payout_id, currency and entries (entry_id, kind, currency, amount_minor and order_id for sales/refunds)."},
+        "deposit": {"type": "object", "description": "Independent deposit record with matching identifiers, transaction_id, status=credited and amount_minor."},
         "platform": _S, "mode": {"type": "string", "enum": ["oauth_api", "desk", "webhook"]},
         "account_label": _S, "agent_id": _S, "skills": {**_SA, "description": "Skills"},
         "oauth_token": _S, "account_id": _S, "order_id": _S,
@@ -742,7 +744,7 @@ FREELANCE_HUB_TOOL_DEF = {
         "draft_id": _S, "price_usdt": _N, "seller_id": _S, "currency": _S,
         "auth_method": _S, "specializations": _S, "min_order_usdt": {"type": ["number", "string"]}, "client_message": _S, "agent_discretion": {"type": "boolean"},
         "languages": _S, "tone": _S, "excluded_topics": _S,
-        "ref_code": _S, "hold_id": _S, "op": _S, "project_id": _S, "query": _S, "bid_amount_usdt": _N, "interval_s": _N,
+        "ref_code": _S, "hold_id": _S, "op": _S, "project_id": _S, "query": _S, "bid_amount_usdt": _N, "bid_currency": _S, "bid_amount_native": _N, "interval_s": _N,
         "status": _S,
     }},
     "annotations": _RW,
@@ -5676,6 +5678,9 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         elif act == "run_follow_up":
             from . import email_autonomy as _ea
             payload = _ea.run_follow_up_cycle(m, max_emails=int(args.get("daily_limit") or 10))
+        elif act == "reconcile_payout":
+            from .payout_reconciliation import reconcile_payout
+            payload = reconcile_payout(args.get("platform", ""), args.get("statement"), args.get("deposit"))
         elif act == "official_api":
             from . import platform_wizard as _pw
             payload = _pw.official_platform_api_action(
@@ -5687,6 +5692,8 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 query=str(args.get("query") or ""),
                 project_id=str(args.get("project_id") or ""),
                 bid_amount_usdt=float(args.get("bid_amount_usdt") or 0.0),
+                bid_currency=str(args.get("bid_currency") or "USDT"),
+                bid_amount_native=args.get("bid_amount_native"),
                 pitch_text=str(args.get("pitch_text") or ""),
             )
         elif act == "bind_referral":

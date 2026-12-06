@@ -326,7 +326,7 @@ def test_store_webhooks_cryptographic_verification_all_five(tmp_path: Path, monk
         t_api.start()
 
         # 1) Lemon Squeezy HMAC-SHA256 (X-Signature)
-        ls_body = json.dumps({"data": {"id": "wh-ls-1", "attributes": {"total": 2500, "user_email": "alice@ls.io", "status": "paid", "first_order_item": {"product_name": "Guide"}}}}).encode("utf-8")
+        ls_body = json.dumps({"data": {"id": "wh-ls-1", "attributes": {"total": 2500, "currency": "USD", "user_email": "alice@ls.io", "status": "paid", "first_order_item": {"product_name": "Guide"}}}}).encode("utf-8")
         ls_sig = hmac.new(b"ls_hmac_secret", ls_body, hashlib.sha256).hexdigest()
         c_bad, _ = _http_post_raw(f"{api_url}/api/v2/ark/stores/webhook?store_type=lemonsqueezy", ls_body, {"Content-Type": "application/json", "X-Signature": "deadbeef", "X-Event-Name": "order_created"})
         assert c_bad == 403
@@ -500,3 +500,172 @@ def test_studio_digital_stores_ui_playwright(tmp_path: Path, monkeypatch):
         srv_mock.shutdown()
         srv_mock.server_close()
         mem.close()
+
+def test_refund_before_sale_and_zero_amount(tmp_path):
+    mem = Memory(user_id="owner", store=Store(str(tmp_path / "refund.db")))
+    try:
+        digital_stores._ensure_schema(mem)
+        event = dict(acc={"store_type": "gumroad", "store_account_id": "merchant"},
+                     external_sale_id="sale-1", product_title="Book", gross_usd=10, customer_email="")
+        result = digital_stores._ingest_autopilot_sale_or_refund(mem, **event, is_refund=True)
+        assert result["action"] == "refund_awaiting_sale"
+        for _ in range(2):
+            result = digital_stores._ingest_autopilot_sale_or_refund(mem, **event)
+            assert result["reason"] == "refund_received_before_sale"
+        event.update(external_sale_id="sale-2", gross_usd=0)
+        assert digital_stores._ingest_autopilot_sale_or_refund(mem, **event)["action"] == "requires_reconciliation"
+        assert not freelance_autonomy.list_orders(mem)
+    finally:
+        mem.close()
+
+def test_provider_minor_units_are_independent_of_json_representation():
+    for value in (25, 25.0, "25", "25.00"):
+        assert digital_stores._money_from_cents_or_float(value) == .25
+    for value in ("bad", float("nan"), True, 0.5):
+        assert digital_stores._money_from_cents_or_float(value) == 0
+
+def test_sales_sync_distinguishes_empty_list_from_error(monkeypatch):
+    monkeypatch.setattr(digital_stores, "_get_store_row", lambda *args: {
+        "store_type": "gumroad", "credential_enc": "dummy", "api_key_enc": "dummy",
+        "api_base_url": "https://api.gumroad.com"})
+    monkeypatch.setattr(freelance_autonomy, "_unseal_secret", lambda *args: "local-test")
+    for response, ok in [((429, {}), False), ((200, {}), False), ((200, {"sales": []}), True)]:
+        monkeypatch.setattr(digital_stores, "_http_json", lambda *a, **k: response)
+        result = digital_stores.sync_store_sales(None, "test-store")
+        assert result["ok"] is ok
+
+
+def test_sales_sync_paginates_all_four_stores_and_blocks_ssrf(tmp_path, monkeypatch):
+    monkeypatch.setattr(freelance_autonomy, "_unseal_secret", lambda *args: "local-test")
+
+    def _run_store(st_type: str, base: str, pages_by_url: dict[str, dict]):
+        mem = Memory(user_id=f"u_{st_type}", store=Store(str(tmp_path / f"pag_{st_type}.db")))
+        try:
+            digital_stores._ensure_schema(mem)
+            acc = {
+                "store_account_id": f"acc-{st_type}",
+                "store_type": st_type,
+                "api_key_enc": "enc-tok",
+                "api_base_url": base,
+                "agent_id": "aifa",
+            }
+            monkeypatch.setattr(digital_stores, "_get_store_row", lambda *a, **k: acc)
+            monkeypatch.setattr(digital_stores, "_http_json", lambda m, u, **k: (200, pages_by_url[u]))
+            res = digital_stores.sync_store_sales(mem, f"acc-{st_type}")
+            assert res["ok"] is True, res
+            assert res["pages_fetched"] == 2
+            assert res["truncated"] is False
+            assert res["imported_count"] == 2
+            assert len(freelance_autonomy.list_orders(mem, limit=10)) == 2
+        finally:
+            mem.close()
+
+    _run_store("lemonsqueezy", "https://api.lemonsqueezy.com/v1", {
+        "https://api.lemonsqueezy.com/v1/orders": {
+            "data": [{"id": "ls-1", "attributes": {"status": "paid", "total": 1000, "currency": "USD", "user_email": "a@ls.io", "first_order_item": {"product_name": "P1"}}}],
+            "links": {"next": "https://api.lemonsqueezy.com/v1/orders?page[number]=2"},
+        },
+        "https://api.lemonsqueezy.com/v1/orders?page[number]=2": {
+            "data": [{"id": "ls-2", "attributes": {"status": "paid", "total": 1500, "currency": "USD", "user_email": "b@ls.io", "first_order_item": {"product_name": "P2"}}}],
+            "links": {"next": None},
+        },
+    })
+    _run_store("gumroad", "https://api.gumroad.com/v2", {
+        "https://api.gumroad.com/v2/sales": {
+            "sales": [{"id": "gm-1", "price": 1200, "product_name": "G1", "email": "a@gm.io"}],
+            "next_page_key": "cursor_2",
+        },
+        "https://api.gumroad.com/v2/sales?page_key=cursor_2": {
+            "sales": [{"id": "gm-2", "price": 1800, "product_name": "G2", "email": "b@gm.io"}],
+        },
+    })
+    _run_store("sellfy", "https://api.sellfy.com", {
+        "https://api.sellfy.com/v1/orders": {
+            "orders": [{"id": "sf-1", "status": "PAID", "amount": 2000, "email": "a@sf.io", "items": [{"title": "S1"}]}],
+            "next_cursor": "sf_p2",
+        },
+        "https://api.sellfy.com/v1/orders?cursor=sf_p2": {
+            "orders": [{"id": "sf-2", "status": "COMPLETED", "amount": 2200, "email": "b@sf.io", "items": [{"title": "S2"}]}],
+        },
+    })
+    _run_store("whop", "https://api.whop.com/api/v1", {
+        "https://api.whop.com/api/v1/payments": {
+            "data": [{"id": "wh-1", "status": "succeeded", "final_amount": 25.0, "user": {"email": "a@wh.io"}, "product": {"title": "W1"}}],
+            "pagination": {"next_page": 2},
+        },
+        "https://api.whop.com/api/v1/payments?page=2": {
+            "data": [{"id": "wh-2", "status": "paid", "final_amount": 30.0, "user": {"email": "b@wh.io"}, "product": {"title": "W2"}}],
+            "pagination": {},
+        },
+    })
+
+    # Проверка защиты от SSRF через подменённый next URL
+    monkeypatch.setattr(digital_stores, "_get_store_row", lambda *a, **k: {
+        "store_account_id": "acc-ssrf", "store_type": "lemonsqueezy",
+        "api_key_enc": "tok", "api_base_url": "https://api.lemonsqueezy.com/v1", "agent_id": "aifa",
+    })
+    monkeypatch.setattr(digital_stores, "_http_json", lambda m, u, **k: (200, {
+        "data": [], "links": {"next": "https://169.254.169.254/latest/meta-data/"},
+    }))
+    bad = digital_stores.sync_store_sales(None, "acc-ssrf")
+    assert bad["ok"] is False and bad["status_code"] == 502
+
+
+def test_partial_refund_allocates_items_and_completes_to_full_refund(tmp_path):
+    mem = Memory(user_id="owner", store=Store(str(tmp_path / "part_refund.db")))
+    try:
+        digital_stores._ensure_schema(mem)
+        acc = {"store_type": "lemonsqueezy", "store_account_id": "acc-ls", "agent_id": "aifa"}
+        items = [{"item_id": "guide", "amount_minor": 400}, {"item_id": "kit", "amount_minor": 600}]
+        sale = digital_stores._ingest_autopilot_sale_or_refund(
+            mem, acc=acc, external_sale_id="ls-ord-1", product_title="Bundle",
+            gross_usd=10.0, customer_email="buyer@example.com", items=items, now_ts=1000.0,
+        )
+        assert sale["action"] == "sale_ingested_autopilot"
+        oid = sale["order_id"]
+
+        # 1) Кумулятивный частичный возврат на $3.00 -> распределяется 120 + 180 центов по позициям
+        p1 = digital_stores._ingest_autopilot_sale_or_refund(
+            mem, acc=acc, external_sale_id="ls-ord-1", product_title="Bundle",
+            gross_usd=10.0, customer_email="buyer@example.com",
+            is_refund=True, refund_amount_usd=3.0, refund_ref="sync:ls-ord-1:300",
+            cumulative_refund=True, now_ts=1100.0,
+        )
+        assert p1["action"] == "partial_refund_processed"
+        assert {a["item_id"]: a["allocated_minor"] for a in p1["allocations"]} == {"guide": 120, "kit": 180}
+
+        # Повтор того же кумулятивного значения $3.00 не списывает второй раз
+        p_dup = digital_stores._ingest_autopilot_sale_or_refund(
+            mem, acc=acc, external_sale_id="ls-ord-1", product_title="Bundle",
+            gross_usd=10.0, customer_email="buyer@example.com",
+            is_refund=True, refund_amount_usd=3.0, refund_ref="sync:ls-ord-1:300-again",
+            cumulative_refund=True, now_ts=1110.0,
+        )
+        assert p_dup["action"] == "partial_refund_already_recorded"
+
+        hold_after_p1 = mem.store.conn.execute(
+            "SELECT gross_usdt, owner_net_usdt, status FROM ark_owner_payout_hold WHERE order_id=?", (oid,)
+        ).fetchone()
+        assert hold_after_p1["status"] == "held_14d"
+        assert round(float(hold_after_p1["gross_usdt"]), 2) == 7.00
+
+        # 2) Второй кумулятивный возврат до $10.00 -> закрывает заказ полностью, казна обнуляется до 0
+        p2 = digital_stores._ingest_autopilot_sale_or_refund(
+            mem, acc=acc, external_sale_id="ls-ord-1", product_title="Bundle",
+            gross_usd=10.0, customer_email="buyer@example.com",
+            is_refund=True, refund_amount_usd=10.0, refund_ref="sync:ls-ord-1:1000",
+            cumulative_refund=True, now_ts=1200.0,
+        )
+        assert p2["action"] == "refund_processed"
+        hold_after_p2 = mem.store.conn.execute(
+            "SELECT status FROM ark_owner_payout_hold WHERE order_id=?", (oid,)
+        ).fetchone()
+        assert hold_after_p2["status"] == "refunded"
+        net_treasury = mem.store.conn.execute(
+            "SELECT COALESCE(SUM(revenue_usdt), 0) AS s FROM ark_earned_treasury WHERE source LIKE ?",
+            (f"freelance:%:{oid}",),
+        ).fetchone()["s"]
+        assert abs(float(net_treasury)) < 1e-6
+    finally:
+        mem.close()
+

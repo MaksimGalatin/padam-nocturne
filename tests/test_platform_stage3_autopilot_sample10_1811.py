@@ -286,6 +286,13 @@ def test_official_freelancer_api_and_browser_session_no_network_in_tests(tmp_pat
                 self.end_headers()
                 self.wfile.write(body)
                 return
+            if self.path == "/projects/0.1/projects/901/":
+                body = json.dumps({"status": "success", "result": {"id": 901, "currency": {"code": "EUR"}}}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if self.path.startswith("/projects/0.1/projects/active/"):
                 body = json.dumps({"status": "success", "result": {"projects": [{"id": 901, "title": "Next.js AI Site"}]}}).encode("utf-8")
                 self.send_response(200)
@@ -322,21 +329,29 @@ def test_official_freelancer_api_and_browser_session_no_network_in_tests(tmp_pat
         platform_wizard.connect_platform_step(
             mem, platform_id="freelancer", auth_method="oauth", token_or_session="fl_oauth_tok_123"
         )
+        isolated = platform_wizard.official_platform_api_action(
+            mem, platform_id="freelancer", op="whoami", api_base_url=base_u, allow_localhost=True)
+        assert isolated["status"] == "separate_environment_token_required"
+        assert not received_headers
         r_who = platform_wizard.official_platform_api_action(
-            mem, platform_id="freelancer", op="whoami", api_base_url=base_u, allow_localhost=True
+            mem, platform_id="freelancer", op="whoami", token="fl_oauth_tok_123", api_base_url=base_u, allow_localhost=True
         )
         assert r_who["ok"] is True
         assert r_who["data"]["result"]["username"] == "code_aifa"
 
         r_jobs = platform_wizard.official_platform_api_action(
-            mem, platform_id="freelancer", op="search_jobs", query="Next.js", api_base_url=base_u, allow_localhost=True
+            mem, platform_id="freelancer", op="search_jobs", query="Next.js", token="fl_oauth_tok_123", api_base_url=base_u, allow_localhost=True
         )
         assert r_jobs["ok"] is True
         assert len(r_jobs["data"]["result"]["projects"]) == 1
 
+        mismatch = platform_wizard.official_platform_api_action(
+            mem, platform_id="freelancer", op="place_bid", project_id="901", bid_amount_usdt=300,
+            token="fl_oauth_tok_123", api_base_url=base_u, allow_localhost=True)
+        assert not mismatch["sent"] and mismatch["project_currency"] == "EUR"
         r_bid = platform_wizard.official_platform_api_action(
-            mem, platform_id="freelancer", op="place_bid", project_id="901", bid_amount_usdt=300.0,
-            pitch_text="Ready to build", api_base_url=base_u, allow_localhost=True
+            mem, platform_id="freelancer", op="place_bid", project_id="901", bid_amount_native=300.0, bid_currency="EUR",
+            pitch_text="Ready to build", token="fl_oauth_tok_123", api_base_url=base_u, allow_localhost=True
         )
         assert r_bid["ok"] is True, r_bid  # диагностика: печатать ответ при сбое
 

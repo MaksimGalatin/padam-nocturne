@@ -4465,6 +4465,16 @@ class Handler(BaseHTTPRequestHandler):
                         ))
                     except ValueError as _ve:
                         return self._send(400, {"error": str(_ve)})
+                if act == "reconcile_payout":
+                    from . import payout_reconciliation as _pr
+                    try:
+                        return self._send(200, _pr.reconcile_payout(
+                            str(data.get("platform") or ""),
+                            data.get("statement"),
+                            data.get("deposit"),
+                        ))
+                    except ValueError as _ve:
+                        return self._send(400, {"error": str(_ve)})
                 if act == "release_payouts":
                     return self._send(200, _fa.release_matured_payouts(mem()))
                 if act == "autopilot_start":
@@ -4701,6 +4711,8 @@ class Handler(BaseHTTPRequestHandler):
                             query=str(data.get("query") or ""),
                             project_id=str(data.get("project_id") or ""),
                             bid_amount_usdt=float(data.get("bid_amount_usdt") or 0.0),
+                            bid_currency=str(data.get("bid_currency") or "USDT"),
+                            bid_amount_native=data.get("bid_amount_native"),
                             pitch_text=str(data.get("pitch_text") or ""),
                             allow_localhost=bool(data.get("allow_localhost", False)),
                         )

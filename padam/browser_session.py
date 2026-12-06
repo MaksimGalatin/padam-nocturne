@@ -255,6 +255,8 @@ def call_official_platform_api(
     query: str = "",
     project_id: str = "",
     bid_amount_usdt: float = 0.0,
+    bid_currency: str = "USDT",
+    bid_amount_native: float | None = None,
     pitch_text: str = "",
     period_days: int = 7,
     allow_localhost: bool = False,
@@ -282,6 +284,12 @@ def call_official_platform_api(
         }
 
     base = (api_base_url.strip() or spec["base_url"]).rstrip("/")
+    trusted = {spec["base_url"].rstrip("/")}
+    if pid == "freelancer":
+        trusted.add("https://www.freelancer-sandbox.com/api")
+    local_host = urllib.parse.urlsplit(base).hostname
+    if base not in trusted and not (allow_local and local_host in ("127.0.0.1", "localhost")):
+        return {"ok": False, "sent": False, "error": "Адрес API не принадлежит выбранной площадке."}
     _validate_official_api_url(base, allow_localhost=allow_local)
 
     headers: dict[str, str] = {
@@ -297,6 +305,17 @@ def call_official_platform_api(
     if operation == "whoami":
         url = f"{base}{spec['whoami_path']}"
         req = urllib.request.Request(url, headers=headers, method="GET")
+    elif pid == "freelancer" and operation in ("project_details", "project_bids", "project_milestones"):
+        ident = str(project_id).strip()
+        if not 1 <= len(ident) <= 20 or not ident.isascii() or not ident.isdecimal() or int(ident) < 1:
+            return {"ok": False, "error": "Нужен числовой идентификатор проекта."}
+        root = base + "/projects/0.1/"
+        if operation == "project_details":
+            url = root + "projects/" + ident + "/"
+        else:
+            resource = "bids" if operation == "project_bids" else "milestones"
+            url = root + resource + "/?" + urllib.parse.urlencode({"projects[]": ident, "limit": 100})
+        req = urllib.request.Request(url, headers=headers, method="GET")
     elif operation == "search_jobs":
         q_str = urllib.parse.urlencode({"query": query or "AI website", "limit": 10})
         sep = "&" if "?" in spec["jobs_search_path"] else "?"
@@ -311,7 +330,7 @@ def call_official_platform_api(
                 "platform_id": pid,
                 "error": f"Официальный API {pid} не разрешает автоотправку откликов — отправка возможна только через браузер.",
             }
-        amount = float(bid_amount_usdt or 0)
+        amount = float(bid_amount_native if bid_amount_native is not None else bid_amount_usdt or 0)
         if not str(project_id).strip() or not math.isfinite(amount) or round(amount, 2) <= 0:
             return {"ok": False, "sent": False, "platform_id": pid,
                     "error": "Для отклика нужны номер проекта и положительная сумма."}
@@ -319,11 +338,22 @@ def call_official_platform_api(
         payload = {
             "project_id": int(project_id) if str(project_id).isdigit() else project_id,
             "amount": round(amount, 2),
-            "period": int(period_days or 7),
+            "period": max(1, int(period_days or 7)),
             "milestone_percentage": 100,
             "description": str(pitch_text or ""),
         }
         if pid == "freelancer":
+            project = call_official_platform_api(platform_id=pid, op="project_details", token=clean_tok,
+                                                 project_id=project_id, api_base_url=base, allow_localhost=allow_local)
+            envelope = project.get("data")
+            details = envelope.get("result") if isinstance(envelope, dict) and envelope.get("status") == "success" else None
+            currency = details.get("currency") if isinstance(details, dict) else None
+            code = str(currency.get("code") or "").upper() if isinstance(currency, dict) else ""
+            quoted = str(bid_currency or "").strip().upper() if bid_amount_native is not None else "USDT"
+            if (not project.get("ok") or not code or code != quoted
+                    or str(details.get("id")) != str(project_id).strip()):
+                return {"ok": False, "sent": False, "status": "project_currency_unconfirmed",
+                        "project_currency": code, "quoted_currency": quoted}
             identity = call_official_platform_api(platform_id=pid, op="whoami", token=clean_tok,
                                                   api_base_url=base, allow_localhost=allow_local)
             data = identity.get("data")
@@ -342,6 +372,7 @@ def call_official_platform_api(
     try:
         with net_guard.safe_urlopen(
             req,
+            max_redirects=0,
             timeout=10,
             allow_localhost=allow_local,
             allow_ipv6_loopback=False,
@@ -349,7 +380,11 @@ def call_official_platform_api(
             require_https=True,
         ) as resp:
             status_code = int(resp.status)
-            raw_body = resp.read().decode("utf-8", errors="replace")
+            maximum = 4 * 1024 * 1024
+            raw = resp.read(maximum + 1)
+            if len(raw) > maximum:
+                return {"ok": False, "status_code": status_code, "error": "Ответ площадки превышает 4 МиБ."}
+            raw_body = raw.decode("utf-8", errors="replace")
             data = json.loads(raw_body) if raw_body.strip() else {}
             return {
                 "ok": 200 <= status_code < 300,
@@ -361,7 +396,9 @@ def call_official_platform_api(
     except urllib.error.HTTPError as e:
         err_body = ""
         try:
-            err_body = e.read().decode("utf-8", errors="replace")[:500]
+            err_body = e.read(2000).decode("utf-8", errors="replace")[:500]
+            if clean_tok and clean_tok in err_body:
+                err_body = err_body.replace(clean_tok, "***")
         except Exception:
             pass
         return {
@@ -372,10 +409,13 @@ def call_official_platform_api(
             "error": f"HTTP {e.code}: {err_body or e.reason}",
         }
     except Exception as exc:
+        err_str = str(exc)
+        if clean_tok and clean_tok in err_str:
+            err_str = err_str.replace(clean_tok, "***")
         return {
             "ok": False,
             "status_code": 0,
             "platform_id": pid,
             "op": operation,
-            "error": str(exc),
+            "error": err_str,
         }

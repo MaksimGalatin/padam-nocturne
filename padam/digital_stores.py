@@ -21,9 +21,11 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from typing import Any
 
 from . import audit_chain, freelance_autonomy, net_guard
+from .payout_reconciliation import allocate_partial_refund_minor
 
 
 _SCHEMA_LOCK = threading.RLock()
@@ -145,6 +147,34 @@ def _norm_store(store_type: str) -> str:
 
 _DDL_STMTS = (
     """
+    CREATE TABLE IF NOT EXISTS ark_store_unmatched_refund (
+        user_id TEXT NOT NULL, store_account_id TEXT NOT NULL, sale_id TEXT NOT NULL,
+        PRIMARY KEY(user_id, store_account_id, sale_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS ark_store_refund_allocation (
+        alloc_id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        store_account_id TEXT NOT NULL,
+        sale_id TEXT NOT NULL,
+        refund_ref TEXT NOT NULL,
+        item_id TEXT NOT NULL DEFAULT '__order__',
+        amount_minor INTEGER NOT NULL,
+        created_at REAL NOT NULL,
+        UNIQUE(user_id, store_account_id, sale_id, refund_ref, item_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS ark_store_order_items (
+        user_id TEXT NOT NULL,
+        store_account_id TEXT NOT NULL,
+        sale_id TEXT NOT NULL,
+        items_json TEXT NOT NULL,
+        PRIMARY KEY(user_id, store_account_id, sale_id)
+    )
+    """,
+    """
     CREATE TABLE IF NOT EXISTS ark_digital_store_account (
         store_account_id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
@@ -227,6 +257,12 @@ def _ensure_schema(memory) -> None:
         memory.store.__dict__["_padam_ds_schema_ok"] = True
 
 
+class _StoreResponseError(RuntimeError):
+    def __init__(self, status_code: int):
+        self.status_code = status_code
+        super().__init__(f"Магазин вернул HTTP {status_code}.")
+
+
 def _http_json(
     method: str,
     url: str,
@@ -255,21 +291,20 @@ def _http_json(
     try:
         with net_guard.safe_urlopen(
             req,
-            timeout=timeout_s,
+            timeout=timeout_s, max_redirects=0,
             allow_localhost=local_allowed,
             allow_ipv6_loopback=False,
             allow_http_localhost=True,
             require_https=True,
         ) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
+            cap = 8 * 1024 * 1024
+            raw_bytes = resp.read(cap + 1)
+            if len(raw_bytes) > cap:
+                raise _StoreResponseError(502)
+            raw = raw_bytes.decode("utf-8", errors="replace")
             return int(resp.status), (json.loads(raw) if raw.strip() else {})
     except urllib.error.HTTPError as e:
-        raw_err = e.read().decode("utf-8", errors="replace")
-        try:
-            err_json = json.loads(raw_err) if raw_err.strip() else {}
-        except Exception:
-            err_json = {"raw": raw_err[:240]}
-        raise RuntimeError(f"HTTP {e.code} от {clean_url}: {err_json}") from e
+        raise _StoreResponseError(int(e.code)) from e
 
 
 def _store_headers(store_type: str, api_key: str) -> dict[str, str]:
@@ -890,18 +925,26 @@ def publish_product_to_store(
 
 
 def _money_from_cents_or_float(val: Any, *, always_cents: bool = True) -> float:
-    if val is None or val == "":
+    if isinstance(val, bool) or val is None:
         return 0.0
-    if isinstance(val, (int, float)):
-        num = float(val)
-        if always_cents and isinstance(val, int):
-            return round(num / 100.0, 2)
-        return round(num / 100.0, 2) if (always_cents and num.is_integer() and num >= 100) else round(num, 2)
-    s = str(val).strip().lstrip("$")
-    if "." in s:
-        return round(float(s), 2)
-    num = float(s)
-    return round(num / 100.0, 2) if always_cents else round(num, 2)
+    try:
+        amount = float(str(val).strip().lstrip("$"))
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    if not 0 < amount < float("inf"):
+        return 0.0
+    if always_cents:
+        if not amount.is_integer():
+            return 0.0
+        amount /= 100
+    return round(amount, 2)
+
+
+def _lemon_order_usd(attributes: dict) -> float:
+    cents = attributes.get("total_usd")
+    if cents is None and attributes.get("currency") == "USD":
+        cents = attributes.get("total")
+    return _money_from_cents_or_float(cents, always_cents=True)
 
 
 def _find_order_by_external_sale(memory, store_type: str, external_sale_id: str) -> dict[str, Any] | None:
@@ -917,6 +960,28 @@ def _find_order_by_external_sale(memory, store_type: str, external_sale_id: str)
     return dict(row) if row is not None else None
 
 
+def _normalize_store_items(raw_items: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw_items, list):
+        return []
+    out: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for idx, it in enumerate(raw_items):
+        if not isinstance(it, dict):
+            continue
+        iid = str(it.get("item_id") or it.get("id") or f"item-{idx + 1}").strip()
+        if not iid or iid in seen_ids:
+            continue
+        amt_minor = it.get("amount_minor")
+        if type(amt_minor) is not int:
+            amt_usd = _money_from_cents_or_float(it.get("amount") if it.get("amount") is not None else it.get("price"), always_cents=False)
+            amt_minor = int(round(amt_usd * 100))
+        if type(amt_minor) is not int or amt_minor <= 0:
+            continue
+        seen_ids.add(iid)
+        out.append({"item_id": iid, "amount_minor": amt_minor})
+    return out
+
+
 def _ingest_autopilot_sale_or_refund(
     memory,
     *,
@@ -927,19 +992,199 @@ def _ingest_autopilot_sale_or_refund(
     customer_email: str,
     is_refund: bool = False,
     refund_reason: str = "Возврат по цифровому заказу",
+    refund_amount_usd: float = 0.0,
+    refund_ref: str = "",
+    cumulative_refund: bool = False,
+    items: list[dict[str, Any]] | None = None,
     now_ts: float | None = None,
 ) -> dict[str, Any]:
-    """Записывает продажу из магазина с work_mode='autopilot' (20% CODE), либо фиксирует возврат."""
+    """Записывает продажу из магазина с work_mode='autopilot' (20% CODE), либо фиксирует полный/частичный возврат."""
+    _ensure_schema(memory)
     st = str(acc["store_type"])
     aid = str(acc.get("agent_id") or "aifa")
     ext_id = str(external_sale_id or "").strip()
     existing = _find_order_by_external_sale(memory, st, ext_id)
+    account_id = str(acc["store_account_id"])
+    scope = (memory.user_id, account_id, ext_id)
+    if existing and str(existing.get("account_id") or "") != account_id:
+        return {"ok": False, "action": "requires_reconciliation", "external_sale_id": ext_id,
+                "reason": "store_account_mismatch"}
+    if not is_refund:
+        with freelance_autonomy._lock_of(memory):
+            unmatched = memory.store.conn.execute(
+                "SELECT 1 FROM ark_store_unmatched_refund WHERE user_id=? AND store_account_id=? AND sale_id=?",
+                scope).fetchone()
+        if unmatched:
+            return {"ok": False, "action": "requires_reconciliation", "external_sale_id": ext_id,
+                    "reason": "refund_received_before_sale"}
 
     if is_refund:
         if existing is None:
-            return {"ok": True, "action": "refund_ignored_unknown_order", "external_sale_id": ext_id}
+            with freelance_autonomy._lock_of(memory):
+                memory.store.conn.execute("INSERT OR IGNORE INTO ark_store_unmatched_refund VALUES (?,?,?)", scope)
+                memory.store.conn.commit()
+            return {"ok": True, "action": "refund_awaiting_sale", "external_sale_id": ext_id}
         if existing["status"] == "refunded":
             return {"ok": True, "action": "refund_already_recorded", "order_id": existing["order_id"], "external_sale_id": ext_id}
+
+        order_gross_usd = float(existing.get("proposed_usdt") or existing.get("budget_usdt") or gross_usd or 0.0)
+        order_gross_minor = max(0, int(round(order_gross_usd * 100)))
+        req_refund_usd = round(float(refund_amount_usd or 0.0), 2)
+        req_refund_minor = int(round(req_refund_usd * 100)) if req_refund_usd > 0 else 0
+        if cumulative_refund and req_refund_minor > 0:
+            with freelance_autonomy._lock_of(memory):
+                prev_row = memory.store.conn.execute(
+                    "SELECT COALESCE(SUM(amount_minor), 0) AS s FROM ark_store_refund_allocation "
+                    "WHERE user_id=? AND store_account_id=? AND sale_id=?",
+                    scope,
+                ).fetchone()
+            prev_minor = int(prev_row["s"] or 0) if prev_row else 0
+            if req_refund_minor > order_gross_minor:
+                return {
+                    "ok": False,
+                    "action": "requires_reconciliation",
+                    "order_id": existing["order_id"],
+                    "external_sale_id": ext_id,
+                    "reason": "refund_exceeds_sale",
+                }
+            req_refund_minor = req_refund_minor - prev_minor
+            if req_refund_minor <= 0:
+                return {
+                    "ok": True,
+                    "action": "partial_refund_already_recorded",
+                    "order_id": existing["order_id"],
+                    "external_sale_id": ext_id,
+                    "total_refunded_minor": prev_minor,
+                }
+        is_partial = 0 < req_refund_minor < order_gross_minor
+        if not is_partial and cumulative_refund and req_refund_minor > 0:
+            # Кумулятивный возврат в сумме закрыл 100% остатка (prev_minor + req_refund_minor == order_gross_minor)
+            pass
+
+        if is_partial:
+            now_r = float(now_ts if now_ts is not None else time.time())
+            eff_ref = str(refund_ref or f"partial:{req_refund_minor}").strip()[:128]
+            with freelance_autonomy._lock_of(memory):
+                conn = memory.store.conn
+                dup_ref = conn.execute(
+                    "SELECT 1 FROM ark_store_refund_allocation WHERE user_id=? AND store_account_id=? AND sale_id=? AND refund_ref=? LIMIT 1",
+                    (memory.user_id, account_id, ext_id, eff_ref),
+                ).fetchone()
+                if dup_ref is not None:
+                    return {
+                        "ok": True,
+                        "action": "partial_refund_already_recorded",
+                        "order_id": existing["order_id"],
+                        "external_sale_id": ext_id,
+                        "refund_ref": eff_ref,
+                    }
+                prior_rows = conn.execute(
+                    "SELECT item_id, SUM(amount_minor) AS s FROM ark_store_refund_allocation "
+                    "WHERE user_id=? AND store_account_id=? AND sale_id=? GROUP BY item_id",
+                    (memory.user_id, account_id, ext_id),
+                ).fetchall()
+                prior_by_item = {str(r["item_id"]): int(r["s"] or 0) for r in prior_rows}
+                already_minor = sum(prior_by_item.values())
+                if already_minor + req_refund_minor > order_gross_minor:
+                    return {
+                        "ok": False,
+                        "action": "requires_reconciliation",
+                        "order_id": existing["order_id"],
+                        "external_sale_id": ext_id,
+                        "reason": "refund_exceeds_sale",
+                    }
+                hold_row = conn.execute(
+                    "SELECT * FROM ark_owner_payout_hold WHERE user_id=? AND order_id=? ORDER BY created_at DESC LIMIT 1",
+                    (memory.user_id, existing["order_id"]),
+                ).fetchone()
+                if hold_row is not None and hold_row["status"] in ("releasable", "released"):
+                    return {
+                        "ok": False,
+                        "action": "requires_reconciliation",
+                        "order_id": existing["order_id"],
+                        "external_sale_id": ext_id,
+                        "reason": f"partial_refund_after_{hold_row['status']}",
+                    }
+                stored_items_row = conn.execute(
+                    "SELECT items_json FROM ark_store_order_items WHERE user_id=? AND store_account_id=? AND sale_id=?",
+                    scope,
+                ).fetchone()
+                eff_items = _normalize_store_items(items)
+                if not eff_items and stored_items_row and stored_items_row["items_json"]:
+                    try:
+                        eff_items = _normalize_store_items(json.loads(stored_items_row["items_json"]))
+                    except Exception:
+                        eff_items = []
+                if eff_items and sum(int(i["amount_minor"]) for i in eff_items) == order_gross_minor:
+                    allocs = allocate_partial_refund_minor(req_refund_minor, eff_items, already_refunded_by_item=prior_by_item)
+                else:
+                    allocs = [{"item_id": "__order__", "allocated_minor": req_refund_minor}]
+                for al in allocs:
+                    if int(al["allocated_minor"]) <= 0:
+                        continue
+                    conn.execute(
+                        "INSERT INTO ark_store_refund_allocation "
+                        "(alloc_id, user_id, store_account_id, sale_id, refund_ref, item_id, amount_minor, created_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (f"rfa-{uuid.uuid4().hex[:10]}", memory.user_id, account_id, ext_id, eff_ref, al["item_id"], int(al["allocated_minor"]), now_r),
+                    )
+                new_total_refund_minor = already_minor + req_refund_minor
+                if new_total_refund_minor < order_gross_minor and hold_row is not None and hold_row["status"] == "held_14d":
+                    ratio = req_refund_minor / float(order_gross_minor)
+                    cur_hold_gross = float(hold_row["gross_usdt"] or order_gross_usd)
+                    cur_hold_net = float(hold_row["owner_net_usdt"] or 0.0)
+                    red_gross = round(order_gross_usd * ratio, 4)
+                    red_net = round(cur_hold_net * (red_gross / max(cur_hold_gross, 1e-6)), 4)
+                    conn.execute(
+                        "UPDATE ark_owner_payout_hold SET gross_usdt = MAX(0, ROUND(gross_usdt - ?, 4)), "
+                        "owner_net_usdt = MAX(0, ROUND(owner_net_usdt - ?, 4)) WHERE hold_id = ? AND user_id = ?",
+                        (red_gross, red_net, hold_row["hold_id"], memory.user_id),
+                    )
+                    remain_ratio = max(0.0, (cur_hold_gross - red_gross) / max(cur_hold_gross, 1e-6))
+                    conn.execute(
+                        "UPDATE ark_agent_ledger SET gross_usdt = MAX(0, ROUND(gross_usdt * ?, 4)), "
+                        "agent_amount_usdt = MAX(0, ROUND(agent_amount_usdt * ?, 4)), updated_at = ? "
+                        "WHERE user_id = ? AND order_id = ? AND status IN ('pending', 'credited')",
+                        (remain_ratio, remain_ratio, now_r, memory.user_id, existing["order_id"]),
+                    )
+                    try:
+                        from . import token_autonomy as _ta
+                        _ta._ensure(memory)
+                        src_like = f"freelance:%:{existing['order_id']}"
+                        pos_rows = conn.execute(
+                            "SELECT agent_id, source, SUM(revenue_usdt) AS net_rev, "
+                            "MAX(compute_share_pct) AS csp, SUM(allocated_compute_usdt) AS net_comp "
+                            "FROM ark_earned_treasury WHERE user_id = ? AND source LIKE ? GROUP BY agent_id, source",
+                            (memory.user_id, src_like),
+                        ).fetchall()
+                        for er in pos_rows:
+                            rev_delta = round(float(er["net_rev"] or 0.0) * (red_gross / max(cur_hold_gross, 1e-6)), 6)
+                            comp_delta = round(float(er["net_comp"] or 0.0) * (red_gross / max(cur_hold_gross, 1e-6)), 6)
+                            if rev_delta > 0 or comp_delta > 0:
+                                conn.execute(
+                                    "INSERT INTO ark_earned_treasury (entry_id, user_id, agent_id, source, revenue_usdt, compute_share_pct, "
+                                    "allocated_compute_usdt, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                    (f"ern-{uuid.uuid4().hex[:10]}", memory.user_id, er["agent_id"], er["source"],
+                                     -rev_delta, float(er["csp"] or 0.0), -comp_delta,
+                                     f"Частичный возврат {eff_ref}: {refund_reason}"[:240], now_r),
+                                )
+                    except Exception:
+                        pass
+                conn.commit()
+
+            if already_minor + req_refund_minor < order_gross_minor:
+                return {
+                    "ok": True,
+                    "action": "partial_refund_processed",
+                    "order_id": existing["order_id"],
+                    "external_sale_id": ext_id,
+                    "refund_ref": eff_ref,
+                    "refund_minor": req_refund_minor,
+                    "total_refunded_minor": already_minor + req_refund_minor,
+                    "allocations": allocs,
+                }
+            # Накопленные частичные возвраты достигли полной суммы заказа — закрываем как полный возврат ниже.
+
         if existing["status"] == "unverified_payout":
             now_r = float(now_ts if now_ts is not None else time.time())
             with freelance_autonomy._lock_of(memory):
@@ -975,7 +1220,10 @@ def _ingest_autopilot_sale_or_refund(
         }
 
     spec = STORE_SPECS[st]
-    price = round(max(0.01, float(gross_usd or 0.0)), 2)
+    price = round(float(gross_usd or 0), 2)
+    if not 0 < price < float("inf"):
+        return {"ok": False, "action": "requires_reconciliation", "external_sale_id": ext_id,
+                "reason": "gross_amount_unconfirmed"}
     ingested = freelance_autonomy.evaluate_and_ingest_job(
         memory,
         platform=st,
@@ -993,6 +1241,14 @@ def _ingest_autopilot_sale_or_refund(
         now_ts=now_ts,
     )
     order_id = str(ingested["order_id"])
+    norm_items = _normalize_store_items(items)
+    if norm_items:
+        with freelance_autonomy._lock_of(memory):
+            memory.store.conn.execute(
+                "INSERT OR REPLACE INTO ark_store_order_items (user_id, store_account_id, sale_id, items_json) VALUES (?, ?, ?, ?)",
+                (memory.user_id, account_id, ext_id, json.dumps(norm_items, ensure_ascii=False)),
+            )
+            memory.store.conn.commit()
     # Замечание 1 (Payhip): подпись sha256(api_key) постоянная и не зависит от тела, а API продаж у Payhip нет.
     # Продажи с Payhip помечаются «не подтверждена» (verified=False) и НЕ начисляются в итоговые суммы до кнопки владельца.
     if st == "payhip":
@@ -1070,6 +1326,15 @@ def confirm_unverified_store_sale(
         return {"ok": True, "verified": True, "already_confirmed": True, "order_id": oid}
 
     price = float(ord_d.get("proposed_usdt") or ord_d.get("budget_usdt") or 0.0)
+    with freelance_autonomy._lock_of(memory):
+        ref_row = memory.store.conn.execute(
+            "SELECT COALESCE(SUM(amount_minor), 0) AS s FROM ark_store_refund_allocation "
+            "WHERE user_id = ? AND store_account_id = ? AND sale_id = ?",
+            (memory.user_id, str(ord_d.get("account_id") or ""), str(ord_d.get("external_job_id") or "")),
+        ).fetchone()
+    refunded_minor = int(ref_row["s"] or 0) if ref_row else 0
+    if refunded_minor > 0:
+        price = round(max(0.0, price - (refunded_minor / 100.0)), 2)
     aid = str(ord_d.get("assigned_agent") or "aifa")
     now_s = float(now_ts if now_ts is not None else time.time())
     with freelance_autonomy._lock_of(memory):
@@ -1101,14 +1366,89 @@ def confirm_unverified_store_sale(
     }
 
 
-def sync_store_sales(
+def sync_store_sales(memory, store_account_id: str, *, allow_localhost: bool = False,
+                     now_ts: float | None = None) -> dict[str, Any]:
+    try:
+        return _sync_store_sales(memory, store_account_id, allow_localhost=allow_localhost, now_ts=now_ts)
+    except _StoreResponseError as exc:
+        return {"ok": False, "store_account_id": store_account_id, "status_code": exc.status_code,
+                "error": "Не удалось прочитать продажи."}
+
+
+MAX_STORE_SYNC_PAGES = 50
+
+
+def _same_store_origin_url(base_url: str, candidate: str) -> str:
+    cand = str(candidate or "").strip()
+    if not cand:
+        return ""
+    if cand.startswith("/"):
+        return f"{base_url.rstrip('/')}{cand}"
+    base_p = urllib.parse.urlsplit(base_url)
+    cand_p = urllib.parse.urlsplit(cand)
+    def _port(p: urllib.parse.SplitResult) -> int:
+        if p.port is not None:
+            return p.port
+        return 443 if p.scheme == "https" else (80 if p.scheme == "http" else -1)
+    if (
+        cand_p.scheme.lower() != base_p.scheme.lower()
+        or (cand_p.hostname or "").lower() != (base_p.hostname or "").lower()
+        or _port(cand_p) != _port(base_p)
+    ):
+        raise _StoreResponseError(502)
+    return cand
+
+
+def _set_url_query_param(url: str, key: str, value: str) -> str:
+    parts = urllib.parse.urlsplit(url)
+    q = dict(urllib.parse.parse_qsl(parts.query, keep_blank_values=True))
+    q[key] = value
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, urllib.parse.urlencode(q), ""))
+
+
+def _next_store_page_url(st: str, base: str, current_url: str, page_num: int, res: dict[str, Any]) -> str:
+    links = res.get("links") if isinstance(res.get("links"), dict) else {}
+    raw_next = links.get("next") or res.get("next_page_url")
+    if isinstance(raw_next, str) and raw_next.strip():
+        return _same_store_origin_url(base, raw_next)
+    if st == "gumroad":
+        npk = res.get("next_page_key")
+        if isinstance(npk, str) and npk.strip():
+            return _set_url_query_param(f"{base}/sales", "page_key", npk.strip())
+    if st == "sellfy":
+        pag = res.get("pagination") if isinstance(res.get("pagination"), dict) else {}
+        meta = res.get("meta") if isinstance(res.get("meta"), dict) else {}
+        nc = res.get("next_cursor") or pag.get("next_cursor")
+        if isinstance(nc, str) and nc.strip():
+            return _set_url_query_param(f"{base}/v1/orders", "cursor", nc.strip())
+        if pag.get("has_more") is True or meta.get("has_more") is True:
+            return _set_url_query_param(f"{base}/v1/orders", "page", str(page_num + 1))
+    if st == "whop":
+        pag = res.get("pagination") if isinstance(res.get("pagination"), dict) else {}
+        pinfo = res.get("page_info") if isinstance(res.get("page_info"), dict) else {}
+        np = pag.get("next_page")
+        if type(np) is int and np > page_num:
+            return _set_url_query_param(f"{base}/payments", "page", str(np))
+        if pinfo.get("has_next_page") is True and isinstance(pinfo.get("end_cursor"), str) and pinfo["end_cursor"].strip():
+            return _set_url_query_param(f"{base}/payments", "after", pinfo["end_cursor"].strip())
+    return ""
+
+
+def _lemon_refund_usd(attr: dict) -> float:
+    cents = attr.get("refunded_amount_usd")
+    if cents is None and attr.get("currency") == "USD":
+        cents = attr.get("refunded_amount")
+    return _money_from_cents_or_float(cents, always_cents=True)
+
+
+def _sync_store_sales(
     memory,
     store_account_id: str,
     *,
     allow_localhost: bool = False,
     now_ts: float | None = None,
 ) -> dict[str, Any]:
-    """Читает заказы и продажи из API магазина и заводит их в автономный учёт с work_mode='autopilot' (20%)."""
+    """Читает все страницы заказов и продаж из API магазина и заводит их (плюс полные/частичные возвраты) в автономный учёт."""
     acc = _get_store_row(memory, store_account_id)
     st = str(acc["store_type"])
     spec = STORE_SPECS[st]
@@ -1118,6 +1458,8 @@ def sync_store_sales(
             "store_account_id": store_account_id,
             "store_type": st,
             "pull_supported": False,
+            "pages_fetched": 0,
+            "truncated": False,
             "imported_count": 0,
             "refunded_count": 0,
             "note": f"{spec['title']} не предоставляет endpoint чтения продаж в публичном API; используйте webhook.",
@@ -1129,60 +1471,125 @@ def sync_store_sales(
     base = str(acc["api_base_url"]).rstrip("/")
     hdrs = _store_headers(st, api_key)
 
+    first_paths = {
+        "lemonsqueezy": f"{base}/orders",
+        "gumroad": f"{base}/sales",
+        "sellfy": f"{base}/v1/orders",
+        "whop": f"{base}/payments",
+    }
+    next_url: str = first_paths[st]
+    seen_urls: set[str] = set()
+    pages_fetched = 0
+    truncated = False
     parsed_items: list[dict[str, Any]] = []
-    if st == "lemonsqueezy":
-        _, res = _http_json("GET", f"{base}/orders", headers=hdrs, allow_localhost=allow_localhost)
-        for item in (res.get("data") or []):
-            attr = item.get("attributes") or {}
-            first_item = attr.get("first_order_item") or {}
-            status_s = str(attr.get("status") or "").lower()
-            parsed_items.append({
-                "sale_id": str(item.get("id") or ""),
-                "title": str(first_item.get("product_name") or attr.get("product_name") or "Lemon Squeezy Order"),
-                "gross_usd": _money_from_cents_or_float(attr.get("total"), always_cents=True),
-                "email": str(attr.get("user_email") or ""),
-                "is_refund": status_s == "refunded" or bool(attr.get("refunded")),
-            })
-    elif st == "gumroad":
-        _, res = _http_json("GET", f"{base}/sales", headers=hdrs, allow_localhost=allow_localhost)
-        for sale in (res.get("sales") or []):
-            parsed_items.append({
-                "sale_id": str(sale.get("id") or ""),
-                "title": str(sale.get("product_name") or "Gumroad Sale"),
-                "gross_usd": _money_from_cents_or_float(sale.get("price"), always_cents=True),
-                "email": str(sale.get("email") or ""),
-                "is_refund": bool(sale.get("refunded")) or bool(sale.get("chargebacked")),
-            })
-    elif st == "sellfy":
-        _, res = _http_json("GET", f"{base}/v1/orders", headers=hdrs, allow_localhost=allow_localhost)
-        orders_list = res.get("orders") if isinstance(res.get("orders"), list) else (res.get("data") or [])
-        for ord_item in orders_list:
-            cust = ord_item.get("customer") or {}
-            items = ord_item.get("items") or []
-            p_title = str(items[0].get("title") or items[0].get("name")) if items else "Sellfy Order"
-            status_s = str(ord_item.get("status") or "").upper()
-            parsed_items.append({
-                "sale_id": str(ord_item.get("id") or ""),
-                "title": p_title,
-                "gross_usd": _money_from_cents_or_float(ord_item.get("amount"), always_cents=True),
-                "email": str(cust.get("email") or ord_item.get("email") or ""),
-                "is_refund": status_s in ("REFUNDED", "CANCELED", "CANCELLED"),
-            })
-    elif st == "whop":
-        _, res = _http_json("GET", f"{base}/payments", headers=hdrs, allow_localhost=allow_localhost)
-        payments = res.get("data") if isinstance(res.get("data"), list) else (res.get("payments") or [])
-        for pay in payments:
-            usr = pay.get("user") or {}
-            prd = pay.get("product") or {}
-            status_s = str(pay.get("status") or "").lower()
-            amt = pay.get("final_amount") if pay.get("final_amount") is not None else pay.get("amount")
-            parsed_items.append({
-                "sale_id": str(pay.get("id") or ""),
-                "title": str(prd.get("title") or pay.get("product_title") or "Whop Payment"),
-                "gross_usd": _money_from_cents_or_float(amt, always_cents=False),
-                "email": str(usr.get("email") or pay.get("email") or ""),
-                "is_refund": status_s == "refunded" or bool(pay.get("amount_after_refunds") == 0 and float(pay.get("refunded_amount") or 0) > 0),
-            })
+
+    while next_url:
+        if next_url in seen_urls:
+            break
+        if pages_fetched >= MAX_STORE_SYNC_PAGES:
+            truncated = True
+            break
+        seen_urls.add(next_url)
+        code, res = _http_json("GET", next_url, headers=hdrs, allow_localhost=allow_localhost)
+        if not 200 <= code < 300:
+            return {"ok": False, "status_code": code, "store_type": st, "pages_fetched": pages_fetched, "error": "Не удалось прочитать продажи."}
+
+        pages_fetched += 1
+        if st == "lemonsqueezy":
+            if not isinstance(res, dict) or not isinstance(res.get("data"), list):
+                raise _StoreResponseError(502)
+            for item in (res.get("data") or []):
+                attr = item.get("attributes") or {}
+                first_item = attr.get("first_order_item") or {}
+                status_s = str(attr.get("status") or "").lower()
+                if status_s not in ("paid", "refunded", "partial_refund", "partially_refunded"):
+                    parsed_items.append({"sale_id": str(item.get("id") or ""), "review": status_s or "unknown_status"})
+                    continue
+                gross_v = _lemon_order_usd(attr)
+                ref_v = _lemon_refund_usd(attr)
+                full_ref = status_s == "refunded" or bool(attr.get("refunded"))
+                part_ref = (not full_ref) and (status_s in ("partial_refund", "partially_refunded") or ref_v > 0)
+                parsed_items.append({
+                    "sale_id": str(item.get("id") or ""),
+                    "title": str(first_item.get("product_name") or attr.get("product_name") or "Lemon Squeezy Order"),
+                    "gross_usd": gross_v,
+                    "email": str(attr.get("user_email") or ""),
+                    "is_refund": full_ref,
+                    "partial_refund_usd": ref_v if part_ref else 0.0,
+                    "items": attr.get("order_items") or attr.get("items"),
+                })
+        elif st == "gumroad":
+            if not isinstance(res, dict) or not isinstance(res.get("sales"), list):
+                raise _StoreResponseError(502)
+            for sale in (res.get("sales") or []):
+                gross_v = _money_from_cents_or_float(sale.get("price"), always_cents=True)
+                full_ref = bool(sale.get("refunded")) or bool(sale.get("chargebacked"))
+                ref_v = _money_from_cents_or_float(sale.get("refunded_amount"), always_cents=True)
+                if not ref_v and sale.get("amount_refundable") is not None and bool(sale.get("partially_refunded")):
+                    rem_v = _money_from_cents_or_float(sale.get("amount_refundable"), always_cents=True)
+                    ref_v = round(max(0.0, gross_v - rem_v), 2)
+                part_ref = (not full_ref) and ref_v > 0
+                parsed_items.append({
+                    "sale_id": str(sale.get("id") or ""),
+                    "title": str(sale.get("product_name") or "Gumroad Sale"),
+                    "gross_usd": gross_v,
+                    "email": str(sale.get("email") or ""),
+                    "is_refund": full_ref,
+                    "partial_refund_usd": ref_v if part_ref else 0.0,
+                    "items": sale.get("items"),
+                })
+        elif st == "sellfy":
+            if not isinstance(res, dict) or not any(isinstance(res.get(key), list) for key in ("orders", "data")):
+                raise _StoreResponseError(502)
+            orders_list = res.get("orders") if isinstance(res.get("orders"), list) else (res.get("data") or [])
+            for ord_item in orders_list:
+                cust = ord_item.get("customer") or {}
+                items = ord_item.get("items") or []
+                p_title = str(items[0].get("title") or items[0].get("name")) if items else "Sellfy Order"
+                status_s = str(ord_item.get("status") or "").upper()
+                if status_s not in ("COMPLETED", "PAID", "REFUNDED", "PARTIAL_REFUND", "PARTIALLY_REFUNDED"):
+                    parsed_items.append({"sale_id": str(ord_item.get("id") or ""), "review": status_s or "unknown_status"})
+                    continue
+                gross_v = _money_from_cents_or_float(ord_item.get("amount"), always_cents=True)
+                ref_v = _money_from_cents_or_float(ord_item.get("refunded_amount"), always_cents=True)
+                full_ref = status_s in ("REFUNDED", "CANCELED", "CANCELLED")
+                part_ref = (not full_ref) and (status_s in ("PARTIAL_REFUND", "PARTIALLY_REFUNDED") or ref_v > 0)
+                parsed_items.append({
+                    "sale_id": str(ord_item.get("id") or ""),
+                    "title": p_title,
+                    "gross_usd": gross_v,
+                    "email": str(cust.get("email") or ord_item.get("email") or ""),
+                    "is_refund": full_ref,
+                    "partial_refund_usd": ref_v if part_ref else 0.0,
+                    "items": items if isinstance(items, list) else None,
+                })
+        elif st == "whop":
+            if not isinstance(res, dict) or not any(isinstance(res.get(key), list) for key in ("payments", "data")):
+                raise _StoreResponseError(502)
+            payments = res.get("data") if isinstance(res.get("data"), list) else (res.get("payments") or [])
+            for pay in payments:
+                usr = pay.get("user") or {}
+                prd = pay.get("product") or {}
+                status_s = str(pay.get("status") or "").lower()
+                if status_s not in ("paid", "succeeded", "refunded", "partially_refunded"):
+                    parsed_items.append({"sale_id": str(pay.get("id") or ""), "review": status_s or "unknown_status"})
+                    continue
+                amt = pay.get("final_amount") if pay.get("final_amount") is not None else pay.get("amount")
+                gross_v = _money_from_cents_or_float(amt, always_cents=False)
+                ref_v = _money_from_cents_or_float(pay.get("refunded_amount"), always_cents=False)
+                full_ref = status_s == "refunded" or (pay.get("amount_after_refunds") == 0 and ref_v > 0)
+                part_ref = (not full_ref) and ref_v > 0
+                parsed_items.append({
+                    "sale_id": str(pay.get("id") or ""),
+                    "title": str(prd.get("title") or pay.get("product_title") or "Whop Payment"),
+                    "gross_usd": gross_v,
+                    "email": str(usr.get("email") or pay.get("email") or ""),
+                    "is_refund": full_ref,
+                    "partial_refund_usd": ref_v if part_ref else 0.0,
+                    "items": pay.get("items"),
+                })
+
+        next_url = _next_store_page_url(st, base, next_url, pages_fetched, res)
 
     imported = 0
     refunded = 0
@@ -1190,6 +1597,10 @@ def sync_store_sales(
     results: list[dict[str, Any]] = []
     for entry in parsed_items:
         if not entry["sale_id"]:
+            continue
+        if entry.get("review"):
+            skipped += 1
+            results.append({"action": "requires_reconciliation", "reason": entry["review"], "sale_id": entry["sale_id"]})
             continue
         r = _ingest_autopilot_sale_or_refund(
             memory,
@@ -1199,6 +1610,7 @@ def sync_store_sales(
             gross_usd=entry["gross_usd"],
             customer_email=entry["email"],
             is_refund=entry["is_refund"],
+            items=entry.get("items"),
             now_ts=now_ts,
         )
         results.append(r)
@@ -1209,11 +1621,34 @@ def sync_store_sales(
         else:
             skipped += 1
 
+        part_amt = float(entry.get("partial_refund_usd") or 0.0)
+        if not entry["is_refund"] and part_amt > 0:
+            pr = _ingest_autopilot_sale_or_refund(
+                memory,
+                acc=acc,
+                external_sale_id=entry["sale_id"],
+                product_title=entry["title"],
+                gross_usd=entry["gross_usd"],
+                customer_email=entry["email"],
+                is_refund=True,
+                refund_reason=f"Частичный возврат {st} ({entry['sale_id']})",
+                refund_amount_usd=part_amt,
+                refund_ref=f"sync:{entry['sale_id']}:{int(round(part_amt * 100))}",
+                cumulative_refund=True,
+                items=entry.get("items"),
+                now_ts=now_ts,
+            )
+            results.append(pr)
+            if pr["action"] in ("partial_refund_processed", "refund_processed"):
+                refunded += 1
+
     return {
         "ok": True,
         "pull_supported": True,
         "store_account_id": store_account_id,
         "store_type": st,
+        "pages_fetched": pages_fetched,
+        "truncated": truncated,
         "imported_count": imported,
         "refunded_count": refunded,
         "skipped_count": skipped,
@@ -1269,6 +1704,8 @@ def verify_and_process_store_webhook(
 
     # 1. Криптографическая проверка подписи по правилам конкретной площадки
     ext_event_id = ""
+    refund_amt_usd = 0.0
+    hook_items: list[dict[str, Any]] | None = None
     if st == "lemonsqueezy":
         sig = _header_ci(headers, "X-Signature")
         if not wh_secret or not _verify_hmac_hex(wh_secret, raw_body, sig):
@@ -1276,12 +1713,16 @@ def verify_and_process_store_webhook(
         ev_name = (_header_ci(headers, "X-Event-Name") or str((payload.get("meta") or {}).get("event_name") or "")).lower()
         data_obj = payload.get("data") or {}
         attr = data_obj.get("attributes") or {}
+        if ev_name not in ("order_created", "order_refunded") or attr.get("status") not in ("paid", "refunded", "partial_refund", "partially_refunded"):
+            return {"ok": True, "action": "requires_reconciliation", "reason": "unsupported_order_event_or_status"}
         first_item = attr.get("first_order_item") or {}
         sale_id = str(data_obj.get("id") or "")
         ext_event_id = f"{ev_name}:{sale_id}"
-        is_refund = "refund" in ev_name or str(attr.get("status") or "").lower() == "refunded"
+        is_refund = "refund" in ev_name or str(attr.get("status") or "").lower() in ("refunded", "partial_refund", "partially_refunded")
         title = str(first_item.get("product_name") or attr.get("product_name") or "Lemon Squeezy Product")
-        gross = _money_from_cents_or_float(attr.get("total"), always_cents=True)
+        gross = _lemon_order_usd(attr)
+        refund_amt_usd = _lemon_refund_usd(attr) if is_refund else 0.0
+        hook_items = attr.get("order_items") or attr.get("items")
         email = str(attr.get("user_email") or "")
 
     elif st == "gumroad":
@@ -1320,7 +1761,9 @@ def verify_and_process_store_webhook(
         ev_type = str(payload.get("type") or "paid").lower()
         sale_id = str(payload.get("id") or "")
         ext_event_id = f"{ev_type}:{sale_id}"
-        is_refund = "refund" in ev_type or "deleted" in ev_type
+        if ev_type not in ("paid", "refunded") or (ev_type == "refunded" and not wh_secret):
+            return {"ok": True, "action": "requires_reconciliation", "reason": "unconfirmed_payhip_event"}
+        is_refund = ev_type == "refunded"
         items = payload.get("items") or []
         title = str(items[0].get("product_name")) if items else str(payload.get("product_name") or "Payhip Product")
         gross = _money_from_cents_or_float(payload.get("price"), always_cents=True)
@@ -1365,16 +1808,21 @@ def verify_and_process_store_webhook(
         if not any(hmac.compare_digest(expected_token, tok) for tok in sig_tokens):
             raise PermissionError("Неверная подпись Standard Webhooks для Whop.")
 
-        ev_type = str(payload.get("type") or payload.get("action") or "payment.succeeded").lower()
+        ev_type = str(payload.get("type") or payload.get("action") or "").lower()
+        if ev_type not in ("payment.succeeded", "payment_succeeded", "payment.refunded", "payment_refunded"):
+            return {"ok": True, "action": "requires_reconciliation", "reason": "unsupported_whop_event"}
         data_obj = payload.get("data") if isinstance(payload.get("data"), dict) else payload
         sale_id = str(data_obj.get("id") or payload.get("id") or wh_id)
         ext_event_id = wh_id
-        is_refund = "refund" in ev_type or str(data_obj.get("status") or "").lower() == "refunded"
+        is_refund = "refund" in ev_type or str(data_obj.get("status") or "").lower() in ("refunded", "partially_refunded")
         usr = data_obj.get("user") or {}
         prd = data_obj.get("product") or {}
         amt = data_obj.get("final_amount") if data_obj.get("final_amount") is not None else data_obj.get("amount")
         title = str(prd.get("title") or data_obj.get("product_title") or "Whop Product")
         gross = _money_from_cents_or_float(amt, always_cents=False)
+        if is_refund:
+            refund_amt_usd = _money_from_cents_or_float(data_obj.get("refunded_amount"), always_cents=False)
+        hook_items = data_obj.get("items")
         email = str(usr.get("email") or data_obj.get("email") or "")
 
     # 2. Идемпотентность вебхука
@@ -1408,6 +1856,10 @@ def verify_and_process_store_webhook(
         customer_email=email,
         is_refund=is_refund,
         refund_reason=f"Возврат по вебхуку {st} ({ext_event_id})",
+        refund_amount_usd=refund_amt_usd,
+        refund_ref=ext_event_id,
+        cumulative_refund=(st in ("lemonsqueezy", "whop") and refund_amt_usd > 0),
+        items=hook_items,
         now_ts=now_ts,
     )
     order_id = str(res.get("order_id") or "")

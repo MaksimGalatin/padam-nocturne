@@ -1761,16 +1761,10 @@ def package_safe_delivery(
     digest = hashlib.sha256(safe_text.encode("utf-8")).hexdigest()
 
     if order.get("coop_task_id"):
-        try:
-            coop_broker.update_task(
-                memory,
-                order["coop_task_id"],
-                agent_id=agent_id,
-                status="done",
-                result_summary=f"Сдача упакована (SHA-256: {digest[:16]})",
-            )
-        except Exception:
-            pass
+        coop_broker.update_task(
+            memory, order["coop_task_id"], agent_id=agent_id, status="done",
+            summary=f"Результат подготовлен к передаче. SHA-256: {digest}",
+        )
 
     with _lock_of(memory):
         memory.store.conn.execute(
@@ -2626,21 +2620,20 @@ def dispute_held_payout(
         try:
             token_autonomy._ensure(memory)
             src_like = f"freelance:%:{eff_order_id}"
-            already = conn.execute(
-                "SELECT 1 FROM ark_earned_treasury WHERE user_id = ? AND source LIKE ? AND revenue_usdt < 0 LIMIT 1",
+            for er in conn.execute(
+                "SELECT agent_id, source, SUM(revenue_usdt) AS net_rev, "
+                "MAX(compute_share_pct) AS csp, SUM(allocated_compute_usdt) AS net_comp "
+                "FROM ark_earned_treasury WHERE user_id = ? AND source LIKE ? GROUP BY agent_id, source",
                 (memory.user_id, src_like),
-            ).fetchone()
-            if not already:
-                for er in conn.execute(
-                    "SELECT agent_id, source, revenue_usdt, compute_share_pct, allocated_compute_usdt FROM ark_earned_treasury "
-                    "WHERE user_id = ? AND source LIKE ? AND revenue_usdt > 0",
-                    (memory.user_id, src_like),
-                ).fetchall():
+            ).fetchall():
+                net_rev = round(float(er["net_rev"] or 0.0), 6)
+                net_comp = round(float(er["net_comp"] or 0.0), 6)
+                if net_rev > 1e-6 or net_comp > 1e-6:
                     conn.execute(
                         "INSERT INTO ark_earned_treasury (entry_id, user_id, agent_id, source, revenue_usdt, compute_share_pct, "
                         "allocated_compute_usdt, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (f"ern-{uuid.uuid4().hex[:10]}", memory.user_id, er["agent_id"], er["source"],
-                         -float(er["revenue_usdt"]), float(er["compute_share_pct"]), -float(er["allocated_compute_usdt"]),
+                         -net_rev, float(er["csp"] or 0.0), -net_comp,
                          ("Возврат по спору: " + clean_reason)[:240], now_s),
                     )
         except Exception:
@@ -3306,14 +3299,15 @@ def sync_site_orders(
                     f"{pkg.get('site_report', '')}"
                     f"{scan_section}"
                 )
-                package_safe_delivery(memory, local_oid, deliverable_text=deliverable, agent_id="aifa")
+                package = package_safe_delivery(memory, local_oid, deliverable_text=deliverable, agent_id="aifa")
 
                 client_email = str(item.get("email") or "").strip()
-                if send_delivery_email and client_email and "@" in client_email:
+                if package.get("ok") and send_delivery_email and client_email and "@" in client_email:
                     try:
                         from . import email_autonomy as _ea
                         if _ea.list_mail_accounts(memory):
-                            body_txt = deliverable
+                            body_txt = package["safe_text"]
+                            html_body, _ = sanitize_for_delivery(str(scan_res.get("html_report") or ""))
                             if scan_res.get("ok") and scan_res.get("html_report"):
                                 body_txt += "\n\nПолный HTML-отчёт приложен к письму файлом и сохранён в карточке заказа."
                             _ea.send_outreach_email(
@@ -3322,8 +3316,8 @@ def sync_site_orders(
                                 domain=website or "aifa.digital",
                                 subject=f"Готовый отчёт по заказу {oid_ext} ({slug})",
                                 body=body_txt,
-                                html_body=str(scan_res.get("html_report") or "") if isinstance(scan_res, dict) else "",
-                                html_attachment_name=f"wcag-report-{oid_ext}.html",
+                                html_body=html_body,
+                                html_attachment_name=f"wcag-report-{local_oid}.html" if html_body else "",
                                 direction="order_delivery",
                             )
                     except Exception:

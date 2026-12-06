@@ -4,13 +4,13 @@
 
 ## Сводка по всем инструментам и действиям MCP
 
-- Всего инструментов MCP (с учётом всех 6 флагов, `_ALL_TOOLS_BY_NAME`): **47** (по умолчанию: **9**, `PADAM_MCP_ARK_TOOLS=1`: **34** и **31987/27000** символов в `tools/list`, с `PADAM_MCP_PARTNER_TOOLS=1`: **40**).
-- Всего пар `(инструмент, action)`: **235**.
-- Есть в MCP: **235 из 235**
-- Есть в Studio (вкладка + кнопка/поле): **235 из 235**
-- Есть в API (`padam/api.py`): **235 из 235**
-- Покрыто автотестами: **231 из 235**
-- Проверено реальным нажатием в Playwright (1280×800 и 390×844): **208 из 235**
+- Всего инструментов MCP (с учётом всех 6 флагов, `_ALL_TOOLS_BY_NAME`): **47** (по умолчанию: **9**, `PADAM_MCP_ARK_TOOLS=1`: **34** и **32007/27000** символов в `tools/list`, с `PADAM_MCP_PARTNER_TOOLS=1`: **40**).
+- Всего пар `(инструмент, action)`: **236**.
+- Есть в MCP: **236 из 236**
+- Есть в Studio (вкладка + кнопка/поле): **236 из 236**
+- Есть в API (`padam/api.py`): **236 из 236**
+- Покрыто автотестами: **232 из 236**
+- Проверено реальным нажатием в Playwright (1280×800 и 390×844): **209 из 236**
 - Контролов Studio только для владельца (намеренно закрытых в MCP по аудиту GLM): **25**
 
 ## 1. Полная таблица MCP → Studio → API
@@ -166,6 +166,7 @@
 | `padam_freelance_hub` | `recommend_spend` | Да | Да: `panel-earning` → `#earn-rec-spend-btn` | Да: `POST /api/v2/ark/freelance/action` | Да | Да |
 | `padam_freelance_hub` | `propose_subscription` | Да | Да: `panel-earning` → `#earn-propose-sub-btn` | Да: `POST /api/v2/ark/freelance/action` | Да | Да |
 | `padam_freelance_hub` | `bind_referral` | Да | Да: `panel-earning` → `#earn-bind-ref-btn, #earn-ref-inp` | Да: `POST /api/v2/ark/freelance/action` | Да | Да |
+| `padam_freelance_hub` | `reconcile_payout` | Да | Да: `panel-earning` → `#earn-reconcile-btn, #earn-rec-stmt, #earn-rec-dep` | Да: `POST /api/v2/ark/freelance/action` | Да | Да |
 | `padam_freelance_hub` | `stores_status` | Да | Да: `panel-earning` → `#earn-stores-list, /api/v2/ark/stores` | Да: `GET /api/v2/ark/stores` | Да | Да |
 | `padam_freelance_hub` | `connect_store` | Да | Да: `panel-earning` → `#earn-store-connect-btn, #earn-store-type` | Да: `POST /api/v2/ark/stores/action` | Да | Да |
 | `padam_freelance_hub` | `seed_drafts` | Да | Да: `panel-earning` → `#earn-store-seed-btn` | Да: `POST /api/v2/ark/stores/action` | Да | Да |

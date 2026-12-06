@@ -43,9 +43,9 @@ def test_parity_matrix_zero_gaps_and_4_languages():
     rc = parity_gen.main()
     assert rc == 0
     doc = (parity_gen.ROOT / "docs" / "PARITY_STUDIO_MCP.md").read_text(encoding="utf-8")
-    assert "235 из 235" in doc
-    assert "Есть в Studio (вкладка + кнопка/поле): **235 из 235**" in doc
-    assert "Есть в API (`padam/api.py`): **235 из 235**" in doc
+    assert "236 из 236" in doc
+    assert "Есть в Studio (вкладка + кнопка/поле): **236 из 236**" in doc
+    assert "Есть в API (`padam/api.py`): **236 из 236**" in doc
     assert "НЕТ:" not in doc
 
     ru_keys = set(studio.STRINGS["ru"].keys())
@@ -365,6 +365,9 @@ def test_parity_studio_playwright_all_buttons_1280_and_390(tmp_path: Path, monke
                         click_and_check_text(bsel, "#earn-swarm-list")
                     page.fill("#earn-ref-inp", "CODE777")
                     click_and_check_text("#earn-bind-ref-btn", "#earn-swarm-list")
+                    page.fill("#earn-rec-stmt", json.dumps({"platform": "gumroad", "seller_id": "s1", "payout_id": "p1", "currency": "USD", "entries": [{"entry_id": "e1", "kind": "sale", "amount_minor": 1000, "order_id": "o1", "currency": "USD"}]}))
+                    page.fill("#earn-rec-dep", json.dumps({"platform": "gumroad", "seller_id": "s1", "payout_id": "p1", "currency": "USD", "status": "credited", "amount_minor": 1000, "transaction_id": "tx1"}))
+                    click_and_check_text("#earn-reconcile-btn", "#earn-swarm-list")
                     click_and_check_text("#earn-monet-btn", "#earn-monetization-summary")
 
                     page.fill("#earn-ollama-model", "llama3.2")

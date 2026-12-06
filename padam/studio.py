@@ -25,6 +25,7 @@ from .logo import code_logo_svg_inline
 
 STRINGS: dict[str, dict[str, str]] = {
     "ru": {
+        "earn_provider_project_id": "Номер проекта",
         "earn_external_bid_receipt": "Квитанция биржи",
         "earn_reconcile_bid": "Отправка требует сверки с площадкой",
         "earn_delivery_prepared": "Результат подготовлен к передаче",
@@ -820,6 +821,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "conn_imported": "импортировано",
     },
     "en": {
+        "earn_provider_project_id": "Project ID",
         "earn_external_bid_receipt": "Platform receipt",
         "earn_reconcile_bid": "Submission needs verification with the platform",
         "earn_delivery_prepared": "Result prepared for delivery",
@@ -1604,6 +1606,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "conn_imported": "imported",
     },
     "es": {
+        "earn_provider_project_id": "Número del proyecto",
         "earn_external_bid_receipt": "Recibo de la plataforma",
         "earn_reconcile_bid": "Envío pendiente de verificación con la plataforma",
         "earn_delivery_prepared": "Resultado preparado para entregar",
@@ -2388,6 +2391,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "conn_imported": "importados",
     },
     "zh": {
+        "earn_provider_project_id": "项目编号",
         "earn_external_bid_receipt": "平台回执",
         "earn_reconcile_bid": "提交状态需与平台核对",
         "earn_delivery_prepared": "成果已准备交付",
@@ -3739,6 +3743,9 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "earn_ref_ph": "Реферальный код",
         "earn_bind_ref_btn": "Привязать реф-код",
         "earn_dispute_btn": "Спор по удержанию",
+        "earn_reconcile_btn": "Сверить выплату",
+        "earn_rec_stmt_ph": "JSON реестра выплаты",
+        "earn_rec_dep_ph": "JSON банковского зачисления",
         "earn_btn_dispatch_bid": "Отправить отклик (HTTP)",
         "earn_rec_usage_btn": "+5000 токенов расхода",
         "earn_pacing_btn": "Применить пейсинг",
@@ -3841,6 +3848,9 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "earn_ref_ph": "Referral code",
         "earn_bind_ref_btn": "Bind referral",
         "earn_dispute_btn": "Dispute payout",
+        "earn_reconcile_btn": "Reconcile payout",
+        "earn_rec_stmt_ph": "Payout statement JSON",
+        "earn_rec_dep_ph": "Bank deposit JSON",
         "earn_btn_dispatch_bid": "Dispatch bid (HTTP)",
         "earn_rec_usage_btn": "+5000 usage tokens",
         "earn_pacing_btn": "Apply pacing",
@@ -3943,6 +3953,9 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "earn_ref_ph": "Código de referido",
         "earn_bind_ref_btn": "Vincular referido",
         "earn_dispute_btn": "Disputar retención",
+        "earn_reconcile_btn": "Conciliar pago",
+        "earn_rec_stmt_ph": "JSON del extracto de pago",
+        "earn_rec_dep_ph": "JSON del ingreso bancario",
         "earn_btn_dispatch_bid": "Enviar oferta (HTTP)",
         "earn_rec_usage_btn": "+5000 tokens uso",
         "earn_pacing_btn": "Aplicar ritmo",
@@ -4045,6 +4058,9 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "earn_ref_ph": "推荐码",
         "earn_bind_ref_btn": "绑定推荐码",
         "earn_dispute_btn": "发起托管争议",
+        "earn_reconcile_btn": "核对入账",
+        "earn_rec_stmt_ph": "结算单 JSON",
+        "earn_rec_dep_ph": "银行入账 JSON",
         "earn_btn_dispatch_bid": "发送投标 (HTTP)",
         "earn_rec_usage_btn": "记录 +5000 消耗",
         "earn_pacing_btn": "应用限流配速",
@@ -13665,6 +13681,18 @@ if ($('earn-bind-ref-btn')) $('earn-bind-ref-btn').onclick = async () => {
 if ($('earn-dispute-btn')) $('earn-dispute-btn').onclick = async () => {
   try { const r = await api('/api/v2/ark/freelance/action', { action: 'dispute_payout', hold_id: '', order_id: window._lastOrderId || '' }); _famShow('earn-swarm-list', r); } catch (e) { say(String(e.message || e), false); }
 };
+if ($('earn-reconcile-btn')) $('earn-reconcile-btn').onclick = async () => {
+  try {
+    const plat = ($('earn-platform') && $('earn-platform').value) || 'gumroad';
+    const rawStmt = ($('earn-rec-stmt') && $('earn-rec-stmt').value || '').trim();
+    const rawDep = ($('earn-rec-dep') && $('earn-rec-dep').value || '').trim();
+    const stmt = rawStmt ? JSON.parse(rawStmt) : null;
+    const dep = rawDep ? JSON.parse(rawDep) : null;
+    const r = await api('/api/v2/ark/freelance/action', { action: 'reconcile_payout', platform: plat, statement: stmt, deposit: dep });
+    _famShow('earn-swarm-list', r);
+    say(r.matched ? S.done : ((r.issues || []).join(', ') || S.done), !!r.matched);
+  } catch (e) { say(String(e.message || e), false); }
+};
 if ($('earn-rec-usage-btn')) $('earn-rec-usage-btn').onclick = async () => {
   try {
     const prov = ($('earn-plan-prov') && $('earn-plan-prov').value) || 'primary';
@@ -13792,12 +13820,18 @@ function _updateOfficialOperations(spec) {
     select.value = (Array.from(select.options).find(o => !o.disabled) || {}).value || '';
   }
   select.disabled = button.disabled = !select.value;
+  const syncProjectField = () => {
+    const pf = $('earn-wiz-project-field');
+    if (pf) pf.hidden = !select.value.startsWith('project_');
+  };
+  select.onchange = syncProjectField;
+  syncProjectField();
 }
 if ($('earn-wiz-off-btn')) $('earn-wiz-off-btn').onclick = async () => {
   try {
     const pid = ($('earn-wiz-platform') && $('earn-wiz-platform').value) || 'freelancer';
     const op = ($('earn-wiz-off-op') && $('earn-wiz-off-op').value) || 'whoami';
-    _famShow('earn-wiz-session-out', await api('/api/v2/ark/wizard/action', { action: 'official_api', platform_id: pid, op: op, token: ($('earn-wiz-secret') && $('earn-wiz-secret').value) || '' }));
+    _famShow('earn-wiz-session-out', await api('/api/v2/ark/wizard/action', { action: 'official_api', platform_id: pid, op: op, project_id: ($('earn-wiz-project-id') && $('earn-wiz-project-id').value || '').trim(), token: ($('earn-wiz-secret') && $('earn-wiz-secret').value) || '' }));
   } catch (e) { say(String(e.message || e), false); }
 };
 if ($('earn-wiz-disp-btn')) $('earn-wiz-disp-btn').onclick = async () => {
@@ -17276,6 +17310,11 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
               <input id="earn-ref-inp" type="text" data-i18n-placeholder="earn_ref_ph" data-i18n-aria="earn_ref_ph" placeholder="{s['earn_ref_ph']}" aria-label="{s['earn_ref_ph']}">
               <button id="earn-bind-ref-btn" data-i18n="earn_bind_ref_btn">{s['earn_bind_ref_btn']}</button>
             </div>
+            <div class="toolbar">
+              <input id="earn-rec-stmt" type="text" data-i18n-placeholder="earn_rec_stmt_ph" data-i18n-aria="earn_rec_stmt_ph" placeholder="{s['earn_rec_stmt_ph']}" aria-label="{s['earn_rec_stmt_ph']}">
+              <input id="earn-rec-dep" type="text" data-i18n-placeholder="earn_rec_dep_ph" data-i18n-aria="earn_rec_dep_ph" placeholder="{s['earn_rec_dep_ph']}" aria-label="{s['earn_rec_dep_ph']}">
+              <button id="earn-reconcile-btn" data-i18n="earn_reconcile_btn">{s['earn_reconcile_btn']}</button>
+            </div>
             <div id="earn-swarm-list" class="earn-stack"></div>
             <div id="earn-monetization-summary" class="earn-stack"></div>
             <div id="earn-suggestions-list" class="earn-stack"></div>
@@ -17423,8 +17462,14 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
               <select id="earn-wiz-off-op" data-i18n-aria="earn_wiz_off_op_lbl" aria-label="{s['earn_wiz_off_op_lbl']}">
                 <option value="whoami">whoami</option>
                 <option value="search_jobs">search_jobs</option>
+                <option value="project_details">project_details</option>
+                <option value="project_bids">project_bids</option>
+                <option value="project_milestones">project_milestones</option>
                 <option value="place_bid">place_bid</option>
               </select>
+              <label id="earn-wiz-project-field" hidden><span data-i18n="earn_provider_project_id">{s['earn_provider_project_id']}</span>
+                <input id="earn-wiz-project-id" inputmode="numeric">
+              </label>
               <button id="earn-wiz-off-btn" data-i18n="earn_wiz_off_btn">{s['earn_wiz_off_btn']}</button>
             </div>
             <div id="earn-wiz-session-out" class="earn-meta"></div>

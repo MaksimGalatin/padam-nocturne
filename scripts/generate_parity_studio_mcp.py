@@ -207,6 +207,7 @@ PARITY_MAP: dict[tuple[str, str], tuple[str, str, str, str]] = {
     ("padam_freelance_hub", "propose_subscription"): ("panel-earning", "#earn-propose-sub-btn", "POST /api/v2/ark/freelance/action", "padam.token_autonomy"),
     ("padam_freelance_hub", "bind_referral"): ("panel-earning", "#earn-bind-ref-btn | #earn-ref-inp", "POST /api/v2/ark/freelance/action", "padam.freelance_autonomy"),
     ("padam_freelance_hub", "dispute_payout"): ("panel-earning", "#earn-dispute-btn", "POST /api/v2/ark/freelance/action", "padam.freelance_autonomy"),
+    ("padam_freelance_hub", "reconcile_payout"): ("panel-earning", "#earn-reconcile-btn | #earn-rec-stmt | #earn-rec-dep", "POST /api/v2/ark/freelance/action", "padam.payout_reconciliation"),
     ("padam_freelance_hub", "release_payouts"): ("panel-earning", "#earn-rel-payout-btn", "POST /api/v2/ark/freelance/action", "padam.freelance_autonomy"),
     ("padam_freelance_hub", "stores_status"): ("panel-earning", "#earn-stores-list | /api/v2/ark/stores", "GET /api/v2/ark/stores", "padam.digital_stores"),
     ("padam_freelance_hub", "connect_store"): ("panel-earning", "#earn-store-connect-btn | #earn-store-type", "POST /api/v2/ark/stores/action", "padam.digital_stores"),
