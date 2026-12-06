@@ -1,7 +1,9 @@
 package com.codeofdigitaleternity.padam
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +12,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import androidx.core.content.ContextCompat
 import androidx.core.os.HandlerCompat
 import java.util.Locale
 
@@ -20,6 +23,7 @@ import java.util.Locale
 class VoiceAssistantManager(
     private val appContext: Context,
     private val onTranscript: (text: String, fromWakeWord: Boolean) -> Unit,
+    private val onAvailabilityError: ((reason: String) -> Unit)? = null,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
@@ -96,6 +100,7 @@ class VoiceAssistantManager(
     }
 
     private fun stopRecognition() {
+        mainHandler.removeCallbacksAndMessages(WAKE_RESTART_TOKEN)
         try {
             recognizer?.stopListening()
             recognizer?.cancel()
@@ -105,8 +110,29 @@ class VoiceAssistantManager(
         recognizer = null
     }
 
+    fun pauseForBackground() {
+        mainHandler.post { stopRecognition() }
+    }
+
+    fun resumeFromBackground() {
+        mainHandler.post {
+            if (wakeModeEnabled && !ttsSpeaking) {
+                launchRecognition(continuousWake = true)
+            }
+        }
+    }
+
     private fun launchRecognition(continuousWake: Boolean) {
-        if (!SpeechRecognizer.isRecognitionAvailable(appContext)) return
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            wakeModeEnabled = false
+            onAvailabilityError?.invoke("mic_permission_denied")
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
+            wakeModeEnabled = false
+            onAvailabilityError?.invoke("speech_recognition_unavailable")
+            return
+        }
         stopRecognition()
         val sr = SpeechRecognizer.createSpeechRecognizer(appContext)
         recognizer = sr

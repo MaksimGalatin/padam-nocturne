@@ -91,17 +91,46 @@ private struct PadamWebView: NSViewRepresentable {
 }
 #endif
 
-private final class PadamWebCoordinator: NSObject, WKNavigationDelegate, WKDownloadDelegate {
+private final class PadamWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     func makeWebView(urlString: String) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()
         let webView = WKWebView(frame: .zero, configuration: cfg)
         webView.navigationDelegate = self
+        webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         if let url = URL(string: urlString) {
             webView.load(URLRequest(url: url))
         }
         return webView
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        guard let url = navigationAction.request.url else { return nil }
+        let host = (url.host ?? "").lowercased()
+        let allowedInside = host == "127.0.0.1"
+            || host == "localhost"
+            || host == "aifa.works"
+            || host.hasSuffix(".aifa.works")
+            || host.hasSuffix(".local")
+            || host.hasPrefix("192.168.")
+            || host.hasPrefix("10.")
+            || host.hasPrefix("100.")
+        if allowedInside {
+            webView.load(navigationAction.request)
+        } else if url.scheme?.lowercased() == "https" {
+            #if os(iOS)
+            UIApplication.shared.open(url)
+            #else
+            NSWorkspace.shared.open(url)
+            #endif
+        }
+        return nil
     }
 
     func updateWebView(_ webView: WKWebView, urlString: String) {
@@ -161,7 +190,26 @@ private final class PadamWebCoordinator: NSObject, WKNavigationDelegate, WKDownl
         suggestedFilename: String,
         completionHandler: @escaping (URL?) -> Void
     ) {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-        completionHandler(docs?.appendingPathComponent(suggestedFilename))
+        let fm = FileManager.default
+        guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            completionHandler(nil)
+            return
+        }
+        let safeName = suggestedFilename.replacingOccurrences(of: "/", with: "_").ifEmpty("padam_export.bin")
+        var dest = docs.appendingPathComponent(safeName)
+        if fm.fileExists(atPath: dest.path) {
+            let stem = dest.deletingPathExtension().lastPathComponent
+            let ext = dest.pathExtension
+            let stamp = Int(Date().timeIntervalSince1970)
+            let nextName = ext.isEmpty ? "\(stem)-\(stamp)" : "\(stem)-\(stamp).\(ext)"
+            dest = docs.appendingPathComponent(nextName)
+        }
+        completionHandler(dest)
+    }
+}
+
+private extension String {
+    func ifEmpty(_ fallback: String) -> String {
+        isEmpty ? fallback : self
     }
 }

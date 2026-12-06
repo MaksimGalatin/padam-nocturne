@@ -2,6 +2,7 @@ package com.codeofdigitaleternity.padam
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
@@ -18,11 +19,11 @@ class KeystoreVault(context: Context) {
     private val prefs = context.getSharedPreferences("padam_keystore_vault", Context.MODE_PRIVATE)
     private val alias = "padam_cabinet_aes_key_v1"
 
-    private fun getOrCreateKey(): SecretKey {
+    private fun createFreshKey(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val existing = ks.getKey(alias, null) as? SecretKey
-        if (existing != null) return existing
-
+        if (ks.containsAlias(alias)) {
+            runCatching { ks.deleteEntry(alias) }
+        }
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         val spec = KeyGenParameterSpec.Builder(
             alias,
@@ -36,9 +37,22 @@ class KeystoreVault(context: Context) {
         return gen.generateKey()
     }
 
+    private fun getOrCreateKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = ks.getKey(alias, null) as? SecretKey
+        if (existing != null) return existing
+        return createFreshKey()
+    }
+
     fun saveSession(plainJson: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        try {
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            cipher.init(Cipher.ENCRYPT_MODE, createFreshKey())
+        } catch (_: Exception) {
+            cipher.init(Cipher.ENCRYPT_MODE, createFreshKey())
+        }
         val iv = cipher.iv
         val ciphertext = cipher.doFinal(plainJson.toByteArray(Charsets.UTF_8))
         val packed = ByteArray(1 + iv.size + ciphertext.size)
@@ -62,6 +76,7 @@ class KeystoreVault(context: Context) {
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
             String(cipher.doFinal(ciphertext), Charsets.UTF_8)
         } catch (_: Exception) {
+            prefs.edit().remove("session_blob").apply()
             null
         }
     }

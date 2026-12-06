@@ -14723,6 +14723,44 @@ window.__padamOnAndroidVoiceResult = (text, fromWake) => {
   if ($('voice-cmd-inp')) $('voice-cmd-inp').value = String(text || '');
   _runVoiceCommandText(text, Boolean(fromWake));
 };
+window.__padamOnAndroidMicDenied = (mode) => {
+  if (mode === 'wake_word' || mode === 'speech_recognition_unavailable') {
+    _wakeActive = false;
+    const btn = $('voice-wake-btn');
+    if (btn) {
+      btn.classList.remove('voice-active');
+      btn.textContent = S.voice_wake_off || '👂 Wake: OFF';
+    }
+  }
+  const out = $('voice-cmd-out');
+  if (out) out.textContent = String(mode || 'mic_permission_denied');
+};
+window.__padamOnLanPairUri = (uri, rawRes) => {
+  let ok = false;
+  let msg = 'LAN Sync';
+  try {
+    const res = JSON.parse(String(rawRes || '{}'));
+    ok = Boolean(res.ok);
+    msg = ok
+      ? ('LAN Sync OK: +' + String(res.imported || 0) + ' / quarantined=' + String(res.quarantined || 0))
+      : ('LAN Sync: ' + String(res.error || 'error'));
+  } catch (e) {
+    msg = 'LAN Sync: ' + String(rawRes || 'error');
+  }
+  if ($('qr-sync-out')) $('qr-sync-out').textContent = msg;
+  say(msg, ok);
+  if (ok && typeof loadOverview === 'function') loadOverview();
+};
+window.__padamCloseTopModal = () => {
+  for (const id of ['voice-cmd-modal', 'sync-qr-modal', 'cmdk-modal', 'quick-add-modal']) {
+    const m = $(id);
+    if (m && !m.hidden) {
+      m.hidden = true;
+      return true;
+    }
+  }
+  return false;
+};
 function _startSingleMic() {
   if (window.PadamAndroid && typeof window.PadamAndroid.startVoice === 'function') {
     window.PadamAndroid.startVoice();
@@ -14804,10 +14842,21 @@ if ($('voice-cmd-inp')) $('voice-cmd-inp').onkeydown = (ev) => {
   if (ev.key === 'Enter') { ev.preventDefault(); const v = ev.target.value.trim(); if (v) _runVoiceCommandText(v, false); }
 };
 
+window.__padamBiometricResult = (ok, msg) => {
+  if (ok) {
+    if ($('lock-modal')) $('lock-modal').hidden = true;
+    say(S.done, true);
+  } else if ($('lock-status-out')) {
+    $('lock-status-out').textContent = String(msg || 'Biometric cancelled');
+  }
+};
 async function openLockModal(lockNow) {
   if (lockNow) { try { await api('/api/v2/power/action', { action: 'pin_lock' }); } catch (e) {} }
   if ($('lock-modal')) $('lock-modal').hidden = false;
   if ($('lock-pin-inp')) { $('lock-pin-inp').value = ''; $('lock-pin-inp').focus(); }
+  if (window.PadamAndroid && typeof window.PadamAndroid.authenticateBiometric === 'function') {
+    window.PadamAndroid.authenticateBiometric(S.lock_unlock_btn || 'Verify owner identity');
+  }
 }
 if ($('studio-lock-btn')) $('studio-lock-btn').onclick = () => openLockModal(true);
 if ($('lock-cancel-btn')) $('lock-cancel-btn').onclick = async () => {

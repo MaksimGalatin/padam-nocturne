@@ -55,6 +55,42 @@ def test_android_project_files_and_manifest_safety() -> None:
     domains = [d.text.strip() for d in n_root.findall(".//domain") if d.text]
     assert set(domains) == {"127.0.0.1", "localhost"}
 
+    # Проверка аппаратных uses-feature (required=false для планшетов/устройств без микрофона/биометрии)
+    # и <queries> для Android 11–16 (распознавание речи, озвучка и внешний браузер).
+    features = {
+        el.attrib.get(ns + "name"): el.attrib.get(ns + "required")
+        for el in m_root.findall("uses-feature")
+    }
+    assert features.get("android.hardware.microphone") == "false"
+    assert features.get("android.hardware.fingerprint") == "false"
+    query_actions = {
+        el.attrib.get(ns + "name")
+        for el in m_root.findall(".//queries/intent/action")
+    }
+    assert "android.speech.RecognitionService" in query_actions
+    assert "android.intent.action.TTS_SERVICE" in query_actions
+    assert "android.intent.action.VIEW" in query_actions
+
+    main_kt = (ANDROID_DIR / "app" / "src" / "main" / "java" / "com" / "codeofdigitaleternity" / "padam" / "MainActivity.kt").read_text(encoding="utf-8")
+    for marker in (
+        "enableEdgeToEdge()",
+        "setDownloadListener",
+        "onPermissionRequest",
+        "OnBackPressedCallback",
+        "isTrustedLocalStudioUri",
+        "pendingMicAction",
+        "OpenMultipleDocuments",
+    ):
+        assert marker in main_kt, marker
+
+    vault_txt = vault_kt.read_text(encoding="utf-8")
+    assert "KeyPermanentlyInvalidatedException" in vault_txt
+
+    ios_plist = (ROOT / "ios" / "PADAMStudio" / "Info.plist").read_text(encoding="utf-8")
+    assert "NSLocalNetworkUsageDescription" in ios_plist
+    assert "NSFaceIDUsageDescription" in ios_plist
+    assert "UISupportedInterfaceOrientations~ipad" in ios_plist
+
 
 def test_android_runtime_starts_studio_with_keystore_and_loopback_only(tmp_path: Path) -> None:
     from padam import api as _padam_api
@@ -132,5 +168,43 @@ def test_android_runtime_starts_studio_with_keystore_and_loopback_only(tmp_path:
         for k in list(_padam_api._state.keys()):
             if k not in prev_api_state:
                 _padam_api._state.pop(k, None)
+        if py_dir in sys.path:
+            sys.path.remove(py_dir)
+
+
+def test_android_lan_sync_rejects_non_local_urls() -> None:
+    import json
+
+    py_dir = str(ANDROID_DIR / "app" / "src" / "main" / "python")
+    sys.path.insert(0, py_dir)
+    try:
+        import android_runtime  # type: ignore
+
+        for good in (
+            "http://192.168.1.42:8078",
+            "http://10.0.0.15:8078",
+            "http://100.64.12.3:8078",
+            "http://127.0.0.1:8078",
+            "https://my-pc.local:8443",
+        ):
+            assert android_runtime._is_safe_lan_url(good) is True, good
+
+        for bad in (
+            "https://evil.example.com",
+            "http://8.8.8.8:8078",
+            "http://user:pass@192.168.1.42:8078",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+        ):
+            assert android_runtime._is_safe_lan_url(bad) is False, bad
+
+        prev_mem = android_runtime._MEMORY
+        android_runtime._MEMORY = object()
+        try:
+            res = json.loads(android_runtime.sync_lan_with_pc("padam://lan-sync?url=https://evil.example.com&token=t&key=k"))
+            assert res["ok"] is False and res["error"] == "unsafe_lan_url"
+        finally:
+            android_runtime._MEMORY = prev_mem
+    finally:
         if py_dir in sys.path:
             sys.path.remove(py_dir)

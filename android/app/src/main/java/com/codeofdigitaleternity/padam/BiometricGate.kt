@@ -2,6 +2,7 @@ package com.codeofdigitaleternity.padam
 
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.Intent
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
@@ -9,9 +10,12 @@ import android.os.CancellationSignal
 import androidx.appcompat.app.AppCompatActivity
 
 /**
- * Системная биометрическая защита PADAM Studio на Android (API 29+, без сторонних библиотек — Фишка 16).
+ * Системная биометрическая защита PADAM Studio на Android (API 29+ BiometricPrompt + fallback PIN на API 24–28).
  */
-class BiometricGate(private val ownerActivity: AppCompatActivity) {
+class BiometricGate(
+    private val ownerActivity: AppCompatActivity,
+    private val launchLegacyCredential: ((Intent, (Boolean, String) -> Unit) -> Unit)? = null,
+) {
 
     fun isDeviceSecured(): Boolean {
         val km = ownerActivity.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
@@ -24,13 +28,16 @@ class BiometricGate(private val ownerActivity: AppCompatActivity) {
                 onFinished(false, "device_lock_not_set")
                 return@runOnUiThread
             }
+            val safeTitle = titleText.ifBlank { "PADAM Studio" }
+            val safeSubtitle = noteText.ifBlank { "Verify owner identity" }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val builder = BiometricPrompt.Builder(ownerActivity)
-                    .setTitle(titleText.ifBlank { "PADAM Studio" })
-                    .setSubtitle(noteText.ifBlank { "Verify owner identity" })
+                    .setTitle(safeTitle)
+                    .setSubtitle(safeSubtitle)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     builder.setAllowedAuthenticators(
-                        BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                        BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                            BiometricManager.Authenticators.BIOMETRIC_WEAK or
                             BiometricManager.Authenticators.DEVICE_CREDENTIAL
                     )
                 } else {
@@ -53,7 +60,14 @@ class BiometricGate(private val ownerActivity: AppCompatActivity) {
                     },
                 )
             } else {
-                onFinished(false, "requires_android_10_plus")
+                val km = ownerActivity.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                @Suppress("DEPRECATION")
+                val confirmIntent = km?.createConfirmDeviceCredentialIntent(safeTitle, safeSubtitle)
+                if (confirmIntent != null && launchLegacyCredential != null) {
+                    launchLegacyCredential.invoke(confirmIntent, onFinished)
+                } else {
+                    onFinished(false, "requires_android_10_plus")
+                }
             }
         }
     }

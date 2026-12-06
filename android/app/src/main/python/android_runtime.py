@@ -101,6 +101,31 @@ def handle_voice_command(raw_text: str, require_wake_word: bool = False) -> str:
     return json.dumps(res, ensure_ascii=False)
 
 
+def _is_safe_lan_url(raw_url: str) -> bool:
+    """Разрешает LAN-синхронизацию только с локальными/приватными сетями (RFC1918, loopback, Tailscale, .local)."""
+    import ipaddress
+
+    try:
+        parsed = urllib.parse.urlsplit(raw_url)
+    except Exception:
+        return False
+    if parsed.scheme not in ("http", "https") or parsed.username or parsed.password:
+        return False
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        return False
+    if host == "localhost" or host.endswith(".local"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if ip.is_loopback or ip.is_private or ip.is_link_local:
+        return True
+    cgnat = ipaddress.ip_network("100.64.0.0/10")
+    return isinstance(ip, ipaddress.IPv4Address) and ip in cgnat
+
+
 def sync_lan_with_pc(qr_payload_or_uri: str) -> str:
     """Синхронизирует дельту памяти с ПК по LAN QR-коду (AES-256-GCM, Фишка 18)."""
     if _MEMORY is None:
@@ -108,7 +133,7 @@ def sync_lan_with_pc(qr_payload_or_uri: str) -> str:
     from padam import qr_svg
     try:
         raw = str(qr_payload_or_uri or "").strip()
-        if raw.startswith("padam://lan-sync?"):
+        if raw.startswith("padam://lan-sync?") or raw.startswith("padam-sync://lan-sync?"):
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(raw).query)
             base_url = (qs.get("url") or [""])[0].rstrip("/")
             token = (qs.get("token") or [""])[0]
@@ -120,6 +145,8 @@ def sync_lan_with_pc(qr_payload_or_uri: str) -> str:
             key_b64 = str(obj.get("key_b64") or obj.get("key") or "")
         if not base_url or not token or not key_b64:
             return json.dumps({"ok": False, "error": "invalid_qr_payload"}, ensure_ascii=False)
+        if not _is_safe_lan_url(base_url):
+            return json.dumps({"ok": False, "error": "unsafe_lan_url"}, ensure_ascii=False)
 
         pull_url = f"{base_url}/api/v2/lan-sync/pull?token={urllib.parse.quote(token)}&limit=100"
         with urllib.request.urlopen(pull_url, timeout=8) as resp:
