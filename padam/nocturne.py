@@ -17,7 +17,7 @@ from collections import Counter
 
 import numpy as np
 
-from . import classify, config, safety, sleep_ops
+from . import classify, config, embeddings, safety, sleep_ops
 from .memory import Memory
 from .store import new_id, now_iso
 
@@ -47,11 +47,10 @@ def _semantic_subclusters(episodes: list, chosen: list[int], kinds: list[str], m
             ws = {w for w in re.findall(r"[a-zа-яё0-9_\-]{3,}", txt.lower()) if w not in _STOP_GROUP_WORDS}
             toks_by_pos[p] = ws
             vec = None
-            if mem.embedder is not None:
-                try:
-                    vec = mem.embedder.encode(txt)
-                except Exception:
-                    vec = None
+            try:
+                vec = embeddings.embed(txt)
+            except Exception:
+                vec = None
             vecs_by_pos[p] = vec
 
         groups: list[list[int]] = []

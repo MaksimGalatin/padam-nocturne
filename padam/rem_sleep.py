@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 import numpy as np
 
-from . import config, roles, safety, sleep_ops
+from . import config, embeddings, roles, safety, sleep_ops
 from .memory import Memory
 from .store import now_iso, unpack
 
@@ -339,9 +339,9 @@ def run_rem_cycle(
     by_scope: dict[str, list[dict]] = {}
     for r in rows:
         vec = unpack(r.get("embedding"))
-        if vec is None and mem.embedder is not None:
+        if vec is None:
             try:
-                vec = mem.embedder.encode(r["content"])
+                vec = embeddings.embed(r["content"])
             except Exception:
                 vec = None
         r["_vec"] = vec

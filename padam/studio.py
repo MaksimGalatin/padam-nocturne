@@ -16042,6 +16042,7 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
 .ff-msg-body.ff-clamp{{max-height:9.5em;overflow:hidden}}
 .ff-msg-body.ff-clamp.ff-fade{{-webkit-mask-image:linear-gradient(180deg,#000 70%,transparent);mask-image:linear-gradient(180deg,#000 70%,transparent)}}
 .ff-more{{margin-top:6px;font-size:.85rem}}
+#sleep-galaxy-canvas{{width:100%;height:340px;border-radius:10px;cursor:pointer}}
 </style>
 </head>
 <body>
@@ -16516,7 +16517,7 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
         </div>
         <div class="box">
           <h3 class="box-title" data-i18n="sleep_galaxy_title">{s['sleep_galaxy_title']}</h3>
-          <canvas id="sleep-galaxy-canvas" width="900" height="440" style="width:100%;height:340px;border-radius:10px;cursor:pointer" aria-label="Family mind galaxy"></canvas>
+          <canvas id="sleep-galaxy-canvas" width="900" height="440" aria-label="Family mind galaxy"></canvas>
           <p id="sleep-galaxy-info" class="panel-sub" aria-live="polite"></p>
         </div>
         <div class="box">
