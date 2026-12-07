@@ -2210,4 +2210,10 @@ BTN_TIPS: dict[str, dict[str, str]] = {
         "es": "Revierte con seguridad el último ciclo de sueño: restaura duplicados, archivo y enlaces.",
         "zh": "安全回滚最近一次睡眠周期：恢复被合并、归档的记录及新增关联。",
     },
+    "sleep-pqc-btn": {
+        "ru": "Проверяет постквантовые подписи журнала снов и прогоняет холодный тест скорости ML-KEM и ML-DSA.",
+        "en": "Verifies post-quantum signatures in the dream journal and runs a cold ML-KEM and ML-DSA benchmark.",
+        "es": "Verifica las firmas poscuánticas del diario de sueños y ejecuta una prueba de velocidad ML-KEM y ML-DSA.",
+        "zh": "校验睡眠日志的后量子签名，并运行 ML-KEM 与 ML-DSA 实时性能测试。",
+    },
 }

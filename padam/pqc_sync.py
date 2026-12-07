@@ -576,8 +576,8 @@ def seal_sync_packet(memory, peer_device_id: str, *, use_ratchet_v2: bool = Fals
     return out
 
 
-def open_sync_packet(memory, packet: dict[str, Any], *, max_age_s: int = MAX_PACKET_AGE_S) -> dict[str, Any]:
-    """Проверяет обе подписи (Ed25519 + ML-DSA-65), replay-guard, TTL и расшифровывает пакет (v1 и Ratchet v2)."""
+def open_sync_packet(memory, packet: dict[str, Any], *, max_age_s: int = MAX_PACKET_AGE_S, enforce_replay: bool | None = None) -> dict[str, Any]:
+    """Проверяет обе подписи (Ed25519 + ML-DSA-65), replay-guard (строго для v2 или enforce_replay=True), TTL и расшифровывает пакет."""
     _require_pqc()
     local_ident = ensure_local_identity(memory)
     pkt_ver = int(packet.get("version") or 0)
@@ -602,18 +602,20 @@ def open_sync_packet(memory, packet: dict[str, Any], *, max_age_s: int = MAX_PAC
     if (not peer_has_mldsa) and pkt_scheme != SCHEME_ED25519_ONLY:
         raise PacketVerificationError("scheme mismatch for peer without ML-DSA-65 key")
 
-    # Проверка анти-replay (session_nonce) и TTL
+    # Проверка анти-replay (session_nonce) и TTL (для Ratchet v2 строго по умолчанию, для v1 — идемпотентность сохранена)
     sess_nonce_str = str(packet.get("session_nonce") or "").strip()
     if not sess_nonce_str:
         raise PacketVerificationError("missing session_nonce")
-    with memory.store._lock:
-        _ensure_pqc_v2_tables(memory)
-        seen_r = memory.store.one(
-            "SELECT 1 FROM sync_replay_guard WHERE user_id = ? AND sender_id = ? AND session_nonce = ?",
-            (memory.user_id, sender_id, sess_nonce_str),
-        )
-        if seen_r:
-            raise PacketVerificationError("replay attack rejected: session_nonce already consumed")
+    strict_replay = (pkt_ver >= PROTOCOL_VERSION_V2) if enforce_replay is None else bool(enforce_replay)
+    if strict_replay:
+        with memory.store._lock:
+            _ensure_pqc_v2_tables(memory)
+            seen_r = memory.store.one(
+                "SELECT 1 FROM sync_replay_guard WHERE user_id = ? AND sender_id = ? AND session_nonce = ?",
+                (memory.user_id, sender_id, sess_nonce_str),
+            )
+            if seen_r:
+                raise PacketVerificationError("replay attack rejected: session_nonce already consumed")
 
     if packet.get("issued_at") and max_age_s > 0:
         from datetime import datetime, timezone
@@ -701,6 +703,7 @@ def open_sync_packet(memory, packet: dict[str, Any], *, max_age_s: int = MAX_PAC
         raise PacketDecryptionError("AES-256-GCM decryption failed with local X-Wing key") from exc
 
     with memory.store._lock:
+        _ensure_pqc_v2_tables(memory)
         memory.store.conn.execute(
             "INSERT OR IGNORE INTO sync_replay_guard (user_id, sender_id, session_nonce, seen_at) VALUES (?, ?, ?, ?)",
             (memory.user_id, sender_id, sess_nonce_str, now_iso()),
