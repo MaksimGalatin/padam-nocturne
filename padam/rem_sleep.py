@@ -169,8 +169,8 @@ def _offline_synthesize(cluster_items: list[dict], scope: str) -> dict:
     return {"insight": text[:480], "relation": "derived", "model": "offline-extractive"}
 
 
-def _passes_critic_gate(insight_text: str, cluster_items: list[dict]) -> bool:
-    """Сторож достоверности REM (Critic Gate): отсекает галлюцинации, дубли и мусор."""
+def _passes_critic_gate(insight_text: str, cluster_items: list[dict], *, centroid: np.ndarray | None = None) -> bool:
+    """Сторож достоверности REM v2 (Critic Gate): числовая достоверность + центроид + пересечение с кластером."""
     txt = str(insight_text or "").strip()
     if len(txt) < 20:
         return False
@@ -185,13 +185,35 @@ def _passes_critic_gate(insight_text: str, cluster_items: list[dict]) -> bool:
     ins_toks = _sig_tokens(txt)
     if len(ins_toks) < 2:
         return False
+
+    # Проверка числовой достоверности: все многозначные числа/порты в инсайте должны встречаться в источниках
+    ins_nums = set(re.findall(r"\b\d{2,}\b", txt))
+    if ins_nums:
+        src_nums: set[str] = set()
+        for it in cluster_items:
+            src_nums.update(re.findall(r"\b\d{2,}\b", str(it.get("content") or "")))
+        if not ins_nums.issubset(src_nums):
+            return False
+
     # Минимум 2 разные записи кластера должны иметь пересечение с инсайтом по смысловым токенам
     matched_sources = 0
     for it in cluster_items:
         it_toks = it.get("_toks") if isinstance(it.get("_toks"), set) else _sig_tokens(it.get("content") or "")
         if len(ins_toks & it_toks) >= 1:
             matched_sources += 1
-    return matched_sources >= min(2, len(cluster_items))
+    if matched_sources < min(2, len(cluster_items)):
+        return False
+
+    # Проверка семантического дрейфа относительно центроида кластера (если векторы доступны)
+    if centroid is not None and centroid.size > 0:
+        try:
+            ins_vec = embeddings.embed(txt)
+            if ins_vec is not None and ins_vec.size == centroid.size:
+                if _cosine(ins_vec, centroid) < 0.25:
+                    return False
+        except Exception:
+            pass
+    return True
 
 
 def _canon_family_agent(agent_id: str | None, origin: str | None) -> str:
@@ -270,12 +292,122 @@ def _select_rem_window(mem: Memory, scope: str | None, limit: int = 450) -> list
                     break
 
     # 1) Недавние за неделю или вообще не видевшие REM
-    _pull("AND (rs.last_rem_at IS NULL OR m.created_at >= ?)", (week_ago,), "m.created_at DESC", int(cap * 0.55))
-    # 2) Важные узлы графа и записи разных агентов
+    _pull("AND (rs.last_rem_at IS NULL OR m.created_at >= ?)", (week_ago,), "m.created_at DESC", int(cap * 0.50))
+    # 2) Дальний якорный сшиватель: старые записи, у которых есть редкие доменные токены или code_anchor со свежими
+    if selected and len(selected) < cap:
+        anchor_toks: list[str] = []
+        for s_rec in list(selected.values())[:25]:
+            for tk in sorted(_sig_tokens(str(s_rec.get("content") or "")), key=len, reverse=True):
+                if len(tk) >= 6 and tk not in anchor_toks:
+                    anchor_toks.append(tk)
+                if len(anchor_toks) >= 8:
+                    break
+            if len(anchor_toks) >= 8:
+                break
+        if anchor_toks:
+            like_clauses = " OR ".join("LOWER(m.content) LIKE ?" for _ in anchor_toks)
+            like_args = tuple(f"%{t}%" for t in anchor_toks)
+            _pull(f"AND ({like_clauses})", like_args, "m.importance DESC, m.created_at ASC", max(10, int(cap * 0.15)))
+    # 3) Важные узлы графа и записи разных агентов
     _pull("AND (m.importance >= 0.7 OR (m.agent_id IS NOT NULL AND m.agent_id != ''))", (), "m.importance DESC, m.created_at DESC", cap - len(selected))
-    # 3) Давно не проверявшиеся записи (равномерная ротация всей базы)
+    # 4) Давно не проверявшиеся записи (равномерная ротация всей базы)
     _pull("", (), "COALESCE(rs.last_rem_at, '') ASC, m.created_at ASC", cap - len(selected))
     return sorted(selected.values(), key=lambda r: str(r.get("created_at") or ""))
+
+
+_KV_CONFLICT_RE = re.compile(r"^\s*([a-zа-яё0-9_\-\.\s]{2,40}?)\s*(?:=|:|—|–|->)\s*(.{1,100})$", re.IGNORECASE)
+_BOOL_POS = {"true", "yes", "on", "enabled", "allow", "allowed", "да", "вкл", "включен", "включено", "разрешено"}
+_BOOL_NEG = {"false", "no", "off", "disabled", "deny", "denied", "нет", "выкл", "выключен", "выключено", "запрещено"}
+
+
+def _detect_sleep_contradictions(
+    mem: Memory,
+    items: list[dict],
+    contradiction_pairs: set[tuple[str, str]],
+    *,
+    dry_run: bool,
+) -> list[dict]:
+    """Ищет скрытые противоречия (KV-ключи, разные числа при общей теме или противоположные флаги) в активных записях."""
+    by_key: dict[str, list[tuple[dict, str]]] = {}
+    for it in items:
+        if it.get("agent_id") == "padam-rem-sleep":
+            continue
+        m = _KV_CONFLICT_RE.match(str(it.get("content") or "").strip())
+        if not m:
+            continue
+        k_norm = re.sub(r"\s+", " ", m.group(1).strip().lower())
+        val_norm = re.sub(r"\s+", " ", m.group(2).strip().lower()).rstrip(".")
+        if len(k_norm) >= 2 and val_norm:
+            by_key.setdefault(k_norm, []).append((it, val_norm))
+
+    found: list[dict] = []
+    seen_pairs: set[tuple[str, str]] = set()
+
+    def _add_conflict(key_lbl: str, a: dict, b: dict, va: str, vb: str) -> None:
+        pair = (a["id"], b["id"]) if a["id"] < b["id"] else (b["id"], a["id"])
+        if pair in seen_pairs or (a["id"], b["id"]) in contradiction_pairs:
+            return
+        seen_pairs.add(pair)
+        if not dry_run:
+            try:
+                mem.link(a["id"], b["id"], relation="contradiction")
+            except Exception:
+                pass
+        contradiction_pairs.add((a["id"], b["id"]))
+        contradiction_pairs.add((b["id"], a["id"]))
+        found.append({"key": key_lbl, "source": a["id"], "target": b["id"], "val_a": va[:60], "val_b": vb[:60]})
+
+    # 1. Прямое совпадение KV-ключа
+    for k_norm, entries in by_key.items():
+        if len(entries) < 2:
+            continue
+        for idx_a in range(len(entries)):
+            for idx_b in range(idx_a + 1, len(entries)):
+                a, va = entries[idx_a]
+                b, vb = entries[idx_b]
+                if a["id"] == b["id"] or va == vb:
+                    continue
+                nums_a = re.findall(r"\b\d+(?:\.\d+)?\b", va)
+                nums_b = re.findall(r"\b\d+(?:\.\d+)?\b", vb)
+                toks_a = set(re.findall(r"[a-zа-яё]+", va))
+                toks_b = set(re.findall(r"[a-zа-яё]+", vb))
+                bool_clash = (bool(toks_a & _BOOL_POS) and bool(toks_b & _BOOL_NEG)) or (
+                    bool(toks_a & _BOOL_NEG) and bool(toks_b & _BOOL_POS)
+                )
+                num_clash = bool(nums_a and nums_b and nums_a != nums_b)
+                if bool_clash or num_clash or (len(va) <= 40 and len(vb) <= 40):
+                    _add_conflict(k_norm, a, b, va, vb)
+                    if len(found) >= 16:
+                        return found
+
+    # 2. Естественные фразы на одну тему (общих слов >= 2), но с разными числами или полярностями
+    active_list = [it for it in items if it.get("agent_id") != "padam-rem-sleep"]
+    for idx_a in range(len(active_list)):
+        if len(found) >= 16:
+            break
+        a = active_list[idx_a]
+        ta = a.get("_toks") or _sig_tokens(a.get("content") or "")
+        ca = str(a.get("content") or "").lower()
+        nums_a = set(re.findall(r"\b\d{2,}\b", ca))
+        words_a = set(re.findall(r"[a-zа-яё]+", ca))
+        for idx_b in range(idx_a + 1, len(active_list)):
+            b = active_list[idx_b]
+            tb = b.get("_toks") or _sig_tokens(b.get("content") or "")
+            shared = {w for w in (ta & tb) if not w.isdigit()}
+            if len(shared) < 2:
+                continue
+            cb = str(b.get("content") or "").lower()
+            nums_b = set(re.findall(r"\b\d{2,}\b", cb))
+            words_b = set(re.findall(r"[a-zа-яё]+", cb))
+            bool_clash = (bool(words_a & _BOOL_POS) and bool(words_b & _BOOL_NEG)) or (
+                bool(words_a & _BOOL_NEG) and bool(words_b & _BOOL_POS)
+            )
+            num_clash = bool(nums_a and nums_b and nums_a != nums_b)
+            if bool_clash or num_clash:
+                _add_conflict(", ".join(sorted(shared)[:3]), a, b, ca[:50], cb[:50])
+                if len(found) >= 16:
+                    break
+    return found
 
 
 def run_rem_cycle(
@@ -289,18 +421,47 @@ def run_rem_cycle(
     ollama_url: str | None = None,
     model: str | None = None,
     window_limit: int = 450,
+    force: bool = True,
+    budget_ms: int = 15000,
 ) -> dict:
-    """Выполняет цикл активного REM-сна поверх действующих записей графа памяти.
-
-    1) Находит и сжимает почти-дубликаты (одного scope и типа, кроме identity/preference).
-    2) Открывает тематические (`related_to`) и строго причинные (`cause`) связи с IDF-фильтром.
-    3) Строит кросс-агентные мосты Семьи (`family_bridge`) для Карты мыслей Семьи.
-    4) Выводит очищенные инсайты с проверкой Critic Gate и журналом в `dream_journal`.
-    """
+    """Выполняет цикл активного REM-сна поверх действующих записей графа памяти (с кэшем эпох, детектором споров, SHY и PQ-журналом)."""
+    t_start = time.monotonic()
     eff_ollama = validate_local_ollama_url(
         config.mcp_rem_ollama_url() if ollama_url is None else ollama_url
     )
     eff_model = (model or config.mcp_rem_model()).strip()
+
+    epoch_scope = scope or "__all__"
+    epoch_hash = ""
+    if not dry_run:
+        with mem.store._lock:
+            sleep_ops.ensure_sleep_tables(mem.store.conn)
+            epoch_hash = sleep_ops.compute_sleep_epoch_hash(mem, scope)
+            if not force:
+                cached = mem.store.conn.execute(
+                    "SELECT epoch_hash, last_dream_at FROM dream_epoch_cache WHERE user_id = ? AND scope = ?",
+                    (mem.user_id, epoch_scope),
+                ).fetchone()
+                if cached and cached["epoch_hash"] == epoch_hash:
+                    return {
+                        "status": "cached_skip",
+                        "dry_run": False,
+                        "epoch_hash": epoch_hash,
+                        "last_dream_at": str(cached["last_dream_at"]),
+                        "active_scanned": 0,
+                        "clusters_analyzed": 0,
+                        "links_discovered": 0,
+                        "family_bridges": 0,
+                        "duplicates_compressed": 0,
+                        "insights_created": 0,
+                        "contradictions_found": 0,
+                        "critic_rejected": 0,
+                        "llm_used": False,
+                        "insights": [],
+                        "links": [],
+                        "bridges": [],
+                        "compressed": [],
+                    }
 
     rows = _select_rem_window(mem, scope=scope, limit=window_limit)
 
@@ -314,6 +475,7 @@ def run_rem_cycle(
             "family_bridges": 0,
             "duplicates_compressed": 0,
             "insights_created": 0,
+            "contradictions_found": 0,
             "critic_rejected": 0,
             "llm_used": False,
             "insights": [],
@@ -353,15 +515,23 @@ def run_rem_cycle(
     compressed_list: list[dict] = []
     discovered_links: list[dict] = []
     discovered_bridges: list[dict] = []
+    discovered_contradictions: list[dict] = []
     created_insights: list[dict] = []
     superseded_ids: set[str] = set()
     critic_rejected = 0
     llm_used = False
+    budget_hit = False
 
-    # 1. Анализ внутри каждого scope (с инвертированным индексом и матричным косинусом на больших объёмах)
+    # 1. Анализ внутри каждого scope (с детектором противоречий, обратным индексом и бюджетом времени)
     for sc, items in by_scope.items():
+        if budget_ms > 0 and (time.monotonic() - t_start) * 1000.0 >= budget_ms:
+            budget_hit = True
+            break
         if len(items) < 2:
             continue
+        found_c = _detect_sleep_contradictions(mem, items, contradiction_pairs, dry_run=dry_run)
+        if found_c:
+            discovered_contradictions.extend(found_c)
         n_items = len(items)
         adj: dict[str, set[str]] = {it["id"]: set() for it in items}
         id_map = {it["id"]: it for it in items}
@@ -535,15 +705,18 @@ def run_rem_cycle(
                     synth = res
                     llm_used = True
 
+            vecs = [x["_vec"].astype(np.float32) for x in cl if x.get("_vec") is not None and x["_vec"].size > 0]
+            centroid = np.mean(np.stack(vecs), axis=0) if vecs else None
+
             if synth is None:
                 synth = _offline_synthesize(cl, sc)
-            elif not _passes_critic_gate(synth["insight"], cl):
-                # Если модель выдала нерелевантную галлюцинацию, страхуемся чистым экстрактивным синтезом
+            elif not _passes_critic_gate(synth["insight"], cl, centroid=centroid):
+                # Если модель выдала нерелевантную галлюцинацию или выдумала числа, страхуемся чистым экстрактивным синтезом
                 critic_rejected += 1
                 synth = _offline_synthesize(cl, sc)
 
             clean_insight, _ = safety.redact(synth["insight"])
-            if not _passes_critic_gate(clean_insight, cl):
+            if not _passes_critic_gate(clean_insight, cl, centroid=centroid):
                 critic_rejected += 1
                 continue
 
@@ -627,21 +800,53 @@ def run_rem_cycle(
                         "shared_tokens": sorted(shared_f)[:5],
                     })
 
-    # Отмечаем в rem_state, что эти записи прошли REM-сон
+    # 4. Синаптический гомеостаз SHY + чистка слабых/самопетлевых рёбер графа
+    importance_deltas: list[dict] = []
+    pruned_links: list[dict] = []
     if not dry_run:
+        boosted_ids: set[str] = set()
+        for lk in discovered_links:
+            if lk.get("relation") == "cause":
+                boosted_ids.add(str(lk["source"]))
+                boosted_ids.add(str(lk["target"]))
+        for br in discovered_bridges:
+            boosted_ids.add(str(br["source"]))
+            boosted_ids.add(str(br["target"]))
+
+        stale_cut = (datetime.now(timezone.utc) - timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
         ts_rem = now_iso()
         with mem.store._lock:
             sleep_ops.ensure_sleep_tables(mem.store.conn)
             for r in rows:
-                if r["id"] in superseded_ids:
+                rid = str(r["id"])
+                if rid in superseded_ids:
                     continue
+                old_imp = float(r.get("importance") or 0.5)
+                new_imp = old_imp
+                if rid in boosted_ids and old_imp < 1.0:
+                    new_imp = round(min(1.0, old_imp + 0.05), 3)
+                elif (
+                    r.get("kind") in ("state", "event")
+                    and r.get("origin") != "user"
+                    and str(r.get("created_at") or "") < stale_cut
+                    and old_imp > 0.15
+                ):
+                    new_imp = round(max(0.15, old_imp - 0.04), 3)
+                if abs(new_imp - old_imp) >= 0.005:
+                    mem.store.conn.execute(
+                        "UPDATE memory SET importance = ? WHERE id = ? AND user_id = ?",
+                        (new_imp, rid, mem.user_id),
+                    )
+                    importance_deltas.append({"id": rid, "old": old_imp, "new": new_imp})
+
                 mem.store.conn.execute(
                     """INSERT INTO rem_state (memory_id, user_id, last_rem_at, rem_count)
                        VALUES (?, ?, ?, 1)
                        ON CONFLICT(memory_id) DO UPDATE SET last_rem_at = excluded.last_rem_at, rem_count = rem_count + 1""",
-                    (r["id"], mem.user_id, ts_rem),
+                    (rid, mem.user_id, ts_rem),
                 )
             mem.store.conn.commit()
+        pruned_links = sleep_ops.prune_sleep_graph(mem)
 
     communities_updated = 0
     if config.mcp_communities_enabled() and not dry_run:
@@ -659,10 +864,15 @@ def run_rem_cycle(
             title = f"rem-{sc}-{sc_items[0]['id'][:8]}"
             if any(title in str(ep.get("skill_name") or ep.get("content") or "") for ep in existing_procs):
                 continue
+            # Приоритетно отдаём узлы с причинными маркерами для более точной авто-кристаллизации правил
+            causal_first = sorted(
+                sc_items,
+                key=lambda x: (0 if _CAUSE_RE.search(str(x.get("content") or "")) else 1, -float(x.get("importance") or 0.5)),
+            )
             draft = procedural.extract_procedure_from_episodes(
                 mem,
                 title=title,
-                episode_texts=[str(it.get("content") or "") for it in sc_items[:4]],
+                episode_texts=[str(it.get("content") or "") for it in causal_first[:4]],
                 scope=sc,
                 agent_id="padam-rem-sleep",
             )
@@ -689,14 +899,27 @@ def run_rem_cycle(
             links_discovered=len(discovered_links),
             family_bridges=len(discovered_bridges),
             insights_created=len(created_insights),
+            conflicts_count=len(discovered_contradictions),
             summary_payload={
                 "compressed": compressed_list,
                 "links": discovered_links,
                 "bridges": discovered_bridges,
+                "contradictions": discovered_contradictions,
+                "importance_deltas": importance_deltas,
+                "pruned_links": pruned_links,
                 "insights": [{"id": x.get("id"), "scope": x.get("scope"), "content": x.get("content")} for x in created_insights if x.get("id")],
                 "critic_rejected": critic_rejected,
             },
         )
+        new_epoch_hash = sleep_ops.compute_sleep_epoch_hash(mem, scope)
+        with mem.store._lock:
+            mem.store.conn.execute(
+                """INSERT INTO dream_epoch_cache (user_id, scope, epoch_hash, last_dream_at)
+                   VALUES (?, ?, ?, ?)
+                   ON CONFLICT(user_id, scope) DO UPDATE SET epoch_hash = excluded.epoch_hash, last_dream_at = excluded.last_dream_at""",
+                (mem.user_id, epoch_scope, new_epoch_hash, now_iso()),
+            )
+            mem.store.conn.commit()
         mem._log_audit(
             "rem_dream",
             None,
@@ -704,19 +927,23 @@ def run_rem_cycle(
             agent_id="padam-rem-sleep",
             scope=scope or "all",
             outcome="ok",
-            detail=f"links={len(discovered_links)} bridges={len(discovered_bridges)} compressed={len(compressed_list)} insights={len(created_insights)} communities={communities_updated} proc_drafts={len(procedure_drafts)}",
+            detail=f"links={len(discovered_links)} bridges={len(discovered_bridges)} conflicts={len(discovered_contradictions)} compressed={len(compressed_list)} insights={len(created_insights)} shy={len(importance_deltas)} pruned={len(pruned_links)}",
         )
 
     return {
         "status": "completed",
         "dry_run": bool(dry_run),
+        "budget_hit": budget_hit,
         "dream_id": dream_id,
         "active_scanned": len(rows),
         "clusters_analyzed": len(by_scope),
         "links_discovered": len(discovered_links),
         "family_bridges": len(discovered_bridges),
+        "contradictions_found": len(discovered_contradictions),
         "duplicates_compressed": len(compressed_list),
         "insights_created": len(created_insights),
+        "shy_updates": len(importance_deltas),
+        "pruned_links_count": len(pruned_links),
         "critic_rejected": critic_rejected,
         "communities_updated": communities_updated,
         "procedure_drafts": procedure_drafts,
@@ -725,6 +952,7 @@ def run_rem_cycle(
         "insights": created_insights,
         "links": discovered_links,
         "bridges": discovered_bridges,
+        "contradictions": discovered_contradictions,
         "compressed": compressed_list,
     }
 
@@ -809,12 +1037,17 @@ class RemIdleWorker:
         if not by_idle and not by_pending:
             return None
 
-        # Бережное отношение к ЦП в реальном циркадном режиме (при быстром idle_s < 1.0 в тестах не блокируем)
+        # Бережное отношение к ЦП, WAL и живому вводу пользователя в реальном циркадном режиме
         if self._idle_s >= 1.0:
             cpu_pct = sleep_ops.system_cpu_load_pct(0.05)
             with self._lock:
                 self.last_cpu_pct = cpu_pct
             if cpu_pct >= 65.0:
+                return None
+            u_idle = sleep_ops.user_idle_seconds()
+            if u_idle is not None and u_idle < 5.0 and not by_pending:
+                return None
+            if sleep_ops.wal_size_bytes(mem.store) > 64 * 1024 * 1024:
                 return None
 
         try:
@@ -827,6 +1060,7 @@ class RemIdleWorker:
                 llm_fn=self._llm_fn,
                 ollama_url=self._ollama_url,
                 model=self._model,
+                force=False,
             )
             if nrem_rep:
                 rep["nrem"] = nrem_rep

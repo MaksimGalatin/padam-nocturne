@@ -22,11 +22,19 @@ import os
 from typing import Any
 
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import x25519
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM, ChaCha20Poly1305
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+try:
+    from cryptography.hazmat.primitives.asymmetric import mldsa as _mldsa
+except Exception:
+    _mldsa = None  # type: ignore[assignment]
+
+from . import pqc_mlkem
+
 ENVELOPE_VERSION = "PADAM_SEAL1"
+ENVELOPE_VERSION_V2 = "PADAM_SEAL2"
 
 
 def _b64e(raw: bytes) -> str:
@@ -205,5 +213,198 @@ def unseal_envelope(
         "recipient_fp": rec_fp,
         "created_at": aad_obj["created_at"],
         "plaintext": plaintext,
+        "stored": False,
+    }
+
+
+def generate_pq_sealed_keypair(*, mlkem_level: str = "1024", with_psk: bool = True, with_mldsa: bool = True) -> dict[str, Any]:
+    """Генерирует постквантовый набор ключей для E2E-переписки PADAM_SEAL2 (KEM + Ed25519 + ML-DSA-65)."""
+    use_1024 = str(mlkem_level or "1024") == "1024" and pqc_mlkem.HAS_NATIVE_MLKEM1024
+    kem_pair = pqc_mlkem.generate_xwing1024_keypair() if use_1024 else pqc_mlkem.generate_xwing_keypair()
+
+    ed_sk = ed25519.Ed25519PrivateKey.generate()
+    ed_pk_raw = ed_sk.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    ed_sk_raw = ed_sk.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
+
+    mldsa_sk_raw = b""
+    mldsa_pk_raw = b""
+    if with_mldsa and _mldsa is not None and hasattr(_mldsa, "MLDSA65PrivateKey"):
+        dsa_sk = _mldsa.MLDSA65PrivateKey.generate()
+        mldsa_sk_raw = dsa_sk.private_bytes_raw()
+        mldsa_pk_raw = dsa_sk.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+
+    psk_b64 = _b64e(pqc_mlkem.mix_entropy(32)) if with_psk else ""
+    fp = _key_fingerprint(kem_pair["mlkem_public"] + kem_pair["x25519_public"] + mldsa_pk_raw + ed_pk_raw)
+    return {
+        "v": ENVELOPE_VERSION_V2,
+        "kem_variant": "ML-KEM-1024" if use_1024 else "ML-KEM-768",
+        "fingerprint": fp,
+        "mlkem_public": _b64e(kem_pair["mlkem_public"]),
+        "mlkem_private": _b64e(kem_pair["mlkem_private"]),
+        "x25519_public": _b64e(kem_pair["x25519_public"]),
+        "x25519_private": _b64e(kem_pair["x25519_private"]),
+        "ed25519_public": _b64e(ed_pk_raw),
+        "ed25519_private": _b64e(ed_sk_raw),
+        "mldsa65_public": _b64e(mldsa_pk_raw) if mldsa_pk_raw else "",
+        "mldsa65_private": _b64e(mldsa_sk_raw) if mldsa_sk_raw else "",
+        "psk256": psk_b64,
+        "server_storage": "none",
+    }
+
+
+def seal_envelope_pq(
+    plaintext: str,
+    recipient_bundle: dict[str, Any],
+    *,
+    sender: str = "anon",
+    sender_keys: dict[str, Any] | None = None,
+    psk256: str = "",
+    ttl_s: int = 0,
+    cascade: bool = True,
+) -> dict[str, Any]:
+    """Собирает постквантовый zero-knowledge конверт PADAM_SEAL2 (X-Wing + Cascade AEAD + ML-DSA-65 + jti)."""
+    msg = str(plaintext or "")
+    if not msg:
+        raise ValueError("plaintext must not be empty")
+    mlkem_pub = _b64d(str(recipient_bundle.get("mlkem_public") or ""))
+    x_pub = _b64d(str(recipient_bundle.get("x25519_public") or ""))
+    psk_eff = str(psk256 or recipient_bundle.get("psk256") or "").strip()
+    psk_raw = _b64d(psk_eff) if psk_eff else b""
+
+    now = _now_utc()
+    created_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    ttl_val = max(0, int(ttl_s or 0))
+    expires_at = (now + timedelta(seconds=ttl_val)).strftime("%Y-%m-%dT%H:%M:%SZ") if ttl_val > 0 else ""
+    jti = _b64e(pqc_mlkem.mix_entropy(16))
+
+    rec_fp = str(recipient_bundle.get("fingerprint") or "").strip()
+    if not rec_fp:
+        dsa_pub = _b64d(str(recipient_bundle.get("mldsa65_public") or "")) if recipient_bundle.get("mldsa65_public") else b""
+        ed_pub = _b64d(str(recipient_bundle.get("ed25519_public") or "")) if recipient_bundle.get("ed25519_public") else b""
+        rec_fp = _key_fingerprint(mlkem_pub + x_pub + dsa_pub + ed_pub)
+
+    sender_clean = str(sender or "anon").strip()[:64] or "anon"
+    meta = {
+        "v": ENVELOPE_VERSION_V2,
+        "jti": jti,
+        "sender": sender_clean,
+        "recipient_fp": rec_fp,
+        "created_at": created_at,
+        "expires_at": expires_at,
+        "has_psk": bool(psk_raw),
+    }
+    aad_extra = json.dumps(meta, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"|" + psk_raw
+    pqc_env = pqc_mlkem.pqc_seal_bytes_v2(
+        msg.encode("utf-8"),
+        mlkem_pub,
+        x_pub,
+        aad_extra=aad_extra,
+        cascade=cascade,
+    )
+
+    # Опциональная гибридная подпись отправителя (Ed25519 + ML-DSA-65)
+    sig_ed_b64 = ""
+    sig_mldsa_b64 = ""
+    sender_ed_pub = ""
+    sender_mldsa_pub = ""
+    signed_payload = aad_extra + b"|" + json.dumps(pqc_env, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    if sender_keys:
+        if sender_keys.get("ed25519_private"):
+            ed_sk = ed25519.Ed25519PrivateKey.from_private_bytes(_b64d(sender_keys["ed25519_private"]))
+            sig_ed_b64 = _b64e(ed_sk.sign(signed_payload))
+            sender_ed_pub = _b64e(ed_sk.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw))
+        if sender_keys.get("mldsa65_private") and _mldsa is not None and hasattr(_mldsa, "MLDSA65PrivateKey"):
+            dsa_sk = _mldsa.MLDSA65PrivateKey.from_seed_bytes(_b64d(sender_keys["mldsa65_private"]))
+            sig_mldsa_b64 = _b64e(dsa_sk.sign(signed_payload))
+            sender_mldsa_pub = _b64e(dsa_sk.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw))
+
+    return {
+        **meta,
+        "scheme": pqc_env["scheme"],
+        "pqc": pqc_env,
+        "sig_ed25519": sig_ed_b64,
+        "sig_mldsa65": sig_mldsa_b64,
+        "sender_ed25519_pub": sender_ed_pub,
+        "sender_mldsa65_pub": sender_mldsa_pub,
+        "stored": False,
+    }
+
+
+def unseal_envelope_pq(
+    envelope: dict[str, Any],
+    recipient_keys: dict[str, Any],
+    *,
+    psk256: str = "",
+    seen_jtis: set[str] | None = None,
+    require_sender_sig: bool = False,
+) -> dict[str, Any]:
+    """Расшифровывает PADAM_SEAL2 (или PADAM_SEAL1), проверяет подпись отправителя и анти-replay jti."""
+    if not isinstance(envelope, dict):
+        raise ValueError("envelope must be a dict")
+    if envelope.get("v") == ENVELOPE_VERSION:
+        return unseal_envelope(envelope, str(recipient_keys.get("private_key") or recipient_keys.get("x25519_private") or ""), psk256=psk256)
+    if envelope.get("v") != ENVELOPE_VERSION_V2:
+        raise ValueError("unsupported sealed envelope version")
+
+    jti = str(envelope.get("jti") or "").strip()
+    if seen_jtis is not None:
+        if not jti or jti in seen_jtis:
+            raise ValueError("sealed envelope replay detected (duplicate jti)")
+
+    expires_at = str(envelope.get("expires_at") or "").strip()
+    if expires_at:
+        exp_dt = datetime.strptime(expires_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        if _now_utc() > exp_dt:
+            raise ValueError("sealed envelope expired")
+
+    psk_eff = str(psk256 or recipient_keys.get("psk256") or "").strip()
+    psk_raw = _b64d(psk_eff) if psk_eff else b""
+    if envelope.get("has_psk") and not psk_raw:
+        raise ValueError("psk256 required for PADAM_SEAL2 envelope")
+
+    meta = {
+        "v": ENVELOPE_VERSION_V2,
+        "jti": jti,
+        "sender": str(envelope.get("sender") or ""),
+        "recipient_fp": str(envelope.get("recipient_fp") or ""),
+        "created_at": str(envelope.get("created_at") or ""),
+        "expires_at": expires_at,
+        "has_psk": bool(envelope.get("has_psk")),
+    }
+    aad_extra = json.dumps(meta, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"|" + psk_raw
+    pqc_env = envelope.get("pqc") or {}
+    signed_payload = aad_extra + b"|" + json.dumps(pqc_env, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+    sender_verified = False
+    if envelope.get("sig_ed25519") and envelope.get("sender_ed25519_pub"):
+        ed_pk = ed25519.Ed25519PublicKey.from_public_bytes(_b64d(str(envelope["sender_ed25519_pub"])))
+        ed_pk.verify(_b64d(str(envelope["sig_ed25519"])), signed_payload)
+        sender_verified = True
+        if envelope.get("sig_mldsa65") and envelope.get("sender_mldsa65_pub"):
+            if _mldsa is None:
+                raise ValueError("ML-DSA-65 sender verification requires cryptography>=48")
+            dsa_pk = _mldsa.MLDSA65PublicKey.from_public_bytes(_b64d(str(envelope["sender_mldsa65_pub"])))
+            dsa_pk.verify(_b64d(str(envelope["sig_mldsa65"])), signed_payload)
+    elif require_sender_sig:
+        raise ValueError("sender signature required for PADAM_SEAL2")
+
+    raw_plain = pqc_mlkem.pqc_open_bytes_v2(
+        pqc_env,
+        _b64d(str(recipient_keys.get("mlkem_private") or "")),
+        _b64d(str(recipient_keys.get("x25519_private") or "")),
+        aad_extra=aad_extra,
+    )
+    if seen_jtis is not None and jti:
+        seen_jtis.add(jti)
+    return {
+        "ok": True,
+        "v": ENVELOPE_VERSION_V2,
+        "jti": jti,
+        "schema": str(envelope.get("scheme") or ""),
+        "sender": meta["sender"],
+        "sender_verified": sender_verified,
+        "recipient_fp": meta["recipient_fp"],
+        "created_at": meta["created_at"],
+        "plaintext": raw_plain.decode("utf-8"),
         "stored": False,
     }

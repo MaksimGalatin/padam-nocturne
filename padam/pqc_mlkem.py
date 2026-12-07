@@ -21,9 +21,42 @@ try:
     from cryptography.hazmat.primitives.asymmetric import mlkem as _native_mlkem
 
     HAS_NATIVE_MLKEM = hasattr(_native_mlkem, "MLKEM768PrivateKey") and hasattr(_native_mlkem, "MLKEM768PublicKey")
+    HAS_NATIVE_MLKEM1024 = hasattr(_native_mlkem, "MLKEM1024PrivateKey") and hasattr(_native_mlkem, "MLKEM1024PublicKey")
 except Exception:
     _native_mlkem = None  # type: ignore[assignment]
     HAS_NATIVE_MLKEM = False
+    HAS_NATIVE_MLKEM1024 = False
+
+
+def zeroize_buffer(buf: bytearray | memoryview | None) -> None:
+    """Явно обнуляет чувствительный буфер секрета в памяти процесса (крипто-гигиена)."""
+    if buf is None:
+        return
+    try:
+        for i in range(len(buf)):
+            buf[i] = 0
+    except Exception:
+        pass
+
+
+def mix_entropy(nbytes: int = 32) -> bytes:
+    """Смешивает CSPRNG ОС с несколькими источниками энтропии через SHA3-256."""
+    import os
+    import time
+
+    n = max(1, int(nbytes))
+    out = bytearray()
+    ctr = 0
+    while len(out) < n:
+        raw = os.urandom(32)
+        extra = secrets.token_bytes(32)
+        t_ns = time.perf_counter_ns().to_bytes(8, "big") + time.process_time_ns().to_bytes(8, "big")
+        block = hashlib.sha3_256(raw + extra + t_ns + ctr.to_bytes(4, "big")).digest()
+        out.extend(block)
+        ctr += 1
+    res = bytes(out[:n])
+    zeroize_buffer(out)
+    return res
 
 Q = 3329
 N = 256
@@ -422,5 +455,177 @@ def pqc_open_bytes(
     x_pk_bytes = x_sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
     ss_x = x_sk.exchange(x25519.X25519PublicKey.from_public_bytes(eph_x_bytes))
 
-    combined_key = hashlib.sha3_256(ss_kem + ss_x + eph_x_bytes + x_pk_bytes + XWING_LABEL).digest()
-    return AESGCM(combined_key).decrypt(nonce, ciphertext, XWING_LABEL)
+    combined_key = bytearray(hashlib.sha3_256(ss_kem + ss_x + eph_x_bytes + x_pk_bytes + XWING_LABEL).digest())
+    try:
+        return AESGCM(bytes(combined_key)).decrypt(nonce, ciphertext, XWING_LABEL)
+    finally:
+        zeroize_buffer(combined_key)
+
+
+def _derive_cascade_keys(ss_total: bytes, transcript_aad: bytes) -> tuple[bytes, bytes]:
+    """Выводит два ортогональных 256-битных ключа для каскадного AEAD (AES-256-GCM + ChaCha20-Poly1305)."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+    okm = bytearray(
+        HKDF(
+            algorithm=hashes.SHA3_512(),
+            length=64,
+            salt=hashlib.sha3_256(transcript_aad).digest(),
+            info=b"padam-xwing-cascade-v2|aes256gcm+chacha20poly1305",
+        ).derive(ss_total)
+    )
+    try:
+        return bytes(okm[:32]), bytes(okm[32:64])
+    finally:
+        zeroize_buffer(okm)
+
+
+def generate_xwing1024_keypair() -> dict[str, bytes | str]:
+    """Генерирует постквантовую пару высшего уровня NIST Category 5 (ML-KEM-1024 + X25519)."""
+    from cryptography.hazmat.primitives.asymmetric import x25519
+    from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
+
+    if not (HAS_NATIVE_MLKEM1024 and _native_mlkem is not None):
+        raise RuntimeError("ML-KEM-1024 (NIST Category 5) requires cryptography>=50 with OpenSSL 3.5+")
+    kem_sk = _native_mlkem.MLKEM1024PrivateKey.generate()
+    ml_priv = kem_sk.private_bytes_raw()  # 64-байтный seed по FIPS 203
+    ml_pub = kem_sk.public_key().public_bytes_raw()  # 1568 байт
+    x_sk = x25519.X25519PrivateKey.generate()
+    x_pk = x_sk.public_key()
+    return {
+        "scheme_level": "nist-level-5",
+        "mlkem_variant": "ML-KEM-1024",
+        "mlkem_private": ml_priv,
+        "mlkem_public": ml_pub,
+        "x25519_private": x_sk.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption()),
+        "x25519_public": x_pk.public_bytes(Encoding.Raw, PublicFormat.Raw),
+        "backend": "cryptography_native_1024",
+    }
+
+
+def pqc_seal_bytes_v2(
+    plaintext: bytes,
+    mlkem_public: bytes,
+    x25519_public: bytes,
+    *,
+    aad_extra: bytes = b"",
+    cascade: bool = True,
+    prefer_native: bool = True,
+) -> dict[str, str]:
+    """Гибридный конверт v2: авто-выбор ML-KEM-1024 (1568 B) или ML-KEM-768 (1184 B) + каскадный AEAD."""
+    import base64
+    from cryptography.hazmat.primitives.asymmetric import x25519
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM, ChaCha20Poly1305
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    if len(mlkem_public) == 1568:
+        if not (HAS_NATIVE_MLKEM1024 and _native_mlkem is not None):
+            raise ValueError("ML-KEM-1024 requires native cryptography>=50 backend")
+        kem_pk = _native_mlkem.MLKEM1024PublicKey.from_public_bytes(mlkem_public)
+        kem_variant = "ML-KEM-1024"
+        backend = "cryptography_native_1024"
+    elif len(mlkem_public) == 1184:
+        kem_pk, backend = _load_kem_public(mlkem_public, prefer_native=prefer_native)
+        kem_variant = "ML-KEM-768"
+    else:
+        raise ValueError(f"Unsupported ML-KEM public key length: {len(mlkem_public)}")
+
+    ss_kem_b, ct_kem = kem_pk.encapsulate()
+    peer_x_pk = x25519.X25519PublicKey.from_public_bytes(x25519_public)
+    eph_x_sk = x25519.X25519PrivateKey.generate()
+    eph_x_bytes = eph_x_sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    ss_x_b = eph_x_sk.exchange(peer_x_pk)
+
+    ss_buf = bytearray(hashlib.sha3_512(ss_kem_b + ss_x_b + eph_x_bytes + x25519_public + mlkem_public + XWING_LABEL).digest())
+    aad = XWING_LABEL + b"|" + kem_variant.encode("ascii") + b"|" + hashlib.sha3_256(aad_extra).digest()
+    nonce1 = mix_entropy(12)
+    nonce2 = mix_entropy(12)
+    k1 = bytearray()
+    k2 = bytearray()
+    try:
+        key_aes, key_chacha = _derive_cascade_keys(bytes(ss_buf), aad)
+        k1.extend(key_aes)
+        k2.extend(key_chacha)
+        layer1 = AESGCM(bytes(k1)).encrypt(nonce1, plaintext, aad)
+        if cascade:
+            final_ct = ChaCha20Poly1305(bytes(k2)).encrypt(nonce2, layer1, aad)
+            scheme = f"xwing-{kem_variant.lower()}-x25519-cascade-aes256gcm-chacha20-v2"
+        else:
+            final_ct = layer1
+            scheme = f"xwing-{kem_variant.lower()}-x25519-aes256gcm-v2"
+    finally:
+        zeroize_buffer(ss_buf)
+        zeroize_buffer(k1)
+        zeroize_buffer(k2)
+
+    return {
+        "scheme": scheme,
+        "kem_variant": kem_variant,
+        "mlkem_backend": backend,
+        "cascade": "1" if cascade else "0",
+        "ct_kem_b64": base64.b64encode(ct_kem).decode("ascii"),
+        "eph_x25519_b64": base64.b64encode(eph_x_bytes).decode("ascii"),
+        "nonce_b64": base64.b64encode(nonce1).decode("ascii"),
+        "nonce2_b64": base64.b64encode(nonce2).decode("ascii") if cascade else "",
+        "ciphertext_b64": base64.b64encode(final_ct).decode("ascii"),
+    }
+
+
+def pqc_open_bytes_v2(
+    envelope: dict[str, str],
+    mlkem_private: bytes,
+    x25519_private: bytes,
+    *,
+    aad_extra: bytes = b"",
+    prefer_native: bool = True,
+) -> bytes:
+    """Универсальное раскрытие v1 (X-Wing-768) и v2 (ML-KEM-1024/768 + Cascade AES-256-GCM + ChaCha20-Poly1305)."""
+    import base64
+    from cryptography.hazmat.primitives.asymmetric import x25519
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM, ChaCha20Poly1305
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    scheme = str(envelope.get("scheme") or "")
+    if scheme == "xwing-mlkem768-x25519-aes256gcm-v1":
+        return pqc_open_bytes(envelope, mlkem_private, x25519_private, prefer_native=prefer_native)
+    if not scheme.startswith("xwing-ml-kem-") or not scheme.endswith("-v2"):
+        raise ValueError(f"Unsupported PQC v2 scheme: {scheme}")
+
+    ct_kem = base64.b64decode(envelope["ct_kem_b64"])
+    eph_x_bytes = base64.b64decode(envelope["eph_x25519_b64"])
+    nonce1 = base64.b64decode(envelope["nonce_b64"])
+    cascade = str(envelope.get("cascade") or "1") == "1" and "cascade" in scheme
+    nonce2 = base64.b64decode(envelope["nonce2_b64"]) if cascade else b""
+    final_ct = base64.b64decode(envelope["ciphertext_b64"])
+
+    if "ml-kem-1024" in scheme or len(ct_kem) == 1568:
+        if not (HAS_NATIVE_MLKEM1024 and _native_mlkem is not None):
+            raise ValueError("ML-KEM-1024 decapsulation requires native cryptography>=50")
+        kem_sk = _native_mlkem.MLKEM1024PrivateKey.from_seed_bytes(mlkem_private)
+        mlkem_pub_bytes = kem_sk.public_key().public_bytes_raw()
+        kem_variant = "ML-KEM-1024"
+    else:
+        kem_sk, _ = _load_kem_private(mlkem_private, prefer_native=prefer_native)
+        mlkem_pub_bytes = kem_sk.public_key().public_bytes_raw()
+        kem_variant = "ML-KEM-768"
+
+    ss_kem_b = kem_sk.decapsulate(ct_kem)
+    x_sk = x25519.X25519PrivateKey.from_private_bytes(x25519_private)
+    x_pk_bytes = x_sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    ss_x_b = x_sk.exchange(x25519.X25519PublicKey.from_public_bytes(eph_x_bytes))
+
+    ss_buf = bytearray(hashlib.sha3_512(ss_kem_b + ss_x_b + eph_x_bytes + x_pk_bytes + mlkem_pub_bytes + XWING_LABEL).digest())
+    aad = XWING_LABEL + b"|" + kem_variant.encode("ascii") + b"|" + hashlib.sha3_256(aad_extra).digest()
+    k1 = bytearray()
+    k2 = bytearray()
+    try:
+        key_aes, key_chacha = _derive_cascade_keys(bytes(ss_buf), aad)
+        k1.extend(key_aes)
+        k2.extend(key_chacha)
+        layer1 = ChaCha20Poly1305(bytes(k2)).decrypt(nonce2, final_ct, aad) if cascade else final_ct
+        return AESGCM(bytes(k1)).decrypt(nonce1, layer1, aad)
+    finally:
+        zeroize_buffer(ss_buf)
+        zeroize_buffer(k1)
+        zeroize_buffer(k2)

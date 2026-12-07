@@ -136,3 +136,18 @@ def combine_shares(shares: list[str]) -> bytes:
     if not hmac.compare_digest(hashlib.sha256(result).digest()[:4], tag):  # SIDE-01: сравнение за постоянное время
         raise ValueError("Recovered secret checksum mismatch (corrupted shares)")
     return result
+
+
+def split_pqc_identity_bundle(identity_seeds_bytes: bytes, *, k: int = 2, n: int = 3) -> list[str]:
+    """Разбивает приватные seeds постквантовой идентичности (ML-KEM + ML-DSA + X25519 + Ed25519) по схеме Шамира."""
+    buf = bytearray(identity_seeds_bytes)
+    try:
+        return split_secret(bytes(buf), k, n)
+    finally:
+        for i in range(len(buf)):
+            buf[i] = 0
+
+
+def recover_pqc_identity_bundle(shares: list[str]) -> bytes:
+    """Восстанавливает приватные seeds постквантовой идентичности из `k` долей Шамира с проверкой КС."""
+    return combine_shares(shares)

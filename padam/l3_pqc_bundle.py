@@ -41,8 +41,10 @@ def seal_l3_pqc_bundle(
     x25519_public: bytes,
     *,
     scope: str | None = None,
+    cascade: bool = False,
+    sign_identity=None,
 ) -> dict[str, Any]:
-    """Собирает активные записи памяти и запечатывает их в постквантовый конверт L3 (domain-separated Merkle v2)."""
+    """Собирает активные записи памяти и запечатывает их в постквантовый конверт L3 (Merkle v3 + каскад + ML-DSA подпись)."""
     sql = "SELECT id, scope, kind, content, created_at, owner_sig FROM memory WHERE user_id = ? AND status = 'active'"
     params: list[Any] = [memory.user_id]
     if scope:
@@ -67,7 +69,6 @@ def seal_l3_pqc_bundle(
         leaves.append(_l3_leaf_hash(rec))
 
     merkle_root = _l3_merkle_root(leaves)
-
     bundle_plain = {
         "schema": "padam-l3-pqc-bundle-v2",
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -76,13 +77,39 @@ def seal_l3_pqc_bundle(
         "records": records,
     }
     raw = json.dumps(bundle_plain, ensure_ascii=False, sort_keys=True).encode("utf-8")
-    pqc_env = pqc_mlkem.pqc_seal_bytes(raw, mlkem_public, x25519_public)
+    if len(mlkem_public) == 1568 or cascade:
+        pqc_env = pqc_mlkem.pqc_seal_bytes_v2(raw, mlkem_public, x25519_public, aad_extra=merkle_root.encode("ascii"), cascade=cascade)
+    else:
+        pqc_env = pqc_mlkem.pqc_seal_bytes(raw, mlkem_public, x25519_public)
+
+    # Опциональная гибридная подпись корня Меркла (Ed25519 + ML-DSA-65)
+    root_sig = None
+    if sign_identity is not None:
+        import base64
+        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+        msg = f"padam-l3-root-v3|{merkle_root}|{len(records)}".encode("utf-8")
+        ed_sig = sign_identity.sig_ed25519.sign(msg)
+        ed_pub = sign_identity.sig_ed25519.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        dsa_sig = sign_identity.sig_mldsa.sign(msg) if getattr(sign_identity, "sig_mldsa", None) is not None else b""
+        dsa_pub = (
+            sign_identity.sig_mldsa.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+            if getattr(sign_identity, "sig_mldsa", None) is not None
+            else b""
+        )
+        root_sig = {
+            "scheme": "ed25519+mldsa65" if dsa_sig else "ed25519",
+            "ed25519_sig_b64": base64.b64encode(ed_sig).decode("ascii"),
+            "ed25519_pub_b64": base64.b64encode(ed_pub).decode("ascii"),
+            "mldsa65_sig_b64": base64.b64encode(dsa_sig).decode("ascii") if dsa_sig else "",
+            "mldsa65_pub_b64": base64.b64encode(dsa_pub).decode("ascii") if dsa_pub else "",
+        }
 
     return {
         "ok": True,
-        "schema": "padam-l3-pqc-envelope-v2",
+        "schema": "padam-l3-pqc-envelope-v3" if root_sig or len(mlkem_public) == 1568 or cascade else "padam-l3-pqc-envelope-v2",
         "merkle_root": merkle_root,
         "records_count": len(records),
+        "root_signature": root_sig,
         "network_uploaded": False,
         "locks": {
             "PADAM_ALLOW_SOVEREIGN_L3": os.environ.get("PADAM_ALLOW_SOVEREIGN_L3", "0"),
@@ -97,8 +124,32 @@ def open_l3_pqc_bundle(
     mlkem_private: bytes,
     x25519_private: bytes,
 ) -> dict[str, Any]:
-    """Расшифровывает и проверяет целостность корня Меркла L3 PQC-конверта."""
-    raw = pqc_mlkem.pqc_open_bytes(envelope_bundle["pqc_envelope"], mlkem_private, x25519_private)
+    """Расшифровывает (v1/v2/v3) и проверяет целостность корня Меркла + опциональной подписи ML-DSA L3 PQC-конверта."""
+    root_sig = envelope_bundle.get("root_signature")
+    if isinstance(root_sig, dict) and root_sig.get("ed25519_sig_b64"):
+        import base64
+        from cryptography.hazmat.primitives.asymmetric import ed25519
+        msg = f"padam-l3-root-v3|{envelope_bundle.get('merkle_root')}|{envelope_bundle.get('records_count')}".encode("utf-8")
+        ed25519.Ed25519PublicKey.from_public_bytes(base64.b64decode(root_sig["ed25519_pub_b64"])).verify(
+            base64.b64decode(root_sig["ed25519_sig_b64"]), msg
+        )
+        if root_sig.get("mldsa65_sig_b64") and root_sig.get("mldsa65_pub_b64"):
+            from cryptography.hazmat.primitives.asymmetric import mldsa
+            mldsa.MLDSA65PublicKey.from_public_bytes(base64.b64decode(root_sig["mldsa65_pub_b64"])).verify(
+                base64.b64decode(root_sig["mldsa65_sig_b64"]), msg
+            )
+
+    pqc_env = envelope_bundle["pqc_envelope"]
+    scheme = str(pqc_env.get("scheme") or "")
+    if scheme.endswith("-v2"):
+        raw = pqc_mlkem.pqc_open_bytes_v2(
+            pqc_env,
+            mlkem_private,
+            x25519_private,
+            aad_extra=str(envelope_bundle.get("merkle_root") or "").encode("ascii"),
+        )
+    else:
+        raw = pqc_mlkem.pqc_open_bytes(pqc_env, mlkem_private, x25519_private)
     bundle = json.loads(raw.decode("utf-8"))
 
     schema = str(bundle.get("schema") or "")
@@ -127,7 +178,46 @@ def open_l3_pqc_bundle(
     return {
         "ok": True,
         "verified": True,
+        "sig_verified": bool(root_sig),
         "merkle_root": calc_root,
         "records_count": len(bundle.get("records") or []),
         "records": bundle.get("records") or [],
     }
+
+
+def prove_l3_record(records: list[dict[str, Any]], record_id: str) -> dict[str, Any]:
+    """Строит выборочное доказательство Меркла (Merkle Inclusion Proof) для одной записи без раскрытия остальных."""
+    idx = next((i for i, r in enumerate(records) if str(r.get("id")) == str(record_id)), -1)
+    if idx < 0:
+        raise ValueError(f"record_id {record_id} not found in bundle")
+    lvl = [bytes.fromhex(_l3_leaf_hash(r)) for r in records]
+    path: list[dict[str, str]] = []
+    cur = idx
+    while len(lvl) > 1:
+        is_right = (cur % 2) == 1
+        sib = cur - 1 if is_right else cur + 1
+        if sib < len(lvl):
+            path.append({"dir": "left" if is_right else "right", "hash": lvl[sib].hex()})
+        nxt = [hashlib.sha256(b"\x01" + lvl[i] + lvl[i + 1]).digest() for i in range(0, len(lvl) - 1, 2)]
+        if len(lvl) % 2 == 1:
+            nxt.append(lvl[-1])
+        lvl = nxt
+        cur //= 2
+    return {
+        "record": records[idx],
+        "leaf_hash": _l3_leaf_hash(records[idx]),
+        "proof_path": path,
+        "merkle_root": lvl[0].hex(),
+    }
+
+
+def verify_l3_inclusion_proof(merkle_root: str, record: dict[str, Any], proof_path: list[dict[str, str]]) -> bool:
+    """Автономно проверяет принадлежность одной записи к корню Меркла L3 без расшифровки всего архива."""
+    cur = bytes.fromhex(_l3_leaf_hash(record))
+    for step in proof_path:
+        sib = bytes.fromhex(str(step["hash"]))
+        if step["dir"] == "left":
+            cur = hashlib.sha256(b"\x01" + sib + cur).digest()
+        else:
+            cur = hashlib.sha256(b"\x01" + cur + sib).digest()
+    return cur.hex() == str(merkle_root or "")

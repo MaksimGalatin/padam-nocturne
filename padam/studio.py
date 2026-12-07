@@ -11818,6 +11818,14 @@ async function loadSleepTab() {
     if (reqLang !== currentLang) return;
     _sleepGalaxyCache = gData || { nodes: [], edges: [] };
     drawSleepGalaxy(_sleepGalaxyCache);
+    const gInfo = $('sleep-galaxy-info');
+    if (gInfo && gData) {
+      const mat = gData.family_bridge_matrix || {};
+      const pairs = Object.keys(mat).slice(0, 4).map(k => k + ':' + mat[k]).join(' · ');
+      gInfo.textContent = 'Coherence=' + String(gData.coherence_index ?? 100) + '% · PQ='
+        + (gData.dream_pq_verified ? 'verified' : 'check')
+        + (pairs ? ' · Bridges: ' + pairs : '');
+    }
 
     const cBox = $('sleep-conflicts-list');
     if (cBox) {
@@ -11922,6 +11930,31 @@ if ($('sleep-run-btn')) {
   };
 }
 if ($('sleep-refresh-btn')) $('sleep-refresh-btn').onclick = () => loadSleepTab();
+if ($('sleep-pqc-btn')) {
+  $('sleep-pqc-btn').onclick = async () => {
+    const out = $('sleep-pqc-out');
+    if (out) out.textContent = S.loading || '...';
+    try {
+      const [vd, pb] = await Promise.all([
+        api('/api/v2/sleep/verify_dreams', { limit: 20 }),
+        api('/api/v2/pqc/benchmark?iterations=3'),
+      ]);
+      if (out) {
+        const tm = (pb && pb.timings_ms) || {};
+        out.textContent = 'PQ Dreams: ok=' + String(vd && vd.ok)
+          + ' (signed=' + String(vd && vd.dreams && vd.dreams.pq_signed || 0)
+          + ', audit=' + String(vd && vd.audit_pq && vd.audit_pq.scheme || '-') + ') | '
+          + 'ML-KEM-1024+Cascade seal=' + String(tm.xwing1024_cascade_seal_ms || '-') + 'ms'
+          + ', open=' + String(tm.xwing1024_cascade_open_ms || '-') + 'ms'
+          + ', ML-DSA-87 sign=' + String(tm.mldsa87_sign_ms || '-') + 'ms';
+      }
+      say(S.done, true);
+    } catch (e) {
+      if (out) out.textContent = String(e.message || e);
+      say(S.failed + ': ' + e.message, false);
+    }
+  };
+}
 if ($('sleep-rollback-last-btn')) {
   $('sleep-rollback-last-btn').onclick = async () => {
     try {
@@ -16515,7 +16548,9 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
           <button id="sleep-run-btn" type="button" class="btn-primary" data-i18n="sleep_run_btn">{s['sleep_run_btn']}</button>
           <button id="sleep-refresh-btn" type="button" data-i18n="sleep_refresh_btn">{s['sleep_refresh_btn']}</button>
           <button id="sleep-rollback-last-btn" type="button" data-i18n="sleep_rollback_btn">{s['sleep_rollback_btn']}</button>
+          <button id="sleep-pqc-btn" type="button">🔐 PQC Verify &amp; Benchmark</button>
         </div>
+        <div id="sleep-pqc-out" class="panel-sub" aria-live="polite"></div>
         <div class="box">
           <h3 class="box-title" data-i18n="sleep_galaxy_title">{s['sleep_galaxy_title']}</h3>
           <canvas id="sleep-galaxy-canvas" width="900" height="440" aria-label="Family mind galaxy"></canvas>

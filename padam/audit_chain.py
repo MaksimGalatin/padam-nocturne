@@ -502,3 +502,109 @@ def verify_audit_chain(memory) -> dict[str, Any]:
             res["reason"] = str(al.get("audit_log_reason") or "audit_log_tampered")
         res["ok"] = False
     return res
+
+
+def sign_audit_head_pq(memory) -> dict[str, Any]:
+    """Подписывает текущую голову цепочки аудита постквантовой подписью ML-DSA-87/65 + Ed25519."""
+    from cryptography.hazmat.primitives.asymmetric import ed25519 as _ed
+    from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
+    try:
+        from cryptography.hazmat.primitives.asymmetric import mldsa as _mldsa
+    except Exception:
+        _mldsa = None  # type: ignore[assignment]
+
+    conn = memory.store.conn
+    with getattr(memory.store, "_lock", None) or nullcontext():
+        conn.executescript(_AUDIT_DDL)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(ark_audit_anchor)").fetchall()}
+        if "pq_anchor_sig" not in cols:
+            conn.execute("ALTER TABLE ark_audit_anchor ADD COLUMN pq_anchor_sig TEXT")
+        anchor = conn.execute(
+            "SELECT head_seq, head_hash, head_hmac FROM ark_audit_anchor WHERE user_id = ?",
+            (memory.user_id,),
+        ).fetchone()
+        if not anchor:
+            return {"ok": False, "reason": "missing_anchor"}
+
+        key, _ = integrity.owner_key(memory.store)
+        seed32 = hashlib.sha3_256(b"padam-audit-pq-v1|" + key + b"|" + memory.user_id.encode("utf-8")).digest()
+        ed_sk = _ed.Ed25519PrivateKey.from_private_bytes(seed32)
+        ed_pub = ed_sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+
+        msg = f"padam-audit-pq-v1|{memory.user_id}|{anchor['head_seq']}|{anchor['head_hash']}|{anchor['head_hmac']}".encode("utf-8")
+        ed_sig = ed_sk.sign(msg)
+
+        dsa_pub = b""
+        dsa_sig = b""
+        dsa_alg = "none"
+        if _mldsa is not None and hasattr(_mldsa, "MLDSA87PrivateKey"):
+            dsa_seed = hashlib.sha3_256(b"padam-mldsa87-audit|" + seed32).digest()
+            dsa_sk = _mldsa.MLDSA87PrivateKey.from_seed_bytes(dsa_seed)
+            dsa_pub = dsa_sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+            dsa_sig = dsa_sk.sign(msg)
+            dsa_alg = "ML-DSA-87"
+        elif _mldsa is not None and hasattr(_mldsa, "MLDSA65PrivateKey"):
+            dsa_seed = hashlib.sha3_256(b"padam-mldsa65-audit|" + seed32).digest()
+            dsa_sk = _mldsa.MLDSA65PrivateKey.from_seed_bytes(dsa_seed)
+            dsa_pub = dsa_sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+            dsa_sig = dsa_sk.sign(msg)
+            dsa_alg = "ML-DSA-65"
+
+        sig_obj = {
+            "scheme": f"ed25519+{dsa_alg}" if dsa_sig else "ed25519",
+            "head_seq": int(anchor["head_seq"]),
+            "head_hash": str(anchor["head_hash"]),
+            "ed25519_pub_b64": base64.b64encode(ed_pub).decode("ascii"),
+            "ed25519_sig_b64": base64.b64encode(ed_sig).decode("ascii"),
+            "mldsa_alg": dsa_alg,
+            "mldsa_pub_b64": base64.b64encode(dsa_pub).decode("ascii") if dsa_pub else "",
+            "mldsa_sig_b64": base64.b64encode(dsa_sig).decode("ascii") if dsa_sig else "",
+        }
+        conn.execute(
+            "UPDATE ark_audit_anchor SET pq_anchor_sig = ? WHERE user_id = ?",
+            (json.dumps(sig_obj, ensure_ascii=False), memory.user_id),
+        )
+        conn.commit()
+    return {"ok": True, "scheme": sig_obj["scheme"], "head_seq": sig_obj["head_seq"]}
+
+
+def verify_audit_head_pq(memory) -> dict[str, Any]:
+    """Проверяет гибридную постквантовую подпись головы аудита (`ML-DSA-87/65 + Ed25519`)."""
+    from cryptography.hazmat.primitives.asymmetric import ed25519 as _ed
+    try:
+        from cryptography.hazmat.primitives.asymmetric import mldsa as _mldsa
+    except Exception:
+        _mldsa = None  # type: ignore[assignment]
+
+    conn = memory.store.conn
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(ark_audit_anchor)").fetchall()}
+    if "pq_anchor_sig" not in cols:
+        return {"ok": False, "pq_signed": False, "reason": "no_pq_column"}
+    anchor = conn.execute(
+        "SELECT head_seq, head_hash, head_hmac, pq_anchor_sig FROM ark_audit_anchor WHERE user_id = ?",
+        (memory.user_id,),
+    ).fetchone()
+    if not anchor or not anchor["pq_anchor_sig"]:
+        return {"ok": False, "pq_signed": False, "reason": "not_pq_signed"}
+
+    sig_obj = json.loads(anchor["pq_anchor_sig"])
+    if int(sig_obj.get("head_seq") or 0) != int(anchor["head_seq"]) or sig_obj.get("head_hash") != anchor["head_hash"]:
+        return {"ok": False, "pq_signed": True, "reason": "pq_head_stale_or_mismatch"}
+
+    msg = f"padam-audit-pq-v1|{memory.user_id}|{anchor['head_seq']}|{anchor['head_hash']}|{anchor['head_hmac']}".encode("utf-8")
+    try:
+        _ed.Ed25519PublicKey.from_public_bytes(base64.b64decode(sig_obj["ed25519_pub_b64"])).verify(
+            base64.b64decode(sig_obj["ed25519_sig_b64"]), msg
+        )
+        alg = str(sig_obj.get("mldsa_alg") or "")
+        if alg == "ML-DSA-87" and _mldsa is not None:
+            _mldsa.MLDSA87PublicKey.from_public_bytes(base64.b64decode(sig_obj["mldsa_pub_b64"])).verify(
+                base64.b64decode(sig_obj["mldsa_sig_b64"]), msg
+            )
+        elif alg == "ML-DSA-65" and _mldsa is not None:
+            _mldsa.MLDSA65PublicKey.from_public_bytes(base64.b64decode(sig_obj["mldsa_pub_b64"])).verify(
+                base64.b64decode(sig_obj["mldsa_sig_b64"]), msg
+            )
+    except Exception as exc:
+        return {"ok": False, "pq_signed": True, "reason": f"pq_sig_invalid:{exc}"}
+    return {"ok": True, "pq_signed": True, "scheme": sig_obj.get("scheme"), "head_seq": int(anchor["head_seq"])}

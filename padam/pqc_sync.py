@@ -51,9 +51,49 @@ HAS_PQC = True
 
 SCHEME = "xwing-mlkem768-x25519+mldsa65-ed25519+aes256gcm"
 SCHEME_ED25519_ONLY = "xwing-mlkem768-x25519+ed25519+aes256gcm"
-SUPPORTED_SCHEMES = (SCHEME, SCHEME_ED25519_ONLY)
+SCHEME_V2_RATCHET = "xwing-ratchet-v2+mldsa65-ed25519+cascade"
+SUPPORTED_SCHEMES = (SCHEME, SCHEME_ED25519_ONLY, SCHEME_V2_RATCHET)
 XWING_LABEL = b"\x5c\x2e\x2f\x2f\x5e\x5c"  # \.//^\ по draft-connolly-cfrg-xwing-kem
 PROTOCOL_VERSION = 1
+PROTOCOL_VERSION_V2 = 2
+MAX_PACKET_AGE_S = 3600
+
+
+def _ensure_pqc_v2_tables(memory) -> None:
+    """Создаёт таблицы защиты от replay-атак и постквантового храповика PFS."""
+    memory.store.conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS sync_replay_guard (
+            user_id       TEXT NOT NULL,
+            sender_id     TEXT NOT NULL,
+            session_nonce TEXT NOT NULL,
+            seen_at       TEXT NOT NULL,
+            PRIMARY KEY (user_id, sender_id, session_nonce)
+        );
+        CREATE TABLE IF NOT EXISTS sync_ratchet_state (
+            user_id       TEXT NOT NULL,
+            peer_device_id TEXT NOT NULL,
+            send_epoch    INTEGER NOT NULL DEFAULT 0,
+            recv_epoch    INTEGER NOT NULL DEFAULT 0,
+            send_chain_hex TEXT NOT NULL,
+            recv_chain_hex TEXT NOT NULL,
+            updated_at    TEXT NOT NULL,
+            PRIMARY KEY (user_id, peer_device_id)
+        );
+        """
+    )
+
+
+def _derive_ratchet_step(prev_chain: bytes, ss_xwing: bytes, direction: str, epoch: int) -> tuple[bytes, bytes]:
+    """Прокручивает одно звено постквантового храповика: (next_chain_key, message_key)."""
+    salt = hashlib.sha3_256(f"padam-pq-ratchet-v2|{direction}|{epoch}".encode("ascii")).digest()
+    okm = HKDF(
+        algorithm=hashes.SHA3_512(),
+        length=64,
+        salt=salt,
+        info=b"padam-pq-forward-ratchet-v2",
+    ).derive(prev_chain + ss_xwing)
+    return okm[:32], okm[32:64]
 
 
 class PqcSyncError(Exception):
@@ -435,8 +475,8 @@ def _forgotten_ids(memory) -> set[str]:
     return out
 
 
-def seal_sync_packet(memory, peer_device_id: str) -> dict[str, Any]:
-    """Шифрует и подписывает дельту памяти для доверенного устройства по гибриду X-Wing."""
+def seal_sync_packet(memory, peer_device_id: str, *, use_ratchet_v2: bool = False) -> dict[str, Any]:
+    """Шифрует и подписывает дельту памяти для доверенного устройства по гибриду X-Wing (+ опционально Ratchet v2)."""
     _require_pqc()
     local_ident = ensure_local_identity(memory)
     peer_row = memory.store.one(
@@ -461,17 +501,53 @@ def seal_sync_packet(memory, peer_device_id: str) -> dict[str, Any]:
     ss_x = eph_x.exchange(peer_x25519_pk)
     ss_xwing = _xwing_combine(ss_m, ss_x, ct_x25519, pk_x25519_bytes)
 
-    use_scheme = local_ident.active_scheme
+    use_v2 = bool(use_ratchet_v2 and local_ident.sig_mldsa is not None)
+    proto_ver = PROTOCOL_VERSION_V2 if use_v2 else PROTOCOL_VERSION
+    use_scheme = SCHEME_V2_RATCHET if use_v2 else local_ident.active_scheme
     session_nonce = secrets.token_bytes(16)
-    transcript = json.dumps({
-        "v": PROTOCOL_VERSION,
+    issued_at = now_iso()
+
+    send_epoch = 0
+    chain_seed = b"\x00" * 32
+    if use_v2:
+        with memory.store._lock:
+            _ensure_pqc_v2_tables(memory)
+            r_row = memory.store.one(
+                "SELECT send_epoch, send_chain_hex FROM sync_ratchet_state WHERE user_id = ? AND peer_device_id = ?",
+                (memory.user_id, peer_device_id),
+            )
+            if r_row:
+                send_epoch = int(r_row["send_epoch"]) + 1
+                chain_seed = bytes.fromhex(r_row["send_chain_hex"])
+            else:
+                chain_seed = hashlib.sha3_256(b"init-ratchet|" + local_ident.device_id.encode("ascii") + b"|" + peer_device_id.encode("ascii")).digest()
+            next_chain, msg_key = _derive_ratchet_step(chain_seed, ss_xwing, "tx", send_epoch)
+            memory.store.conn.execute(
+                """INSERT INTO sync_ratchet_state (user_id, peer_device_id, send_epoch, recv_epoch, send_chain_hex, recv_chain_hex, updated_at)
+                   VALUES (?, ?, ?, 0, ?, ?, ?)
+                   ON CONFLICT(user_id, peer_device_id) DO UPDATE SET
+                       send_epoch = excluded.send_epoch,
+                       send_chain_hex = excluded.send_chain_hex,
+                       updated_at = excluded.updated_at""",
+                (memory.user_id, peer_device_id, send_epoch, next_chain.hex(), chain_seed.hex(), issued_at),
+            )
+            memory.store.conn.commit()
+    else:
+        msg_key = b""
+
+    t_obj: dict[str, Any] = {
+        "v": proto_ver,
         "scheme": use_scheme,
         "sender": local_ident.device_id,
         "receiver": peer_bundle["device_id"],
         "nonce": _b64e(session_nonce),
-    }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    }
+    if use_v2:
+        t_obj["epoch"] = send_epoch
+        t_obj["issued_at"] = issued_at
+    transcript = json.dumps(t_obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
-    aes_key = _derive_session_key(ss_xwing, transcript)
+    aes_key = msg_key if use_v2 else _derive_session_key(ss_xwing, transcript)
     gcm_nonce = secrets.token_bytes(12)
     plaintext = json.dumps(_collect_delta_payload(memory), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     ciphertext = AESGCM(aes_key).encrypt(gcm_nonce, plaintext, transcript)
@@ -481,8 +557,8 @@ def seal_sync_packet(memory, peer_device_id: str) -> dict[str, Any]:
     sig_mldsa = local_ident.sig_mldsa.sign(signed_blob) if local_ident.sig_mldsa is not None else b""
 
     memory._log_audit("pqc_seal", peer_device_id, actor="owner", outcome="ok", detail=use_scheme)
-    return {
-        "version": PROTOCOL_VERSION,
+    out = {
+        "version": proto_ver,
         "scheme": use_scheme,
         "sender_id": local_ident.device_id,
         "receiver_id": peer_bundle["device_id"],
@@ -494,14 +570,19 @@ def seal_sync_packet(memory, peer_device_id: str) -> dict[str, Any]:
         "sig_ed25519": _b64e(sig_ed),
         "sig_mldsa65": _b64e(sig_mldsa),
     }
+    if use_v2:
+        out["epoch"] = send_epoch
+        out["issued_at"] = issued_at
+    return out
 
 
-def open_sync_packet(memory, packet: dict[str, Any]) -> dict[str, Any]:
-    """Проверяет обе подписи (Ed25519 + ML-DSA-65) доверенного пира и расшифровывает пакет."""
+def open_sync_packet(memory, packet: dict[str, Any], *, max_age_s: int = MAX_PACKET_AGE_S) -> dict[str, Any]:
+    """Проверяет обе подписи (Ed25519 + ML-DSA-65), replay-guard, TTL и расшифровывает пакет (v1 и Ratchet v2)."""
     _require_pqc()
     local_ident = ensure_local_identity(memory)
+    pkt_ver = int(packet.get("version") or 0)
     pkt_scheme = str(packet.get("scheme") or "")
-    if packet.get("version") != PROTOCOL_VERSION or pkt_scheme not in SUPPORTED_SCHEMES:
+    if pkt_ver not in (PROTOCOL_VERSION, PROTOCOL_VERSION_V2) or pkt_scheme not in SUPPORTED_SCHEMES:
         raise PacketVerificationError("unsupported protocol version or PQC scheme")
     if packet.get("receiver_id") != local_ident.device_id:
         raise PacketDecryptionError("packet is addressed to a different device_id")
@@ -516,10 +597,33 @@ def open_sync_packet(memory, packet: dict[str, Any]) -> dict[str, Any]:
 
     peer_bundle = json.loads(peer_row["pk_bundle_json"])
     peer_has_mldsa = bool(peer_bundle.get("pk_mldsa"))
-    if peer_has_mldsa and pkt_scheme != SCHEME:
+    if peer_has_mldsa and pkt_scheme not in (SCHEME, SCHEME_V2_RATCHET):
         raise PacketVerificationError("downgrade rejected: peer requires ML-DSA-65 signature")
     if (not peer_has_mldsa) and pkt_scheme != SCHEME_ED25519_ONLY:
         raise PacketVerificationError("scheme mismatch for peer without ML-DSA-65 key")
+
+    # Проверка анти-replay (session_nonce) и TTL
+    sess_nonce_str = str(packet.get("session_nonce") or "").strip()
+    if not sess_nonce_str:
+        raise PacketVerificationError("missing session_nonce")
+    with memory.store._lock:
+        _ensure_pqc_v2_tables(memory)
+        seen_r = memory.store.one(
+            "SELECT 1 FROM sync_replay_guard WHERE user_id = ? AND sender_id = ? AND session_nonce = ?",
+            (memory.user_id, sender_id, sess_nonce_str),
+        )
+        if seen_r:
+            raise PacketVerificationError("replay attack rejected: session_nonce already consumed")
+
+    if packet.get("issued_at") and max_age_s > 0:
+        from datetime import datetime, timezone
+        try:
+            iss_dt = datetime.fromisoformat(str(packet["issued_at"]).replace("Z", "+00:00"))
+            age = abs((datetime.now(timezone.utc) - iss_dt).total_seconds())
+            if age > max_age_s:
+                raise PacketVerificationError("packet TTL expired (issued_at skew too large)")
+        except ValueError as exc:
+            raise PacketVerificationError("invalid issued_at timestamp") from exc
 
     sender_ed_pk = ed25519.Ed25519PublicKey.from_public_bytes(_b64d(peer_bundle["pk_ed25519"]))
     sender_mldsa_pk = None
@@ -535,13 +639,17 @@ def open_sync_packet(memory, packet: dict[str, Any]) -> dict[str, Any]:
     sig_ed = _b64d(packet["sig_ed25519"])
     sig_mldsa = _b64d(packet.get("sig_mldsa65") or "") if peer_has_mldsa else b""
 
-    transcript = json.dumps({
-        "v": PROTOCOL_VERSION,
+    t_obj: dict[str, Any] = {
+        "v": pkt_ver,
         "scheme": pkt_scheme,
         "sender": sender_id,
         "receiver": local_ident.device_id,
-        "nonce": packet["session_nonce"],
-    }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        "nonce": sess_nonce_str,
+    }
+    if pkt_ver == PROTOCOL_VERSION_V2:
+        t_obj["epoch"] = int(packet.get("epoch") or 0)
+        t_obj["issued_at"] = str(packet.get("issued_at") or "")
+    transcript = json.dumps(t_obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
     signed_blob = transcript + b"|" + ct_mlkem + b"|" + ct_x25519 + b"|" + gcm_nonce + b"|" + ciphertext
 
     try:
@@ -557,10 +665,47 @@ def open_sync_packet(memory, packet: dict[str, Any]) -> dict[str, Any]:
         ss_x = local_ident.kem_x25519.exchange(eph_pk)
         pk_x_self = local_ident.kem_x25519.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
         ss_xwing = _xwing_combine(ss_m, ss_x, ct_x25519, pk_x_self)
-        aes_key = _derive_session_key(ss_xwing, transcript)
-        plaintext = AESGCM(aes_key).decrypt(gcm_nonce, ciphertext, transcript)
+
+        if pkt_ver == PROTOCOL_VERSION_V2:
+            pkt_epoch = int(packet.get("epoch") or 0)
+            with memory.store._lock:
+                _ensure_pqc_v2_tables(memory)
+                r_row = memory.store.one(
+                    "SELECT recv_epoch, recv_chain_hex FROM sync_ratchet_state WHERE user_id = ? AND peer_device_id = ?",
+                    (memory.user_id, sender_id),
+                )
+                if r_row:
+                    if pkt_epoch != int(r_row["recv_epoch"]) + (1 if int(r_row["recv_epoch"]) > 0 or pkt_epoch > 0 else 0):
+                        # Строго монотонный шаг эпохи храповика
+                        if pkt_epoch <= int(r_row["recv_epoch"]):
+                            raise PacketVerificationError("ratchet epoch rollback rejected")
+                    chain_seed = bytes.fromhex(r_row["recv_chain_hex"])
+                else:
+                    chain_seed = hashlib.sha3_256(b"init-ratchet|" + sender_id.encode("ascii") + b"|" + local_ident.device_id.encode("ascii")).digest()
+                next_chain, aes_key = _derive_ratchet_step(chain_seed, ss_xwing, "tx", pkt_epoch)
+                plaintext = AESGCM(aes_key).decrypt(gcm_nonce, ciphertext, transcript)
+                memory.store.conn.execute(
+                    """INSERT INTO sync_ratchet_state (user_id, peer_device_id, send_epoch, recv_epoch, send_chain_hex, recv_chain_hex, updated_at)
+                       VALUES (?, ?, 0, ?, ?, ?, ?)
+                       ON CONFLICT(user_id, peer_device_id) DO UPDATE SET
+                           recv_epoch = excluded.recv_epoch,
+                           recv_chain_hex = excluded.recv_chain_hex,
+                           updated_at = excluded.updated_at""",
+                    (memory.user_id, sender_id, pkt_epoch, chain_seed.hex(), next_chain.hex(), now_iso()),
+                )
+                memory.store.conn.commit()
+        else:
+            aes_key = _derive_session_key(ss_xwing, transcript)
+            plaintext = AESGCM(aes_key).decrypt(gcm_nonce, ciphertext, transcript)
     except (InvalidTag, ValueError) as exc:
         raise PacketDecryptionError("AES-256-GCM decryption failed with local X-Wing key") from exc
+
+    with memory.store._lock:
+        memory.store.conn.execute(
+            "INSERT OR IGNORE INTO sync_replay_guard (user_id, sender_id, session_nonce, seen_at) VALUES (?, ?, ?, ?)",
+            (memory.user_id, sender_id, sess_nonce_str, now_iso()),
+        )
+        memory.store.conn.commit()
 
     return json.loads(plaintext.decode("utf-8"))
 

@@ -129,7 +129,11 @@ def unlock(memory, passphrase: Optional[str] = None) -> bool:
 
 
 def lock(memory) -> None:
-    """Забыть ключ шифрования ключей в памяти процесса."""
+    """Забыть и обнулить ключ шифрования ключей в памяти процесса."""
+    cur = getattr(memory, "_kek", None)
+    if isinstance(cur, bytearray):
+        for i in range(len(cur)):
+            cur[i] = 0
     memory._kek = None
 
 
@@ -161,8 +165,30 @@ def store_form(memory, memory_id: str, key: bytes) -> str:
     return wrap(memory, memory_id, key) if is_enabled(memory) else key.hex()
 
 
+def wrap_bound(memory, memory_id: str, key: bytes) -> str:
+    """Обёртка ключа v2: привязывает KEK к (user_id, memory_id) — защита от переноса между пользователями."""
+    uid = str(getattr(memory, "user_id", "") or "default")
+    aad = f"padam-key-v2|{uid}|{memory_id}".encode("utf-8")
+    nonce = secrets.token_bytes(12)
+    kek_buf = bytearray(_kek(memory))
+    try:
+        return "w2:" + (nonce + AESGCM(bytes(kek_buf)).encrypt(nonce, key, aad)).hex()
+    finally:
+        for i in range(len(kek_buf)):
+            kek_buf[i] = 0
+
+
 def read_form(memory, memory_id: str, key_ref: str) -> bytes:
-    """Достать ключ из key_ref любого вида (w1:… или прежний hex)."""
+    """Достать ключ из key_ref любого вида (w2:, w1: или прежний hex)."""
+    if key_ref.startswith("w2:"):
+        uid = str(getattr(memory, "user_id", "") or "default")
+        aad = f"padam-key-v2|{uid}|{memory_id}".encode("utf-8")
+        blob = bytes.fromhex(key_ref[3:])
+        try:
+            return AESGCM(_kek(memory)).decrypt(blob[:12], blob[12:], aad)
+        except InvalidTag:
+            raise KeyVaultError(t(f"обёртка w2 ключа {memory_id} не сходится (чужой user_id или повреждение)",
+                                  f"w2 wrapped key {memory_id} verification failed")) from None
     if key_ref.startswith(PREFIX):
         return unwrap(memory, memory_id, key_ref)
     return bytes.fromhex(key_ref)

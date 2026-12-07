@@ -12,20 +12,23 @@
 """
 from __future__ import annotations
 
+import base64
 import ctypes
+import hashlib
 import json
 import os
 import sys
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
-from . import roles, safety
+from . import integrity, roles, safety
 from .store import new_id, now_iso
 
 
 def ensure_sleep_tables(conn) -> None:
-    """Гарантирует наличие таблиц `dream_journal` и `rem_state` в существующей или новой БД."""
+    """Гарантирует наличие таблиц `dream_journal`, `rem_state`, `dream_epoch_cache` и PQ-колонки в БД."""
     conn.execute(
         """CREATE TABLE IF NOT EXISTS dream_journal (
             id                    TEXT PRIMARY KEY,
@@ -42,9 +45,13 @@ def ensure_sleep_tables(conn) -> None:
             insights_created      INTEGER NOT NULL DEFAULT 0,
             conflicts_count       INTEGER NOT NULL DEFAULT 0,
             summary_json          TEXT,
-            rolled_back           INTEGER NOT NULL DEFAULT 0
+            rolled_back           INTEGER NOT NULL DEFAULT 0,
+            pq_sig_json           TEXT
         )"""
     )
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(dream_journal)").fetchall()}
+    if "pq_sig_json" not in cols:
+        conn.execute("ALTER TABLE dream_journal ADD COLUMN pq_sig_json TEXT")
     conn.execute(
         """CREATE INDEX IF NOT EXISTS dream_journal_user_dt
            ON dream_journal (user_id, created_at DESC)"""
@@ -61,6 +68,43 @@ def ensure_sleep_tables(conn) -> None:
         """CREATE INDEX IF NOT EXISTS rem_state_user_at
            ON rem_state (user_id, last_rem_at ASC)"""
     )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS dream_epoch_cache (
+            user_id          TEXT NOT NULL,
+            scope            TEXT NOT NULL,
+            epoch_hash       TEXT NOT NULL,
+            last_dream_at    TEXT NOT NULL,
+            PRIMARY KEY (user_id, scope)
+        )"""
+    )
+
+
+def user_idle_seconds() -> float | None:
+    """Возвращает время простоя клавиатуры/мыши пользователя в секундах (Windows GetLastInputInfo)."""
+    if sys.platform != "win32":
+        return None
+    try:
+        class _LASTINPUTINFO(ctypes.Structure):
+            _fields_ = [("cbSize", ctypes.c_uint32), ("dwTime", ctypes.c_uint32)]
+
+        lii = _LASTINPUTINFO()
+        lii.cbSize = ctypes.sizeof(_LASTINPUTINFO)
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(lii)):
+            return None
+        tick = int(ctypes.windll.kernel32.GetTickCount64() & 0xFFFFFFFF)
+        delta_ms = (tick - int(lii.dwTime)) & 0xFFFFFFFF
+        return round(delta_ms / 1000.0, 2)
+    except Exception:
+        return None
+
+
+def wal_size_bytes(store) -> int:
+    """Возвращает размер *-wal файла SQLite в байтах (0 для :memory: или отсутствующего файла)."""
+    try:
+        p = Path(str(store.path) + "-wal")
+        return int(p.stat().st_size) if p.is_file() else 0
+    except Exception:
+        return 0
 
 
 def system_cpu_load_pct(sample_s: float = 0.05) -> float:
@@ -191,6 +235,137 @@ def rank_conflicts(mem, raw_conflicts: list[dict[str, Any]]) -> list[dict[str, A
     return ranked
 
 
+def _sign_dream_payload(mem, did: str, created_at: str, cycle_type: str, summary_json_str: str) -> str:
+    """Подписывает запись журнала снов гибридной постквантовой подписью Ed25519 + ML-DSA-65."""
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    try:
+        from cryptography.hazmat.primitives.asymmetric import mldsa
+    except Exception:
+        mldsa = None  # type: ignore[assignment]
+
+    key, _ = integrity.owner_key(mem.store)
+    sum_hash = hashlib.sha3_256(summary_json_str.encode("utf-8")).hexdigest()
+    msg = f"padam-dream-v2|{mem.user_id}|{did}|{created_at}|{cycle_type}|{sum_hash}".encode("utf-8")
+
+    seed32 = hashlib.sha3_256(b"padam-dream-ed25519|" + key + b"|" + str(mem.user_id).encode("utf-8")).digest()
+    ed_sk = ed25519.Ed25519PrivateKey.from_private_bytes(seed32)
+    ed_pub = ed_sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    ed_sig = ed_sk.sign(msg)
+
+    dsa_pub = b""
+    dsa_sig = b""
+    dsa_alg = "none"
+    if mldsa is not None and hasattr(mldsa, "MLDSA65PrivateKey"):
+        dsa_seed = hashlib.sha3_256(b"padam-dream-mldsa65|" + seed32).digest()
+        dsa_sk = mldsa.MLDSA65PrivateKey.from_seed_bytes(dsa_seed)
+        dsa_pub = dsa_sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        dsa_sig = dsa_sk.sign(msg)
+        dsa_alg = "ML-DSA-65"
+
+    return json.dumps(
+        {
+            "scheme": f"ed25519+{dsa_alg}" if dsa_sig else "ed25519",
+            "sum_sha3": sum_hash,
+            "ed25519_pub_b64": base64.b64encode(ed_pub).decode("ascii"),
+            "ed25519_sig_b64": base64.b64encode(ed_sig).decode("ascii"),
+            "mldsa_alg": dsa_alg,
+            "mldsa_pub_b64": base64.b64encode(dsa_pub).decode("ascii") if dsa_pub else "",
+            "mldsa_sig_b64": base64.b64encode(dsa_sig).decode("ascii") if dsa_sig else "",
+        },
+        ensure_ascii=False,
+    )
+
+
+def verify_dream_journal_signatures(mem, *, limit: int = 30) -> dict[str, Any]:
+    """Проверяет постквантовые подписи последних записей `dream_journal`."""
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+    try:
+        from cryptography.hazmat.primitives.asymmetric import mldsa
+    except Exception:
+        mldsa = None  # type: ignore[assignment]
+
+    with mem.store._lock:
+        ensure_sleep_tables(mem.store.conn)
+        rows = mem.store.conn.execute(
+            """SELECT id, cycle_type, created_at, summary_json, pq_sig_json
+               FROM dream_journal WHERE user_id = ? ORDER BY created_at DESC LIMIT ?""",
+            (mem.user_id, max(1, min(100, int(limit)))),
+        ).fetchall()
+
+    checked = 0
+    pq_signed = 0
+    invalid: list[str] = []
+    for r in rows:
+        checked += 1
+        pq_raw = r["pq_sig_json"]
+        if not pq_raw:
+            continue
+        pq_signed += 1
+        try:
+            sig_obj = json.loads(pq_raw)
+            sum_hash = hashlib.sha3_256(str(r["summary_json"] or "{}").encode("utf-8")).hexdigest()
+            if sum_hash != sig_obj.get("sum_sha3"):
+                invalid.append(str(r["id"]))
+                continue
+            msg = f"padam-dream-v2|{mem.user_id}|{r['id']}|{r['created_at']}|{r['cycle_type']}|{sum_hash}".encode("utf-8")
+            ed25519.Ed25519PublicKey.from_public_bytes(base64.b64decode(sig_obj["ed25519_pub_b64"])).verify(
+                base64.b64decode(sig_obj["ed25519_sig_b64"]), msg
+            )
+            if sig_obj.get("mldsa_alg") == "ML-DSA-65" and mldsa is not None and sig_obj.get("mldsa_sig_b64"):
+                mldsa.MLDSA65PublicKey.from_public_bytes(base64.b64decode(sig_obj["mldsa_pub_b64"])).verify(
+                    base64.b64decode(sig_obj["mldsa_sig_b64"]), msg
+                )
+        except Exception:
+            invalid.append(str(r["id"]))
+
+    return {"ok": len(invalid) == 0, "checked": checked, "pq_signed": pq_signed, "invalid_ids": invalid}
+
+
+def prune_sleep_graph(mem) -> list[dict[str, str]]:
+    """Чистит граф `memory_link` от самопетель и слабых дублей `related_to` там, где уже есть `cause` или `family_bridge`."""
+    pruned: list[dict[str, str]] = []
+    with mem.store._lock:
+        rows = mem.store.conn.execute(
+            """SELECT l.src, l.dst, l.relation, l.created_at
+               FROM memory_link l
+               JOIN memory m1 ON m1.id = l.src AND m1.user_id = ?
+               JOIN memory m2 ON m2.id = l.dst AND m2.user_id = ?""",
+            (mem.user_id, mem.user_id),
+        ).fetchall()
+        strong_pairs: set[tuple[str, str]] = set()
+        for r in rows:
+            rel = str(r["relation"] or "")
+            if rel in ("cause", "family_bridge"):
+                strong_pairs.add((str(r["src"]), str(r["dst"])))
+                strong_pairs.add((str(r["dst"]), str(r["src"])))
+        for r in rows:
+            src, dst, rel = str(r["src"]), str(r["dst"]), str(r["relation"] or "")
+            if src == dst or (rel == "related_to" and (src, dst) in strong_pairs):
+                mem.store.conn.execute(
+                    "DELETE FROM memory_link WHERE src = ? AND dst = ? AND relation = ?",
+                    (src, dst, rel),
+                )
+                pruned.append({"source": src, "target": dst, "relation": rel, "created_at": str(r["created_at"] or now_iso())})
+        if pruned:
+            mem.store.conn.commit()
+    return pruned
+
+
+def compute_sleep_epoch_hash(mem, scope: str | None) -> str:
+    """Быстрый отпечаток активной памяти и связей для кэша эпох сна."""
+    sc_sql = " AND scope = ?" if scope else ""
+    sc_args = (scope,) if scope else ()
+    r = mem.store.one(
+        f"""SELECT COUNT(*) AS cnt, MAX(created_at) AS max_dt, COALESCE(SUM(importance), 0) AS sum_imp
+            FROM memory WHERE user_id = ? AND status = 'active' {sc_sql}""",
+        (mem.user_id, *sc_args),
+    )
+    lk = mem.store.one("SELECT COUNT(*) AS lcnt FROM memory_link")
+    raw = f"{mem.user_id}|{scope or '__all__'}|{r['cnt'] if r else 0}|{r['max_dt'] if r else ''}|{round(float(r['sum_imp'] or 0), 4) if r else 0}|{lk['lcnt'] if lk else 0}"
+    return hashlib.sha3_256(raw.encode("utf-8")).hexdigest()[:24]
+
+
 def record_dream_journal(
     mem,
     *,
@@ -206,8 +381,14 @@ def record_dream_journal(
     conflicts_count: int = 0,
     summary_payload: dict[str, Any] | None = None,
 ) -> str:
-    """Сохраняет запись о завершённом цикле сна и возвращает её ID (для истории и отката)."""
+    """Сохраняет запись о завершённом цикле сна с гибридной PQ-подписью и возвращает её ID."""
     did = new_id()
+    created_ts = now_iso()
+    sum_str = json.dumps(summary_payload or {}, ensure_ascii=False)
+    try:
+        pq_sig_str = _sign_dream_payload(mem, did, created_ts, str(cycle_type), sum_str)
+    except Exception:
+        pq_sig_str = None
     with mem.store._lock:
         ensure_sleep_tables(mem.store.conn)
         mem.store.conn.execute(
@@ -215,15 +396,15 @@ def record_dream_journal(
                    id, user_id, cycle_type, nocturne_run_id, scope, created_at,
                    episodes_sampled, archived_count, duplicates_compressed,
                    links_discovered, family_bridges, insights_created,
-                   conflicts_count, summary_json, rolled_back
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""",
+                   conflicts_count, summary_json, rolled_back, pq_sig_json
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)""",
             (
                 did,
                 mem.user_id,
                 str(cycle_type),
                 nocturne_run_id,
                 scope or "all",
-                now_iso(),
+                created_ts,
                 int(episodes_sampled or 0),
                 int(archived_count or 0),
                 int(duplicates_compressed or 0),
@@ -231,7 +412,8 @@ def record_dream_journal(
                 int(family_bridges or 0),
                 int(insights_created or 0),
                 int(conflicts_count or 0),
-                json.dumps(summary_payload or {}, ensure_ascii=False),
+                sum_str,
+                pq_sig_str,
             ),
         )
         mem.store.conn.commit()
@@ -246,7 +428,7 @@ def list_dream_journal(mem, *, limit: int = 20) -> list[dict[str, Any]]:
             """SELECT id, cycle_type, nocturne_run_id, scope, created_at,
                       episodes_sampled, archived_count, duplicates_compressed,
                       links_discovered, family_bridges, insights_created,
-                      conflicts_count, summary_json, rolled_back
+                      conflicts_count, summary_json, rolled_back, pq_sig_json
                FROM dream_journal
                WHERE user_id = ?
                ORDER BY created_at DESC LIMIT ?""",
@@ -258,6 +440,12 @@ def list_dream_journal(mem, *, limit: int = 20) -> list[dict[str, Any]]:
             payload = json.loads(r["summary_json"] or "{}")
         except Exception:
             payload = {}
+        pq_scheme = ""
+        if r["pq_sig_json"]:
+            try:
+                pq_scheme = str(json.loads(r["pq_sig_json"]).get("scheme") or "")
+            except Exception:
+                pq_scheme = ""
         out.append({
             "id": str(r["id"]),
             "cycle_type": str(r["cycle_type"]),
@@ -272,6 +460,7 @@ def list_dream_journal(mem, *, limit: int = 20) -> list[dict[str, Any]]:
             "insights_created": int(r["insights_created"] or 0),
             "conflicts_count": int(r["conflicts_count"] or 0),
             "rolled_back": bool(r["rolled_back"]),
+            "pq_scheme": pq_scheme,
             "summary": payload,
         })
     return out
@@ -364,6 +553,25 @@ def rollback_dream_run(mem, dream_id: str | None = None) -> dict[str, Any]:
             )
             restored_episodes += max(0, cur.rowcount or 0)
 
+        # 6. Откат дельт importance от SHY-гомеостаза и восстановление очищенных рёбер
+        restored_imp = 0
+        for d in (payload.get("importance_deltas") or []):
+            if isinstance(d, dict) and d.get("id") and d.get("old") is not None:
+                cur = mem.store.conn.execute(
+                    "UPDATE memory SET importance = ? WHERE id = ? AND user_id = ?",
+                    (float(d["old"]), str(d["id"]), mem.user_id),
+                )
+                restored_imp += max(0, cur.rowcount or 0)
+
+        restored_pruned = 0
+        for plk in (payload.get("pruned_links") or []):
+            if isinstance(plk, dict) and plk.get("source") and plk.get("target"):
+                mem.store.conn.execute(
+                    "INSERT OR IGNORE INTO memory_link (src, dst, relation, created_at) VALUES (?, ?, ?, ?)",
+                    (plk["source"], plk["target"], str(plk.get("relation") or "related_to"), str(plk.get("created_at") or now_iso())),
+                )
+                restored_pruned += 1
+
         mem.store.conn.execute(
             "UPDATE dream_journal SET rolled_back = 1 WHERE id = ? AND user_id = ?",
             (row["id"], mem.user_id),
@@ -376,7 +584,7 @@ def rollback_dream_run(mem, dream_id: str | None = None) -> dict[str, Any]:
         str(row["id"]),
         actor="owner",
         outcome="ok",
-        detail=f"dups={restored_dups} arch={restored_archived} insights={removed_insights} links={removed_links}",
+        detail=f"dups={restored_dups} arch={restored_archived} insights={removed_insights} links={removed_links} imp={restored_imp}",
     )
     return {
         "ok": True,
@@ -386,6 +594,8 @@ def rollback_dream_run(mem, dream_id: str | None = None) -> dict[str, Any]:
         "removed_insights": removed_insights,
         "removed_links": removed_links,
         "restored_episodes": restored_episodes,
+        "restored_importance": restored_imp,
+        "restored_pruned_links": restored_pruned,
     }
 
 
@@ -563,6 +773,10 @@ def get_sleep_galaxy(mem, *, limit: int = 80) -> dict[str, Any]:
         })
 
     edges: list[dict[str, Any]] = []
+    deg: dict[str, int] = {nid: 0 for nid in node_ids}
+    node_agent = {n["id"]: n["agent_id"] for n in nodes}
+    family_bridge_matrix: dict[str, int] = {}
+    contradiction_cnt = 0
     if node_ids:
         placeholders = ",".join("?" * len(node_ids))
         ids_tuple = tuple(node_ids)
@@ -572,10 +786,36 @@ def get_sleep_galaxy(mem, *, limit: int = 80) -> dict[str, Any]:
             ids_tuple + ids_tuple,
         )
         for lr in link_rows:
+            s_id, t_id = str(lr["src"]), str(lr["dst"])
+            rel = str(lr["relation"] or "derived")
             edges.append({
-                "source": str(lr["src"]),
-                "target": str(lr["dst"]),
-                "relation": str(lr["relation"] or "derived"),
+                "source": s_id,
+                "target": t_id,
+                "relation": rel,
                 "created_at": str(lr["created_at"] or ""),
             })
-    return {"nodes": nodes, "edges": edges}
+            deg[s_id] = deg.get(s_id, 0) + 1
+            deg[t_id] = deg.get(t_id, 0) + 1
+            if rel == "contradiction":
+                contradiction_cnt += 1
+            elif rel == "family_bridge":
+                pair = " ↔ ".join(sorted([node_agent.get(s_id, "?"), node_agent.get(t_id, "?")]))
+                family_bridge_matrix[pair] = family_bridge_matrix.get(pair, 0) + 1
+
+    connected = sum(1 for v in deg.values() if v > 0)
+    coherence_index = round(
+        max(0.0, min(100.0, (connected / max(1, len(nodes))) * 75.0 + min(25.0, len(edges) * 1.5) - contradiction_cnt * 4.0)),
+        1,
+    ) if nodes else 100.0
+    for n in nodes:
+        n["degree"] = deg.get(n["id"], 0)
+
+    sig_check = verify_dream_journal_signatures(mem, limit=10)
+    return {
+        "nodes": nodes,
+        "edges": edges,
+        "coherence_index": coherence_index,
+        "family_bridge_matrix": family_bridge_matrix,
+        "dream_pq_verified": bool(sig_check.get("ok")),
+        "dream_pq_signed_count": int(sig_check.get("pq_signed") or 0),
+    }
