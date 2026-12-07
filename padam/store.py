@@ -486,15 +486,25 @@ class _ConnUnderLock:
     def raw(self):
         return self._c
 
-    def _retry(self, fn):
-        for attempt in range(4):
+    def _retry(self, fn, *, reset_on_retry: bool = False):
+        for attempt in range(6):
             try:
                 return fn()
             except sqlite3.OperationalError as exc:
                 msg = str(exc).lower()
-                if ("locked" not in msg and "busy" not in msg) or attempt == 3:
+                transient = (
+                    "locked" in msg
+                    or "busy" in msg
+                    or "vtable constructor failed" in msg
+                )
+                if (not transient) or attempt == 5:
                     raise
-                time.sleep(0.02 * (2 ** attempt) + random.uniform(0.0, 0.015))
+                if reset_on_retry:
+                    try:
+                        self._c.rollback()
+                    except sqlite3.Error:
+                        pass
+                time.sleep(0.02 * (2 ** attempt) + random.uniform(0.0, 0.02))
 
     def execute(self, *a, **k):
         with self._l:
@@ -506,7 +516,7 @@ class _ConnUnderLock:
 
     def executescript(self, *a, **k):
         with self._l:
-            return self._retry(lambda: self._c.executescript(*a, **k))
+            return self._retry(lambda: self._c.executescript(*a, **k), reset_on_retry=True)
 
     def commit(self):
         with self._l:
