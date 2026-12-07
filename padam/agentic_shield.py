@@ -1980,3 +1980,60 @@ def check_agent_budget_quota(
         "used_chars_1m": used_chars,
         "limit_chars_1m": int(max_chars_per_min),
     }
+
+
+def record_tool_call_and_check_loop(
+    memory: Any,
+    *,
+    agent_id: str,
+    tool_name: str,
+    args_hash: str,
+    threshold: int = 5,
+    window_s: int = 60,
+) -> dict[str, Any]:
+    """Защита от зацикливания (anti-loop): ловит серию одинаковых вызовов (tool_name + args_hash) за окно."""
+    _ensure_tables(memory)
+    aid = str(agent_id or "unknown").strip()[:64]
+    tname = str(tool_name or "").strip()[:80]
+    ahash = str(args_hash or "").strip()[:64]
+    now = datetime.now(timezone.utc)
+    cutoff = (now - timedelta(seconds=max(5, int(window_s)))).isoformat()
+    with memory.store._lock:
+        conn = memory.store.conn
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS shield_loop_calls ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, agent_id TEXT NOT NULL, "
+            "tool_name TEXT NOT NULL, args_hash TEXT NOT NULL, created_at TEXT NOT NULL)"
+        )
+        conn.execute("DELETE FROM shield_loop_calls WHERE user_id = ? AND created_at < ?", (memory.user_id, cutoff))
+        conn.execute(
+            "INSERT INTO shield_loop_calls (user_id, agent_id, tool_name, args_hash, created_at) VALUES (?, ?, ?, ?, ?)",
+            (memory.user_id, aid, tname, ahash, now.isoformat()),
+        )
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM shield_loop_calls "
+            "WHERE user_id = ? AND agent_id = ? AND tool_name = ? AND args_hash = ? AND created_at >= ?",
+            (memory.user_id, aid, tname, ahash, cutoff),
+        ).fetchone()
+        cnt = int(row["n"] or 0)
+        conn.commit()
+    lim = max(2, int(threshold))
+    looped = cnt >= lim
+    if looped:
+        record_anomaly(
+            memory,
+            event_type="agent_loop_detected",
+            severity="high",
+            weight=2,
+            agent_id=aid,
+            detail=f"tool={tname} repeat={cnt}/{lim} in {window_s}s",
+        )
+    return {
+        "ok": not looped,
+        "loop_detected": looped,
+        "agent_id": aid,
+        "tool_name": tname,
+        "repeat_count": cnt,
+        "threshold": lim,
+        "window_s": max(5, int(window_s)),
+    }

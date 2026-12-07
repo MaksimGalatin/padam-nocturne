@@ -1,6 +1,6 @@
 {
   "name": "@padam/mcp",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "description": "Zero-install stdio launcher for PADAM NOCTURNE local sovereign MCP server",
   "license": "SEE LICENSE IN LICENSE",
   "bin": {

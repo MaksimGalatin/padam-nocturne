@@ -125,6 +125,9 @@ PARITY_MAP: dict[tuple[str, str], tuple[str, str, str, str]] = {
     ("padam_mesh_sync", "pair_confirm"): ("panel-brain", "#ark-mesh-pairconf-btn | #ark-mesh-sas-inp", "POST /api/v2/ark/mesh/pair-confirm", "padam.live_mesh"),
     ("padam_mesh_sync", "export"): ("panel-brain", "#ark-mesh-delta-btn", "POST /api/v2/ark/mesh/delta", "padam.live_mesh"),
     ("padam_mesh_sync", "apply"): ("panel-brain", "#ark-mesh-apply-btn", "POST /api/v2/ark/mesh/apply", "padam.live_mesh"),
+    ("padam_mesh_sync", "seal_keypair"): ("panel-brain", "#zk-gen-btn", "POST /api/v2/crypto/keypair", "padam.sealed_chat"),
+    ("padam_mesh_sync", "seal"): ("panel-brain", "#zk-seal-btn", "POST /api/v2/crypto/seal", "padam.sealed_chat"),
+    ("padam_mesh_sync", "unseal"): ("panel-brain", "#zk-unseal-btn", "POST /api/v2/crypto/unseal", "padam.sealed_chat"),
 
     # Multimodal & AIfaFocus Partner
     ("padam_multimodal_inspect", "-"): ("panel-brain", "#ark-mm-btn | #ark-mm-path-inp", "POST /api/v2/ark/multimodal", "padam.multimodal"),

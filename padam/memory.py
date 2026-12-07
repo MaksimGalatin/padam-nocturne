@@ -1079,6 +1079,44 @@ class Memory:
                 pass
         return [dict(g, records=[dict(r) for r in g["records"]]) for g in итог]
 
+    def inspect_write_integrity(self, mid: str) -> dict[str, Any]:
+        """Анти-галлюцинационный якорь записи: возвращает content_sha256 и предупреждение о конфликте по факт_ключ."""
+        row = self.store.one(
+            "SELECT id, scope, status, content, факт_ключ, content_hash "
+            "FROM memory WHERE id = ? AND user_id = ?",
+            (mid, self.user_id),
+        )
+        if not row:
+            return {"content_sha256": "", "conflict_warning": None}
+        raw = str(row["content"] or "")
+        raw_h = row["content_hash"]
+        if isinstance(raw_h, (bytes, bytearray, memoryview)):
+            content_sha256 = bytes(raw_h).hex()
+        else:
+            content_sha256 = str(raw_h or "")
+        if len(content_sha256) != 64:
+            content_sha256 = hashlib.sha256(
+                re.sub(r"\s+", " ", raw).strip().encode("utf-8")
+            ).hexdigest()
+        fk = row["факт_ключ"]
+        conflict_warning = None
+        if fk and row["status"] == "active":
+            peers = self.store.query(
+                "SELECT id, content, created_at FROM memory "
+                "WHERE user_id = ? AND status = 'active' AND scope = ? AND факт_ключ = ? "
+                "ORDER BY created_at DESC LIMIT 8",
+                (self.user_id, row["scope"], fk),
+            )
+            if len(peers) > 1:
+                conflict_warning = {
+                    "has_conflict": True,
+                    "scope": row["scope"],
+                    "fact_key": fk,
+                    "active_count": len(peers),
+                    "active_ids": [p["id"] for p in peers],
+                }
+        return {"content_sha256": content_sha256, "conflict_warning": conflict_warning}
+
     def _авто_противоречия(self, vis_sql: str, vis_params: tuple) -> list[dict]:
         """Пары коротких действующих записей одной области: те же основы слов, разная полярность.
 

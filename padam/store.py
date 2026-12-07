@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import os
+import random
 import sqlite3
 import atexit
 import threading
@@ -484,21 +485,31 @@ class _ConnUnderLock:
     def raw(self):
         return self._c
 
+    def _retry(self, fn):
+        for attempt in range(4):
+            try:
+                return fn()
+            except sqlite3.OperationalError as exc:
+                msg = str(exc).lower()
+                if ("locked" not in msg and "busy" not in msg) or attempt == 3:
+                    raise
+                time.sleep(0.02 * (2 ** attempt) + random.uniform(0.0, 0.015))
+
     def execute(self, *a, **k):
         with self._l:
-            return self._c.execute(*a, **k)
+            return self._retry(lambda: self._c.execute(*a, **k))
 
     def executemany(self, *a, **k):
         with self._l:
-            return self._c.executemany(*a, **k)
+            return self._retry(lambda: self._c.executemany(*a, **k))
 
     def executescript(self, *a, **k):
         with self._l:
-            return self._c.executescript(*a, **k)
+            return self._retry(lambda: self._c.executescript(*a, **k))
 
     def commit(self):
         with self._l:
-            return self._c.commit()
+            return self._retry(self._c.commit)
 
     def rollback(self):
         with self._l:
@@ -790,6 +801,11 @@ class Store:
                 self._сбросить_счётчики()
             except sqlite3.Error:
                 pass
+            if str(self.path) != ":memory:":
+                try:
+                    self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+                except sqlite3.Error:
+                    pass
             self.conn.close()
 
     def stamp(self) -> tuple[int, int]:

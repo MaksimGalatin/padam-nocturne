@@ -26,6 +26,7 @@ Protocol: Claude Desktop, Claude Code, Cursor, VS Code. Начал разгов�
 from __future__ import annotations
 
 import contextvars
+import hashlib
 import json
 import os
 import time
@@ -608,7 +609,7 @@ GUARDIAN_TICK_TOOL_DEF = {
 MESH_SYNC_TOOL_DEF = {
     "name": "padam_mesh_sync", "title": _TITLES["padam_mesh_sync"], "description": "PQC sync",
     "inputSchema": {"type": "object", "properties": {
-        "action": {"type": "string", "enum": ["identity", "peers", "pair_init", "pair_accept", "pair_confirm", "export", "apply"], "default": "peers", "description": "pair_init(id)|apply(packet)"},
+        "action": {"type": "string", "enum": ["identity", "peers", "pair_init", "pair_accept", "pair_confirm", "export", "apply", "seal_keypair", "seal", "unseal"], "default": "peers", "description": "pair_init|apply|seal"},
         "device_name": _S, "device_type": _S,
         "peer_id": _S, "sas_code": {**_S, "description": "6-digit SAS"},
         "peer_identity": {**_O, "description": "Peer pub"}, "pairing_invite": {**_O, "description": "Invite"},
@@ -3959,6 +3960,14 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         if name in _KILL_SWITCH_BLOCKED_TOOLS or _sh_act in _KILL_SWITCH_BLOCKED_ACTIONS.get(name, frozenset()):
             raise PermissionError("PADAM_KILL_SWITCH_ACTIVE: external/outbound MCP tool blocked until owner unlock in Studio/CLI")
     if config.mcp_shield_pipeline_enabled() and name != "padam_agentic_shield":
+        if name in ("padam_write", "padam_batch", "padam_confirm", "padam_refute", "padam_family_relay", "padam_family_feed"):
+            _ah = hashlib.sha256(json.dumps(args or {}, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()[:32]
+            _lv = _ash.record_tool_call_and_check_loop(m, agent_id=_sh_agent, tool_name=name, args_hash=_ah)
+            if _lv.get("loop_detected"):
+                raise PermissionError(
+                    f"SHIELD_LOOP_BLOCKED: agent={_sh_agent} repeated identical {name} "
+                    f"({_lv['repeat_count']}/{_lv['threshold']} in {_lv['window_s']}s)"
+                )
         verdict = _run_shield_pipeline_gate(m, name, args or {}, _sh_agent)
         if verdict.get("blocked"):
             top = (verdict.get("findings") or [{}])[0]
@@ -4415,12 +4424,19 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 note += f" (pinned to {code_pin_info['file_path']})"
             except Exception as _cpe:
                 code_pin_err = str(_cpe)
+        integ = m.inspect_write_integrity(mid)
+        if integ.get("conflict_warning"):
+            cw = integ["conflict_warning"]
+            note += f" (conflict warning: {cw['active_count']} active records for key {cw['fact_key']})"
         w_payload = {
             "id": mid,
             "outcome": outcome,
             "maskedSecrets": int(masked_total),
             "holdReason": reason_str or None,
+            "contentSha256": integ.get("content_sha256") or "",
         }
+        if integ.get("conflict_warning"):
+            w_payload["conflictWarning"] = integ["conflict_warning"]
         if code_pin_info:
             w_payload["codePin"] = code_pin_info
         if code_pin_err:
@@ -5026,6 +5042,28 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             if not pkt.get("encrypted"):
                 raise PermissionError("Unencrypted mesh deltas are rejected; PQC envelope required")
             payload = _mesh.apply_mesh_delta(m, pkt)
+        elif act == "seal_keypair":
+            from . import sealed_chat as _sc
+            pkt = dict(args.get("packet") or {})
+            payload = _sc.generate_sealed_keypair(with_psk=bool(pkt.get("with_psk", True)))
+        elif act == "seal":
+            from . import sealed_chat as _sc
+            pkt = dict(args.get("packet") or {})
+            payload = _sc.seal_envelope(
+                str(pkt.get("plaintext") or ""),
+                str(pkt.get("recipient_public_key") or ""),
+                psk256=str(pkt.get("psk256") or ""),
+                sender=str(pkt.get("sender") or _default_agent_id()),
+                ttl_s=int(pkt.get("ttl_s") or 0),
+            )
+        elif act == "unseal":
+            from . import sealed_chat as _sc
+            pkt = dict(args.get("packet") or {})
+            payload = _sc.unseal_envelope(
+                dict(pkt.get("envelope") or {}),
+                str(pkt.get("recipient_private_key") or ""),
+                psk256=str(pkt.get("psk256") or ""),
+            )
         else:
             payload = {"node": _mesh.get_or_create_node_identity(m), "peers": _mesh.list_peers(m)}
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
@@ -6113,7 +6151,16 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             payload = _spw.build_executive_report_html(m, kind=str(args.get("action_type") or "security_audit"), client_name=str(args.get("target") or "Client"))
             payload.pop("html", None)
         elif act_sh == "pipeline_inspect":
-            if args.get("text") and not any(args.get(k) for k in ("action_type", "url", "path", "target", "command", "sql")):
+            if str(args.get("action_type") or "") == "loop_check":
+                _lhash = hashlib.sha256(str(args.get("payload") or args.get("target") or "").encode("utf-8")).hexdigest()[:32]
+                payload = _ash.record_tool_call_and_check_loop(
+                    m,
+                    agent_id=aid_sh,
+                    tool_name=str(args.get("server_name") or args.get("target") or "mcp_tool"),
+                    args_hash=_lhash,
+                    threshold=int(args.get("threshold") or 5),
+                )
+            elif args.get("text") and not any(args.get(k) for k in ("action_type", "url", "path", "target", "command", "sql")):
                 from .shield.pipeline import ShieldPipeline as _ShieldPipeline
                 pipe = _ShieldPipeline(m, mode=str(args.get("mode") or "audit"), agent_id=aid_sh, tenant_id=str(args.get("tenant_id") or ""))
                 payload = pipe.inspect_input(str(args.get("text") or ""), source_name="mcp:pipeline_inspect")

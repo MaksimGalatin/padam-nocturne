@@ -43,9 +43,10 @@ def test_parity_matrix_zero_gaps_and_4_languages():
     rc = parity_gen.main()
     assert rc == 0
     doc = (parity_gen.ROOT / "docs" / "PARITY_STUDIO_MCP.md").read_text(encoding="utf-8")
-    assert "237 из 237" in doc
-    assert "Есть в Studio (вкладка + кнопка/поле): **237 из 237**" in doc
-    assert "Есть в API (`padam/api.py`): **237 из 237**" in doc
+    assert "240 из 240" in doc
+    assert "Есть в Studio (вкладка + кнопка/поле): **240 из 240**" in doc
+    assert "Есть в API (`padam/api.py`): **240 из 240**" in doc
+    assert "Покрыто автотестами: **240 из 240**" in doc
     assert "НЕТ:" not in doc
 
     ru_keys = set(studio.STRINGS["ru"].keys())
@@ -110,6 +111,8 @@ def test_parity_mcp_and_api_new_actions_and_owner_guards(tmp_path: Path, monkeyp
         assert hcall("padam_freelance_hub", {"action": "sample_reject", "order_id": o_smp["order_id"]}).get("isError") is not True
         o_smp2 = freelance_autonomy.evaluate_and_ingest_job(m, platform="upwork", title="Sample Rej 2", brief="Test", budget_usdt=100.0)
         assert hcall("padam_platform_connect", {"action": "sample_reject", "order_id": o_smp2["order_id"]}).get("isError") is not True
+        r_bo = hcall("padam_freelance_hub", {"action": "build_outreach", "domain": "demo.example", "language": "ru"})
+        assert r_bo.get("isError") is not True
 
         # padam_cabinet.chat_history (с локальным моком cabinet, без внешней сети)
         monkeypatch.setenv("PADAM_MCP_CABINET_TOOL", "1")
@@ -122,7 +125,7 @@ def test_parity_mcp_and_api_new_actions_and_owner_guards(tmp_path: Path, monkeyp
             r_forb = hcall("padam_freelance_hub", {"action": forbidden, "order_id": "x"})
             assert r_forb.get("isError") is True
 
-        # PADAM Agentic Shield (SHIELD-01..04): безопасные проверки работают, а сброс/одобрение/allowlist закрыты для агента
+        # PADAM Agentic Shield (SHIELD-01..06): безопасные проверки работают, а сброс/одобрение/allowlist/pin_mcp_tools закрыты для агента
         monkeypatch.setenv("PADAM_MCP_SHIELD_TOOLS", "1")
         for s_act, s_extra in (
             ("status", {}),
@@ -130,12 +133,41 @@ def test_parity_mcp_and_api_new_actions_and_owner_guards(tmp_path: Path, monkeyp
             ("outbound_list", {}),
             ("allowlist_list", {}),
             ("scan_supply_chain", {"url": "https://example.com/", "html": "<html><script src='https://cdn.optimizely.com/js/1.js'></script></html>"}),
+            ("scan_mcp_tools", {"server_name": "demo_srv", "tools": [{"name": "ping", "description": "safe ping"}]}),
+            ("scan_unicode", {"text": "Clean ascii text"}),
+            ("webhook_status", {}),
+            ("webhook_test", {"action_type": "slack"}),
             ("proof_pack", {}),
         ):
             r_sh = hcall("padam_agentic_shield", {"action": s_act, **s_extra})
             assert r_sh.get("isError") is not True, (s_act, r_sh)
-        for s_forb in ("kill_switch_reset", "outbound_approve", "outbound_reject", "allowlist_add"):
+        for s_forb in ("kill_switch_reset", "outbound_approve", "outbound_reject", "allowlist_add", "pin_mcp_tools"):
             assert hcall("padam_agentic_shield", {"action": s_forb}).get("isError") is True, s_forb
+
+        # Zero-Knowledge E2E конверт через padam_mesh_sync (seal_keypair -> seal -> unseal)
+        r_kp = hcall("padam_mesh_sync", {"action": "seal_keypair", "packet": {"with_psk": True}})
+        assert r_kp.get("isError") is not True, r_kp
+        kp_data = r_kp["structuredContent"]
+        r_seal = hcall("padam_mesh_sync", {
+            "action": "seal",
+            "packet": {
+                "plaintext": "Zero-knowledge parity check",
+                "recipient_public_key": kp_data["public_key"],
+                "psk256": kp_data["psk256"],
+                "sender": "parity",
+            },
+        })
+        assert r_seal.get("isError") is not True, r_seal
+        r_uns = hcall("padam_mesh_sync", {
+            "action": "unseal",
+            "packet": {
+                "envelope": r_seal["structuredContent"],
+                "recipient_private_key": kp_data["private_key"],
+                "psk256": kp_data["psk256"],
+            },
+        })
+        assert r_uns.get("isError") is not True, r_uns
+        assert r_uns["structuredContent"]["plaintext"] == "Zero-knowledge parity check"
     finally:
         mcp_server._memory = prev_m
 
@@ -312,6 +344,9 @@ def test_parity_studio_playwright_all_buttons_1280_and_390(tmp_path: Path, monke
                         click_and_check_text(bsel, "#ark-mesh-out")
                     page.fill("#ark-mesh-sas-inp", "123456")
                     click_and_check_text("#ark-mesh-pairconf-btn", "#ark-mesh-out")
+                    page.fill("#zk-msg-inp", "Секрет паритета 0.9.3")
+                    for bsel in ("#zk-gen-btn", "#zk-seal-btn", "#zk-unseal-btn"):
+                        click_and_check_text(bsel, "#zk-out")
 
                     click_and_check_text("#ark-ready-btn", "#ark-ready-out")
                     page.fill("#ark-handover-input", "Playwright handover")
@@ -506,6 +541,22 @@ def test_parity_studio_playwright_all_buttons_1280_and_390(tmp_path: Path, monke
                     click_and_check_text("#sh-allow-add-btn", "#sh-allow-list")
                     page.fill("#sh-sc-url", url.split("#")[0].rstrip("/") + "/studio")
                     click_and_check_text("#sh-sc-scan-btn", "#sh-sc-out")
+                    page.fill("#sh-mcp-server", "parity_mcp")
+                    page.fill("#sh-mcp-input", '[{"name":"ping","description":"Safe parity tool"}]')
+                    click_and_check_text("#sh-mcp-scan-btn", "#sh-mcp-out")
+                    click_and_check_text("#sh-mcp-pin-btn", "#sh-mcp-out")
+                    page.fill("#sh-uni-input", "Clean parity text")
+                    click_and_check_text("#sh-uni-scan-btn", "#sh-uni-out")
+                    click_and_check_text("#sh-wh-test-btn", "#sh-wh-out")
+                    page.fill("#sh-sales-target-inp", "README.md")
+                    for bsel_sales in (
+                        "#sh-sales-audit-btn",
+                        "#sh-sales-comp-btn",
+                        "#sh-sales-csp-btn",
+                        "#sh-sales-triage-btn",
+                        "#sh-sales-trust-btn",
+                    ):
+                        click_and_check_text(bsel_sales, "#sh-sales-out")
                     click_and_check_text("#sh-proof-gen-btn", "#sh-proof-out")
                     page.fill("#sh-pw-inp", "shield pipeline smoke check")
                     click_and_check_text("#sh-pipeline-btn", "#sh-power-out")

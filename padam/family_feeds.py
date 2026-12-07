@@ -24,7 +24,7 @@ import hashlib
 import hmac
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from . import audit_chain, integrity, safety
@@ -106,6 +106,26 @@ def post(memory, channel: str, author: str, content: str, *, kind: str = "note",
     if channel == "quarantine" and not reason:
         reason = "manual"
     author_n, kind_n, ref_n = _agent(author), _agent(kind) or "note", str(ref or "")[:120]
+    cutoff = (datetime.now(timezone.utc) - timedelta(seconds=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    recent = memory.store.conn.execute(
+        "SELECT id, channel, content, created_at FROM family_feed "
+        "WHERE user_id = ? AND channel = ? AND author = ? AND created_at >= ? "
+        "ORDER BY created_at DESC, rowid DESC LIMIT 5",
+        (memory.user_id, target, author_n, cutoff),
+    ).fetchall()
+    norm_new = re.sub(r"\s+", " ", masked).strip()
+    for prev in recent:
+        if re.sub(r"\s+", " ", str(prev["content"] or "")).strip() == norm_new:
+            return {
+                "id": prev["id"],
+                "channel": prev["channel"],
+                "asked_channel": channel,
+                "quarantined": target == "quarantine" and channel != "quarantine",
+                "reason": reason,
+                "redacted_secrets": len(secrets),
+                "created_at": prev["created_at"],
+                "deduplicated": True,
+            }
     fid = f"fd-{uuid.uuid4().hex[:12]}"
     now = _now()
     sig = _sign(memory, fid, target, author_n, kind_n, masked, reason, ref_n)
@@ -137,7 +157,8 @@ def _граница(value: str) -> str:
     return v
 
 
-def _where(memory, channel: str, *, since: str = "", until: str = "", with_held: bool = False) -> tuple[str, list[Any]]:
+def _where(memory, channel: str, *, since: str = "", until: str = "", with_held: bool = False,
+           mention: str = "") -> tuple[str, list[Any]]:
     sql = "WHERE user_id = ? AND (channel = ?"
     args: list[Any] = [memory.user_id, channel]
     if with_held and channel != "quarantine":
@@ -150,15 +171,22 @@ def _where(memory, channel: str, *, since: str = "", until: str = "", with_held:
     if until:
         sql += " AND created_at < ?"
         args.append(until)
+    m_clean = re.sub(r"[^@\w.-]", "", str(mention or "").strip().lower())
+    if m_clean:
+        tag = m_clean if m_clean.startswith("@") else f"@{m_clean}"
+        sql += " AND LOWER(content) LIKE ?"
+        args.append(f"%{tag}%")
     return sql, args
 
 
-def count_matching(memory, channel: str, *, since: str = "", until: str = "", with_held: bool = False) -> dict[str, int]:
+def count_matching(memory, channel: str, *, since: str = "", until: str = "", with_held: bool = False,
+                   mention: str = "") -> dict[str, int]:
     """Сколько записей подходит под фильтр: всего и из них задержанных фильтром защиты."""
     _ensure(memory)
     if channel not in CHANNELS:
         raise ValueError(f"channel must be one of {', '.join(CHANNELS)}")
-    where, args = _where(memory, channel, since=_граница(since), until=_граница(until), with_held=with_held)
+    where, args = _where(memory, channel, since=_граница(since), until=_граница(until),
+                         with_held=with_held, mention=mention)
     row = memory.store.conn.execute(
         f"SELECT COUNT(*) AS n, SUM(CASE WHEN channel <> ? THEN 1 ELSE 0 END) AS h FROM family_feed {where}",
         [channel] + args,
@@ -167,15 +195,17 @@ def count_matching(memory, channel: str, *, since: str = "", until: str = "", wi
 
 
 def read(memory, channel: str, *, limit: int = 30, include_memory_quarantine: bool = True,
-         since: str = "", until: str = "", with_held: bool = False) -> list[dict[str, Any]]:
+         since: str = "", until: str = "", with_held: bool = False, mention: str = "") -> list[dict[str, Any]]:
     """Лента, новые сверху. Для «quarantine» добавляются записи памяти со статусом quarantined (только чтение).
 
-    since/until — границы времени в ISO UTC; with_held — показать в канале задержанные фильтром сообщения Семьи."""
+    since/until — границы времени в ISO UTC; with_held — показать в канале задержанные фильтром сообщения Семьи;
+    mention — фильтр по @упоминанию (например @vega, @mira)."""
     _ensure(memory)
     if channel not in CHANNELS:
         raise ValueError(f"channel must be one of {', '.join(CHANNELS)}")
     lim = max(1, min(500, int(limit)))
-    where, args = _where(memory, channel, since=_граница(since), until=_граница(until), with_held=with_held)
+    where, args = _where(memory, channel, since=_граница(since), until=_граница(until),
+                         with_held=with_held, mention=mention)
     rows = memory.store.conn.execute(
         "SELECT id, channel, author, kind, content, reason, ref, hmac_sig, created_at FROM family_feed "
         f"{where} ORDER BY created_at DESC, rowid DESC LIMIT ?",

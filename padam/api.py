@@ -904,6 +904,14 @@ class Handler(BaseHTTPRequestHandler):
                 with mem().store._lock:
                     res = _ark.ark_health_score(mem())
                 return self._send(200, res)
+            if путь.path == "/api/v2/ark/health-report":
+                roles.require_owner(actor, "brain_status")
+                from . import doctor as _doctor
+                q = parse_qs(путь.query)
+                trunc = q.get("truncate_wal", ["0"])[0] in ("1", "true")
+                with mem().store._lock:
+                    res = _doctor.health_report(mem(), truncate_wal=trunc)
+                return self._send(200, res)
             if путь.path == "/api/v2/ark/audit-verify":
                 roles.require_owner(actor, "brain_status")
                 from . import audit_chain as _ac
@@ -1145,13 +1153,14 @@ class Handler(BaseHTTPRequestHandler):
                 # 28.11: фильтр по времени (ISO UTC) и задержанные фильтром защиты сообщения Семьи — для Очага.
                 f_from, f_to = q.get("from", [""])[0], q.get("to", [""])[0]
                 held = q.get("held", ["0"])[0] in ("1", "true")
+                mention = q.get("mention", [""])[0]
                 try:
                     with mem().store._lock:
                         res = {"channel": ch,
                                "items": _ff.read(mem(), ch, limit=int(q.get("limit", ["30"])[0] or 30),
-                                                 since=f_from, until=f_to, with_held=held),
+                                                 since=f_from, until=f_to, with_held=held, mention=mention),
                                "counts": _ff.counts(mem()),
-                               "matched": _ff.count_matching(mem(), ch, since=f_from, until=f_to, with_held=held)}
+                               "matched": _ff.count_matching(mem(), ch, since=f_from, until=f_to, with_held=held, mention=mention)}
                     return self._send(200, res)
                 except ValueError as _e:
                     return self._send(400, {"error": str(_e)})
@@ -1798,7 +1807,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"error": str(e)})
                 if actor is None or actor.is_owner:
                     _touch_owner_session("write")
-                return self._send(200, {"outcome": outcome, "id": mid, "agent_id": agent_id})
+                integ = m.inspect_write_integrity(mid)
+                resp_w = {
+                    "outcome": outcome,
+                    "id": mid,
+                    "agent_id": agent_id,
+                    "content_sha256": integ.get("content_sha256") or "",
+                }
+                if integ.get("conflict_warning"):
+                    resp_w["conflict_warning"] = integ["conflict_warning"]
+                return self._send(200, resp_w)
 
             if self.path == "/workspaces":
                 try:
@@ -3293,6 +3311,39 @@ class Handler(BaseHTTPRequestHandler):
                 if not pkt.get("encrypted"):
                     return self._send(403, {"error": "encrypted PQC envelope required"})
                 return self._send(200, _mesh.apply_mesh_delta(mem(), pkt))
+
+            if self.path == "/api/v2/crypto/keypair":
+                roles.require_owner(actor, "ark_mesh")
+                from . import sealed_chat as _sc
+                return self._send(200, _sc.generate_sealed_keypair(with_psk=bool(data.get("with_psk", True))))
+
+            if self.path == "/api/v2/crypto/seal":
+                roles.require_owner(actor, "ark_mesh")
+                from . import sealed_chat as _sc
+                try:
+                    env = _sc.seal_envelope(
+                        str(data.get("plaintext") or ""),
+                        str(data.get("recipient_public_key") or ""),
+                        psk256=str(data.get("psk256") or ""),
+                        sender=str(data.get("sender") or "owner"),
+                        ttl_s=int(data.get("ttl_s") or 0),
+                    )
+                    return self._send(200, env)
+                except ValueError as _e:
+                    return self._send(400, {"error": str(_e)})
+
+            if self.path == "/api/v2/crypto/unseal":
+                roles.require_owner(actor, "ark_mesh")
+                from . import sealed_chat as _sc
+                try:
+                    opened = _sc.unseal_envelope(
+                        dict(data.get("envelope") or {}),
+                        str(data.get("recipient_private_key") or ""),
+                        psk256=str(data.get("psk256") or ""),
+                    )
+                    return self._send(200, opened)
+                except Exception as _e:
+                    return self._send(400, {"error": str(_e)})
 
             if self.path == "/api/v2/ark/proof":
                 roles.require_owner(actor, "ark_proof")

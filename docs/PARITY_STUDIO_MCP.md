@@ -4,13 +4,13 @@
 
 ## Сводка по всем инструментам и действиям MCP
 
-- Всего инструментов MCP (с учётом всех 6 флагов, `_ALL_TOOLS_BY_NAME`): **47** (по умолчанию: **9**, `PADAM_MCP_ARK_TOOLS=1`: **34** и **32323/27000** символов в `tools/list`, с `PADAM_MCP_PARTNER_TOOLS=1`: **40**).
-- Всего пар `(инструмент, action)`: **237**.
-- Есть в MCP: **237 из 237**
-- Есть в Studio (вкладка + кнопка/поле): **237 из 237**
-- Есть в API (`padam/api.py`): **237 из 237**
-- Покрыто автотестами: **233 из 237**
-- Проверено реальным нажатием в Playwright (1280×800 и 390×844): **209 из 237**
+- Всего инструментов MCP (с учётом всех 6 флагов, `_ALL_TOOLS_BY_NAME`): **47** (по умолчанию: **9**, `PADAM_MCP_ARK_TOOLS=1`: **34** и **32458/27000** символов в `tools/list`, с `PADAM_MCP_PARTNER_TOOLS=1`: **40**).
+- Всего пар `(инструмент, action)`: **240**.
+- Есть в MCP: **240 из 240**
+- Есть в Studio (вкладка + кнопка/поле): **240 из 240**
+- Есть в API (`padam/api.py`): **240 из 240**
+- Покрыто автотестами: **240 из 240**
+- Проверено реальным нажатием в Playwright (1280×800 и 390×844): **221 из 240**
 - Контролов Studio только для владельца (намеренно закрытых в MCP по аудиту GLM): **25**
 
 ## 1. Полная таблица MCP → Studio → API
@@ -98,6 +98,9 @@
 | `padam_mesh_sync` | `pair_confirm` | Да | Да: `panel-brain` → `#ark-mesh-pairconf-btn, #ark-mesh-sas-inp` | Да: `POST /api/v2/ark/mesh/pair-confirm` | Да | Да |
 | `padam_mesh_sync` | `export` | Да | Да: `panel-brain` → `#ark-mesh-delta-btn` | Да: `POST /api/v2/ark/mesh/delta` | Да | Да |
 | `padam_mesh_sync` | `apply` | Да | Да: `panel-brain` → `#ark-mesh-apply-btn` | Да: `POST /api/v2/ark/mesh/apply` | Да | Да |
+| `padam_mesh_sync` | `seal_keypair` | Да | Да: `panel-brain` → `#zk-gen-btn` | Да: `POST /api/v2/crypto/keypair` | Да | Да |
+| `padam_mesh_sync` | `seal` | Да | Да: `panel-brain` → `#zk-seal-btn` | Да: `POST /api/v2/crypto/seal` | Да | Да |
+| `padam_mesh_sync` | `unseal` | Да | Да: `panel-brain` → `#zk-unseal-btn` | Да: `POST /api/v2/crypto/unseal` | Да | Да |
 | `padam_multimodal_inspect` | `-` | Да | Да: `panel-brain` → `#ark-mm-btn, #ark-mm-path-inp` | Да: `POST /api/v2/ark/multimodal` | Да | Да |
 | `padam_partner_find_clients` | `-` | Да | Да: `panel-earning` → `#earn-partner-find-btn, #earn-partner-region` | Да: `POST /api/v2/ark/partner/action` | Да | Да |
 | `padam_partner_client_report` | `-` | Да | Да: `panel-earning` → `#earn-partner-report-btn, #earn-partner-site` | Да: `POST /api/v2/ark/partner/action` | Да | Да |
@@ -192,7 +195,7 @@
 | `padam_freelance_hub` | `pause_mail` | Да | Да: `panel-earning` → `#earn-mail-accounts` | Да: `POST /api/v2/ark/mail/action` | Да | Нет |
 | `padam_freelance_hub` | `check_inbox` | Да | Да: `panel-earning` → `#earn-mail-inbox-btn` | Да: `POST /api/v2/ark/mail/action` | Да | Нет |
 | `padam_freelance_hub` | `add_stop` | Да | Да: `panel-earning` → `#earn-mail-status` | Да: `POST /api/v2/ark/mail/action` | Да | Нет |
-| `padam_freelance_hub` | `build_outreach` | Да | Да: `panel-earning` → `#earn-mail-build-btn, #earn-mail-domain` | Да: `POST /api/v2/ark/mail/action` | Нет | Нет |
+| `padam_freelance_hub` | `build_outreach` | Да | Да: `panel-earning` → `#earn-mail-build-btn, #earn-mail-domain` | Да: `POST /api/v2/ark/mail/action` | Да | Нет |
 | `padam_freelance_hub` | `auto_roi` | Да | Да: `panel-earning` → `#earn-auto-roi-btn, #earn-auto-budget-inp` | Да: `POST /api/v2/ark/automation/action` | Да | Да |
 | `padam_freelance_hub` | `client_risk` | Да | Да: `panel-earning` → `#earn-auto-risk-btn, #earn-auto-text-inp` | Да: `POST /api/v2/ark/automation/action` | Да | Нет |
 | `padam_freelance_hub` | `auto_digest` | Да | Да: `panel-earning` → `#earn-auto-digest-btn` | Да: `POST /api/v2/ark/automation/action` | Да | Да |
@@ -236,18 +239,18 @@
 | `padam_agentic_shield` | `allowlist_list` | Да | Да: `panel-attacks` → `#sh-allow-list` | Да: `GET /api/v2/shield/status` | Да | Да |
 | `padam_agentic_shield` | `allowlist_add` | Да | Да: `panel-attacks` → `#sh-allow-add-btn, #sh-allow-val` | Да: `POST /api/v2/shield/allowlist` | Да | Да |
 | `padam_agentic_shield` | `scan_supply_chain` | Да | Да: `panel-attacks` → `#sh-sc-scan-btn, #sh-sc-url` | Да: `POST /api/v2/shield/supply-chain/scan` | Да | Да |
-| `padam_agentic_shield` | `scan_mcp_tools` | Да | Да: `panel-attacks` → `#sh-mcp-scan-btn, #sh-mcp-input` | Да: `POST /api/v2/shield/scan-mcp` | Нет | Нет |
-| `padam_agentic_shield` | `pin_mcp_tools` | Да | Да: `panel-attacks` → `#sh-mcp-pin-btn, #sh-mcp-input` | Да: `POST /api/v2/shield/scan-mcp` | Да | Нет |
-| `padam_agentic_shield` | `scan_unicode` | Да | Да: `panel-attacks` → `#sh-uni-scan-btn, #sh-uni-input` | Да: `POST /api/v2/shield/scan-unicode` | Да | Нет |
-| `padam_agentic_shield` | `webhook_status` | Да | Да: `panel-attacks` → `#sh-wh-box, #sh-wh-fmt` | Да: `GET /api/v2/shield/webhook` | Нет | Нет |
-| `padam_agentic_shield` | `webhook_test` | Да | Да: `panel-attacks` → `#sh-wh-test-btn` | Да: `POST /api/v2/shield/webhook/test` | Нет | Нет |
+| `padam_agentic_shield` | `scan_mcp_tools` | Да | Да: `panel-attacks` → `#sh-mcp-scan-btn, #sh-mcp-input` | Да: `POST /api/v2/shield/scan-mcp` | Да | Да |
+| `padam_agentic_shield` | `pin_mcp_tools` | Да | Да: `panel-attacks` → `#sh-mcp-pin-btn, #sh-mcp-input` | Да: `POST /api/v2/shield/scan-mcp` | Да | Да |
+| `padam_agentic_shield` | `scan_unicode` | Да | Да: `panel-attacks` → `#sh-uni-scan-btn, #sh-uni-input` | Да: `POST /api/v2/shield/scan-unicode` | Да | Да |
+| `padam_agentic_shield` | `webhook_status` | Да | Да: `panel-attacks` → `#sh-wh-box, #sh-wh-fmt` | Да: `GET /api/v2/shield/webhook` | Да | Нет |
+| `padam_agentic_shield` | `webhook_test` | Да | Да: `panel-attacks` → `#sh-wh-test-btn` | Да: `POST /api/v2/shield/webhook/test` | Да | Да |
 | `padam_agentic_shield` | `proof_pack` | Да | Да: `panel-attacks` → `#sh-proof-gen-btn, #sh-proof-dl-json-btn` | Да: `GET /api/v2/shield/proof-pack` | Да | Да |
-| `padam_agentic_shield` | `sales_audit` | Да | Да: `panel-attacks` → `#sh-sales-audit-btn, #sh-sales-target-inp` | Да: `POST /api/v2/shield/sales/action` | Да | Нет |
-| `padam_agentic_shield` | `compliance` | Да | Да: `panel-attacks` → `#sh-sales-comp-btn` | Да: `POST /api/v2/shield/sales/action` | Да | Нет |
-| `padam_agentic_shield` | `csp_sri` | Да | Да: `panel-attacks` → `#sh-sales-csp-btn` | Да: `POST /api/v2/shield/sales/action` | Да | Нет |
+| `padam_agentic_shield` | `sales_audit` | Да | Да: `panel-attacks` → `#sh-sales-audit-btn, #sh-sales-target-inp` | Да: `POST /api/v2/shield/sales/action` | Да | Да |
+| `padam_agentic_shield` | `compliance` | Да | Да: `panel-attacks` → `#sh-sales-comp-btn` | Да: `POST /api/v2/shield/sales/action` | Да | Да |
+| `padam_agentic_shield` | `csp_sri` | Да | Да: `panel-attacks` → `#sh-sales-csp-btn` | Да: `POST /api/v2/shield/sales/action` | Да | Да |
 | `padam_agentic_shield` | `redteam_sim` | Да | Да: `panel-attacks` → `#sh-sales-redteam-btn` | Да: `POST /api/v2/shield/sales/action` | Да | Да |
-| `padam_agentic_shield` | `trust_pack` | Да | Да: `panel-attacks` → `#sh-sales-trust-btn` | Да: `POST /api/v2/shield/sales/action` | Да | Нет |
-| `padam_agentic_shield` | `triage` | Да | Да: `panel-attacks` → `#sh-sales-triage-btn` | Да: `POST /api/v2/shield/sales/action` | Да | Нет |
+| `padam_agentic_shield` | `trust_pack` | Да | Да: `panel-attacks` → `#sh-sales-trust-btn` | Да: `POST /api/v2/shield/sales/action` | Да | Да |
+| `padam_agentic_shield` | `triage` | Да | Да: `panel-attacks` → `#sh-sales-triage-btn` | Да: `POST /api/v2/shield/sales/action` | Да | Да |
 | `padam_agentic_shield` | `mcp_inspector` | Да | Да: `panel-attacks` → `#sh-insp-btn` | Да: `GET /api/v2/mcp/inspector` | Да | Да |
 | `padam_agentic_shield` | `preinstall_scan` | Да | Да: `panel-attacks` → `#sh-preinst-btn, #sh-pw-inp` | Да: `POST /api/v2/power/action` | Да | Да |
 | `padam_agentic_shield` | `privacy_shield` | Да | Да: `panel-attacks` → `#privacy-pill-btn, #sh-airgap-btn` | Да: `GET /api/v2/power/status, POST /api/v2/power/action` | Да | Да |
@@ -276,7 +279,7 @@
 | `panel-attacks` | `#sh-out-queue` | `POST /api/v2/shield/outbound/decide` | Только владелец в Studio (SHIELD-02) | Да | Да | Нет | Нет | Одобрение/отклонение исходящего действия запрещено агенту через MCP |
 | `panel-attacks` | `#sh-allow-add-btn` | `POST /api/v2/shield/allowlist` | Только владелец в Studio (SHIELD-03) | Да | Да | Да | Да | Изменение доверенного списка запрещено агенту через MCP |
 | `panel-attacks` | `#sh-cfg-save-btn, #sh-ks-block-chk` | `POST /api/v2/shield/kill-switch` | Только владелец в Studio (SHIELD-04) | Да | Да | Нет | Нет | Смена политики Kill Switch запрещена агенту через MCP |
-| `panel-attacks` | `#sh-mcp-pin-btn` | `POST /api/v2/shield/scan-mcp` | Только владелец в Studio/CLI (SHIELD-05) | Да | Да | Нет | Нет | Закрепление эталонных хэшей MCP инструментов запрещено агенту через MCP |
+| `panel-attacks` | `#sh-mcp-pin-btn` | `POST /api/v2/shield/scan-mcp` | Только владелец в Studio/CLI (SHIELD-05) | Да | Да | Да | Да | Закрепление эталонных хэшей MCP инструментов запрещено агенту через MCP |
 | `panel-attacks` | `#sh-wh-save-btn` | `POST /api/v2/shield/webhook` | Только владелец в Studio/CLI (SHIELD-06) | Да | Да | Нет | Нет | Изменение URL корпоративных оповещений SIEM/Slack запрещено через MCP |
 | `panel-chats` | `#chats-add-btn, #chats-import-btn` | `POST /api/v2/chats, POST /api/v2/chats/import` | Только владелец в Studio/CLI | Да | Да | Да | Нет | Хронология живых переписок по агентам без кода и секретов |
 | `panel-family` | `#coop-pay-save-btn` | `POST /api/v2/swarm/coop/action` | Только владелец в Studio | Да | Да | Да | Да | Разрешение агентам оплачивать тарифы друг друга и лимиты взаимооплаты меняет только владелец |

@@ -3767,6 +3767,10 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "ark_mesh_pairconf_btn": "Подтвердить SAS",
         "ark_mesh_delta_btn": "Экспорт дельты",
         "ark_mesh_apply_btn": "Применить дельту",
+        "zk_msg_ph": "E2E сообщение без записи в БД (X25519+PSK)",
+        "zk_gen_btn": "🔑 Пара E2E",
+        "zk_seal_btn": "🔒 Запечатать",
+        "zk_unseal_btn": "🔓 Вскрыть",
         "ark_parity_brain_title": "Якоря кода, Мультимодальность и Снимки (паритет с MCP)",
         "ark_anchor_path_ph": "Путь к файлу или символу кода…",
         "ark_anchor_add_btn": "Привязать к коду",
@@ -3872,6 +3876,10 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "ark_mesh_pairconf_btn": "Confirm SAS",
         "ark_mesh_delta_btn": "Export delta",
         "ark_mesh_apply_btn": "Apply delta",
+        "zk_msg_ph": "Zero-knowledge message (no DB storage)",
+        "zk_gen_btn": "🔑 E2E Keypair",
+        "zk_seal_btn": "🔒 Seal",
+        "zk_unseal_btn": "🔓 Unseal",
         "ark_parity_brain_title": "Code Anchors, Multimodal & Snapshots (MCP Parity)",
         "ark_anchor_path_ph": "File path or symbol to anchor…",
         "ark_anchor_add_btn": "Anchor to code",
@@ -3977,6 +3985,10 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "ark_mesh_pairconf_btn": "Confirmar SAS",
         "ark_mesh_delta_btn": "Exportar delta",
         "ark_mesh_apply_btn": "Aplicar delta",
+        "zk_msg_ph": "Mensaje E2E sin guardar en BD",
+        "zk_gen_btn": "🔑 Par E2E",
+        "zk_seal_btn": "🔒 Sellar",
+        "zk_unseal_btn": "🔓 Abrir",
         "ark_parity_brain_title": "Anclas de Código, Multimodal y Capturas (Paridad MCP)",
         "ark_anchor_path_ph": "Ruta de archivo o símbolo…",
         "ark_anchor_add_btn": "Anclar al código",
@@ -4082,6 +4094,10 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "ark_mesh_pairconf_btn": "确认 SAS",
         "ark_mesh_delta_btn": "导出增量",
         "ark_mesh_apply_btn": "应用增量",
+        "zk_msg_ph": "无服务端存储端到端加密消息",
+        "zk_gen_btn": "🔑 密钥对",
+        "zk_seal_btn": "🔒 加密信封",
+        "zk_unseal_btn": "🔓 解密",
         "ark_parity_brain_title": "代码锚点、多模态检查与快照（与 MCP 对等）",
         "ark_anchor_path_ph": "代码文件路径或符号名…",
         "ark_anchor_add_btn": "绑定代码锚点",
@@ -13774,6 +13790,38 @@ if ($('ark-mesh-delta-btn')) $('ark-mesh-delta-btn').onclick = async () => {
 if ($('ark-mesh-apply-btn')) $('ark-mesh-apply-btn').onclick = async () => {
   try { _famShow('ark-mesh-out', await api('/api/v2/ark/mesh/apply', { packet: window._lastMeshDelta || {} })); } catch (e) { _famShow('ark-mesh-out', { error: String(e.message || e) }); }
 };
+if ($('zk-gen-btn')) $('zk-gen-btn').onclick = async () => {
+  try {
+    const kp = await api('/api/v2/crypto/keypair', { with_psk: true });
+    window._zkKp = kp;
+    _famShow('zk-out', { ok: true, schema: kp.schema, fingerprint: kp.fingerprint, server_storage: kp.server_storage });
+  } catch (e) { _famShow('zk-out', { error: String(e.message || e) }); }
+};
+if ($('zk-seal-btn')) $('zk-seal-btn').onclick = async () => {
+  try {
+    if (!window._zkKp) window._zkKp = await api('/api/v2/crypto/keypair', { with_psk: true });
+    const txt = ($('zk-msg-inp') && $('zk-msg-inp').value || '').trim() || 'Zero-knowledge test ping';
+    const env = await api('/api/v2/crypto/seal', {
+      plaintext: txt,
+      recipient_public_key: window._zkKp.public_key,
+      psk256: window._zkKp.psk256 || '',
+      sender: 'owner'
+    });
+    window._zkEnv = env;
+    _famShow('zk-out', { sealed: true, schema: env.schema, recipient_fp: env.recipient_fp, stored: env.stored, ct_len: (env.ct || '').length });
+  } catch (e) { _famShow('zk-out', { error: String(e.message || e) }); }
+};
+if ($('zk-unseal-btn')) $('zk-unseal-btn').onclick = async () => {
+  try {
+    if (!window._zkKp || !window._zkEnv) { _famShow('zk-out', { error: 'Сначала создайте пару и запечатайте конверт' }); return; }
+    const opened = await api('/api/v2/crypto/unseal', {
+      envelope: window._zkEnv,
+      recipient_private_key: window._zkKp.private_key,
+      psk256: window._zkKp.psk256 || ''
+    });
+    _famShow('zk-out', opened);
+  } catch (e) { _famShow('zk-out', { error: String(e.message || e) }); }
+};
 if ($('ark-anchor-add-btn')) $('ark-anchor-add-btn').onclick = async () => {
   try {
     const fp = ($('ark-anchor-path-inp') && $('ark-anchor-path-inp').value || '').trim() || 'padam/studio.py';
@@ -17227,6 +17275,15 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
             <button id="ark-mesh-apply-btn" data-i18n="ark_mesh_apply_btn">{s['ark_mesh_apply_btn']}</button>
           </div>
           <div id="ark-mesh-out"></div>
+          <div class="toolbar" id="zk-seal-box">
+            <input id="zk-msg-inp" type="text" data-i18n-placeholder="zk_msg_ph" placeholder="{s['zk_msg_ph']}">
+          </div>
+          <div class="rec-actions">
+            <button id="zk-gen-btn" data-i18n="zk_gen_btn">{s['zk_gen_btn']}</button>
+            <button id="zk-seal-btn" data-i18n="zk_seal_btn">{s['zk_seal_btn']}</button>
+            <button id="zk-unseal-btn" data-i18n="zk_unseal_btn">{s['zk_unseal_btn']}</button>
+          </div>
+          <div id="zk-out"></div>
         </div>
         <div class="box">
           <h3 class="box-title" data-i18n="ark_ready_title">{s['ark_ready_title']}</h3>

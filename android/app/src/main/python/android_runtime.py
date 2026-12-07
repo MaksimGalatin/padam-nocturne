@@ -186,3 +186,30 @@ def get_widget_stats() -> str:
         return json.dumps({"active": 0, "quarantined": 0})
     st = _MEMORY.stats()
     return json.dumps({"active": int(st.get("active") or 0), "quarantined": int(st.get("quarantined") or 0)})
+
+
+def runtime_health() -> str:
+    """Возвращает живое состояние Android-движка: версию, URL Студии, размер БД и WAL."""
+    try:
+        from padam import __version__
+    except Exception:
+        __version__ = "unknown"
+    db_path = os.environ.get("PADAM_DB", "")
+    db_bytes = os.path.getsize(db_path) if db_path and os.path.exists(db_path) else 0
+    wal_path = f"{db_path}-wal" if db_path else ""
+    wal_bytes = os.path.getsize(wal_path) if wal_path and os.path.exists(wal_path) else 0
+    stats = {}
+    if _MEMORY is not None:
+        try:
+            st = _MEMORY.stats()
+            stats = {"active": int(st.get("active") or 0), "quarantined": int(st.get("quarantined") or 0)}
+        except Exception:
+            stats = {}
+    return json.dumps({
+        "ok": bool(_SERVER_URL and _MEMORY is not None),
+        "version": __version__,
+        "studio_url": _SERVER_URL or "",
+        "db_bytes": int(db_bytes),
+        "wal_bytes": int(wal_bytes),
+        "stats": stats,
+    }, ensure_ascii=False)

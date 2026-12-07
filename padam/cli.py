@@ -1091,6 +1091,20 @@ def cmd_doctor(m: Memory, a) -> int:
     return 1 if предупреждений else 0
 
 
+def cmd_health_report(m: Memory, a) -> int:
+    """Единый отчёт состояния базы, размеров WAL/SHM, индексов и аудит-цепей."""
+    from . import doctor as _doctor
+
+    rep = _doctor.health_report(m, truncate_wal=bool(getattr(a, "truncate_wal", False)))
+    if getattr(a, "json", False):
+        print(json.dumps(rep, ensure_ascii=False, indent=2))
+    else:
+        f = rep["files"]
+        print(f"PADAM v{rep['version']} | ok={rep['ok']} | db={f['db_bytes']} B | wal={f['wal_bytes']} B")
+        print(f"indexes={rep['indexes']['ok']} ({rep['indexes']['present_count']}) | doctor_issues={rep['doctor']['issues_count']}")
+    return 0 if rep["ok"] else 1
+
+
 def cmd_backup(m: Memory, a) -> int:
     """Создаёт согласованную (и по желанию зашифрованную AES-256-GCM) резервную копию с проверкой SHA-256."""
     from . import backup as _backup, keyvault
@@ -1481,6 +1495,12 @@ def main(argv=None) -> int:
                                                       "create snapshot and safely repair defects"))
     s.add_argument("--json", action="store_true", help=t("вывести глубокий аудит в JSON", "print deep audit as JSON"))
     s.set_defaults(fn=cmd_doctor)
+
+    s = sub.add_parser("health-report", help=t("сводный отчёт здоровья БД, WAL и цепей аудита",
+                                               "consolidated DB, WAL and audit-chain health report"))
+    s.add_argument("--truncate-wal", action="store_true", help=t("сбросить и ужать журнал WAL", "checkpoint and truncate WAL"))
+    s.add_argument("--json", action="store_true", help=t("вывести в JSON", "print as JSON"))
+    s.set_defaults(fn=cmd_health_report)
 
     s = sub.add_parser("restore-drill", help=t("учение восстановления: копия → восстановление во временный файл → сверка",
                                                "restore drill: backup → restore to a temp file → verify"))

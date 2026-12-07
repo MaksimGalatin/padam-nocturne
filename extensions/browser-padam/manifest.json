@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
-  "name": "PADAM Nocturne Local Memory",
-  "version": "1.0.0",
-  "description": "Local-only sovereign AI memory bridge for ChatGPT, Claude, Gemini, Perplexity, and Grok via 127.0.0.1.",
+  "name": "PADAM Nocturne Local Memory & AIfa Hearth",
+  "version": "1.1.0",
+  "description": "Local-only sovereign AI memory & Family Hearth bridge for Gemini, ChatGPT, Claude, Perplexity, and Grok via 127.0.0.1.",
   "permissions": [
     "activeTab",
-    "storage"
+    "storage",
+    "alarms"
   ],
   "host_permissions": [
     "http://127.0.0.1/*"
@@ -13,8 +14,22 @@
   "background": {
     "service_worker": "background.js"
   },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://gemini.google.com/*",
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*",
+        "https://claude.ai/*"
+      ],
+      "js": [
+        "content_gemini.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "PADAM Nocturne"
+    "default_title": "PADAM Nocturne & Очаг"
   }
 }

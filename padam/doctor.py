@@ -129,3 +129,48 @@ def run_doctor(mem: Memory, *, fix: bool = False) -> dict[str, Any]:
             "missing_learned_at": missing_learned_at,
         },
     }
+
+
+def health_report(mem: Memory, *, truncate_wal: bool = False) -> dict[str, Any]:
+    """Собирает единый отчёт здоровья базы, размеров файлов и журналов (с опцией TRUNCATE WAL)."""
+    from pathlib import Path
+    from . import __version__, audit_chain as _ac
+
+    db_path = Path(str(mem.store.path)) if str(mem.store.path) != ":memory:" else None
+    wal_truncated = False
+    if truncate_wal and db_path is not None:
+        with mem.store._lock:
+            try:
+                mem.store.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+                wal_truncated = True
+            except Exception:
+                wal_truncated = False
+
+    def _fsize(p: Path | None) -> int:
+        try:
+            return int(p.stat().st_size) if p and p.exists() else 0
+        except OSError:
+            return 0
+
+    wal_path = Path(f"{db_path}-wal") if db_path else None
+    shm_path = Path(f"{db_path}-shm") if db_path else None
+
+    deep = run_doctor(mem, fix=False)
+    indexes = mem.store.verify_indexes()
+    mem_audit = _ac.verify_audit_chain(mem)
+    stats = mem.stats()
+    return {
+        "ok": bool(deep["ok"] and indexes["ok"] and mem_audit.get("ok", True)),
+        "version": __version__,
+        "db_path": str(db_path) if db_path else ":memory:",
+        "files": {
+            "db_bytes": _fsize(db_path),
+            "wal_bytes": _fsize(wal_path),
+            "shm_bytes": _fsize(shm_path),
+            "wal_truncated": wal_truncated,
+        },
+        "indexes": indexes,
+        "memory_audit_chain": mem_audit,
+        "doctor": deep,
+        "stats": stats,
+    }

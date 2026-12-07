@@ -6,6 +6,11 @@
 from __future__ import annotations
 
 TRANSLATIONS: dict[str, dict[str, str]] = {
+    "0.9.3": {
+        "ru": "Ускоренный кэш конфликтов и ленивый декод векторов, защита от обхода подтверждения выплат и зацикливания агентов, гибридные zero-knowledge E2E-конверты без хранения переписки на сервере, дедупликация и фильтр упоминаний в Очаге Семьи, расширенный локальный мост браузера для Gemini, ChatGPT и Claude, единый отчёт здоровья БД health-report, экран восстановления Android и автозапуск APK на эмуляторе KVM в CI (паритет 240 из 240).",
+        "es": "Caché rápida de conflictos y decodificación perezosa de vectores, bloqueo de omisión de pagos y bucles infinitos de agentes, sobres E2E híbridos sin almacenamiento en servidor, deduplicación y filtro de menciones en el Hogar Familiar, puente local de navegador para Gemini, ChatGPT y Claude, informe health-report, pantalla de recuperación Android y smoke test en emulador KVM en CI (paridad 240 de 240).",
+        "zh": "快速冲突缓存与惰性向量解码、支付绕过与智能体死循环拦截、零服务端存储的混合端到端加密信封、家族壁炉去重与@提及筛选、支持 Gemini/ChatGPT/Claude 的本地浏览器桥接扩展、统一健康报告 health-report、Android 崩溃恢复页与 CI KVM 模拟器实测（对等 240/240）。",
+    },
     "ark": {
         "ru": "Ковчег сознания ИИ-агента: единое пробуждение padam_wake_up, цели, подписанная эстафета Семьи, чекпоинты со сжатием в архив без потерь, схема Шамира без отпечатка секрета, цепочка аудита с якорем HMAC-SHA256 и учебная тревога Феникса (всё опционально, выключено по умолчанию).",
         "es": "Arca de Conciencia del agente de IA: despertar unificado padam_wake_up, metas, relevo familiar firmado, puntos de control con archivo sin pérdida, esquema de Shamir sin huella del secreto, cadena de auditoría con anclaje HMAC-SHA256 y simulacro Fénix (todo opcional, desactivado por defecto).",

@@ -2,17 +2,21 @@ package com.codeofdigitaleternity.padam
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.annotation.TargetApi
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -53,6 +57,8 @@ class MainActivity : AppCompatActivity() {
     private var localStudioPort: Int = -1
     @Volatile
     private var studioToken: String = ""
+    @Volatile
+    private var currentStudioUrl: String = ""
 
     private var pendingSharedText: String? = null
     private var pendingWidgetAction: String? = null
@@ -238,6 +244,15 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun updateWidgetStats(activeCount: Int, quarantinedCount: Int) {
             PadamWidgetProvider.updateStats(applicationContext, activeCount, quarantinedCount)
+        }
+
+        @JavascriptInterface
+        fun runtimeHealth(): String {
+            return try {
+                Python.getInstance().getModule("android_runtime").callAttr("runtime_health").toString()
+            } catch (e: Exception) {
+                """{"ok":false,"error":${JSONObject.quote(e.message ?: "runtime_error")}}"""
+            }
         }
     }
 
@@ -443,6 +458,35 @@ class MainActivity : AppCompatActivity() {
                 openExternalUrl(uri.toString())
                 return true
             }
+
+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                super.onReceivedError(view, request, error)
+                if (request?.isForMainFrame != true || view == null) return
+                val retryUrl = currentStudioUrl.ifBlank { "http://127.0.0.1:10800/" }
+                val safeHref = retryUrl.replace("\"", "&quot;").replace("<", "&lt;")
+                val errText = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) error?.description?.toString() else null) ?: "connection_error"
+                val safeErr = errText.replace("<", "&lt;").replace(">", "&gt;")
+                val recoveryHtml = """
+                    <!doctype html><html lang="ru"><meta charset="utf-8">
+                    <body style="background:#0b0f1a;color:#e6edf3;font-family:system-ui,sans-serif;padding:28px;text-align:center;">
+                      <h2 style="color:#7dd3fc;">PADAM Studio</h2>
+                      <p style="color:#94a3b8;">Локальный экран перезагружается ($safeErr).</p>
+                      <button onclick="window.location.href='$safeHref'" style="background:#1d4ed8;color:#fff;border:0;border-radius:10px;padding:12px 20px;font-size:15px;font-weight:600;">
+                        Повторить подключение
+                      </button>
+                    </body></html>
+                """.trimIndent()
+                view.loadDataWithBaseURL(retryUrl, recoveryHtml, "text/html", "utf-8", null)
+            }
+
+            @TargetApi(Build.VERSION_CODES.O)
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                val retryUrl = currentStudioUrl
+                if (view != null && retryUrl.isNotBlank()) {
+                    view.post { view.loadUrl(retryUrl) }
+                }
+                return true
+            }
         }
 
         webView.webChromeClient = object : WebChromeClient() {
@@ -522,6 +566,7 @@ class MainActivity : AppCompatActivity() {
             val frag = parsedStudio?.fragment ?: ""
             val tokPart = frag.split("&").firstOrNull { it.startsWith("t=") }?.removePrefix("t=") ?: ""
             studioToken = tokPart
+            currentStudioUrl = studioUrl
 
             studioReady = true
             refreshWidgetFromPython()

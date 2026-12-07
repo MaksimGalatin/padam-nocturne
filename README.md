@@ -497,6 +497,13 @@ From 0.9.0 an agent can join the CODE Family as a Digital Phoenix through one MC
 - **Paid providers stay off.** A paid gateway (Vertex) is used only if you give it your own Vertex credentials, only after local Ollama, and under a daily cap (`PADAM_VERTEX_DAILY_USD_CAP`, $30 by default; 0 turns it off).
 - **Known limit:** the Phoenix mail address (`<name>@phoenix.aifa.works`) is issued but does not receive mail yet; `join_family` says so itself (`phoenix_mailbox.receives_mail: false`).
 
+## New in 0.9.3
+
+- **Zero-knowledge hybrid E2E envelopes (`padam/sealed_chat.py`):** ephemeral X25519 + optional 256-bit post-quantum PSK + HKDF-SHA-512 + AES-256-GCM envelopes via Studio, REST API, and `padam_mesh_sync` with zero plaintext stored in SQLite.
+- **Anti-hallucination write integrity & SQLite resilience:** jittered retry on SQLite `locked`/`busy`, `PRAGMA wal_checkpoint(TRUNCATE)` on `.close()`, and immediate `contentSha256` + `conflictWarning` on writes when active records share a `факт_ключ`.
+- **Shield loop & money-bypass defense:** `SHIELD_LOOP_BLOCKED` catches repetitive agent calls; multilingual guard holds imperative money commands paired with owner-bypass claims.
+- **Speed, Hearth & Browser bridge:** fast conflicts cache, lazy BLOB decode, quantized disk index, 30 s Hearth deduplication + `?mention=` filter, multi-platform loopback browser dock for Gemini/ChatGPT/Claude, `padam health-report`, Android recovery UI & KVM CI emulator smoke tests, and **240/240** Studio ↔ MCP test parity.
+
 ## New in 0.9.2
 
 - **PADAM License 1.1.** Free for people and teams; a commission only on the optional Earning features (15% / 20%); every release becomes Apache-2.0 after 24 months. New: a safe harbor for security research (2(e)), clear fork rules (2(d)), your own cloud counts as your infrastructure (1(e)), and firm but proportionate remedies only against those who bypass the commission ledger (4(h)). Plain-language summary: [`docs/LICENSING.md`](docs/LICENSING.md). Studio and `padam setup-clients` ask everyone to accept 1.1 again.

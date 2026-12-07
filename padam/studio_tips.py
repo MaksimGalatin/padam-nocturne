@@ -904,6 +904,21 @@ BTN_TIPS: dict[str, dict[str, str]] = {
         "en": "Applies a change package from another device — only after checking the pairing, signature and freshness.",
         "es": "Aplica un paquete de cambios de otro equipo, solo tras verificar el par, la firma y la frescura.",
         "zh": "应用来自另一设备的变化包——仅在核验配对、签名和时效后。"},
+    "zk-gen-btn": {
+        "ru": "Создаёт локальную гибридную пару ключей X25519 и одноразовый PSK-256 без сохранения в базе данных.",
+        "en": "Generates an ephemeral X25519 + PSK-256 keypair in memory without saving anything to the database.",
+        "es": "Genera un par de claves híbrido X25519 + PSK-256 en memoria sin guardar nada en la base de datos.",
+        "zh": "在内存中生成 X25519 与 PSK-256 混合密钥对，不写入数据库。"},
+    "zk-seal-btn": {
+        "ru": "Запечатывает сообщение в одноразовый E2E-конверт AES-256-GCM с привязкой AAD (текст не сохраняется).",
+        "en": "Seals the message into an ephemeral AES-256-GCM envelope with AAD binding (no plaintext stored).",
+        "es": "Sella el mensaje en un sobre efímero AES-256-GCM con vinculación AAD (sin guardar texto plano).",
+        "zh": "将消息封装为带 AAD 绑定的临时 AES-256-GCM 信封（服务端不留存明文）。"},
+    "zk-unseal-btn": {
+        "ru": "Расшифровывает запечатанный конверт приватным ключом и PSK-256 в памяти браузера.",
+        "en": "Unseals an encrypted envelope using the private key and PSK-256 in memory.",
+        "es": "Abre un sobre cifrado con la clave privada y PSK-256 en memoria.",
+        "zh": "使用私钥与 PSK-256 在内存中解密信封。"},
     "ark-ready-btn": {
         "ru": "Самопроверка готовности к автономной работе во временной папке. Итог — «N из M сценариев», без оценок с потолка.",
         "en": "Self-check of readiness for autonomous work in a temp folder. Result: 'N of M scenarios', no made-up scores.",
