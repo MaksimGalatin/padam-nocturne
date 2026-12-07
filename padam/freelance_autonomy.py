@@ -2692,6 +2692,18 @@ def get_agent_ledger(memory, *, agent_id: str = "", limit: int = 50) -> dict[str
     aid = str(agent_id or "").strip()
     with _lock_of(memory):
         conn = memory.store.conn
+        totals = conn.execute(
+            """
+            SELECT agent_id,
+                ROUND(SUM(CASE WHEN status = 'credited' THEN agent_amount_usdt ELSE 0 END), 4) AS credited_usdt,
+                ROUND(SUM(CASE WHEN status = 'pending' THEN agent_amount_usdt ELSE 0 END), 4) AS pending_usdt
+            FROM ark_agent_ledger
+            WHERE user_id = ? AND (agent_id = ? OR ? = '')
+            GROUP BY agent_id
+            ORDER BY agent_id
+            """,
+            (memory.user_id, aid, aid),
+        ).fetchall()
         if aid:
             rows = conn.execute(
                 "SELECT * FROM ark_agent_ledger WHERE user_id = ? AND agent_id = ? ORDER BY created_at DESC LIMIT ?",
@@ -2733,6 +2745,7 @@ def get_agent_ledger(memory, *, agent_id: str = "", limit: int = 50) -> dict[str
         "cancelled_usdt": round(cancelled_usdt, 4),
         "total_entries": len(entries),
         "entries": entries,
+        "agent_budgets": [dict(row) for row in totals],
         "ledger_only": True,
         "note": "Учёт начислений без перевода средств; реальный вывод регулируется PADAM_TREASURY_AUTOPAY и владельцем.",
     }

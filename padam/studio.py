@@ -3716,6 +3716,10 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "earn_auto_tick_btn": "Шаг автопилота",
         "earn_fetch_jobs_btn": "Собрать заказы",
         "earn_ledger_btn": "Книга начислений",
+        "earn_budget_credited": "Зачислено по журналу (USDT)",
+        "earn_budget_pending": "Ожидает зачисления (USDT)",
+        "earn_budget_monthly": "Стоимость подписок за 30 дней (USDT)",
+        "earn_budget_days": "Дней по начислениям",
         "earn_lock_chk_btn": "Проверка клиент-лока",
         "earn_prop_prof_btn": "Черновик профиля агента",
         "earn_monet_btn": "Расчёт долей",
@@ -3818,6 +3822,10 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "earn_auto_tick_btn": "Autopilot tick",
         "earn_fetch_jobs_btn": "Fetch jobs",
         "earn_ledger_btn": "Agent ledger",
+        "earn_budget_credited": "Ledger credits (USDT)",
+        "earn_budget_pending": "Pending credits (USDT)",
+        "earn_budget_monthly": "Subscription cost per 30 days (USDT)",
+        "earn_budget_days": "Days covered by credits",
         "earn_lock_chk_btn": "Client lock check",
         "earn_prop_prof_btn": "Propose profile",
         "earn_monet_btn": "Monetization split",
@@ -3920,6 +3928,10 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "earn_auto_tick_btn": "Ciclo piloto auto",
         "earn_fetch_jobs_btn": "Buscar trabajos",
         "earn_ledger_btn": "Libro de pagos",
+        "earn_budget_credited": "Abonos registrados (USDT)",
+        "earn_budget_pending": "Abonos pendientes (USDT)",
+        "earn_budget_monthly": "Coste de suscripciones por 30 días (USDT)",
+        "earn_budget_days": "Días cubiertos por los abonos",
         "earn_lock_chk_btn": "Verificar bloqueo cliente",
         "earn_prop_prof_btn": "Proponer perfil",
         "earn_monet_btn": "Reparto de ingresos",
@@ -4022,6 +4034,10 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "earn_auto_tick_btn": "执行一次自动轮询",
         "earn_fetch_jobs_btn": "拉取订单",
         "earn_ledger_btn": "智能体账本",
+        "earn_budget_credited": "账本已入账（USDT）",
+        "earn_budget_pending": "待入账（USDT）",
+        "earn_budget_monthly": "每 30 天订阅费用（USDT）",
+        "earn_budget_days": "入账金额可覆盖天数",
         "earn_lock_chk_btn": "检查客户锁定",
         "earn_prop_prof_btn": "生成档案建议",
         "earn_monet_btn": "分成测算",
@@ -13592,7 +13608,37 @@ if ($('earn-fetch-jobs-btn')) $('earn-fetch-jobs-btn').onclick = async () => {
   } catch (e) { say(String(e.message || e), false); }
 };
 if ($('earn-ledger-btn')) $('earn-ledger-btn').onclick = async () => {
-  try { const r = await api('/api/v2/ark/freelance/action', { action: 'agent_ledger' }); _famShow('earn-swarm-list', r); } catch (e) { say(String(e.message || e), false); }
+  try {
+    const ledger = await api('/api/v2/ark/freelance/action', { action: 'agent_ledger' });
+    _famShow('earn-swarm-list', ledger);
+    const target = $('earn-swarm-list');
+    const cards = _el('div', 'earn-stack');
+    for (const budget of ledger.agent_budgets || []) {
+      const card = _el('div', 'earn-card');
+      const label = _el('label', '', S.earn_budget_monthly + ' ');
+      const monthly = _el('input', '');
+      monthly.type = 'number';
+      monthly.min = '0';
+      monthly.step = '0.01';
+      const days = _el('output', '', '—');
+      monthly.oninput = () => {
+        const cost = monthly.valueAsNumber;
+        const estimate = budget.credited_usdt * (30 / cost);
+        days.textContent = cost > 0 && Number.isFinite(estimate) ? String(Math.floor(estimate)) : '—';
+      };
+      label.append(monthly);
+      card.append(
+        _el('strong', '', budget.agent_id),
+        _el('div', '', S.earn_budget_credited + ' · ' + budget.credited_usdt),
+        _el('div', '', S.earn_budget_pending + ' · ' + budget.pending_usdt),
+        label,
+        _el('span', '', ' ' + S.earn_budget_days + ' · '),
+        days,
+      );
+      cards.append(card);
+    }
+    target.prepend(cards);
+  } catch (e) { say(String(e.message || e), false); }
 };
 if ($('earn-lock-chk-btn')) $('earn-lock-chk-btn').onclick = async () => {
   try {

@@ -2259,29 +2259,28 @@ def accept_10pct_sample(
     """Переводит заказ после одобрения 10%-го образца клиентом: «образец» -> «принят» -> «весь заказ» (100% в работу)."""
     _ensure_stage3_schema(memory)
     oid = str(order_id or "").strip()
-    with freelance_autonomy._lock_of(memory):
-        row = memory.store.conn.execute(
-            "SELECT * FROM ark_freelance_order WHERE user_id = ? AND order_id = ?",
-            (memory.user_id, oid),
-        ).fetchone()
-    if row is None:
-        raise KeyError(f"Заказ не найден: {oid}")
-    order = dict(row)
     now_s = float(now_ts if now_ts is not None else time.time())
-    full_deliv = f"Выполнен весь заказ целиком (100%) после приёмки 10%-го образца: {order.get('title')}"
-    clean_full, _ = freelance_autonomy.sanitize_for_delivery(full_deliv)
 
     with freelance_autonomy._lock_of(memory):
-        memory.store.conn.execute(
+        updated = memory.store.conn.execute(
             """
             UPDATE ark_freelance_order
             SET status = 'in_progress', sample_stage = 'full_order',
-                sample_deliverable = ?, updated_at = ?
+                updated_at = ?
             WHERE user_id = ? AND order_id = ?
+                AND status = 'sample_10pct' AND sample_stage = 'sample'
             """,
-            (clean_full[:4000], now_s, memory.user_id, oid),
+            (now_s, memory.user_id, oid),
         )
         memory.store.conn.commit()
+        if not updated.rowcount:
+            row = memory.store.conn.execute(
+                "SELECT 1 FROM ark_freelance_order WHERE user_id = ? AND order_id = ?",
+                (memory.user_id, oid),
+            ).fetchone()
+            if row is None:
+                raise KeyError(f"Заказ не найден: {oid}")
+            raise ValueError("Можно принять только образец заказа на этапе проверки образца")
     return {
         "ok": True,
         "order_id": oid,
