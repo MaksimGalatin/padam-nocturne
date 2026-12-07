@@ -11,13 +11,73 @@
 from __future__ import annotations
 
 import math
+from datetime import datetime, timedelta, timezone
+import re
 from collections import Counter
 
 import numpy as np
 
-from . import classify, config, safety
+from . import classify, config, safety, sleep_ops
 from .memory import Memory
 from .store import new_id, now_iso
+
+
+_FACT_KV_RE = re.compile(r"^\s*([A-Za-zА-Яа-яЁё0-9_\- ]{2,40})\s*[:=]\s*(.+?)\s*$")
+_STOP_GROUP_WORDS = frozenset({
+    "the", "and", "for", "with", "that", "this", "from", "are", "was", "were", "что", "как", "для", "или", "это", "при", "без",
+})
+
+
+def _semantic_subclusters(episodes: list, chosen: list[int], kinds: list[str], mem: Memory) -> dict[tuple[str, str], list[list[int]]]:
+    """Разбивает батч на смысловые кластеры внутри (kind, scope), чтобы разные темы не слипались."""
+    buckets: dict[tuple[str, str], list[int]] = {}
+    for pos, idx in enumerate(chosen):
+        key = (kinds[idx], episodes[idx]["scope"])
+        buckets.setdefault(key, []).append(pos)
+
+    out: dict[tuple[str, str], list[list[int]]] = {}
+    for key, pos_list in buckets.items():
+        if len(pos_list) <= 2:
+            out[key] = [pos_list]
+            continue
+        toks_by_pos: dict[int, set[str]] = {}
+        vecs_by_pos: dict[int, np.ndarray | None] = {}
+        for p in pos_list:
+            txt = str(episodes[chosen[p]]["content"] or "")
+            ws = {w for w in re.findall(r"[a-zа-яё0-9_\-]{3,}", txt.lower()) if w not in _STOP_GROUP_WORDS}
+            toks_by_pos[p] = ws
+            vec = None
+            if mem.embedder is not None:
+                try:
+                    vec = mem.embedder.encode(txt)
+                except Exception:
+                    vec = None
+            vecs_by_pos[p] = vec
+
+        groups: list[list[int]] = []
+        used: set[int] = set()
+        for p in pos_list:
+            if p in used:
+                continue
+            grp = [p]
+            used.add(p)
+            for q in pos_list:
+                if q in used:
+                    continue
+                v1, v2 = vecs_by_pos[p], vecs_by_pos[q]
+                sim = 0.0
+                if v1 is not None and v2 is not None and v1.size and v2.size and v1.shape == v2.shape:
+                    n1, n2 = float(np.linalg.norm(v1)), float(np.linalg.norm(v2))
+                    if n1 > 1e-12 and n2 > 1e-12:
+                        sim = float(np.dot(v1, v2) / (n1 * n2))
+                t1, t2 = toks_by_pos[p], toks_by_pos[q]
+                jacc = (len(t1 & t2) / len(t1 | t2)) if (t1 or t2) else 0.0
+                if sim >= 0.72 or (jacc >= 0.35 and len(t1 & t2) >= 2):
+                    grp.append(q)
+                    used.add(q)
+            groups.append(grp)
+        out[key] = groups
+    return out
 
 
 # --- вспомогательные функции ------------------------------------------
@@ -143,17 +203,97 @@ class Nocturne:
         итог = self.mem.reindex(limit=config.SLEEP_REINDEX_BATCH)
         return итог if итог["reindexed"] or итог["left"] else None
 
+    def hygiene(self, *, stale_days: int = 90, limit: int = 200) -> dict:
+        """Мягкая гигиена памяти в NREM: выносит устаревший временный шум в `archived` без удаления.
+
+        Никогда не трогает `identity`, `preference`, пользовательские (`origin='user'`) и заякоренные в L3 записи.
+        """
+        now_dt = datetime.now(timezone.utc)
+        now_s = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+        cutoff_s = (now_dt - timedelta(days=max(1, int(stale_days)))).strftime("%Y-%m-%dT%H:%M:%SZ")
+        rows = self.store.query(
+            """SELECT id, kind, origin, importance, access_count, refuted_count, expires_at, anchor_tx, created_at
+               FROM memory
+               WHERE user_id = ? AND status = 'active'
+                 AND kind NOT IN ('identity', 'preference')
+                 AND (anchor_tx IS NULL OR anchor_tx = '')
+               LIMIT ?""",
+            (self.mem.user_id, max(10, int(limit) * 4)),
+        )
+        candidates: list[str] = []
+        reasons: dict[str, int] = {"expired": 0, "refuted": 0, "stale_temp": 0}
+        for r in rows:
+            if len(candidates) >= limit:
+                break
+            rid = str(r["id"])
+            exp = str(r["expires_at"] or "").strip()
+            origin = str(r["origin"] or "").strip().lower()
+            refuted = int(r["refuted_count"] or 0)
+            kind = str(r["kind"] or "")
+            acc = int(r["access_count"] or 0)
+            imp = float(r["importance"] or 0.5)
+            created = str(r["created_at"] or "")
+            if exp and exp < now_s:
+                candidates.append(rid)
+                reasons["expired"] += 1
+            elif refuted >= 3 and origin != "user":
+                candidates.append(rid)
+                reasons["refuted"] += 1
+            elif kind in ("state", "event") and acc == 0 and imp < 0.6 and origin != "user" and created and created < cutoff_s:
+                candidates.append(rid)
+                reasons["stale_temp"] += 1
+
+        if candidates and not self.dry_run:
+            with self.store._lock:
+                for rid in candidates:
+                    self.store.conn.execute(
+                        "UPDATE memory SET status = 'archived' WHERE id = ? AND user_id = ? AND status = 'active'",
+                        (rid, self.mem.user_id),
+                    )
+                self.store.conn.commit()
+            self.mem.__dict__.pop("_ккэш", None)
+            self.mem._log_audit(
+                "hygiene_archive",
+                None,
+                actor="owner",
+                agent_id="padam-nocturne",
+                outcome="ok",
+                detail=f"archived={len(candidates)} expired={reasons['expired']} refuted={reasons['refuted']} stale_temp={reasons['stale_temp']}",
+            )
+        return {"archived": len(candidates), "dry_run": bool(self.dry_run), "reasons": reasons, "archived_ids": candidates}
+
     def run(self) -> dict:
         мост = self.bridge()
         report = self._run()
         if мост:
             report["bridge"] = мост
-        # Эпистемический аудит без модели: действующие записи об одном и том же с разными значениями.
-        # Сон их не правит — называет; решает человек или следующее подтверждение.
+        гигиена = self.hygiene()
+        if гигиена.get("archived", 0) > 0:
+            report["hygiene"] = гигиена
+        # Эпистемический аудит без модели: ранжированный Утренний консилиум споров.
         споры = self.mem.conflicts()
         if споры:
-            report["conflicts"] = [{"key": с["key"], "scope": с["scope"],
-                                    "ids": [з["id"] for з in с["records"]]} for с in споры]
+            report["conflicts"] = sleep_ops.rank_conflicts(self.mem, споры)
+        if not self.dry_run and (report.get("episodes_sampled", 0) > 0 or гигиена.get("archived", 0) > 0):
+            did = sleep_ops.record_dream_journal(
+                self.mem,
+                cycle_type="nrem",
+                nocturne_run_id=report.get("run_id"),
+                episodes_sampled=int(report.get("episodes_sampled", 0)),
+                archived_count=int(гигиена.get("archived", 0)),
+                conflicts_count=len(споры or []),
+                summary_payload={
+                    "created_ids": report.pop("_created_ids", []),
+                    "episode_ids": report.pop("_episode_ids", []),
+                    "archived_ids": гигиена.get("archived_ids", []),
+                    "outcomes": report.get("outcomes") or {},
+                    "classified_local": report.get("classified_local", 0),
+                },
+            )
+            report["dream_id"] = did
+        else:
+            report.pop("_created_ids", None)
+            report.pop("_episode_ids", None)
         return report
 
     def _run(self) -> dict:
@@ -164,6 +304,14 @@ class Nocturne:
         n = len(episodes)
         raw = np.array([e["priority"] for e in episodes], dtype=np.float64)
         kinds = [classify.infer_kind(e["content"]) for e in episodes]
+        classified_local = 0
+        # Оживляем локальную ($0) классификацию для неоднозначных эпизодов при включённом роутере сна
+        for idx_k, ep_k in enumerate(episodes[:64]):
+            if kinds[idx_k] in ("event", "fact", "state"):
+                lk = local_sleep_classify(str(ep_k["content"] or "")[:300], memory=self.mem)
+                if lk in ("fact", "preference", "decision", "correction", "event", "state") and lk != kinds[idx_k]:
+                    kinds[idx_k] = lk
+                    classified_local += 1
 
         p = apply_floor(raw)                    # (4)
         probs = probabilities(p)
@@ -247,50 +395,60 @@ class Nocturne:
         done_count = 0
         handled_positions: set[int] = set()
         if self.sampling_fn is not None and not self.dry_run:
-            clusters: dict[tuple[str, str], list[int]] = {}
-            for pos, idx in enumerate(chosen):
-                key = (kinds[idx], episodes[idx]["scope"])
-                clusters.setdefault(key, []).append(pos)
-            for (ckind, cscope), pos_list in clusters.items():
-                if len(pos_list) < 2:
-                    continue
-                if self.cancel_event is not None and self.cancel_event.is_set():
-                    return _rollback_run()
-                texts = [episodes[chosen[p]]["content"] for p in pos_list]
-                summary = self.sampling_fn(texts, ckind, cscope)
-                if not summary or not str(summary).strip():
-                    continue
-                if self.cancel_event is not None and self.cancel_event.is_set():
-                    return _rollback_run()
-                clean_summary, _ = safety.redact(str(summary).strip())
-                avg_weight = float(sum(w[p] for p in pos_list) / len(pos_list))
-                outcome, mid = self.mem.remember(
-                    content=clean_summary,
-                    kind=ckind,
-                    importance=min(1.0, 0.5 * avg_weight + 0.3),
-                    scope=cscope,
-                    source_episode_id=episodes[chosen[pos_list[0]]]["id"],
-                    origin="agent",
-                    guarded=True,
-                )
-                if outcome != "duplicate":
-                    created_mids.append(mid)
-                outcomes[outcome] += 1
-                sampling_clusters += 1
-                for p in pos_list:
-                    handled_positions.add(p)
-                    ep = episodes[chosen[p]]
-                    kind_counts[kinds[chosen[p]]] += 1
-                    ep_snapshots[ep["id"]] = (float(ep["priority"]), int(ep["replay_count"]), 0)
-                    self.store.execute(
-                        """UPDATE episode SET priority = priority * ?,
-                           replay_count = replay_count + 1, processed = 1
-                           WHERE id = ?""",
-                        (config.GAMMA_REPLAY, ep["id"]),
+            clusters = _semantic_subclusters(episodes, chosen, kinds, self.mem)
+            for (ckind, cscope), group_list in clusters.items():
+                for pos_list in group_list:
+                    if len(pos_list) < 2:
+                        continue
+                    if self.cancel_event is not None and self.cancel_event.is_set():
+                        return _rollback_run()
+                    texts = [episodes[chosen[p]]["content"] for p in pos_list]
+                    summary = self.sampling_fn(texts, ckind, cscope)
+                    if not summary or not str(summary).strip():
+                        continue
+                    if self.cancel_event is not None and self.cancel_event.is_set():
+                        return _rollback_run()
+                    clean_summary, _ = safety.redact(str(summary).strip())
+                    avg_weight = float(sum(w[p] for p in pos_list) / len(pos_list))
+                    m_kv = _FACT_KV_RE.match(clean_summary)
+                    fk_override = re.sub(r"\s+", " ", m_kv.group(1).strip().lower()) if m_kv else None
+                    outcome, mid = self.mem.remember(
+                        content=clean_summary,
+                        kind=ckind,
+                        importance=min(1.0, 0.5 * avg_weight + 0.3),
+                        scope=cscope,
+                        source_episode_id=episodes[chosen[pos_list[0]]]["id"],
+                        origin="agent",
+                        guarded=True,
                     )
-                    done_count += 1
-                    if self.progress_cb is not None:
-                        self.progress_cb(done_count, total_chosen, f"sampled cluster {ckind}/{cscope}")
+                    if fk_override and mid:
+                        try:
+                            with self.store._lock:
+                                self.store.conn.execute(
+                                    "UPDATE memory SET факт_ключ = COALESCE(факт_ключ, ?) WHERE id = ? AND user_id = ?",
+                                    (fk_override, mid, self.mem.user_id),
+                                )
+                                self.store.conn.commit()
+                        except Exception:
+                            pass
+                    if outcome != "duplicate":
+                        created_mids.append(mid)
+                    outcomes[outcome] += 1
+                    sampling_clusters += 1
+                    for p in pos_list:
+                        handled_positions.add(p)
+                        ep = episodes[chosen[p]]
+                        kind_counts[kinds[chosen[p]]] += 1
+                        ep_snapshots[ep["id"]] = (float(ep["priority"]), int(ep["replay_count"]), 0)
+                        self.store.execute(
+                            """UPDATE episode SET priority = priority * ?,
+                               replay_count = replay_count + 1, processed = 1
+                               WHERE id = ?""",
+                            (config.GAMMA_REPLAY, ep["id"]),
+                        )
+                        done_count += 1
+                        if self.progress_cb is not None:
+                            self.progress_cb(done_count, total_chosen, f"sampled cluster {ckind}/{cscope}")
 
         for pos, idx in enumerate(chosen):
             if pos in handled_positions:
@@ -342,6 +500,7 @@ class Nocturne:
         overreplay = (over / total) if total else 0.0
 
         report = {
+            "run_id": run_id if not self.dry_run else None,
             "episodes_sampled": len(chosen),
             "high_priority_share": round(n_hi / len(chosen), 3),
             "kind_entropy_ratio": round(entropy_ratio(kind_counts), 3),
@@ -350,6 +509,9 @@ class Nocturne:
             "outcomes": dict(outcomes),
             "kinds": dict(kind_counts),
             "sampling_clusters": sampling_clusters,
+            "classified_local": classified_local,
+            "_created_ids": list(created_mids),
+            "_episode_ids": [episodes[idx]["id"] for idx in chosen],
         }
 
         if not self.dry_run:

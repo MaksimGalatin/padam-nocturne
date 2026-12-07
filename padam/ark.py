@@ -513,6 +513,12 @@ def wake_up_briefing(
             agent=agent,
             workspace_path=workspace_path,
         )
+    dream_digest: dict[str, Any] | None = None
+    try:
+        from . import sleep_ops as _sleep_ops
+        dream_digest = _sleep_ops.build_last_dream_digest(memory, workspace_path=workspace_path)
+    except Exception:
+        dream_digest = None
 
     # Свежие прорывы и ключевые решения из всех областей (даже без query)
     recent_breakthroughs: list[dict[str, Any]] = []
@@ -672,6 +678,8 @@ def wake_up_briefing(
         tagged_sections.append((4, "lessons", "[lessons] " + "; ".join(l["rule_learned"] for l in lessons)))
     if pulse_data and pulse_data.get("summary_text"):
         tagged_sections.append((4, "morning_pulse", "[morning_pulse] " + pulse_data["summary_text"].replace("\n", " | ")))
+    if dream_digest and (dream_digest.get("has_sleep") or dream_digest.get("recent_insights") or dream_digest.get("conflicts_count") or dream_digest.get("stale_code_pins")):
+        tagged_sections.append((2, "last_dream_digest", f"[last_dream_digest] {dream_digest['digest_text']}"))
 
     kept = list(tagged_sections)
     truncated_sections: list[str] = []
@@ -713,6 +721,7 @@ def wake_up_briefing(
         "owner_recent_messages": owner_msgs[:5],
         "latest_checkpoint": checkpoint,
         "recent_lessons": lessons,
+        "last_dream_digest": dream_digest,
         "estimated_tokens": max(1, (len(body_text) + 3) // 4) if body_text else 0,
         "truncated_sections": truncated_sections,
         "router_status": {

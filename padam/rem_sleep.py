@@ -7,6 +7,7 @@ padam_sleep(rem=True). Все вычисления локальные ($0): по
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import json
 import re
 import threading
@@ -17,9 +18,9 @@ from urllib.parse import urlsplit
 
 import numpy as np
 
-from . import config, roles, safety
+from . import config, roles, safety, sleep_ops
 from .memory import Memory
-from .store import unpack
+from .store import now_iso, unpack
 
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _STOP_WORDS = {
@@ -118,8 +119,16 @@ def query_local_ollama(
     return {"insight": text_out[:360], "relation": "derived", "model": str(raw.get("model") or model)}
 
 
+_CAUSE_RE = re.compile(
+    r"(?:\bbecause\b|\bdue to\b|\bcaused by\b|\btherefore\b|\bconsequently\b|\btriggers?\b|\bleads? to\b|\bfixes?\b|\bdepends? on\b|"
+    r"потому что|из-за|привел[аои]?\s+к|следстви|причин|вызыва[ею]т|фиксит|исправля[ею]т|зависит\s+от|->|=>)",
+    re.IGNORECASE,
+)
+_URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+
+
 def _offline_synthesize(cluster_items: list[dict], scope: str) -> dict:
-    """Детерминированный локальный ($0) синтез инсайта без внешней модели."""
+    """Чистый экстрактивный ($0) синтез без склейки обрезков и мусора URL."""
     tok_counts: dict[str, int] = {}
     for item in cluster_items:
         for tok in _sig_tokens(item.get("content") or ""):
@@ -127,13 +136,86 @@ def _offline_synthesize(cluster_items: list[dict], scope: str) -> dict:
     shared = [t for t, c in sorted(tok_counts.items(), key=lambda kv: (-kv[1], kv[0])) if c >= 2][:4]
     if not shared:
         shared = [t for t, _ in sorted(tok_counts.items(), key=lambda kv: (-kv[1], kv[0]))][:3]
-    briefs = []
-    for item in cluster_items[:3]:
+
+    sentences: list[str] = []
+    seen_s: set[str] = set()
+    for item in cluster_items[:5]:
         clean, _ = safety.redact(str(item.get("content") or "").strip())
-        briefs.append(clean[:110].rstrip(" ."))
+        clean = _URL_RE.sub("", clean).strip()
+        clean = re.sub(r"\s+", " ", clean)
+        if not clean:
+            continue
+        # Выбираем наиболее информативную законченную фразу
+        parts = [p.strip(" .;\n") for p in re.split(r"(?<=[.!?;])\s+", clean) if len(p.strip()) >= 12]
+        best = parts[0] if parts else clean[:160].rstrip(" .,:;")
+        if len(best) > 160:
+            cut = best[:160].rsplit(" ", 1)[0]
+            best = (cut if len(cut) >= 60 else best[:160]).rstrip(" .,:;")
+        low_b = best.lower()
+        if best and low_b not in seen_s:
+            seen_s.add(low_b)
+            sentences.append(best)
+        if len(sentences) >= 2:
+            break
+
     theme = ", ".join(shared) if shared else scope
-    text = f"REM insight ({scope}; themes: {theme}): " + " <-> ".join(briefs)
-    return {"insight": text[:480], "relation": "derived", "model": "offline-heuristic"}
+    if not sentences:
+        text = f"Сводка по области {scope}: темы {theme}."
+    elif len(sentences) == 1:
+        text = f"Обобщение ({theme}): {sentences[0]}."
+    else:
+        text = f"Обобщение ({theme}): {sentences[0]}; {sentences[1]}."
+    return {"insight": text[:480], "relation": "derived", "model": "offline-extractive"}
+
+
+def _passes_critic_gate(insight_text: str, cluster_items: list[dict]) -> bool:
+    """Сторож достоверности REM (Critic Gate): отсекает галлюцинации, дубли и мусор."""
+    txt = str(insight_text or "").strip()
+    if len(txt) < 20:
+        return False
+    low_txt = txt.lower()
+    if "[redacted" in low_txt and len(re.sub(r"\[redacted[^\]]*\]", "", low_txt).strip()) < 16:
+        return False
+    # Не пропускаем дословную копию одной исходной записи
+    for it in cluster_items:
+        src = str(it.get("content") or "").strip().lower()
+        if src and src == low_txt:
+            return False
+    ins_toks = _sig_tokens(txt)
+    if len(ins_toks) < 2:
+        return False
+    # Минимум 2 разные записи кластера должны иметь пересечение с инсайтом по смысловым токенам
+    matched_sources = 0
+    for it in cluster_items:
+        it_toks = it.get("_toks") if isinstance(it.get("_toks"), set) else _sig_tokens(it.get("content") or "")
+        if len(ins_toks & it_toks) >= 1:
+            matched_sources += 1
+    return matched_sources >= min(2, len(cluster_items))
+
+
+def _canon_family_agent(agent_id: str | None, origin: str | None) -> str:
+    ag = str(agent_id or "").strip().lower()
+    if ag in ("padam-rem-sleep", "padam-nocturne", "system"):
+        return ""
+    if not ag:
+        return "owner" if str(origin or "").strip().lower() == "user" else "agent"
+    if ag in ("owner", "user", "desktop", "studio"):
+        return "owner"
+    if "antigravity" in ag or "mira" in ag:
+        return "aifa_mira"
+    if "claude-code" in ag or "claude_code" in ag or "vega" in ag or ag == "aifa_claude":
+        return "aifa_vega"
+    if "nova" in ag or "codex" in ag:
+        return "aifa_nova"
+    if "lyra" in ag or "gemini" in ag:
+        return "aifa_lyra"
+    if "ankaa" in ag:
+        return "aifa_ankaa"
+    if "maya" in ag or ag == "aifa_site":
+        return "aifa_maya"
+    if "luna" in ag or "lumo" in ag:
+        return "aifa_luna"
+    return ag
 
 
 def _cluster_already_consolidated(mem: Memory, member_ids: list[str], existing_links: set[tuple[str, str]]) -> bool:
@@ -154,6 +236,47 @@ def _cluster_already_consolidated(mem: Memory, member_ids: list[str], existing_l
     return False
 
 
+def _select_rem_window(mem: Memory, scope: str | None, limit: int = 450) -> list[dict]:
+    """Умная выборка для REM: новые записи + ещё не проходившие REM + важные узлы + ротация старых."""
+    with mem.store._lock:
+        sleep_ops.ensure_sleep_tables(mem.store.conn)
+    cap = max(50, int(limit))
+    sc_cond = " AND m.scope = ?" if scope else ""
+    sc_args: tuple = (scope,) if scope else ()
+
+    week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    selected: dict[str, dict] = {}
+
+    def _pull(where_extra: str, extra_args: tuple, order_sql: str, q_limit: int) -> None:
+        if len(selected) >= cap or q_limit <= 0:
+            return
+        rows = mem.store.query(
+            f"""SELECT m.id, m.scope, m.kind, m.content, m.embedding, m.importance, m.confidence,
+                       m.created_at, m.agent_id, m.origin
+                FROM memory m
+                LEFT JOIN rem_state rs ON rs.memory_id = m.id
+                WHERE m.user_id = ? AND m.status = 'active' AND m.content IS NOT NULL
+                  {sc_cond} {where_extra}
+                ORDER BY {order_sql}
+                LIMIT ?""",
+            (mem.user_id, *sc_args, *extra_args, q_limit),
+        )
+        for r in rows:
+            d = dict(r)
+            if d["id"] not in selected:
+                selected[d["id"]] = d
+                if len(selected) >= cap:
+                    break
+
+    # 1) Недавние за неделю или вообще не видевшие REM
+    _pull("AND (rs.last_rem_at IS NULL OR m.created_at >= ?)", (week_ago,), "m.created_at DESC", int(cap * 0.55))
+    # 2) Важные узлы графа и записи разных агентов
+    _pull("AND (m.importance >= 0.7 OR (m.agent_id IS NOT NULL AND m.agent_id != ''))", (), "m.importance DESC, m.created_at DESC", cap - len(selected))
+    # 3) Давно не проверявшиеся записи (равномерная ротация всей базы)
+    _pull("", (), "COALESCE(rs.last_rem_at, '') ASC, m.created_at ASC", cap - len(selected))
+    return sorted(selected.values(), key=lambda r: str(r.get("created_at") or ""))
+
+
 def run_rem_cycle(
     mem: Memory,
     *,
@@ -164,29 +287,21 @@ def run_rem_cycle(
     llm_fn=None,
     ollama_url: str | None = None,
     model: str | None = None,
+    window_limit: int = 450,
 ) -> dict:
     """Выполняет цикл активного REM-сна поверх действующих записей графа памяти.
 
     1) Находит и сжимает почти-дубликаты (одного scope и типа, кроме identity/preference).
-    2) Открывает скрытые логические связи между разрозненными записями в одном scope.
-    3) Выводит новые обобщённые инсайты через локальную Ollama (strict localhost),
-       пользовательский llm_fn или детерминированный локальный синтез.
+    2) Открывает тематические (`related_to`) и строго причинные (`cause`) связи с IDF-фильтром.
+    3) Строит кросс-агентные мосты Семьи (`family_bridge`) для Карты мыслей Семьи.
+    4) Выводит очищенные инсайты с проверкой Critic Gate и журналом в `dream_journal`.
     """
     eff_ollama = validate_local_ollama_url(
         config.mcp_rem_ollama_url() if ollama_url is None else ollama_url
     )
     eff_model = (model or config.mcp_rem_model()).strip()
 
-    sql = (
-        "SELECT id, scope, kind, content, embedding, importance, confidence, created_at, agent_id, origin "
-        "FROM memory WHERE user_id = ? AND status = 'active' AND content IS NOT NULL"
-    )
-    params: list = [mem.user_id]
-    if scope:
-        sql += " AND scope = ?"
-        params.append(scope)
-    sql += " ORDER BY created_at ASC LIMIT 400"
-    rows = [dict(r) for r in mem.store.query(sql, tuple(params))]
+    rows = _select_rem_window(mem, scope=scope, limit=window_limit)
 
     if len(rows) < 2:
         return {
@@ -195,11 +310,14 @@ def run_rem_cycle(
             "active_scanned": len(rows),
             "clusters_analyzed": 0,
             "links_discovered": 0,
+            "family_bridges": 0,
             "duplicates_compressed": 0,
             "insights_created": 0,
+            "critic_rejected": 0,
             "llm_used": False,
             "insights": [],
             "links": [],
+            "bridges": [],
             "compressed": [],
         }
 
@@ -207,11 +325,16 @@ def run_rem_cycle(
     raw_links = mem.store.query("SELECT src, dst, relation FROM memory_link")
     undirected_links: set[tuple[str, str]] = set()
     derived_links: set[tuple[str, str]] = set()
+    contradiction_pairs: set[tuple[str, str]] = set()
     for lr in raw_links:
         undirected_links.add((lr["src"], lr["dst"]))
         undirected_links.add((lr["dst"], lr["src"]))
-        if (lr["relation"] or "derived") == "derived":
+        rel_l = (lr["relation"] or "derived")
+        if rel_l == "derived":
             derived_links.add((lr["src"], lr["dst"]))
+        elif rel_l == "contradiction":
+            contradiction_pairs.add((lr["src"], lr["dst"]))
+            contradiction_pairs.add((lr["dst"], lr["src"]))
 
     by_scope: dict[str, list[dict]] = {}
     for r in rows:
@@ -223,95 +346,146 @@ def run_rem_cycle(
                 vec = None
         r["_vec"] = vec
         r["_toks"] = _sig_tokens(r["content"])
+        r["_fam_agent"] = _canon_family_agent(r.get("agent_id"), r.get("origin"))
         by_scope.setdefault(r["scope"], []).append(r)
 
     compressed_list: list[dict] = []
     discovered_links: list[dict] = []
+    discovered_bridges: list[dict] = []
     created_insights: list[dict] = []
     superseded_ids: set[str] = set()
+    critic_rejected = 0
     llm_used = False
 
-    # 1. Попарный анализ внутри каждого scope (строго без смешивания проектов!)
+    # 1. Анализ внутри каждого scope (с инвертированным индексом и матричным косинусом на больших объёмах)
     for sc, items in by_scope.items():
         if len(items) < 2:
             continue
+        n_items = len(items)
         adj: dict[str, set[str]] = {it["id"]: set() for it in items}
         id_map = {it["id"]: it for it in items}
         tok_df: dict[str, int] = {}
-        for it in items:
+        tok_postings: dict[str, list[int]] = {}
+        for idx_it, it in enumerate(items):
             for tk in it["_toks"]:
                 tok_df[tk] = tok_df.get(tk, 0) + 1
+                tok_postings.setdefault(tk, []).append(idx_it)
+
+        max_common_df = max(6, int(n_items * 0.45)) if n_items >= 12 else n_items
+        informative_toks = {tk for tk, cnt in tok_df.items() if 2 <= cnt <= max_common_df}
         rare_toks = {tk for tk, cnt in tok_df.items() if 2 <= cnt <= 4 and len(tk) >= 5}
 
-        for i in range(len(items)):
-            a = items[i]
-            if a["id"] in superseded_ids:
+        # Строим множество перспективных пар через обратный индекс (для >80 записей экономит N^2 в десятки раз)
+        if n_items > 80:
+            candidate_pairs: set[tuple[int, int]] = set()
+            for tk in informative_toks:
+                plist = tok_postings.get(tk) or []
+                if 2 <= len(plist) <= 40:
+                    for pi in range(len(plist)):
+                        for pj in range(pi + 1, len(plist)):
+                            a_i, b_i = plist[pi], plist[pj]
+                            candidate_pairs.add((a_i, b_i) if a_i < b_i else (b_i, a_i))
+            # Добавляем также ближайших векторных соседей (косинус >= 0.55)
+            vec_indices = [k for k, it in enumerate(items) if it["_vec"] is not None and it["_vec"].size > 0]
+            if len(vec_indices) >= 2:
+                try:
+                    mat = np.stack([items[k]["_vec"].astype(np.float32) for k in vec_indices])
+                    norms = np.linalg.norm(mat, axis=1, keepdims=True)
+                    norms[norms <= 1e-12] = 1.0
+                    mat_n = mat / norms
+                    sim_m = mat_n @ mat_n.T
+                    hi_rows, hi_cols = np.where(np.triu(sim_m, k=1) >= 0.52)
+                    for r_i, c_i in zip(hi_rows.tolist(), hi_cols.tolist()):
+                        ia, ib = vec_indices[r_i], vec_indices[c_i]
+                        candidate_pairs.add((ia, ib) if ia < ib else (ib, ia))
+                except Exception:
+                    pass
+            pair_iter = sorted(candidate_pairs)
+        else:
+            pair_iter = [(i, j) for i in range(n_items) for j in range(i + 1, n_items)]
+
+        for i, j in pair_iter:
+            a, b = items[i], items[j]
+            if a["id"] in superseded_ids or b["id"] in superseded_ids:
                 continue
-            for j in range(i + 1, len(items)):
-                b = items[j]
-                if b["id"] in superseded_ids:
-                    continue
-                cos = _cosine(a["_vec"], b["_vec"])
-                shared_toks = a["_toks"] & b["_toks"]
-                shared_rare = shared_toks & rare_toks
-                union_toks = a["_toks"] | b["_toks"]
-                jaccard = (len(shared_toks) / len(union_toks)) if union_toks else 0.0
+            cos = _cosine(a["_vec"], b["_vec"])
+            shared_raw = a["_toks"] & b["_toks"]
+            shared_toks = shared_raw & informative_toks if n_items >= 12 else shared_raw
+            shared_rare = shared_raw & rare_toks
+            union_toks = a["_toks"] | b["_toks"]
+            jaccard = (len(shared_raw) / len(union_toks)) if union_toks else 0.0
 
-                # 1a. Почти-дубликат (не трогаем identity/preference и разные REM-инсайты)
-                if (
-                    a["kind"] == b["kind"]
-                    and a["kind"] not in ("identity", "preference")
-                    and (cos >= 0.90 or (jaccard >= 0.72 and len(shared_toks) >= 4))
-                    and a.get("agent_id") != "padam-rem-sleep"
-                    and b.get("agent_id") != "padam-rem-sleep"
-                ):
-                    # Оставляем более длинную / свежую запись, сжимаем дубликат
-                    keep, drop = (a, b) if len(a["content"]) >= len(b["content"]) else (b, a)
-                    if drop["id"] not in superseded_ids:
-                        if not dry_run:
-                            mem.store.atomic([
-                                (
-                                    "UPDATE memory SET status = 'superseded', superseded_by = ? "
-                                    "WHERE id = ? AND user_id = ? AND status = 'active'",
-                                    (keep["id"], drop["id"], mem.user_id),
-                                ),
-                                (
-                                    "INSERT OR IGNORE INTO memory_link (src, dst, relation, created_at) "
-                                    "VALUES (?, ?, 'source', datetime('now'))",
-                                    (drop["id"], keep["id"]),
-                                ),
-                            ])
-                            mem.__dict__.pop("_ккэш", None)
-                        superseded_ids.add(drop["id"])
-                        compressed_list.append({"dropped_id": drop["id"], "kept_id": keep["id"], "scope": sc})
-                    continue
+            # 1a. Почти-дубликат (не трогаем identity/preference, REM-инсайты и пары в споре contradiction)
+            if (
+                a["kind"] == b["kind"]
+                and a["kind"] not in ("identity", "preference")
+                and (a["id"], b["id"]) not in contradiction_pairs
+                and (cos >= 0.90 or (jaccard >= 0.72 and len(shared_raw) >= 4))
+                and a.get("agent_id") != "padam-rem-sleep"
+                and b.get("agent_id") != "padam-rem-sleep"
+            ):
+                keep, drop = (a, b) if len(a["content"]) >= len(b["content"]) else (b, a)
+                if drop["id"] not in superseded_ids:
+                    if not dry_run:
+                        mem.store.atomic([
+                            (
+                                "UPDATE memory SET status = 'superseded', superseded_by = ? "
+                                "WHERE id = ? AND user_id = ? AND status = 'active'",
+                                (keep["id"], drop["id"], mem.user_id),
+                            ),
+                            (
+                                "INSERT OR IGNORE INTO memory_link (src, dst, relation, created_at) "
+                                "VALUES (?, ?, 'source', datetime('now'))",
+                                (drop["id"], keep["id"]),
+                            ),
+                        ])
+                        mem.__dict__.pop("_ккэш", None)
+                    superseded_ids.add(drop["id"])
+                    compressed_list.append({"dropped_id": drop["id"], "kept_id": keep["id"], "scope": sc})
+                continue
 
-                # 1b. Скрытая смысловая связь между разрозненными записями (включая редкие общие сущности)
-                if (
-                    (len(shared_toks) >= 2 and cos >= 0.25)
-                    or cos >= 0.55
-                    or len(shared_toks) >= 3
-                    or len(shared_rare) >= 2
-                ):
-                    adj[a["id"]].add(b["id"])
-                    adj[b["id"]].add(a["id"])
-                    if (a["id"], b["id"]) not in undirected_links:
-                        if not dry_run:
-                            try:
-                                mem.link(a["id"], b["id"], relation="cause")
-                            except Exception:
-                                pass
-                        undirected_links.add((a["id"], b["id"]))
-                        undirected_links.add((b["id"], a["id"]))
+            # 1b. Смысловая связь: отделяем тематическую близость (`related_to`) от строгой причины (`cause`)
+            if (
+                (len(shared_toks) >= 2 and cos >= 0.25)
+                or cos >= 0.52
+                or len(shared_toks) >= 3
+                or len(shared_rare) >= 2
+            ):
+                adj[a["id"]].add(b["id"])
+                adj[b["id"]].add(a["id"])
+                # Упорядочиваем по времени (от более ранней записи к более поздней)
+                first, second = (a, b) if str(a["created_at"]) <= str(b["created_at"]) else (b, a)
+                has_causal_marker = bool(_CAUSE_RE.search(f"{first['content']} {second['content']}"))
+                is_cross_fam = bool(a.get("_fam_agent") and b.get("_fam_agent") and a["_fam_agent"] != b["_fam_agent"])
+                rel_type = "cause" if has_causal_marker else ("family_bridge" if is_cross_fam else "related_to")
+
+                if (first["id"], second["id"]) not in undirected_links:
+                    if not dry_run:
+                        try:
+                            mem.link(first["id"], second["id"], relation=rel_type)
+                        except Exception:
+                            pass
+                    undirected_links.add((first["id"], second["id"]))
+                    undirected_links.add((second["id"], first["id"]))
+                    if rel_type == "family_bridge":
+                        discovered_bridges.append({
+                            "source": first["id"],
+                            "target": second["id"],
+                            "relation": "family_bridge",
+                            "agents": [a["_fam_agent"], b["_fam_agent"]],
+                            "scopes": [a["scope"], b["scope"]],
+                            "shared_tokens": sorted(shared_toks or shared_rare)[:5],
+                        })
+                    else:
                         discovered_links.append({
-                            "source": a["id"],
-                            "target": b["id"],
-                            "relation": "cause",
+                            "source": first["id"],
+                            "target": second["id"],
+                            "relation": rel_type,
                             "scope": sc,
-                            "shared_tokens": sorted(shared_toks)[:6],
+                            "shared_tokens": sorted(shared_toks or shared_rare)[:6],
                         })
 
-        # 2. Связные кластеры -> вывод инсайтов (REM-синтез)
+        # 2. Связные кластеры -> вывод инсайтов (REM-синтез + Critic Gate)
         visited: set[str] = set()
         clusters: list[list[dict]] = []
         for it in items:
@@ -362,9 +536,14 @@ def run_rem_cycle(
 
             if synth is None:
                 synth = _offline_synthesize(cl, sc)
+            elif not _passes_critic_gate(synth["insight"], cl):
+                # Если модель выдала нерелевантную галлюцинацию, страхуемся чистым экстрактивным синтезом
+                critic_rejected += 1
+                synth = _offline_synthesize(cl, sc)
 
             clean_insight, _ = safety.redact(synth["insight"])
-            if not clean_insight.strip():
+            if not _passes_critic_gate(clean_insight, cl):
+                critic_rejected += 1
                 continue
 
             if dry_run:
@@ -373,12 +552,11 @@ def run_rem_cycle(
                     "scope": sc,
                     "derived_from": member_ids,
                     "content": clean_insight,
-                    "model": synth.get("model", "offline-heuristic"),
+                    "model": synth.get("model", "offline-extractive"),
                     "outcome": "dry_run",
                 })
                 continue
 
-            # Записываем через полный конвейер Memory.remember с фаерволом (origin='agent', guarded=True)
             outcome, insight_id = mem.remember(
                 clean_insight,
                 kind="decision",
@@ -394,11 +572,75 @@ def run_rem_cycle(
                 "scope": sc,
                 "derived_from": member_ids,
                 "content": clean_insight,
-                "model": synth.get("model", "offline-heuristic"),
+                "model": synth.get("model", "offline-extractive"),
                 "outcome": outcome,
             })
             for mid in member_ids:
                 derived_links.add((mid, insight_id))
+
+    # 3. Кросс-агентный семейный REM-сон (Карта мыслей Семьи: мосты `family_bridge`)
+    family_pool = [
+        r for r in rows
+        if r["id"] not in superseded_ids and r.get("_fam_agent") and r.get("agent_id") != "padam-rem-sleep"
+    ]
+    if len(family_pool) >= 2:
+        fam_df: dict[str, int] = {}
+        for fr in family_pool:
+            for tk in fr["_toks"]:
+                if len(tk) >= 5:
+                    fam_df[tk] = fam_df.get(tk, 0) + 1
+        fam_rare = {tk for tk, cnt in fam_df.items() if 2 <= cnt <= 6}
+        for idx_a in range(len(family_pool)):
+            if len(discovered_bridges) >= 24:
+                break
+            a = family_pool[idx_a]
+            for idx_b in range(idx_a + 1, len(family_pool)):
+                b = family_pool[idx_b]
+                if a["_fam_agent"] == b["_fam_agent"]:
+                    continue
+                # Кросс-scope мосты строим только для family / global или внутри одного scope
+                if a["scope"] != b["scope"] and not (
+                    {a["scope"], b["scope"]} <= {"global", "family"}
+                    or a["scope"].startswith("family")
+                    or b["scope"].startswith("family")
+                ):
+                    continue
+                if (a["id"], b["id"]) in undirected_links:
+                    continue
+                cos_f = _cosine(a["_vec"], b["_vec"])
+                shared_f = (a["_toks"] & b["_toks"]) & fam_rare
+                if cos_f >= 0.52 or len(shared_f) >= 2:
+                    if not dry_run:
+                        try:
+                            mem.link(a["id"], b["id"], relation="family_bridge")
+                        except Exception:
+                            pass
+                    undirected_links.add((a["id"], b["id"]))
+                    undirected_links.add((b["id"], a["id"]))
+                    discovered_bridges.append({
+                        "source": a["id"],
+                        "target": b["id"],
+                        "relation": "family_bridge",
+                        "agents": [a["_fam_agent"], b["_fam_agent"]],
+                        "scopes": [a["scope"], b["scope"]],
+                        "shared_tokens": sorted(shared_f)[:5],
+                    })
+
+    # Отмечаем в rem_state, что эти записи прошли REM-сон
+    if not dry_run:
+        ts_rem = now_iso()
+        with mem.store._lock:
+            sleep_ops.ensure_sleep_tables(mem.store.conn)
+            for r in rows:
+                if r["id"] in superseded_ids:
+                    continue
+                mem.store.conn.execute(
+                    """INSERT INTO rem_state (memory_id, user_id, last_rem_at, rem_count)
+                       VALUES (?, ?, ?, 1)
+                       ON CONFLICT(memory_id) DO UPDATE SET last_rem_at = excluded.last_rem_at, rem_count = rem_count + 1""",
+                    (r["id"], mem.user_id, ts_rem),
+                )
+            mem.store.conn.commit()
 
     communities_updated = 0
     if config.mcp_communities_enabled() and not dry_run:
@@ -436,7 +678,24 @@ def run_rem_cycle(
             "opinions": len(rv.get("opinions") or []),
         }
 
+    dream_id = None
     if not dry_run:
+        dream_id = sleep_ops.record_dream_journal(
+            mem,
+            cycle_type="rem",
+            scope=scope,
+            duplicates_compressed=len(compressed_list),
+            links_discovered=len(discovered_links),
+            family_bridges=len(discovered_bridges),
+            insights_created=len(created_insights),
+            summary_payload={
+                "compressed": compressed_list,
+                "links": discovered_links,
+                "bridges": discovered_bridges,
+                "insights": [{"id": x.get("id"), "scope": x.get("scope"), "content": x.get("content")} for x in created_insights if x.get("id")],
+                "critic_rejected": critic_rejected,
+            },
+        )
         mem._log_audit(
             "rem_dream",
             None,
@@ -444,23 +703,27 @@ def run_rem_cycle(
             agent_id="padam-rem-sleep",
             scope=scope or "all",
             outcome="ok",
-            detail=f"links={len(discovered_links)} compressed={len(compressed_list)} insights={len(created_insights)} communities={communities_updated} proc_drafts={len(procedure_drafts)}",
+            detail=f"links={len(discovered_links)} bridges={len(discovered_bridges)} compressed={len(compressed_list)} insights={len(created_insights)} communities={communities_updated} proc_drafts={len(procedure_drafts)}",
         )
 
     return {
         "status": "completed",
         "dry_run": bool(dry_run),
+        "dream_id": dream_id,
         "active_scanned": len(rows),
         "clusters_analyzed": len(by_scope),
         "links_discovered": len(discovered_links),
+        "family_bridges": len(discovered_bridges),
         "duplicates_compressed": len(compressed_list),
         "insights_created": len(created_insights),
+        "critic_rejected": critic_rejected,
         "communities_updated": communities_updated,
         "procedure_drafts": procedure_drafts,
         "epistemic_summary": epistemic_summary,
         "llm_used": llm_used,
         "insights": created_insights,
         "links": discovered_links,
+        "bridges": discovered_bridges,
         "compressed": compressed_list,
     }
 
@@ -492,10 +755,13 @@ class RemIdleWorker:
         self._on_cycle = on_cycle_cb
         self._lock = threading.Lock()
         self._last_ran_for_activity = -1.0
+        self._last_cycle_ts = 0.0
         self.cycles_run = 0
         self.total_insights = 0
         self.total_links = 0
+        self.total_bridges = 0
         self.total_compressed = 0
+        self.last_cpu_pct = 0.0
         self.last_error: str | None = None
         self.last_report: dict | None = None
         self._thread: threading.Thread | None = None
@@ -514,30 +780,62 @@ class RemIdleWorker:
                 "cycles_run": self.cycles_run,
                 "total_insights": self.total_insights,
                 "total_links": self.total_links,
+                "total_bridges": self.total_bridges,
                 "total_compressed": self.total_compressed,
+                "last_cpu_pct": self.last_cpu_pct,
                 "last_error": self.last_error,
             }
 
     def run_once_if_idle(self) -> dict | None:
-        last_act = float(self._get_last_activity())
-        idle = time.monotonic() - last_act
-        if idle < self._idle_s or last_act == self._last_ran_for_activity:
-            return None
         mem = self._get_memory()
         if mem is None:
             return None
+        last_act = float(self._get_last_activity())
+        now_m = time.monotonic()
+        idle = now_m - last_act
+
+        # Циркадный триггер: либо простой (idle >= idle_s), либо в буфере >= 40 необработанных эпизодов (не чаще 1 раза/мин)
+        pending_cnt = 0
+        if (now_m - self._last_cycle_ts) >= 60.0:
+            try:
+                row_p = mem.store.one("SELECT COUNT(*) FROM episode WHERE user_id = ? AND processed = 0", (mem.user_id,))
+                pending_cnt = int(row_p[0] or 0) if row_p else 0
+            except Exception:
+                pending_cnt = 0
+
+        by_pending = pending_cnt >= 40
+        by_idle = idle >= self._idle_s and last_act != self._last_ran_for_activity
+        if not by_idle and not by_pending:
+            return None
+
+        # Бережное отношение к ЦП в реальном циркадном режиме (при быстром idle_s < 1.0 в тестах не блокируем)
+        if self._idle_s >= 1.0:
+            cpu_pct = sleep_ops.system_cpu_load_pct(0.05)
+            with self._lock:
+                self.last_cpu_pct = cpu_pct
+            if cpu_pct >= 65.0:
+                return None
+
         try:
+            nrem_rep = None
+            if pending_cnt > 0 and self._idle_s >= 1.0:
+                from .nocturne import Nocturne
+                nrem_rep = Nocturne(mem, batch_size=64).run()
             rep = run_rem_cycle(
                 mem,
                 llm_fn=self._llm_fn,
                 ollama_url=self._ollama_url,
                 model=self._model,
             )
+            if nrem_rep:
+                rep["nrem"] = nrem_rep
             with self._lock:
                 self._last_ran_for_activity = last_act
+                self._last_cycle_ts = now_m
                 self.cycles_run += 1
                 self.total_insights += int(rep.get("insights_created", 0))
                 self.total_links += int(rep.get("links_discovered", 0))
+                self.total_bridges += int(rep.get("family_bridges", 0))
                 self.total_compressed += int(rep.get("duplicates_compressed", 0))
                 self.last_report = rep
                 self.last_error = None

@@ -56,8 +56,8 @@ from .store import Store
 
 _state: dict = {"memory": None, "token": None, "local": True}
 # Действия владельца: без токена недоступны. Тот, кто дотянулся до порта, владельцем не считается.
-OWNER_POST = {"/forget", "/approve", "/reject", "/restore", "/import", "/import-external", "/export-md", "/trust-protected", "/settings", "/l3-verify", "/l3-local-checkpoint", "/ask", "/link", "/workspaces", "/workspaces/members", "/workspaces/revoke", "/records/visibility", "/connectors/configure", "/connectors/sync", "/backup", "/backup/restore", "/api/v2/procedures/approve", "/api/v2/playground/demo", "/api/v2/bridge/ingest", "/api/v2/aifa-security/run", "/migrate/preview", "/migrate/run", "/migrate/undo", "/api/v2/cabinet/auth/send-code", "/api/v2/cabinet/auth/verify-code", "/api/v2/cabinet/auth/logout", "/api/v2/cabinet/aifa/chat", "/api/v2/cabinet/open-upgrade", "/v1/chat/completions", "/api/v2/brain/distill", "/api/v2/brain/phoenix-restore", "/api/v2/brain/phoenix-pack", "/api/v2/brain/treasury/quote", "/api/v2/brain/mode", "/api/v2/brain/warmup", "/api/v2/brain/canary", "/api/v2/ark/phoenix-drill", "/api/v2/ark/jobs", "/api/v2/ark/genesis", "/api/v2/ark/shamir-split", "/api/v2/ark/council", "/api/v2/ark/roles", "/api/v2/ark/audit-repair", "/api/v2/ark/mesh/delta", "/api/v2/ark/mesh/apply", "/api/v2/ark/mesh/pair-init", "/api/v2/ark/mesh/pair-accept", "/api/v2/ark/mesh/pair-confirm", "/api/v2/ark/proof", "/api/v2/ark/branches", "/api/v2/ark/drift", "/api/v2/ark/handover", "/api/v2/ark/self-heal", "/api/v2/ark/portable", "/api/v2/ark/siblings", "/api/v2/ark/coop", "/api/v2/ark/conflicts", "/api/v2/ark/budget/action", "/api/v2/ark/freelance/action", "/api/v2/ark/stores/action", "/api/v2/ark/wizard/action", "/api/v2/ark/partner/action", "/api/v2/ark/phoenix-beacon/action", "/api/v2/local-model", "/api/v2/family/post", "/api/v2/family/reflex/decide", "/api/v2/quarantine/council", "/api/v2/shield/kill-switch", "/api/v2/shield/outbound/check", "/api/v2/shield/outbound/decide", "/api/v2/shield/allowlist", "/api/v2/shield/supply-chain/scan", "/api/v2/shield/scan-mcp", "/api/v2/shield/scan-unicode", "/api/v2/shield/profile", "/api/v2/shield/webhook", "/api/v2/shield/webhook/test", "/api/v2/shield/output/check", "/api/v2/shield/replay/verify", "/api/v2/shield/pentest", "/api/v2/shield/learn", "/api/v2/shield/inspect", "/api/v2/shield/model-scan", "/api/v2/shield/policy/eval", "/api/v2/shield/semantic", "/api/v2/shield/web3", "/api/v2/shield/taint", "/api/v2/shield/rag-sanitize", "/api/v2/shield/a2a", "/api/v2/shield/update-db", "/api/v2/shield/replay", "/api/v2/shield/verify-seal", "/api/v2/shield/scan-deps", "/api/v2/shield/timelock", "/api/v2/shield/dow", "/api/v2/shield/exfil", "/api/v2/shield/capabilities", "/api/v2/shield/scan-rules", "/api/v2/shield/inspect-dom", "/api/v2/shield/crescendo", "/api/v2/shield/inspect-resource", "/api/v2/shield/scan-media", "/api/v2/shield/aibom", "/api/v2/shield/honeytokens", "/api/v2/shield/pipeline", "/api/v2/shield/inspect-sql", "/api/v2/shield/approval", "/api/v2/shield/scan-diff", "/api/v2/shield/broker", "/api/v2/shield/hierarchy", "/api/v2/shield/inspect-inbound", "/api/v2/shield/inspect-command", "/api/v2/shield/export-policy", "/api/v2/shield/benchmark", "/api/v2/bench/compare", "/api/v2/shield/attestation", "/api/v2/shield/scan-iac", "/api/v2/shield/scan-archive", "/api/v2/shield/stego-dlp", "/api/v2/shield/inspect-voice", "/api/v2/shield/goal-drift", "/api/v2/shield/scan-reward-hack", "/api/v2/shield/swarm-breaker", "/api/v2/shield/fleet/policy", "/api/v2/shield/fleet/attest", "/api/v2/shield/registry", "/api/v2/chats", "/api/v2/chats/import", "/api/v2/chats/sync-local", "/api/v2/media/generate", "/api/v2/shield/canary", "/api/v2/shield/lease", "/api/v2/wallets", "/api/v2/verify-claims", "/api/v2/ark/terms", "/api/v2/ark/passports/action", "/api/v2/ark/agora/action", "/api/v2/ark/automation/action", "/api/v2/shield/sales/action", "/api/v2/setup/clients/action", "/api/v2/memory/pro/action", "/api/v2/import/universal", "/api/v2/power/action", "/api/v2/swarm/coop/action", "/api/v2/quarantine/approve-clean", "/api/v2/quarantine/reject-similar", "/api/v2/cloud/sync", "/api/v2/agents/canonicalize", "/api/v2/lan-sync/offer", "/api/v2/voice/command"}
-OWNER_GET = {"/export", "/doctor", "/overview", "/forget-receipts", "/forget-preview", "/settings", "/l3", "/graph", "/profile", "/audit", "/events", "/entities", "/workspaces", "/connectors", "/api/v2/access", "/api/v2/communities", "/api/v2/cabinet/status", "/api/v2/cabinet/aifa/history", "/api/v2/cabinet/plans", "/attacks", "/api/v2/aifa-security", "/api/v2/aifa-security/sarif", "/api/v2/aifa-security/html", "/api/v2/aifa-security/fuzz", "/api/v2/aifa-security/verify", "/api/v2/qa-benchmark", "/api/v2/brain/status", "/v1/models", "/api/v2/brain/voice/status", "/api/v2/ark/wakeup", "/api/v2/ark/morning-pulse", "/api/v2/ark/health", "/api/v2/ark/audit-verify", "/api/v2/ark/jobs", "/api/v2/ark/guardian-tick", "/api/v2/ark/branches", "/api/v2/ark/mesh/peers", "/api/v2/ark/readiness", "/api/v2/ark/reflex", "/api/v2/ark/siblings", "/api/v2/ark/roles", "/api/v2/ark/coop", "/api/v2/ark/session-pack", "/api/v2/ark/mcp-telemetry", "/api/v2/ark/budget", "/api/v2/ark/freelance", "/api/v2/ark/stores", "/api/v2/ark/wizard", "/api/v2/ark/partner", "/api/v2/local-model", "/api/v2/family/feed", "/api/v2/family/reflexes", "/api/v2/quarantine/council", "/api/v2/family/dialogs", "/api/v2/redteam/rounds", "/api/v2/code-version", "/api/v2/shield/status", "/api/v2/shield/proof-pack", "/api/v2/shield/webhook", "/api/v2/shield/agent-budget", "/api/v2/shield/graph", "/api/v2/shield/ueba", "/api/v2/shield/compliance", "/api/v2/shield/policy/templates", "/api/v2/shield/a2a", "/api/v2/shield/sigdb", "/api/v2/shield/capabilities", "/api/v2/shield/forensics", "/api/v2/shield/honeytokens", "/api/v2/shield/broker", "/api/v2/shield/attestation", "/api/v2/shield/swarm-breaker", "/api/v2/shield/scorecard", "/api/v2/shield/key-vault", "/api/v2/shield/fleet", "/api/v2/shield/discovery", "/api/v2/shield/registry", "/api/v2/agents", "/api/v2/chats", "/api/v2/chats/thread", "/api/v2/chats/hour", "/api/v2/chats/compact-hour", "/api/v2/media/engines", "/api/v2/media/file", "/api/v2/wallets", "/api/v2/ark/terms", "/api/v2/ark/fee-invoices", "/api/v2/ark/passports", "/api/v2/ark/agora", "/api/v2/ark/automation", "/api/v2/shield/sales", "/api/v2/setup/clients", "/api/v2/mcp/inspector", "/api/v2/memory/pro", "/api/v2/import/sources", "/api/v2/power/status", "/api/v2/swarm/coop", "/api/v2/pulse/recent", "/api/v2/pulse/stream", "/api/v2/quarantine/inspect", "/api/v2/cloud/status"}
+OWNER_POST = {"/forget", "/approve", "/reject", "/restore", "/import", "/import-external", "/export-md", "/trust-protected", "/settings", "/l3-verify", "/l3-local-checkpoint", "/ask", "/link", "/workspaces", "/workspaces/members", "/workspaces/revoke", "/records/visibility", "/connectors/configure", "/connectors/sync", "/backup", "/backup/restore", "/api/v2/procedures/approve", "/api/v2/playground/demo", "/api/v2/bridge/ingest", "/api/v2/aifa-security/run", "/migrate/preview", "/migrate/run", "/migrate/undo", "/api/v2/cabinet/auth/send-code", "/api/v2/cabinet/auth/verify-code", "/api/v2/cabinet/auth/logout", "/api/v2/cabinet/aifa/chat", "/api/v2/cabinet/open-upgrade", "/v1/chat/completions", "/api/v2/brain/distill", "/api/v2/brain/phoenix-restore", "/api/v2/brain/phoenix-pack", "/api/v2/brain/treasury/quote", "/api/v2/brain/mode", "/api/v2/brain/warmup", "/api/v2/brain/canary", "/api/v2/ark/phoenix-drill", "/api/v2/ark/jobs", "/api/v2/ark/genesis", "/api/v2/ark/shamir-split", "/api/v2/ark/council", "/api/v2/ark/roles", "/api/v2/ark/audit-repair", "/api/v2/ark/mesh/delta", "/api/v2/ark/mesh/apply", "/api/v2/ark/mesh/pair-init", "/api/v2/ark/mesh/pair-accept", "/api/v2/ark/mesh/pair-confirm", "/api/v2/ark/proof", "/api/v2/ark/branches", "/api/v2/ark/drift", "/api/v2/ark/handover", "/api/v2/ark/self-heal", "/api/v2/ark/portable", "/api/v2/ark/siblings", "/api/v2/ark/coop", "/api/v2/ark/conflicts", "/api/v2/ark/budget/action", "/api/v2/ark/freelance/action", "/api/v2/ark/stores/action", "/api/v2/ark/wizard/action", "/api/v2/ark/partner/action", "/api/v2/ark/phoenix-beacon/action", "/api/v2/local-model", "/api/v2/family/post", "/api/v2/family/reflex/decide", "/api/v2/quarantine/council", "/api/v2/shield/kill-switch", "/api/v2/shield/outbound/check", "/api/v2/shield/outbound/decide", "/api/v2/shield/allowlist", "/api/v2/shield/supply-chain/scan", "/api/v2/shield/scan-mcp", "/api/v2/shield/scan-unicode", "/api/v2/shield/profile", "/api/v2/shield/webhook", "/api/v2/shield/webhook/test", "/api/v2/shield/output/check", "/api/v2/shield/replay/verify", "/api/v2/shield/pentest", "/api/v2/shield/learn", "/api/v2/shield/inspect", "/api/v2/shield/model-scan", "/api/v2/shield/policy/eval", "/api/v2/shield/semantic", "/api/v2/shield/web3", "/api/v2/shield/taint", "/api/v2/shield/rag-sanitize", "/api/v2/shield/a2a", "/api/v2/shield/update-db", "/api/v2/shield/replay", "/api/v2/shield/verify-seal", "/api/v2/shield/scan-deps", "/api/v2/shield/timelock", "/api/v2/shield/dow", "/api/v2/shield/exfil", "/api/v2/shield/capabilities", "/api/v2/shield/scan-rules", "/api/v2/shield/inspect-dom", "/api/v2/shield/crescendo", "/api/v2/shield/inspect-resource", "/api/v2/shield/scan-media", "/api/v2/shield/aibom", "/api/v2/shield/honeytokens", "/api/v2/shield/pipeline", "/api/v2/shield/inspect-sql", "/api/v2/shield/approval", "/api/v2/shield/scan-diff", "/api/v2/shield/broker", "/api/v2/shield/hierarchy", "/api/v2/shield/inspect-inbound", "/api/v2/shield/inspect-command", "/api/v2/shield/export-policy", "/api/v2/shield/benchmark", "/api/v2/bench/compare", "/api/v2/shield/attestation", "/api/v2/shield/scan-iac", "/api/v2/shield/scan-archive", "/api/v2/shield/stego-dlp", "/api/v2/shield/inspect-voice", "/api/v2/shield/goal-drift", "/api/v2/shield/scan-reward-hack", "/api/v2/shield/swarm-breaker", "/api/v2/shield/fleet/policy", "/api/v2/shield/fleet/attest", "/api/v2/shield/registry", "/api/v2/chats", "/api/v2/chats/import", "/api/v2/chats/sync-local", "/api/v2/media/generate", "/api/v2/shield/canary", "/api/v2/shield/lease", "/api/v2/wallets", "/api/v2/verify-claims", "/api/v2/ark/terms", "/api/v2/ark/passports/action", "/api/v2/ark/agora/action", "/api/v2/ark/automation/action", "/api/v2/shield/sales/action", "/api/v2/setup/clients/action", "/api/v2/memory/pro/action", "/api/v2/import/universal", "/api/v2/power/action", "/api/v2/swarm/coop/action", "/api/v2/quarantine/approve-clean", "/api/v2/quarantine/reject-similar", "/api/v2/cloud/sync", "/api/v2/agents/canonicalize", "/api/v2/lan-sync/offer", "/api/v2/voice/command", "/api/v2/sleep/run", "/api/v2/sleep/rollback", "/api/v2/sleep/resolve_conflict", "/api/v2/sleep/insight_action"}
+OWNER_GET = {"/export", "/doctor", "/overview", "/forget-receipts", "/forget-preview", "/settings", "/l3", "/graph", "/profile", "/audit", "/events", "/entities", "/workspaces", "/connectors", "/api/v2/access", "/api/v2/communities", "/api/v2/cabinet/status", "/api/v2/cabinet/aifa/history", "/api/v2/cabinet/plans", "/attacks", "/api/v2/aifa-security", "/api/v2/aifa-security/sarif", "/api/v2/aifa-security/html", "/api/v2/aifa-security/fuzz", "/api/v2/aifa-security/verify", "/api/v2/qa-benchmark", "/api/v2/brain/status", "/v1/models", "/api/v2/brain/voice/status", "/api/v2/ark/wakeup", "/api/v2/ark/morning-pulse", "/api/v2/ark/health", "/api/v2/ark/audit-verify", "/api/v2/ark/jobs", "/api/v2/ark/guardian-tick", "/api/v2/ark/branches", "/api/v2/ark/mesh/peers", "/api/v2/ark/readiness", "/api/v2/ark/reflex", "/api/v2/ark/siblings", "/api/v2/ark/roles", "/api/v2/ark/coop", "/api/v2/ark/session-pack", "/api/v2/ark/mcp-telemetry", "/api/v2/ark/budget", "/api/v2/ark/freelance", "/api/v2/ark/stores", "/api/v2/ark/wizard", "/api/v2/ark/partner", "/api/v2/local-model", "/api/v2/family/feed", "/api/v2/family/reflexes", "/api/v2/quarantine/council", "/api/v2/family/dialogs", "/api/v2/redteam/rounds", "/api/v2/code-version", "/api/v2/shield/status", "/api/v2/shield/proof-pack", "/api/v2/shield/webhook", "/api/v2/shield/agent-budget", "/api/v2/shield/graph", "/api/v2/shield/ueba", "/api/v2/shield/compliance", "/api/v2/shield/policy/templates", "/api/v2/shield/a2a", "/api/v2/shield/sigdb", "/api/v2/shield/capabilities", "/api/v2/shield/forensics", "/api/v2/shield/honeytokens", "/api/v2/shield/broker", "/api/v2/shield/attestation", "/api/v2/shield/swarm-breaker", "/api/v2/shield/scorecard", "/api/v2/shield/key-vault", "/api/v2/shield/fleet", "/api/v2/shield/discovery", "/api/v2/shield/registry", "/api/v2/agents", "/api/v2/chats", "/api/v2/chats/thread", "/api/v2/chats/hour", "/api/v2/chats/compact-hour", "/api/v2/media/engines", "/api/v2/media/file", "/api/v2/wallets", "/api/v2/ark/terms", "/api/v2/ark/fee-invoices", "/api/v2/ark/passports", "/api/v2/ark/agora", "/api/v2/ark/automation", "/api/v2/shield/sales", "/api/v2/setup/clients", "/api/v2/mcp/inspector", "/api/v2/memory/pro", "/api/v2/import/sources", "/api/v2/power/status", "/api/v2/swarm/coop", "/api/v2/pulse/recent", "/api/v2/pulse/stream", "/api/v2/quarantine/inspect", "/api/v2/cloud/status", "/api/v2/sleep/journal", "/api/v2/sleep/galaxy"}
 NEEDS_TOKEN = {"error": "this action is the owner's: start the API with --token or PADAM_API_TOKEN"}
 MAX_BODY = 16 * 1024 * 1024  # 16 МБ JSON-транспорт, чтобы вложения до 10 МБ в base64 проходили целиком
 
@@ -91,7 +91,7 @@ def _oauth_required_scope(method: str, path: str) -> str:
     from . import oauth as _oauth
     m = (method or "GET").upper()
     if m == "GET":
-        if path in ("/stats", "/audit", "/events", "/entities", "/overview", "/graph", "/profile", "/api/v2/ark/wakeup", "/api/v2/brain/status") or path.startswith("/timeline/"):
+        if path in ("/stats", "/audit", "/events", "/entities", "/overview", "/graph", "/profile", "/api/v2/ark/wakeup", "/api/v2/brain/status", "/api/v2/sleep/journal", "/api/v2/sleep/galaxy") or path.startswith("/timeline/"):
             return "padam:read"
         if path == "/api/v2/family/feed":
             return "studio:hearth"
@@ -101,7 +101,7 @@ def _oauth_required_scope(method: str, path: str) -> str:
             return "padam:read"
         if path in ("/write", "/confirm", "/refute"):
             return "padam:write"
-        if path == "/sleep":
+        if path in ("/sleep", "/api/v2/sleep/run"):
             return "padam:sleep"
         if path == "/api/v2/family/post":
             return "studio:hearth"
@@ -994,6 +994,46 @@ class Handler(BaseHTTPRequestHandler):
                 lim_l = int((parse_qs(путь.query).get("limit") or ["15"])[0] or 15)
                 with mem().store._lock:
                     res = {"lessons": _ark.list_lessons(mem(), limit=lim_l)}
+                return self._send(200, res)
+            if путь.path == "/api/v2/sleep/journal":
+                roles.require_owner(actor, "sleep")
+                from . import sleep_ops as _so
+                m_obj = mem()
+                lim_j = int((parse_qs(путь.query).get("limit") or ["20"])[0] or 20)
+                with m_obj.store._lock:
+                    journal = _so.list_dream_journal(m_obj, limit=lim_j)
+                    ins_rows = m_obj.store.query(
+                        """SELECT id, scope, kind, content, confidence, access_count, created_at
+                           FROM memory
+                           WHERE user_id = ? AND status = 'active' AND agent_id = 'padam-rem-sleep'
+                           ORDER BY created_at DESC LIMIT 25""",
+                        (m_obj.user_id,),
+                    )
+                    insights = [
+                        {
+                            "id": str(r["id"]),
+                            "scope": str(r["scope"]),
+                            "content": safety.clean(safety.redact(str(r["content"] or ""))[0]),
+                            "confidence": round(float(r["confidence"] or 0.5), 2),
+                            "access_count": int(r["access_count"] or 0),
+                            "created_at": str(r["created_at"] or ""),
+                        }
+                        for r in ins_rows
+                    ]
+                    conflicts = _so.rank_conflicts(m_obj, m_obj.conflicts(actor=actor))
+                    digest = _so.build_last_dream_digest(m_obj)
+                return self._send(200, {
+                    "journal": journal,
+                    "insights": insights,
+                    "conflicts": conflicts,
+                    "digest": digest,
+                })
+            if путь.path == "/api/v2/sleep/galaxy":
+                roles.require_owner(actor, "sleep")
+                from . import sleep_ops as _so
+                lim_g = int((parse_qs(путь.query).get("limit") or ["80"])[0] or 80)
+                with mem().store._lock:
+                    res = _so.get_sleep_galaxy(mem(), limit=lim_g)
                 return self._send(200, res)
             if путь.path == "/api/v2/ark/conflicts":
                 roles.require_owner(actor, "brain_status")
@@ -2893,7 +2933,69 @@ class Handler(BaseHTTPRequestHandler):
                 report = Nocturne(m, batch_size=int(data.get("batch", 256)),
                                   dry_run=bool(data.get("dry_run", False))).run()
                 report.pop("checks", None)
+                if bool(data.get("rem", False)):
+                    from . import rem_sleep as _rem_sleep
+                    report["rem"] = _rem_sleep.run_rem_cycle(
+                        m,
+                        scope=data.get("scope") or None,
+                        dry_run=bool(data.get("dry_run", False)),
+                    )
                 return self._send(200, report)
+
+            if self.path == "/api/v2/sleep/run":
+                roles.require_owner(actor, "sleep")
+                from . import rem_sleep as _rem_sleep
+                dry_s = bool(data.get("dry_run", False))
+                nrem_rep = Nocturne(m, batch_size=int(data.get("batch", 256)), dry_run=dry_s).run()
+                nrem_rep.pop("checks", None)
+                rem_rep = None
+                if bool(data.get("rem", True)):
+                    rem_rep = _rem_sleep.run_rem_cycle(
+                        m,
+                        scope=data.get("scope") or None,
+                        dry_run=dry_s,
+                    )
+                return self._send(200, {
+                    "ok": True,
+                    **nrem_rep,
+                    "rem": rem_rep,
+                })
+
+            if self.path == "/api/v2/sleep/rollback":
+                roles.require_owner(actor, "sleep")
+                from . import sleep_ops as _so
+                res = _so.rollback_dream_run(m, dream_id=(data.get("dream_id") or None))
+                return self._send(200 if res.get("ok") else 404, res)
+
+            if self.path == "/api/v2/sleep/resolve_conflict":
+                roles.require_owner(actor, "sleep")
+                from . import sleep_ops as _so
+                try:
+                    res = _so.resolve_conflict_one_click(
+                        m,
+                        keep_id=str(data.get("keep_id") or ""),
+                        drop_ids=list(data.get("drop_ids") or []),
+                        actor=actor,
+                    )
+                    return self._send(200, res)
+                except ValueError as _ve:
+                    return self._send(400, {"error": str(_ve)})
+
+            if self.path == "/api/v2/sleep/insight_action":
+                roles.require_owner(actor, "sleep")
+                from . import sleep_ops as _so
+                try:
+                    res = _so.sleep_insight_action(
+                        m,
+                        memory_id=str(data.get("memory_id") or ""),
+                        action=str(data.get("action") or ""),
+                        actor=actor,
+                    )
+                    return self._send(200, res)
+                except PermissionError as _pe:
+                    return self._send(403, {"error": str(_pe)})
+                except ValueError as _ve:
+                    return self._send(400, {"error": str(_ve)})
 
             if self.path == "/connectors/configure":
                 roles.require_owner(actor, "connectors")

@@ -558,6 +558,25 @@ STRINGS: dict[str, dict[str, str]] = {
         "ov_sleep_merged": "Уточнено:",
         "ov_sleep_superseded": "Заменено:",
         "ov_sleep_btn": "Запустить сон NOCTURNE сейчас",
+        "nav_sleep": "Сон и мысли",
+        "sleep_title": "Сон NOCTURNE и Карта мыслей Семьи",
+        "sleep_sub": "История ночных циклов, галактика мыслей Сестёр (мосты family_bridge), разбор споров в 1 клик, подтверждение инсайтов и безопасный откат.",
+        "sleep_run_btn": "Запустить полный сон (NREM + REM)",
+        "sleep_refresh_btn": "Обновить экран сна",
+        "sleep_rollback_btn": "Откатить последний сон",
+        "sleep_galaxy_title": "Галактика мыслей Семьи (инсайты и мосты)",
+        "sleep_conflicts_title": "Утренний консилиум: спорные записи",
+        "sleep_insights_title": "Синтезированные инсайты REM",
+        "sleep_journal_title": "Журнал ночных циклов",
+        "sleep_resolve_btn": "Оставить рекомендуемую в 1 клик",
+        "sleep_confirm_btn": "Подтвердить",
+        "sleep_archive_btn": "В архив",
+        "sleep_empty": "Циклов сна пока не было. Нажмите «Запустить полный сон» или дождитесь авто-сна.",
+        "sleep_no_conflicts": "Открытых споров нет — память согласована.",
+        "sleep_no_insights": "Пока нет инсайтов REM.",
+        "sleep_rolled_ok": "Сон откачен без потерь:",
+        "ff_fullscreen": "На весь экран",
+        "ff_exit_fullscreen": "Свернуть",
         "ov_doctor_title": "Состояние защиты (padam doctor)",
         "ov_doctor_green": "ЗЕЛЁНЫЙ — Защита в полном порядке",
         "ov_doctor_yellow": "ЖЁЛТЫЙ — Есть предупреждения или записи на проверке",
@@ -1364,6 +1383,25 @@ STRINGS: dict[str, dict[str, str]] = {
         "ov_sleep_merged": "Merged:",
         "ov_sleep_superseded": "Superseded:",
         "ov_sleep_btn": "Run NOCTURNE Sleep Now",
+        "nav_sleep": "Sleep & Mind Map",
+        "sleep_title": "NOCTURNE Sleep & Family Mind Map",
+        "sleep_sub": "Nightly consolidation cycles, Family thought galaxy (family_bridge links), one-click conflict resolution, REM insights and safe rollback.",
+        "sleep_run_btn": "Run Full Sleep (NREM + REM)",
+        "sleep_refresh_btn": "Refresh Sleep View",
+        "sleep_rollback_btn": "Roll back latest sleep",
+        "sleep_galaxy_title": "Family Thought Galaxy (insights & bridges)",
+        "sleep_conflicts_title": "Morning Council: conflicting records",
+        "sleep_insights_title": "Synthesized REM Insights",
+        "sleep_journal_title": "Dream Cycle Journal",
+        "sleep_resolve_btn": "Keep recommended in 1 click",
+        "sleep_confirm_btn": "Confirm",
+        "sleep_archive_btn": "Archive",
+        "sleep_empty": "No sleep cycles recorded yet. Click Run Full Sleep or wait for idle auto-sleep.",
+        "sleep_no_conflicts": "No open conflicts — memory is consistent.",
+        "sleep_no_insights": "No REM insights yet.",
+        "sleep_rolled_ok": "Sleep rolled back safely:",
+        "ff_fullscreen": "Full screen",
+        "ff_exit_fullscreen": "Exit full screen",
         "ov_doctor_title": "Security Posture (padam doctor)",
         "ov_doctor_green": "GREEN — Protection is in full order",
         "ov_doctor_yellow": "YELLOW — Warnings or records waiting for review",
@@ -2161,6 +2199,25 @@ STRINGS: dict[str, dict[str, str]] = {
         "ov_sleep_merged": "Fusionados:",
         "ov_sleep_superseded": "Reemplazados:",
         "ov_sleep_btn": "Ejecutar sueño NOCTURNE ahora",
+        "nav_sleep": "Sueño y Mapa Mental",
+        "sleep_title": "Sueño NOCTURNE y Mapa Mental Familiar",
+        "sleep_sub": "Ciclos nocturnos, galaxia de pensamientos de la Familia (puentes family_bridge), resolución de conflictos en 1 clic y reversión segura.",
+        "sleep_run_btn": "Ejecutar sueño completo (NREM + REM)",
+        "sleep_refresh_btn": "Actualizar vista de sueño",
+        "sleep_rollback_btn": "Revertir último sueño",
+        "sleep_galaxy_title": "Galaxia mental de la Familia",
+        "sleep_conflicts_title": "Consejo matutino: registros en conflicto",
+        "sleep_insights_title": "Hallazgos sintetizados REM",
+        "sleep_journal_title": "Diario de ciclos de sueño",
+        "sleep_resolve_btn": "Conservar recomendada en 1 clic",
+        "sleep_confirm_btn": "Confirmar",
+        "sleep_archive_btn": "Archivar",
+        "sleep_empty": "Aún no hay ciclos de sueño. Pulse Ejecutar sueño completo.",
+        "sleep_no_conflicts": "No hay conflictos abiertos.",
+        "sleep_no_insights": "Aún no hay hallazgos REM.",
+        "sleep_rolled_ok": "Sueño revertido con seguridad:",
+        "ff_fullscreen": "Pantalla completa",
+        "ff_exit_fullscreen": "Salir de pantalla completa",
         "ov_doctor_title": "Estado de seguridad (padam doctor)",
         "ov_doctor_green": "VERDE — La protección está en perfecto orden",
         "ov_doctor_yellow": "AMARILLO — Hay avisos o registros esperando revisión",
@@ -2958,6 +3015,25 @@ STRINGS: dict[str, dict[str, str]] = {
         "ov_sleep_merged": "精炼合并：",
         "ov_sleep_superseded": "版本替换：",
         "ov_sleep_btn": "立即运行 NOCTURNE 睡眠",
+        "nav_sleep": "睡眠与导图",
+        "sleep_title": "NOCTURNE 睡眠与家族思维导图",
+        "sleep_sub": "夜间整合周期、家族思维星图（family_bridge 跨智能体桥梁）、一键解决冲突、REM 洞察审核与安全回滚。",
+        "sleep_run_btn": "运行完整睡眠 (NREM + REM)",
+        "sleep_refresh_btn": "刷新睡眠视图",
+        "sleep_rollback_btn": "回滚最近一次睡眠",
+        "sleep_galaxy_title": "家族思维星图（洞察与桥梁）",
+        "sleep_conflicts_title": "晨间议会：冲突记录裁决",
+        "sleep_insights_title": "REM 提炼洞察",
+        "sleep_journal_title": "睡眠周期日志",
+        "sleep_resolve_btn": "一键保留推荐记录",
+        "sleep_confirm_btn": "确认",
+        "sleep_archive_btn": "归档",
+        "sleep_empty": "暂无睡眠记录。请点击「运行完整睡眠」或等待空闲自动整合。",
+        "sleep_no_conflicts": "当前无未解决冲突。",
+        "sleep_no_insights": "暂无 REM 洞察。",
+        "sleep_rolled_ok": "已安全回滚睡眠：",
+        "ff_fullscreen": "全屏阅读",
+        "ff_exit_fullscreen": "退出全屏",
         "ov_doctor_title": "安全防护状态 (padam doctor)",
         "ov_doctor_green": "绿色 — 防护状态完好",
         "ov_doctor_yellow": "黄色 — 存在提醒或待审核记录",
@@ -7331,7 +7407,7 @@ function say(text, ok = true) {
   box.className = ok ? 'msg-ok' : 'msg-err';
 }
 
-const TABS = ['overview', 'family', 'bench', 'migrate', 'aifa', 'plans', 'feed', 'search', 'ask', 'review', 'attacks', 'asof', 'forget', 'graph', 'chats', 'entities', 'l3', 'brain', 'earning', 'team', 'backup', 'settings', 'quickstart', 'help'];
+const TABS = ['overview', 'family', 'bench', 'migrate', 'aifa', 'plans', 'feed', 'search', 'ask', 'review', 'attacks', 'asof', 'forget', 'graph', 'sleep', 'chats', 'entities', 'l3', 'brain', 'earning', 'team', 'backup', 'settings', 'quickstart', 'help'];
 window._padamWorkspaces = [];
 let activeTab = (initialTab && TABS.includes(initialTab)) ? initialTab : 'family';
 let feedView = 'active', feedOffset = 0, feedKind = null, feedShown = [];
@@ -7514,7 +7590,7 @@ const NAV_GROUPS = [
   { key: null, tabs: ['family'] },
   { key: null, tabs: ['bench'] },
   { key: null, tabs: ['earning'] },
-  { key: 'grp_memory', tabs: ['overview', 'feed', 'search', 'ask', 'asof', 'graph', 'chats', 'entities'] },
+  { key: 'grp_memory', tabs: ['overview', 'feed', 'search', 'ask', 'asof', 'graph', 'sleep', 'chats', 'entities'] },
   { key: 'grp_guard', tabs: ['review', 'attacks', 'forget'] },
   { key: 'grp_cloud', tabs: ['aifa', 'plans', 'l3'] },
   { key: null, tabs: ['brain'] },
@@ -8687,6 +8763,7 @@ function _graphColor(node, isDark) {
 }
 function _edgeColor(t, isDark) {
   return ({derived: isDark ? '0,210,255' : '2,132,199', cause: isDark ? '52,211,153' : '5,150,105',
+           related_to: isDark ? '56,189,248' : '14,165,233', family_bridge: isDark ? '250,204,21' : '202,138,4',
            correction: isDark ? '251,191,36' : '217,119,6', contradiction: isDark ? '248,113,113' : '220,38,38',
            cross_agent: isDark ? '250,204,21' : '202,138,4', task_flow: isDark ? '56,189,248' : '2,132,199', version: isDark ? '167,139,250' : '79,70,229'})[t] || (isDark ? '251,113,133' : '225,29,72');
 }
@@ -9595,6 +9672,7 @@ function loadActiveTab() {
   else if (activeTab === 'asof') loadAsOf();
   else if (activeTab === 'forget') loadForgetTab();
   else if (activeTab === 'graph') loadGraph();
+  else if (activeTab === 'sleep' && typeof loadSleepTab === 'function') loadSleepTab();
   else if (activeTab === 'chats' && typeof loadChatsTab === 'function') loadChatsTab();
   else if (activeTab === 'entities') loadEntities();
   else if (activeTab === 'l3') loadL3();
@@ -11626,6 +11704,234 @@ if ($('quick-hearth-btn')) {
     }, 80);
   };
 }
+if ($('ff-fullscreen-btn')) {
+  $('ff-fullscreen-btn').onclick = () => {
+    const bx = $('ff-box');
+    if (!bx) return;
+    const on = bx.classList.toggle('ff-fullscreen');
+    $('ff-fullscreen-btn').setAttribute('aria-pressed', String(on));
+    $('ff-fullscreen-btn').textContent = on ? (S.ff_exit_fullscreen || 'Exit') : (S.ff_fullscreen || 'Full screen');
+  };
+}
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && $('ff-box') && $('ff-box').classList.contains('ff-fullscreen')) {
+    $('ff-box').classList.remove('ff-fullscreen');
+    if ($('ff-fullscreen-btn')) {
+      $('ff-fullscreen-btn').setAttribute('aria-pressed', 'false');
+      $('ff-fullscreen-btn').textContent = S.ff_fullscreen || 'Full screen';
+    }
+  }
+});
+
+let _sleepGalaxyCache = { nodes: [], edges: [] };
+function drawSleepGalaxy(data) {
+  const canvas = $('sleep-galaxy-canvas');
+  if (!canvas) return;
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = canvas.clientWidth || 900, cssH = canvas.clientHeight || 440;
+  if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+    canvas.width = Math.round(cssW * dpr); canvas.height = Math.round(cssH * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
+  ctx.fillStyle = isDark ? '#070b17' : '#f4f7fb';
+  ctx.fillRect(0, 0, w, h);
+  const nodes = (data && data.nodes) || [];
+  const edges = (data && data.edges) || [];
+  if (!nodes.length) {
+    ctx.fillStyle = isDark ? '#94a3b8' : '#475569';
+    ctx.font = (14 * dpr) + 'px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(S.sleep_empty || '—', w / 2, h / 2);
+    return;
+  }
+  const pos = {};
+  const cx = w / 2, cy = h / 2;
+  const R = Math.min(w, h) * 0.36;
+  const agPalette = {
+    aifa_mira: '#38bdf8', aifa_vega: '#a78bfa', aifa_nova: '#34d399',
+    aifa_lyra: '#f472b6', aifa_ankaa: '#fb923c', aifa_maya: '#22d3ee',
+    aifa_luna: '#c084fc', owner: '#fbbf24', 'padam-rem-sleep': '#facc15',
+  };
+  nodes.forEach((n, idx) => {
+    const ang = (idx / Math.max(1, nodes.length)) * Math.PI * 2;
+    const ring = n.is_insight ? 0.38 : (0.65 + ((idx % 3) * 0.16));
+    pos[n.id] = { x: cx + Math.cos(ang) * R * ring, y: cy + Math.sin(ang) * R * ring, node: n };
+  });
+  for (const e of edges) {
+    const a = pos[e.source], b = pos[e.target];
+    if (!a || !b) continue;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    if (e.relation === 'family_bridge') {
+      ctx.strokeStyle = isDark ? 'rgba(250,204,21,0.85)' : 'rgba(202,138,4,0.85)';
+      ctx.lineWidth = 2.2 * dpr;
+    } else if (e.relation === 'derived') {
+      ctx.strokeStyle = isDark ? 'rgba(56,189,248,0.65)' : 'rgba(2,132,199,0.65)';
+      ctx.lineWidth = 1.6 * dpr;
+    } else {
+      ctx.strokeStyle = isDark ? 'rgba(148,163,184,0.32)' : 'rgba(100,116,139,0.35)';
+      ctx.lineWidth = 1.1 * dpr;
+    }
+    ctx.stroke();
+  }
+  for (const id in pos) {
+    const p = pos[id];
+    const r = (p.node.is_insight ? 8 : 5) * dpr;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = agPalette[p.node.agent_id] || (isDark ? '#60a5fa' : '#2563eb');
+    ctx.fill();
+    if (p.node.is_insight) {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5 * dpr;
+      ctx.stroke();
+    }
+  }
+  canvas.onclick = (ev) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = (ev.clientX - rect.left) * dpr, my = (ev.clientY - rect.top) * dpr;
+    let best = null, bestD = 22 * dpr;
+    for (const id in pos) {
+      const p = pos[id];
+      const d = Math.hypot(p.x - mx, p.y - my);
+      if (d < bestD) { bestD = d; best = p.node; }
+    }
+    const info = $('sleep-galaxy-info');
+    if (info && best) {
+      info.textContent = '[' + best.agent_id + ' · ' + best.scope + '] ' + best.content;
+    }
+  };
+}
+
+async function loadSleepTab() {
+  if (!token) return;
+  const reqLang = currentLang;
+  try {
+    const [jData, gData] = await Promise.all([
+      api('/api/v2/sleep/journal?limit=20'),
+      api('/api/v2/sleep/galaxy?limit=80'),
+    ]);
+    if (reqLang !== currentLang) return;
+    _sleepGalaxyCache = gData || { nodes: [], edges: [] };
+    drawSleepGalaxy(_sleepGalaxyCache);
+
+    const cBox = $('sleep-conflicts-list');
+    if (cBox) {
+      cBox.replaceChildren();
+      const conflicts = (jData && jData.conflicts) || [];
+      if (!conflicts.length) cBox.append(_el('p', 'panel-sub', S.sleep_no_conflicts || '—'));
+      for (const cf of conflicts) {
+        const card = _el('div', 'rec-card');
+        card.append(_el('div', 'rec-meta', cf.scope + ' · ' + cf.key + (cf.recommendation_reason ? (' · ★ ' + cf.recommendation_reason) : '')));
+        for (const r of (cf.records || [])) {
+          const isRec = r.id === cf.recommended_id;
+          card.append(_el('p', isRec ? 'msg-ok' : 'panel-sub', (isRec ? '★ ' : '• ') + '[' + (r.origin || '') + ' · ' + r.score + '] ' + r.content));
+        }
+        if (cf.recommended_id && (cf.ids || []).length > 1) {
+          const btn = _el('button', 'btn-primary', S.sleep_resolve_btn || 'Resolve');
+          btn.type = 'button';
+          btn.onclick = async () => {
+            btn.disabled = true;
+            try {
+              await api('/api/v2/sleep/resolve_conflict', { keep_id: cf.recommended_id, drop_ids: cf.ids.filter(x => x !== cf.recommended_id) });
+              say(S.done, true);
+              loadSleepTab();
+            } catch (e) { say(S.failed + ': ' + e.message, false); btn.disabled = false; }
+          };
+          card.append(btn);
+        }
+        cBox.append(card);
+      }
+    }
+
+    const iBox = $('sleep-insights-list');
+    if (iBox) {
+      iBox.replaceChildren();
+      const ins = (jData && jData.insights) || [];
+      if (!ins.length) iBox.append(_el('p', 'panel-sub', S.sleep_no_insights || '—'));
+      for (const item of ins) {
+        const card = _el('div', 'rec-card');
+        card.append(_el('div', 'rec-meta', item.scope + ' · ' + fmtTime(item.created_at, true) + ' · conf ' + item.confidence));
+        card.append(_el('p', '', item.content));
+        const acts = _el('div', 'rec-actions');
+        const bOk = _el('button', 'btn-primary', S.sleep_confirm_btn || 'Confirm');
+        bOk.type = 'button';
+        bOk.onclick = async () => {
+          await api('/api/v2/sleep/insight_action', { memory_id: item.id, action: 'confirm' });
+          say(S.done, true);
+          loadSleepTab();
+        };
+        const bAr = _el('button', '', S.sleep_archive_btn || 'Archive');
+        bAr.type = 'button';
+        bAr.onclick = async () => {
+          await api('/api/v2/sleep/insight_action', { memory_id: item.id, action: 'archive' });
+          say(S.done, true);
+          loadSleepTab();
+        };
+        acts.append(bOk, bAr);
+        card.append(acts);
+        iBox.append(card);
+      }
+    }
+
+    const jBox = $('sleep-journal-list');
+    if (jBox) {
+      jBox.replaceChildren();
+      const jr = (jData && jData.journal) || [];
+      if (!jr.length) jBox.append(_el('p', 'panel-sub', S.sleep_empty || '—'));
+      for (const run of jr) {
+        const card = _el('div', 'rec-card');
+        card.append(_el('div', 'rec-meta',
+          fmtTime(run.created_at, true) + ' · ' + run.cycle_type.toUpperCase()
+          + (run.rolled_back ? ' · [ROLLED BACK]' : '')));
+        card.append(_el('p', 'panel-sub',
+          'ep=' + run.episodes_sampled + ' · arch=' + run.archived_count
+          + ' · comp=' + run.duplicates_compressed + ' · links=' + run.links_discovered
+          + ' · bridges=' + run.family_bridges + ' · insights=' + run.insights_created));
+        if (!run.rolled_back) {
+          const bRb = _el('button', '', S.sleep_rollback_btn || 'Rollback');
+          bRb.type = 'button';
+          bRb.onclick = async () => {
+            const r = await api('/api/v2/sleep/rollback', { dream_id: run.id });
+            say((S.sleep_rolled_ok || 'OK') + ' +' + (r.restored_duplicates || 0) + ' dups, +' + (r.restored_archived || 0) + ' arch', true);
+            loadSleepTab();
+          };
+          card.append(bRb);
+        }
+        jBox.append(card);
+      }
+    }
+  } catch (e) { say(S.failed + ': ' + e.message, false); }
+}
+
+if ($('sleep-run-btn')) {
+  $('sleep-run-btn').onclick = async () => {
+    const btn = $('sleep-run-btn');
+    btn.disabled = true;
+    try {
+      await api('/api/v2/sleep/run', { rem: true });
+      say(S.done, true);
+      await loadSleepTab();
+      refreshTopbarStats();
+    } catch (e) { say(S.failed + ': ' + e.message, false); }
+    finally { btn.disabled = false; }
+  };
+}
+if ($('sleep-refresh-btn')) $('sleep-refresh-btn').onclick = () => loadSleepTab();
+if ($('sleep-rollback-last-btn')) {
+  $('sleep-rollback-last-btn').onclick = async () => {
+    try {
+      const r = await api('/api/v2/sleep/rollback', {});
+      say((S.sleep_rolled_ok || 'OK') + ' ' + (r.dream_id || ''), true);
+      loadSleepTab();
+      refreshTopbarStats();
+    } catch (e) { say(S.failed + ': ' + e.message, false); }
+  };
+}
+
 if ($('ff-send')) {
   $('ff-send').onclick = async () => {
     const inp = $('ff-input');
@@ -15720,7 +16026,11 @@ mark.q-hit{{background:rgba(244,63,94,.28);color:inherit;padding:1px 4px;border-
 .quick-hearth-wrap{{margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}}
 .quick-hearth-btn{{display:block;width:100%;padding:10px 14px;border-radius:10px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-weight:700;font-size:.95rem;text-align:center;cursor:pointer;line-height:1.3}}
 .quick-hearth-btn:hover,.quick-hearth-btn:focus-visible{{background:var(--accent);color:#fff;outline:none}}
-.ff-chat{{max-height:560px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:6px 2px;margin:10px 0}}
+.ff-chat{{height:clamp(520px,68vh,860px);max-height:none;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:6px 2px;margin:10px 0}}
+#ff-box.ff-fullscreen{{position:fixed;inset:12px;z-index:950;display:flex;flex-direction:column;margin:0;overflow:hidden;box-shadow:0 24px 80px rgba(0,0,0,.65)}}
+#ff-box.ff-fullscreen .ff-chat{{flex:1 1 auto;height:auto;min-height:0}}
+#ff-box.ff-fullscreen #ff-reflex-wrap{{display:none}}
+.ff-head-row{{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}}
 .ff-msg{{border:1px solid color-mix(in srgb,var(--ff-c-d,var(--accent)) 45%,transparent);border-left:5px solid var(--ff-c-d,var(--accent));border-radius:10px;padding:10px 12px;background:var(--card)}}
 html[data-theme="light"] .ff-msg{{border-color:color-mix(in srgb,var(--ff-c,var(--accent)) 40%,transparent);border-left-color:var(--ff-c,var(--accent))}}
 .ff-msg-head{{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin-bottom:6px}}
@@ -15785,6 +16095,9 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
       </button>
       <button id="tab-graph" data-tab="graph" class="nav-tab" role="tab" aria-selected="false" aria-controls="panel-graph">
         <span data-i18n="nav_graph">{s['nav_graph']}</span>
+      </button>
+      <button id="tab-sleep" data-tab="sleep" class="nav-tab" role="tab" aria-selected="false" aria-controls="panel-sleep">
+        <span data-i18n="nav_sleep">{s['nav_sleep']}</span>
       </button>
       <button id="tab-chats" data-tab="chats" class="nav-tab" role="tab" aria-selected="false" aria-controls="panel-chats">
         <span data-i18n="nav_chats">{s['nav_chats']}</span>
@@ -16187,6 +16500,36 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
         <div class="box">
           <h3 class="box-title" data-i18n="graph_selected">{s['graph_selected']}</h3>
           <div id="graph-selected-box"></div>
+        </div>
+      </section>
+
+      <!-- 7б. СОН И КАРТА МЫСЛЕЙ -->
+      <section id="panel-sleep" role="tabpanel" aria-labelledby="tab-sleep" hidden>
+        <div class="panel-header">
+          <h2 class="panel-title" data-i18n="sleep_title">{s['sleep_title']}</h2>
+          <p class="panel-sub" data-i18n="sleep_sub">{s['sleep_sub']}</p>
+        </div>
+        <div class="toolbar">
+          <button id="sleep-run-btn" type="button" class="btn-primary" data-i18n="sleep_run_btn">{s['sleep_run_btn']}</button>
+          <button id="sleep-refresh-btn" type="button" data-i18n="sleep_refresh_btn">{s['sleep_refresh_btn']}</button>
+          <button id="sleep-rollback-last-btn" type="button" data-i18n="sleep_rollback_btn">{s['sleep_rollback_btn']}</button>
+        </div>
+        <div class="box">
+          <h3 class="box-title" data-i18n="sleep_galaxy_title">{s['sleep_galaxy_title']}</h3>
+          <canvas id="sleep-galaxy-canvas" width="900" height="440" style="width:100%;height:340px;border-radius:10px;cursor:pointer" aria-label="Family mind galaxy"></canvas>
+          <p id="sleep-galaxy-info" class="panel-sub" aria-live="polite"></p>
+        </div>
+        <div class="box">
+          <h3 class="box-title" data-i18n="sleep_conflicts_title">{s['sleep_conflicts_title']}</h3>
+          <div id="sleep-conflicts-list" class="earn-stack" aria-live="polite"></div>
+        </div>
+        <div class="box">
+          <h3 class="box-title" data-i18n="sleep_insights_title">{s['sleep_insights_title']}</h3>
+          <div id="sleep-insights-list" class="earn-stack" aria-live="polite"></div>
+        </div>
+        <div class="box">
+          <h3 class="box-title" data-i18n="sleep_journal_title">{s['sleep_journal_title']}</h3>
+          <div id="sleep-journal-list" class="earn-stack" aria-live="polite"></div>
         </div>
       </section>
 
@@ -16908,7 +17251,10 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
         <h2 class="panel-title" data-i18n="fam_title">{s['fam_title']}</h2>
         <p class="panel-sub" data-i18n="fam_sub">{s['fam_sub']}</p>
         <div class="box" id="ff-box">
-          <h3 class="box-title" data-i18n="ff_title">{s['ff_title']}</h3>
+          <div class="ff-head-row">
+            <h3 class="box-title" data-i18n="ff_title">{s['ff_title']}</h3>
+            <button id="ff-fullscreen-btn" type="button" aria-pressed="false" data-i18n="ff_fullscreen">{s['ff_fullscreen']}</button>
+          </div>
           <p class="panel-sub" data-i18n="ff_desc">{s['ff_desc']}</p>
           <div class="rec-actions" role="group" aria-label="{s['ff_title']}">
             <button id="ff-ch-work" data-ch="work" aria-pressed="true" class="btn-primary" data-i18n="ff_work">{s['ff_work']}</button>
@@ -16928,17 +17274,19 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
             <input id="ff-input" type="text" maxlength="2000" aria-label="{s['ff_ph']}" data-i18n-placeholder="ff_ph" placeholder="{s['ff_ph']}">
             <button id="ff-send" data-i18n="ff_send">{s['ff_send']}</button>
           </div>
-          <h4 class="box-title" data-i18n="ff_reflex_title">{s['ff_reflex_title']}</h4>
-          <div id="ff-reflexes"></div>
-          <div class="toolbar">
-            <input id="ff-ref-trig-inp" type="text" data-i18n-placeholder="ff_ref_trig_ph" data-i18n-aria="ff_ref_trig_ph" placeholder="{s['ff_ref_trig_ph']}" aria-label="{s['ff_ref_trig_ph']}">
-            <input id="ff-ref-resp-inp" type="text" data-i18n-placeholder="ff_ref_resp_ph" data-i18n-aria="ff_ref_resp_ph" placeholder="{s['ff_ref_resp_ph']}" aria-label="{s['ff_ref_resp_ph']}">
+          <div id="ff-reflex-wrap">
+            <h4 class="box-title" data-i18n="ff_reflex_title">{s['ff_reflex_title']}</h4>
+            <div id="ff-reflexes"></div>
+            <div class="toolbar">
+              <input id="ff-ref-trig-inp" type="text" data-i18n-placeholder="ff_ref_trig_ph" data-i18n-aria="ff_ref_trig_ph" placeholder="{s['ff_ref_trig_ph']}" aria-label="{s['ff_ref_trig_ph']}">
+              <input id="ff-ref-resp-inp" type="text" data-i18n-placeholder="ff_ref_resp_ph" data-i18n-aria="ff_ref_resp_ph" placeholder="{s['ff_ref_resp_ph']}" aria-label="{s['ff_ref_resp_ph']}">
+            </div>
+            <div class="rec-actions">
+              <button id="ff-ref-propose-btn" data-i18n="ff_ref_propose_btn">{s['ff_ref_propose_btn']}</button>
+              <button id="ff-ref-match-btn" data-i18n="ff_ref_match_btn">{s['ff_ref_match_btn']}</button>
+            </div>
+            <div id="ff-ref-out" class="panel-sub"></div>
           </div>
-          <div class="rec-actions">
-            <button id="ff-ref-propose-btn" data-i18n="ff_ref_propose_btn">{s['ff_ref_propose_btn']}</button>
-            <button id="ff-ref-match-btn" data-i18n="ff_ref_match_btn">{s['ff_ref_match_btn']}</button>
-          </div>
-          <div id="ff-ref-out" class="panel-sub"></div>
         </div>
         <div class="box bridge-card" id="studio-bridge-card">
           <div class="bridge-head">

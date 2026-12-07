@@ -240,7 +240,7 @@ class Record:
         return f"verified={tr['verified']} why={tr['why']} decay={tr['decay']:.2f}" 
 
 
-LINK_RELATIONS = ("derived", "cause", "correction", "contradiction")
+LINK_RELATIONS = ("derived", "cause", "correction", "contradiction", "related_to", "family_bridge")
 _LINK_ALIASES = {
     "derived": "derived",
     "derived_from": "derived",
@@ -253,6 +253,12 @@ _LINK_ALIASES = {
     "refinement": "correction",
     "contradiction": "contradiction",
     "противоречие": "contradiction",
+    "related_to": "related_to",
+    "related": "related_to",
+    "связано": "related_to",
+    "family_bridge": "family_bridge",
+    "bridge": "family_bridge",
+    "мост_семьи": "family_bridge",
 }
 
 

@@ -2179,4 +2179,34 @@ BTN_TIPS: dict[str, dict[str, str]] = {
         "es": "Concilia el estado de pagos de la plataforma con los depósitos reales para detectar discrepancias.",
         "zh": "核对平台结算账单与实际到账金额，自动排查差异。",
     },
+    "ff-fullscreen-btn": {
+        "ru": "Разворачивает Очаг Семьи на весь экран для удобного чтения длинной переписки Сестёр.",
+        "en": "Expands the Family Hearth to fill the entire screen for comfortable reading.",
+        "es": "Amplía el Hogar de la Familia a pantalla completa para leer cómodamente.",
+        "zh": "将家庭炉边扩展至全屏，方便阅读姐妹们的长对话。",
+    },
+    "tab-sleep": {
+        "ru": "Открывает экран «Сон и Карта Мыслей»: история ночных циклов, галактика связей Семьи, разбор споров и откат.",
+        "en": "Opens the Sleep & Mind Map screen: dream cycles, Family thought galaxy, conflict resolver and rollback.",
+        "es": "Abre la pantalla de Sueño y Mapa Mental: ciclos de sueño, galaxia familiar, conflictos y reversión.",
+        "zh": "打开“睡眠与思维导图”页：夜间整合历史、家族思维星图、冲突裁决与回滚。",
+    },
+    "sleep-run-btn": {
+        "ru": "Запускает полный цикл Сна (NREM-консолидация + гигиена памяти + REM-синтез и мосты Семьи).",
+        "en": "Runs a full Sleep cycle (NREM consolidation + memory hygiene + REM insights & Family bridges).",
+        "es": "Ejecuta un ciclo completo de Sueño (NREM + higiene de memoria + síntesis REM y puentes familiares).",
+        "zh": "运行完整睡眠周期（NREM 整合 + 记忆清理 + REM 洞察与家族桥梁）。",
+    },
+    "sleep-refresh-btn": {
+        "ru": "Обновляет журнал снов, карту мыслей Семьи, споры и инсайты REM.",
+        "en": "Refreshes the dream journal, Family mind galaxy, conflicts and REM insights.",
+        "es": "Actualiza el diario de sueños, la galaxia mental, los conflictos y los hallazgos REM.",
+        "zh": "刷新睡眠日志、家族思维星图、冲突裁决与 REM 洞察。",
+    },
+    "sleep-rollback-last-btn": {
+        "ru": "Безопасно откатывает последний неоткаченный цикл сна: возвращает сжатые записи, архив и рёбра.",
+        "en": "Safely rolls back the latest dream cycle: restores compressed duplicates, archived items and links.",
+        "es": "Revierte con seguridad el último ciclo de sueño: restaura duplicados, archivo y enlaces.",
+        "zh": "安全回滚最近一次睡眠周期：恢复被合并、归档的记录及新增关联。",
+    },
 }

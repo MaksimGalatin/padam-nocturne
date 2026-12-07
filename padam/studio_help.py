@@ -25,7 +25,7 @@ LINKS = {
 
 # Пункты вкладок: (ключ вкладки, текст). Название вкладки берётся из строк Studio (nav_*), чтобы не расходилось.
 _TABS = ["overview", "family", "migrate", "aifa", "plans", "feed", "search", "ask", "review", "attacks", "asof", "forget",
-         "graph", "chats", "entities", "l3", "bench", "brain", "earning", "team", "backup", "settings", "quickstart"]
+         "graph", "sleep", "chats", "entities", "l3", "bench", "brain", "earning", "team", "backup", "settings", "quickstart"]
 
 _T: dict[str, dict[str, Any]] = {
     "ru": {
@@ -47,6 +47,7 @@ _T: dict[str, dict[str, Any]] = {
             "forget": "Честное удаление одной записи. «Проверить связи и версии» показывает, что удалится вместе с ней. «Забыть запись…» и «Подтверждаю удаление навсегда» стирают текст, версии и выводы, уничтожают ключ записи и выдают квитанцию — доказательство удаления. Ниже — журнал квитанций.",
             "chats": "Чаты с агентами: хронология живых переписок по каждому агенту без программного кода и технических дампов, поиск по диалогам, добавление заметок, импорт историй (.jsonl/.md/.txt) и переход в личный граф агента.",
             "graph": "Граф связей: из каких записей выведен факт, его версии и противоречия. «Показать связи» — вокруг выбранной записи; «Весь граф» — всё сразу; «Связать» — добавить связь вручную; «Удалить источник вместе с выводами» — забыть источник и всё, что из него выведено.",
+            "sleep": "Сон и Карта Мыслей: полный цикл NREM + REM сна, бережная архивация старого шума без удаления, визуальная галактика мыслей Семьи (мосты family_bridge между Сёстрами), Утренний консилиум споров (выбор победителя в 1 клик), подтверждение/архивация инсайтов и безопасный откат любого цикла сна.",
             "entities": "Люди, проекты и сервисы, о которых есть записи, и что о каждом известно.",
             "l3": "Вечный слой: пакет записей в Arweave и корень Меркла в Solana (по команде padam l3, нужен ваш кошелёк). У каждой записи свой ключ, в цепь он не уходит; уничтожили ключ — запись в цепи стала шумом. «Проверить якорь» сверяет пакет с цепью.",
             "bench": "Бенчмарк: эталонный аудит защиты памяти AIFaSecurity-100 — 100 критериев за $0 на вашей машине; отчёт в JSON, SARIF для GitHub и HTML; живой фаззинг со сравнением; проверка подписи Ed25519; бенчмарк качества ответов (QA). Тот же бенчмарк в MCP — инструмент padam_benchmark.",
@@ -105,6 +106,7 @@ _T: dict[str, dict[str, Any]] = {
             "forget": "Honest deletion of one record. \"Check links and versions\" shows what goes with it. \"Forget record…\" and \"Confirm permanent deletion\" erase the text, versions and derived facts, destroy the record's key and issue a receipt that proves it. Below is the receipt log.",
             "chats": "Chats per agent: chronological conversation history per agent stripped of raw code blocks, full-text search, manual notes, history import (.jsonl/.md/.txt) and direct jump to the agent graph.",
             "graph": "Link graph: which records a fact was derived from, its versions and conflicts. \"Show links\" around a record; \"Whole graph\"; \"Link\" to add a link by hand; \"Delete source with derived facts\" forgets a source and everything derived from it.",
+            "sleep": "Sleep & Mind Map: full NREM + REM sleep consolidation, safe memory hygiene archiving, visual Family thought galaxy (cross-agent family_bridge links), one-click conflict resolution, insight confirmation/archiving, and safe cycle rollback.",
             "entities": "People, projects and services your records mention, and what is known about each.",
             "l3": "Permanent layer: a bundle of records on Arweave and a Merkle root on Solana (padam l3, needs your wallet). Every record has its own key that never goes on-chain; destroy the key and the record on-chain becomes noise. \"Verify anchor\" checks the bundle against the chain.",
             "bench": "Benchmark: the AIFaSecurity-100 memory-protection audit — 100 criteria for $0 on your machine; report as JSON, SARIF for GitHub and HTML; live fuzzing with comparison; Ed25519 seal check; answer-quality benchmark (QA). The same benchmark in MCP: the padam_benchmark tool.",
@@ -163,6 +165,7 @@ _T: dict[str, dict[str, Any]] = {
             "forget": "Borrado honesto de un registro. «Comprobar vínculos y versiones» muestra lo que se va con él. «Olvidar registro…» y «Confirmo el borrado permanente» borran el texto, las versiones y lo deducido, destruyen la clave del registro y emiten un recibo que lo prueba. Abajo está el historial de recibos.",
             "chats": "Chats por agente: historial cronológico por agente sin bloques de código, búsqueda, notas manuales, importación de archivos y enlace al grafo del agente.",
             "graph": "Grafo de vínculos: de qué registros se dedujo un hecho, sus versiones y contradicciones. «Mostrar vínculos» alrededor de un registro; «Todo el grafo»; «Vincular» para añadir un vínculo a mano; «Borrar la fuente con lo deducido».",
+            "sleep": "Sueño y Mapa Mental: consolidación completa NREM + REM, archivado higiénico sin borrado, galaxia mental de la Familia (puentes family_bridge), resolución de conflictos en 1 clic, confirmación/archivo de hallazgos y reversión segura del ciclo.",
             "entities": "Personas, proyectos y servicios que mencionan sus registros, y lo que se sabe de cada uno.",
             "l3": "Capa permanente: un paquete de registros en Arweave y una raíz de Merkle en Solana (padam l3, requiere su billetera). Cada registro tiene su propia clave que nunca va a la cadena; al destruirla, el registro en la cadena se vuelve ruido. «Verificar ancla» comprueba el paquete con la cadena.",
             "bench": "Benchmark: auditoría de protección de memoria AIFaSecurity-100 — 100 criterios por $0 en su equipo; informe en JSON, SARIF para GitHub y HTML; fuzzing en vivo con comparación; verificación del sello Ed25519; benchmark de calidad de respuestas (QA). El mismo benchmark en MCP: la herramienta padam_benchmark.",
@@ -221,6 +224,7 @@ _T: dict[str, dict[str, Any]] = {
             "forget": "如实删除单条记录。「检查关联与版本」显示会一起删除的内容。「遗忘记录…」和「确认永久删除」会擦除文本、版本和推导结果,销毁该记录的密钥并出具证明删除的回执。下方是回执记录。",
             "chats": "各智能体聊天记录：按时间顺序整理的无代码纯净对话历史、全文搜索、手动添加消息、导入记录文件以及直达智能体专属图谱。",
             "graph": "关联图谱:事实由哪些记录推导、它的版本和冲突。「显示关联」查看某条记录周围;「全部图谱」;「关联」手动添加;「删除来源及其推导」。",
+            "sleep": "睡眠与思维导图：完整 NREM + REM 整合、无删除温和管理归档、家族思维星图（跨智能体 family_bridge 桥梁）、一键解决冲突、洞察确认与归档以及安全周期回滚。",
             "entities": "记录中提到的人物、项目和服务,以及对每一项已知的信息。",
             "l3": "永久层:记录包存入 Arweave,默克尔根锚定在 Solana(padam l3,需要您的钱包)。每条记录都有独立密钥且从不上链;销毁密钥后,链上记录即成噪声。「验证锚点」将记录包与链上数据核对。",
             "bench": "基准测试：AIFaSecurity-100 记忆防护审计 — 在您的机器上以 $0 运行 100 项标准；报告提供 JSON、GitHub 用 SARIF 和 HTML；实时模糊测试对比；Ed25519 签名校验；回答质量基准（QA）。MCP 中同一基准：padam_benchmark 工具。",
