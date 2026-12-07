@@ -122,11 +122,22 @@ def run_release_audit(root: Path = ROOT, *, require_dist_zips: bool = True) -> d
                     if canonical and mver != canonical:
                         errors.append(f"{zp.name} manifest version {mver!r} != {canonical!r}")
 
+    # Проверка лицензионных документов, границ Apache-2.0/PADAM-1.1 и 100% SPDX
+    scripts_dir = str((root / "scripts").resolve())
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from license_audit import run_license_audit  # type: ignore[import-not-found]
+
+    lic_rep = run_license_audit(root, strict_spdx=True)
+    if not lic_rep["ok"]:
+        errors.extend(f"license_audit:{e}" for e in lic_rep["errors"])
+
     return {
         "ok": len(errors) == 0,
         "version": canonical,
         "markers_checked": len(markers),
         "default_mcp_tools": len(default_tools),
+        "license_audit_ok": lic_rep["ok"],
         "errors": errors,
     }
 

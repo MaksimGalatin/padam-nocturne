@@ -71,10 +71,11 @@ jobs:
             $sig = (Get-Content desktop/PADAM-Studio-Setup.exe.sig -Raw).Trim()
             $url = "https://github.com/MaksimGalatin/padam-nocturne/releases/download/v$ver/PADAM-Studio-Setup-$ver.exe"
             $latest = @{ version = $ver; notes = "PADAM Studio $ver"; pub_date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); platforms = @{ 'windows-x86_64' = @{ signature = $sig; url = $url } } }
-            $latest | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 desktop/latest.json
+            $latestJson = $latest | ConvertTo-Json -Depth 5
+            [System.IO.File]::WriteAllText((Join-Path (Resolve-Path desktop).Path "latest.json"), $latestJson, [System.Text.UTF8Encoding]::new($false))
             gh release upload "v$ver" desktop/latest.json "desktop/PADAM-Studio-Setup-$ver.exe.sig" --clobber
           } else {
-            Write-Warning 'Нет подписи .sig: latest.json не создан. Подпишите выпуск вручную: python desktop/sign_update_release.py'
+            Write-Error 'Отсутствует .sig: без latest.json автообновление Studio сломается («Could not fetch a valid release JSON»). Добавьте секрет TAURI_SIGNING_PRIVATE_KEY в GitHub или подпишите релиз локально: python -X utf8 desktop/sign_update_release.py'
           }
 
   build-macos:

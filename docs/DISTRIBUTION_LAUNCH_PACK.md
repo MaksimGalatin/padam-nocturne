@@ -63,3 +63,18 @@ For each target project (open-source Web3/DeFi repo or fintech MCP startup):
    python scripts/generate_offer.py /tmp/target_repo --name "<ProjectName>" --out offers/<ProjectName>_OnePager.md
    ```
 3. Review every finding manually before sending; only send via official maintainer email (`contact@codeofdigitaleternity.com` or GitHub security advisory / DM) with a free remediation patch for the top finding.
+
+---
+
+## 5. Short DM Scripts (Telegram / X), Cold Outreach & 15-Minute Demo Checklist
+
+### A. Telegram / X DM (Under 400 chars — Gift-First Approach)
+1. **Web3 / DeFi Founders & CTOs:**
+   `Hey [Name], saw your team shipping on [Solana/EVM]. Built PADAM Agentic Shield — 100% local zero-telemetry firewall for Cursor/Claude MCP (blocks hidden .cursorrules injections, MCP rug-pulls, and payee-swaps). Happy to run a free static AST scan (`padam inspect`) on your public repo and send a signed report — want me to drop it here?`
+2. **After Running `scripts/generate_offer.py` on Their Repo (Only Verified Findings):**
+   `Hey [Name], ran a zero-telemetry static scan (`padam inspect`) on [repo-name] and flagged [exact_rule_id from generated One-Pager]. Happy to share the 1-page report (`[bundle_sha256]`) and patch guidance at $0 — where should I send it?`
+
+### B. 15-Minute Pilot Walkthrough Structure
+- **0–3 min:** Ask which AI coding/agent tools their team runs (Cursor, Claude Code, LangChain/MCP) and top concern (MCP rug-pulls, crypto drains, PCI DSS 4.0.1 / SOC 2 evidence).
+- **3–10 min:** Live terminal + Studio demo: (1) block hidden Unicode/`.cursorrules` injection + `SHIELD_LOOP_BLOCKED`, (2) block payee-swap / unlimited `approve`, (3) verify zero external network beacons + inspect signed One-Pager (`scripts/generate_offer.py`).
+- **10–15 min:** Propose a **14-Day Zero-Risk Shadow Pilot** (`padam learn` baseline without blocking devs) transitioning to Commercial License (`COMMERCIAL_LICENSE_TERMS.md`).

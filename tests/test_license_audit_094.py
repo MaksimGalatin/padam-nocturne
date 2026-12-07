@@ -91,3 +91,23 @@ def test_generate_offer_from_real_inspect(tmp_path: Path) -> None:
     assert rep["bundle_sha256"] in md
     assert "CODE Eternal LLC (New Mexico Entity ID `0008138873`)" in md
     assert "1 files scanned" in md
+
+
+def test_thin_adapter_boundary_detects_core_copy(tmp_path: Path) -> None:
+    from license_audit import check_thin_adapter_boundaries
+
+    (tmp_path / "padam" / "shield").mkdir(parents=True)
+    (tmp_path / "padam" / "shield" / "pipeline.py").write_text("# core\n", encoding="utf-8")
+    (tmp_path / "packages" / "padam-shield-js").mkdir(parents=True)
+    (tmp_path / "packages" / "padam-shield-js" / "pipeline.py").write_text("# leaked\n", encoding="utf-8")
+    violations = check_thin_adapter_boundaries(tmp_path)
+    assert len(violations) == 1
+    assert "thin_adapter_boundary_breach" in violations[0]
+
+
+def test_release_audit_includes_license_audit() -> None:
+    from release_audit import run_release_audit
+
+    rep = run_release_audit(ROOT, require_dist_zips=True)
+    assert rep["ok"] is True, f"release_audit failed: {rep['errors']}"
+    assert rep["license_audit_ok"] is True

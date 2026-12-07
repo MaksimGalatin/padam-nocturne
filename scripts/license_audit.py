@@ -31,6 +31,37 @@ FORBIDDEN_SPDX = ("GPL-2.0", "GPL-3.0", "LGPL-", "AGPL-3.0", "WTFPL")
 SPDX_RE = re.compile(r"SPDX-License-Identifier:\s*([A-Za-z0-9.\-]+)")
 
 
+THIN_ADAPTER_DIRS = (
+    ".github/actions/padam-agentic-shield",
+    "packages/padam-shield-js",
+)
+MODEL_SUFFIXES = {".onnx", ".gguf", ".pkl", ".pt", ".safetensors"}
+
+
+def check_thin_adapter_boundaries(root: Path) -> list[str]:
+    """Гарантирует, что файлы ядра padam/shield/* и веса моделей не скопированы в Apache-2.0 адаптеры."""
+    shield_dir = root / "padam" / "shield"
+    core_names = (
+        {p.name for p in shield_dir.glob("*.py") if p.name != "__init__.py"}
+        if shield_dir.exists()
+        else set()
+    )
+    violations: list[str] = []
+    for rel_dir in THIN_ADAPTER_DIRS:
+        ad_dir = root / rel_dir
+        if not ad_dir.exists():
+            continue
+        for fp in sorted(ad_dir.rglob("*")):
+            if not fp.is_file():
+                continue
+            rel = fp.relative_to(root).as_posix()
+            if fp.name in core_names:
+                violations.append(f"thin_adapter_boundary_breach: {rel} duplicates Core Engine module {fp.name}")
+            if fp.suffix.lower() in MODEL_SUFFIXES:
+                violations.append(f"thin_adapter_model_artifact: {rel}")
+    return violations
+
+
 def run_license_audit(root: Path = ROOT, *, strict_spdx: bool = True) -> dict:
     """Проверяет обязательные лицензионные документы, границы Apache-2.0/PADAM-1.1 и SPDX заголовки."""
     errors: list[str] = []
@@ -72,6 +103,9 @@ def run_license_audit(root: Path = ROOT, *, strict_spdx: bool = True) -> dict:
         if found != exp:
             wrong_spdx.append({"file": rel, "expected": exp, "found": found})
 
+    boundary_violations = check_thin_adapter_boundaries(root)
+    errors.extend(boundary_violations)
+
     if forbidden_hits:
         errors.append(f"forbidden_copyleft_spdx: {forbidden_hits}")
     if wrong_spdx:
@@ -90,6 +124,7 @@ def run_license_audit(root: Path = ROOT, *, strict_spdx: bool = True) -> dict:
         "spdx_counts": spdx_counts,
         "missing_spdx_count": len(missing_spdx),
         "wrong_spdx_count": len(wrong_spdx),
+        "boundary_violations_count": len(boundary_violations),
         "errors": errors,
         "warnings": warnings,
     }

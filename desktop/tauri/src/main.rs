@@ -89,10 +89,33 @@ fn spawn_update_check(app_handle: AppHandle, ru: bool, install_allowed: bool) {
                     }
                 }
             }
-            Ok(None) => log_line("update_up_to_date"),
-            Err(e) => log_line(&format!("update_check_error={e}")),
+            Ok(None) => {
+                write_update_status("up_to_date", PADAM_VERSION, None);
+                log_line("update_up_to_date");
+            }
+            Err(e) => {
+                let err_txt = e.to_string();
+                let hint = if err_txt.contains("valid release JSON") {
+                    " (missing or invalid latest.json/.sig on GitHub Releases)"
+                } else {
+                    ""
+                };
+                write_update_status("error", PADAM_VERSION, Some(&format!("{err_txt}{hint}")));
+                log_line(&format!("update_check_error={err_txt}{hint}"));
+            }
         }
     });
+}
+
+fn write_update_status(status: &str, version: &str, detail: Option<&str>) {
+    let payload = serde_json::json!({
+        "status": status,
+        "version": version,
+        "detail": detail,
+    });
+    if let Ok(txt) = serde_json::to_string_pretty(&payload) {
+        let _ = fs::write(app_data_dir().join("update_status.json"), txt);
+    }
 }
 
 #[cfg(windows)]
@@ -113,18 +136,257 @@ struct WindowGeom {
     maximized: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct BackendPidInfo {
+    pid: u32,
+    port: u16,
+    version: String,
+    started_by_pid: u32,
+}
+
+#[cfg(windows)]
+mod win_job {
+    use core::ffi::c_void;
+
+    const JOB_OBJECT_EXTENDED_LIMIT_INFO_CLASS: u32 = 9;
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
+    const PROCESS_SET_QUOTA: u32 = 0x0100;
+    const PROCESS_TERMINATE: u32 = 0x0001;
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct JobObjectBasicLimitInfo {
+        per_process_user_time_limit: i64,
+        per_job_user_time_limit: i64,
+        limit_flags: u32,
+        minimum_working_set_size: usize,
+        maximum_working_set_size: usize,
+        active_process_limit: u32,
+        affinity: usize,
+        priority_class: u32,
+        scheduling_class: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct IoCounters {
+        read_op_count: u64,
+        write_op_count: u64,
+        other_op_count: u64,
+        read_transfer_count: u64,
+        write_transfer_count: u64,
+        other_transfer_count: u64,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    pub struct JobObjectExtendedLimitInfo {
+        basic_limit_information: JobObjectBasicLimitInfo,
+        io_info: IoCounters,
+        process_memory_limit: usize,
+        job_memory_limit: usize,
+        peak_process_memory_used: usize,
+        peak_job_memory_used: usize,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateJobObjectW(lp_job_attributes: *const c_void, lp_name: *const u16) -> isize;
+        fn SetInformationJobObject(
+            h_job: isize,
+            job_object_information_class: u32,
+            lp_job_object_information: *const c_void,
+            cb_job_object_information_length: u32,
+        ) -> i32;
+        fn OpenProcess(dw_desired_access: u32, b_inherit_handle: i32, dw_process_id: u32) -> isize;
+        fn AssignProcessToJobObject(h_job: isize, h_process: isize) -> i32;
+        fn CloseHandle(h_object: isize) -> i32;
+    }
+
+    /// Windows Job Object гарантированно завершает дочерний python.exe при любом закрытии Studio.
+    pub struct WinJobObject {
+        handle: isize,
+    }
+
+    unsafe impl Send for WinJobObject {}
+    unsafe impl Sync for WinJobObject {}
+
+    impl WinJobObject {
+        pub fn create_kill_on_close() -> Option<Self> {
+            let handle = unsafe { CreateJobObjectW(core::ptr::null(), core::ptr::null()) };
+            if handle == 0 {
+                return None;
+            }
+            let mut info = JobObjectExtendedLimitInfo::default();
+            info.basic_limit_information.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let ok = unsafe {
+                SetInformationJobObject(
+                    handle,
+                    JOB_OBJECT_EXTENDED_LIMIT_INFO_CLASS,
+                    (&info as *const JobObjectExtendedLimitInfo).cast::<c_void>(),
+                    core::mem::size_of::<JobObjectExtendedLimitInfo>() as u32,
+                )
+            };
+            if ok == 0 {
+                unsafe { CloseHandle(handle) };
+                return None;
+            }
+            Some(Self { handle })
+        }
+
+        pub fn assign_pid(&self, pid: u32) -> bool {
+            let proc_h = unsafe { OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE | SYNCHRONIZE, 0, pid) };
+            if proc_h == 0 {
+                return false;
+            }
+            let ok = unsafe { AssignProcessToJobObject(self.handle, proc_h) };
+            unsafe { CloseHandle(proc_h) };
+            ok != 0
+        }
+    }
+
+    impl Drop for WinJobObject {
+        fn drop(&mut self) {
+            if self.handle != 0 {
+                unsafe { CloseHandle(self.handle) };
+                self.handle = 0;
+            }
+        }
+    }
+}
+
 struct ServerGuard {
     child: Mutex<Option<Child>>,
+    #[cfg(windows)]
+    job: Mutex<Option<win_job::WinJobObject>>,
     port: u16,
     token: String,
     stopping: AtomicBool,
 }
 
+fn backend_pid_path() -> PathBuf {
+    app_data_dir().join("backend.pid")
+}
+
+fn write_backend_pid(pid: u32, port: u16) {
+    let info = BackendPidInfo {
+        pid,
+        port,
+        version: PADAM_VERSION.to_string(),
+        started_by_pid: std::process::id(),
+    };
+    if let Ok(txt) = serde_json::to_string(&info) {
+        let _ = fs::write(backend_pid_path(), txt);
+    }
+}
+
+fn clear_backend_pid_if_matches(pid: Option<u32>) {
+    let p = backend_pid_path();
+    if let Some(target_pid) = pid {
+        if let Ok(raw) = fs::read_to_string(&p) {
+            if let Ok(info) = serde_json::from_str::<BackendPidInfo>(&raw) {
+                if info.pid != target_pid {
+                    return;
+                }
+            }
+        }
+    }
+    let _ = fs::remove_file(p);
+}
+
+#[cfg(windows)]
+fn is_process_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    let mut cmd = Command::new("tasklist");
+    cmd.args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"]);
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    if let Ok(out) = cmd.output() {
+        let s = String::from_utf8_lossy(&out.stdout);
+        return s.contains(&format!("\"{pid}\""));
+    }
+    false
+}
+
+#[cfg(windows)]
+fn terminate_stale_padam_backend_pid(pid: u32) -> bool {
+    let ps = if PathBuf::from(r"C:\Windows\Sysnative\WindowsPowerShell\v1.0\powershell.exe").is_file() {
+        r"C:\Windows\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+    } else {
+        "powershell.exe"
+    };
+    let script = format!(
+        "$p = Get-CimInstance Win32_Process -Filter 'ProcessId = {pid}' -ErrorAction SilentlyContinue; if ($p -and $p.CommandLine -match 'padam\\.api' -and $p.CommandLine -match '--ui') {{ Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue; Write-Output 'KILLED' }}"
+    );
+    let mut cmd = Command::new(ps);
+    cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", &script]);
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    if let Ok(out) = cmd.output() {
+        return String::from_utf8_lossy(&out.stdout).contains("KILLED");
+    }
+    false
+}
+
+#[cfg(not(windows))]
+fn is_process_alive(_pid: u32) -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+fn terminate_stale_padam_backend_pid(_pid: u32) -> bool {
+    false
+}
+
+fn cleanup_stale_backend_before_spawn() {
+    let p = backend_pid_path();
+    let raw = match fs::read_to_string(&p) {
+        Ok(s) => s,
+        Err(_) => return,
+    };
+    let info: BackendPidInfo = match serde_json::from_str(&raw) {
+        Ok(i) => i,
+        Err(_) => {
+            let _ = fs::remove_file(&p);
+            return;
+        }
+    };
+    let parent_alive = is_process_alive(info.started_by_pid);
+    if !parent_alive || info.version != PADAM_VERSION {
+        if terminate_stale_padam_backend_pid(info.pid) {
+            log_line(&format!(
+                "cleaned_stale_backend pid={} old_ver={} new_ver={}",
+                info.pid, info.version, PADAM_VERSION
+            ));
+        }
+        let _ = fs::remove_file(&p);
+    }
+}
+
 impl ServerGuard {
+    fn attach_child_job(&self, child: &Child) {
+        write_backend_pid(child.id(), self.port);
+        #[cfg(windows)]
+        {
+            if let Ok(mut jg) = self.job.lock() {
+                if jg.is_none() {
+                    *jg = win_job::WinJobObject::create_kill_on_close();
+                }
+                if let Some(ref job) = *jg {
+                    let ok = job.assign_pid(child.id());
+                    log_line(&format!("job_assign pid={} ok={ok}", child.id()));
+                }
+            }
+        }
+    }
+
     fn stop_child_only(&self) {
         let _ = local_http_request(self.port, "POST", "/shutdown", &self.token, Some("{}"));
+        let mut stopped_pid: Option<u32> = None;
         if let Ok(mut guard) = self.child.lock() {
             if let Some(mut ch) = guard.take() {
+                stopped_pid = Some(ch.id());
                 let deadline = Instant::now() + Duration::from_millis(1500);
                 loop {
                     if let Ok(Some(_)) = ch.try_wait() {
@@ -139,6 +401,11 @@ impl ServerGuard {
                 }
             }
         }
+        clear_backend_pid_if_matches(stopped_pid);
+        #[cfg(windows)]
+        if let Ok(mut jg) = self.job.lock() {
+            *jg = None;
+        }
     }
 
     fn restart_python(&self, app: &AppHandle, db_arg: Option<&str>) -> bool {
@@ -149,6 +416,7 @@ impl ServerGuard {
         std::thread::sleep(Duration::from_millis(150));
         match spawn_padam_server(app, self.port, &self.token, db_arg) {
             Ok(new_ch) => {
+                self.attach_child_job(&new_ch);
                 if let Ok(mut guard) = self.child.lock() {
                     *guard = Some(new_ch);
                 }
@@ -814,6 +1082,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
+            cleanup_stale_backend_before_spawn();
             let child = spawn_padam_server(app.handle(), port, &token, db_arg.as_deref())
                 .map_err(|e| {
                     log_line(&format!("spawn_error={e}"));
@@ -821,11 +1090,17 @@ fn main() {
                 })?;
 
             let guard = Arc::new(ServerGuard {
-                child: Mutex::new(Some(child)),
+                child: Mutex::new(None),
+                #[cfg(windows)]
+                job: Mutex::new(None),
                 port,
                 token: token.clone(),
                 stopping: AtomicBool::new(false),
             });
+            guard.attach_child_job(&child);
+            if let Ok(mut g) = guard.child.lock() {
+                *g = Some(child);
+            }
             app.manage(guard.clone());
             spawn_desktop_ipc_listener(app.handle().clone(), guard.clone(), token.clone());
 
@@ -1074,4 +1349,33 @@ fn main() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backend_pid_roundtrip() {
+        let info = BackendPidInfo {
+            pid: 54016,
+            port: 26324,
+            version: "0.9.3".to_string(),
+            started_by_pid: 1234,
+        };
+        let txt = serde_json::to_string(&info).unwrap();
+        let parsed: BackendPidInfo = serde_json::from_str(&txt).unwrap();
+        assert_eq!(parsed.pid, 54016);
+        assert_eq!(parsed.port, 26324);
+        assert_eq!(parsed.version, "0.9.3");
+        assert_eq!(parsed.started_by_pid, 1234);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn win_job_object_creates_and_drops() {
+        assert_eq!(core::mem::size_of::<win_job::JobObjectExtendedLimitInfo>(), 144);
+        let job = win_job::WinJobObject::create_kill_on_close();
+        assert!(job.is_some());
+    }
 }
