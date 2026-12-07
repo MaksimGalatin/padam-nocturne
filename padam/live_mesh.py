@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Живая мульти-устройственная синхронизация «Одна Душа на всех экранах» (Live PQC Multi-Device Mesh).
 
 Архитектура безопасности (поправки приёмки 17.11):

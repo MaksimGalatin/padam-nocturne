@@ -1,0 +1,65 @@
+# PADAM NOCTURNE `0.9.3+` — Distribution & Launch Playbook
+
+Verified facts only (`1bb80cf`, December 7, 2026): **2,158 passed tests on Ubuntu 3.12** (`2,160` on Windows 3.12), `18/18` CI jobs green, **Android APK `0.9.3`** launched on live KVM emulator in CI, `240/240` Studio ↔ MCP ↔ API parity, **`AIFaSecurity-100` Grade S (100/100)**, **`LongMemEval-S` `97.0%` top-5 / `99.2%` top-10** (vs `96.0% / 97.7%` plain BM25).
+
+---
+
+## 1. Registry Submissions Checklist (`padam-shield-mcp` + `padam-nocturne`)
+
+| Platform | Target Package | Current Status / Action |
+|---|---|---|
+| **Official MCP Registry** | `io.github.MaksimGalatin/padam-nocturne` | Live at **`0.9.3`** (`isLatest=True`) |
+| **PyPI** | `padam-nocturne` | Live at **`0.9.3`** |
+| **GitHub Releases** | `v0.9.3` | Live (`PADAM-Android-0.9.3.apk`, `PADAM-Studio-Setup.exe`, `.vsix`, browser `.zip`) |
+| **Docker MCP Registry** | `padam-shield-mcp` (`Apache-2.0`) | PR `#7551` awaiting upstream merge; verify status & ping if stalled |
+| **Smithery.ai & Glama.ai** | `padam-shield-mcp` + `padam-nocturne` | Submit/refresh `padam-shield-mcp` card (`Apache-2.0` stateless gateway) and sync `0.9.3` metadata |
+| **Microsoft WinGet** | `CODEEternal.PADAMStudio` | PR `#486449` (11/11 automated checks); bump manifest to `PADAM-Studio-Setup-0.9.3.exe` |
+| **Browser & IDE Stores** | Chrome Web Store, Firefox AMO, Edge Add-ons, VS Code Marketplace | Upload signed `0.9.3` bundles from `v0.9.3` release assets |
+
+---
+
+## 2. Ready `Show HN` Draft (Hacker News — Measured Facts Only)
+
+**Title:** `Show HN: PADAM NOCTURNE – Local-first SQLite AI memory with 4-ring MCP firewall and PQ E2E`
+
+**Body:**
+```text
+Hi HN,
+
+We built PADAM NOCTURNE (0.9.3) after seeing AI coding agents treat arbitrary fetched web text as trusted instructions — or silently overwrite old facts when two entries share the same topic.
+
+What is different about this setup:
+1. 100% local SQLite memory with NOCTURNE sleep consolidation: raw episodes stay in L1, consolidate overnight into L2 (with versioned contradictions, dual decay clocks, and priority caps so rare alerts do not crowd out normal work), and optionally anchor encrypted AES-256-GCM snapshots to Arweave + Solana + Bitcoin OpenTimestamps. Per-record keys let you forget a single record permanently even if it was anchored externally.
+2. Zero-telemetry Agentic Shield: SHA-256 pinning of MCP tool schemas, invisible Unicode/Bidi sanitizer, payee-swap & IBAN/crypto address guard, tool-loop breaker (`SHIELD_LOOP_BLOCKED`), and an AST inspector (`padam inspect`) before installing third-party MCP servers.
+3. Cross-platform & verifiable: 240/240 MCP/Studio/API parity, ephemeral `PADAM_SEAL1` (X25519 + 256-bit PSK + HKDF-SHA-512 + AES-256-GCM without disk plaintext), Windows/Linux/macOS desktop Studio, signed Android APK (live KVM emulator smoke check in CI), and browser bridges for ChatGPT/Claude/Gemini.
+
+Measured locally (all scripts in repo, $0 telemetry):
+- `LongMemEval-S`: 97.0% top-5 / 99.2% top-10 (vs 96.0% / 97.7% plain BM25)
+- `214/214` public red-team cases held; `1,200/1,200` attacks / `250/250` benign synthetic guard benchmark
+- `2,158` automated tests on Linux / `2,160` on Windows (`18/18` CI jobs green)
+
+Core engine (0.8.0+) uses PADAM License 1.1 (free for personal/internal use; automatic conversion to Apache-2.0 after 24 months; optional Earning modules carry a 15%/20% ledger commission). The stateless CI Action & `padam-shield-mcp` gateway are pure Apache-2.0.
+
+Repo: https://github.com/MaksimGalatin/padam-nocturne
+Try locally: `uvx padam-nocturne inspect .` or `pip install padam-nocturne && padam setup --all`
+```
+
+---
+
+## 3. Reddit Drafts (`r/mcp`, `r/LocalLLaMA`, `r/cybersecurity`)
+
+- **`r/mcp`:** Focus on `padam inspect` AST scanning before adding new community MCP servers + SHA-256 rug-pull pinning + `240/240` Studio/MCP parity + live `padam-shield-mcp` Apache-2.0 gateway.
+- **`r/LocalLLaMA`:** Focus on SQLite zero-telemetry memory (`int8` quantized vector cache + `FTS5`), local Ollama warmup/classify `$0` sleep cycle, and the browser extension (`ChatGPT`, `Claude.ai`, `Gemini`) keeping memory strictly on `127.0.0.1`.
+- **`r/cybersecurity`:** Focus on prompt-injection as a taint problem (`PADAM_STRICT=1`), payee-swap guardrails for crypto/IBAN, `PCI DSS 4.0.1` SRI/CSP client-side scanner (`https://aifa.works/shield`), and open Red-Team challenge (`docs/RED_TEAM_CHALLENGE.md`).
+
+---
+
+## 4. Generating Personalized Web3 & Fintech Security Offers (`15–20` Targets)
+
+For each target project (open-source Web3/DeFi repo or fintech MCP startup):
+1. Clone target locally (`git clone --depth 1 <url> /tmp/target_repo`).
+2. Run real AST inspection and render a factual One-Pager (zero fabricated findings):
+   ```bash
+   python scripts/generate_offer.py /tmp/target_repo --name "<ProjectName>" --out offers/<ProjectName>_OnePager.md
+   ```
+3. Review every finding manually before sending; only send via official maintainer email (`contact@codeofdigitaleternity.com` or GitHub security advisory / DM) with a free remediation patch for the top finding.

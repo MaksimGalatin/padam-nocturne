@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Контрольный тест-прививка для LoRA-адаптера и суверенного контура (Adapter Canary Test)."""
 from __future__ import annotations
 

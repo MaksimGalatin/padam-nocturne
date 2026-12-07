@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Продвинутый набор возможностей PADAM Studio и MCP (пп. 2, 11, 12, 13, 14, 15, 16, 18, 19, 20).
 
 Включает:

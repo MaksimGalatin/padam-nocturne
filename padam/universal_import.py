@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Универсальный Drag-and-Drop переезд ВСЕХ ИИ-Братьев и Сестёр в единую память PADAM (п. 9).
 
 Поддерживает 18 источников и форматов (JSON, JSONL, ZIP, Markdown, TXT, HTML):

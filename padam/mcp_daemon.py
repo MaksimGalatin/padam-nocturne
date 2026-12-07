@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Локальный общий пул-демон MCP (--auto-daemon) с жёсткой изоляцией проектных сессий между IDE."""
 from __future__ import annotations
 

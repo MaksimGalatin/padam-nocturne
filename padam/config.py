@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Настройки PADAM. Всё имеет значение по умолчанию — работает без настройки."""
 
 import os

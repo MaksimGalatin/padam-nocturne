@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Инструменты пресейла, B2B-аудита и коммерциализации кибербезопасности CODE / PADAM (доработки 1-10)."""
 from __future__ import annotations
 

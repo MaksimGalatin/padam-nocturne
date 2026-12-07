@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Базовая логика внешних коннекторов (GitHub, Notion, Google Drive, Slack).
 
 Все коннекторы по умолчанию выключены. Токены хранятся только локально

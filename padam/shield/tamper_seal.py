@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Самозащита Щита от подмены SQLite (Tamper-Proof HMAC Seal для allowlist и shield_state).
 
 Если вредоносный процесс в обход API напрямую изменил SQLite-файл (например, дописал

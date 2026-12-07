@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """OAuth 2.1 (PKCE S256) и метаданные защищённого ресурса RFC 9728 для локального MCP и PADAM Studio.
 
 Для MCP HTTP-сервера включается через ``PADAM_MCP_OAUTH=1`` или ``make_mcp_http_server(..., oauth=True)``.

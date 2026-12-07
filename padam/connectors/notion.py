@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Коннектор Notion: чтение страниц и баз данных в очередь внешней проверки."""
 
 from __future__ import annotations

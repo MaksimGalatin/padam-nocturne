@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Программируемый движок политик безопасности (Rego-совместимый DSL + 25 шаблонов).
 
 Исполняет кастомные правила Open Policy Agent (Rego-подмножество) полностью локально,

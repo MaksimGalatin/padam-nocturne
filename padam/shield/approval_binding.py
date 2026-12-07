@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Криптографическая привязка согласия человека к действию (Anti-TOCTOU Approval Binding).
 
 Закрывает атаки Approval TOCTOU / Bait-and-Switch и Replay:

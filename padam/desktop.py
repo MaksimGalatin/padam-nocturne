@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """PADAM · NOCTURNE Studio — Настольный центр памяти и системный трей (А2).
 
 Работает без встроенного Chromium и без неподписанных .exe-дропперов:

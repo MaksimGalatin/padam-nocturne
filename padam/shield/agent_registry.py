@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Agent Discovery & Cryptographic Agent Identity Registry (PADAM Shield).
 
 Закрывает два ключевых корпоративных пробела безопасности автономных ИИ-агентов:

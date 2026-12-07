@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Reflect: разделение фактов (world_fact), опыта агента (agent_experience) и мнений (opinion).
 
 Каждая запись получает эпистемическую метку, текущую уверенность (с учётом refute),

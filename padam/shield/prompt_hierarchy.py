@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Защита системного промпта и иерархии инструкций (Instruction Hierarchy Enforcer).
 
 Закрывает Role/Delimiter Injection и System Prompt Extraction:

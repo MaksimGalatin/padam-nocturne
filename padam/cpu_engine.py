@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Встроенный процессорный движок мышления и памяти (Zero-Install Offline AI Engine).
 
 Работает 100% оффлайн без интернета на любом оборудовании (CPU / малая RAM / GPU):

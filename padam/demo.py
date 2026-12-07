@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Демонстрационная база памяти `padam demo` (Б17).
 
 Одной командой создаёт отдельную базу (по умолчанию ~/.padam/demo.db) с публичными

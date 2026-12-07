@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Генератор AI-BOM (Software & Model Bill of Materials) в формате CycloneDX 1.6 JSON.
 
 Инвентаризирует всю AI-цепочку поставок проекта (EU AI Act ст. 11/53, NIST AI RMF):

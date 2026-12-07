@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Единый оркестратор PADAM Agentic Shield («Одно окно защиты» — ShieldPipeline).
 
 Объединяет все 4 кольца и специализированные модули в три молниеносных фазы:

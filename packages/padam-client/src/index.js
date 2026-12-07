@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-PADAM-1.1
 /**
  * PADAM · NOCTURNE TypeScript/JavaScript Client (Б5)
  * Клиент для локального REST API (`padam.api` / `padam studio`) и облачного MCP (`aifa.works/api/mcp`),

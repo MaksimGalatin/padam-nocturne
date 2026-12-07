@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Сетевой предохранитель (SSRF-защита) и ограничение прав доступа к файлам с токенами.
 
 Единый модуль для проверки всех исходящих URL (ollama_url, api_base_url,

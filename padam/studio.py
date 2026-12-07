@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """PADAM Studio — локальное веб-приложение управления памятью на 10 экранов.
 
 Запуск: `padam studio`.

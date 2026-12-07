@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Zero-knowledge E2E зашифрованный конверт PADAM (без хранения переписки на сервере).
 
 Схема шифрования (v0.9.3):

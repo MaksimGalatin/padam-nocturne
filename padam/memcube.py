@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Переносимый подписанный пакет памяти (MemCube + Ed25519 + AES-256-GCM / X-Wing).
 
 Единый зашифрованный контейнер для переноса scope памяти между устройствами

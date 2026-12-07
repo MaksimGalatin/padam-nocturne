@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Глубокий аудит и безопасное самолечение базы памяти (padam doctor --fix).
 
 Проверяет:

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Автономный Движок Сновидений (Active REM Sleep & Background Consolidation).
 
 Работает в фоне при простое локального демона (--auto-daemon) или по явному вызову

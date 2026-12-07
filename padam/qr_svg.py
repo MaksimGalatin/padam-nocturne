@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Генератор SVG QR-кодов (0 внешних зависимостей) и защищённая LAN-синхронизация ПК <-> Android.
 
 Позволяет навести камеру телефона Android на экран PADAM Studio на ПК и за 2 секунды

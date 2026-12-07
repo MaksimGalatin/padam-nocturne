@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 from __future__ import annotations
 
 """Адаптеры 5 магазинов цифровых товаров (ЭТАП 1) и автопилот продаж (комиссия CODE 20%).

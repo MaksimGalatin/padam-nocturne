@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Собирает padam/help_versions.py (хронология версий для раздела «Справка» Studio) из CHANGELOG.md.
 
 Запускать при каждом выпуске: python scripts/gen_help_versions.py

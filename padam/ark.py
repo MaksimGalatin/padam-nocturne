@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Ковчег сознания (Consciousness Ark) для автономных ИИ-агентов PADAM NOCTURNE.
 
 Объединяет 6 механизмов непрерывности «Я»:

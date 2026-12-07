@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Файрвол облачных и инфраструктурных агентов (Cloud IAM / Kubernetes / Terraform Guard).
 
 Останавливает катастрофические ошибки и взломы DevOps/SRE-агентов:

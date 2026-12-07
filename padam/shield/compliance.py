@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Генератор пакетов доказательств комплаенса (EU AI Act, NIST AI RMF, OWASP LLM/Agentic, SOC 2, ISO 27001).
 
 Сопоставляет живые данные работы всех 4 колец PADAM Agentic Shield, Taint Tracking, UEBA,

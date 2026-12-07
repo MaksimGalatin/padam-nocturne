@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-PADAM-1.1
 package com.codeofdigitaleternity.padam
 
 import android.content.Context

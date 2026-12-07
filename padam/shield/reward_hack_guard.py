@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Защита от подделки тестов и Reward Hacking автономными ИИ-кодерами.
 
 Анализирует unified git diff по тестовым файлам (`tests/`, `test_*.py`, `*_test.py`,

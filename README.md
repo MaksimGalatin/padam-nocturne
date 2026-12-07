@@ -16,6 +16,16 @@
 
 > ⭐ **If PADAM helps protect your AI agents, please [Star this repo](https://github.com/MaksimGalatin/padam-nocturne/stargazers)** — reaching **75★ (Homebrew)** and **100★ (Scoop)** unlocks one-command installs across macOS & Windows and keeps zero-telemetry AI security open.
 
+### ⚡ Choose Your 30-Second Entry Point
+
+| Who you are | Start in 30 seconds | What you get immediately |
+|---|---|---|
+| **🤖 AI Developers & Agent Builders** | `pip install -U padam-nocturne && padam setup --all` *(or `uvx padam-nocturne`)* | 1-file sovereign SQLite memory + 4-Ring Agentic Shield across 13 MCP clients (`padam inspect .` scans any MCP repo offline) |
+| **🖥️ Everyday AI Users (Desktop / Android / Web)** | Open [PADAM Studio & Android APK](https://github.com/MaksimGalatin/padam-nocturne/releases/latest) or [Free Browser Scanner](https://aifa.works/shield) | Visual Memory Graph, Quarantine Review, `PADAM_SEAL1` Zero-Knowledge E2E Chat (`X25519 + PSK + AES-256-GCM`), & Express Scan |
+| **🏢 Security Teams, Enterprises & Web3** | `docker run` [Stateless Shield (`Apache-2.0`)](https://github.com/MaksimGalatin/padam-shield-mcp) · [Commercial License Terms](./COMMERCIAL_LICENSE_TERMS.md) | 0-telemetry CI/CD & MCP gate (`AIFaSecurity-100`), Ed25519 + OpenTimestamps proofs, & [Launch / Offer Kit](./docs/DISTRIBUTION_LAUNCH_PACK.md) |
+
+> **Governance & Licensing Clarity:** Open-source CI/CD Shield actions & `padam-shield-mcp` are `Apache-2.0`; PADAM Core (`0.8.0+`) uses `PADAM License 1.1` (free for personal, research, educational, and small-business internal use under `$1M` revenue — 24-month delayed conversion to `Apache-2.0`). See [`COMMERCIAL_LICENSE_TERMS.md`](./COMMERCIAL_LICENSE_TERMS.md) and verify repository compliance anytime with `python scripts/license_audit.py --strict`.
+
 <p align="center">
   <img src="./docs/assets/demo-quarantine.svg" alt="PADAM Agentic Shield 4-Ring Defense Demo" width="100%" />
 </p>

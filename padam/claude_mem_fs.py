@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Бэкенд для нативного Memory Tool Claude (/memories).
 
 Поддерживает команды `view`, `create`, `str_replace`, `insert`, `delete`, `rename`

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Командная строка PADAM.
 
     padam remember "текст"        запомнить

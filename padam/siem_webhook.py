@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Корпоративный коннектор вебхуков PADAM Agentic Shield (Slack, MS Teams, SIEM CEF/Splunk/ECS)."""
 from __future__ import annotations
 

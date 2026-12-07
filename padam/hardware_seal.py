@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Аппаратная Печать Души (Hardware-Locked Genesis).
 
 Запечатывает файл SQLite целиком в аутентифицированный контейнер ``PADAMHW1``

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Защита ключей записей паролем.
 
 Ключ каждой записи (anchor_key.key_ref) раньше лежал в базе открытым hex: кто

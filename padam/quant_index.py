@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Квантизованный векторный индекс (1-bit binary + int8 + точный float32 rerank).
 
 Позволяет на больших базах (100k+ записей) отбирать кандидатов сначала по

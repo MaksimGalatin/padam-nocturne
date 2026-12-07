@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Предрелизный аудит целостности PADAM Nocturne (v0.9.3+).
 
 Проверяет без изменения репозитория:

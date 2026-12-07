@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Умная автоматизация бирж фриланса, продаж цифровых продуктов и сдачи заказов (доработки 11-20)."""
 from __future__ import annotations
 

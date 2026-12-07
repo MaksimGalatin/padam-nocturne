@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Криптографические гранулярные мандаты возможностей (Attenuated Capability Tokens).
 
 Закрывает атаку Confused Deputy (OWASP Agentic Top 10 #1): главный агент или

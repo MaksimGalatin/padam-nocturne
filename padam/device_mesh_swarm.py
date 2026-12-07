@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Мульти-девайсный Рой и подключение пользовательских локальных моделей Ollama ($0).
 
 Позволяет:

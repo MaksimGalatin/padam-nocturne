@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Шлюз согласия с Лицензией PADAM 1.1 (комиссия CODE Eternal 15%/20% с Заработка) при установке и запуске заработка.
 
 Хранит версию `PADAM_LICENSE_1.1` на 4 языках (`ru`, `en`, `es`, `zh`), проверяет 3 галочки

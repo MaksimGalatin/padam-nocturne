@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Когнитивный Контроль Версий (Git для Разума / Temporal Rollback).
 
 Позволяет создавать лёгкие криптографические снапшоты состояния памяти

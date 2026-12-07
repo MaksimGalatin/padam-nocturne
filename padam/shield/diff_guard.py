@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """AI Code-Review & Git Diff Security Gate (`padam shield scan-diff`).
 
 Инспектирует unified git diff (от ИИ-кодера или стороннего PR) по добавленным (`+`)

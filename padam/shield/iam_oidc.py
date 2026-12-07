@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Корпоративная авторизация OIDC / SSO, RBAC для MCP и «Два ключа» (Dual-Control) для Kill Switch.
 
 Совместимо с Okta, Keycloak, Microsoft Entra ID и Google Workspace без отправки телеметрии:

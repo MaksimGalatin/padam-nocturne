@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Сборщик Desktop Extension (.mcpb / .dxt) для установки в Claude Desktop двойным кликом."""
 from __future__ import annotations
 

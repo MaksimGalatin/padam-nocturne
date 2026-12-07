@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Симулятор политик и Replay исторических инцидентов (`padam shield replay` / «Что было бы, если…»).
 
 Позволяет DevSecOps-инженеру или владельцу прогнать новую Rego-политику по реальной истории

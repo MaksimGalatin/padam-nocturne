@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Постквантовый конверт для вечного архива L3 (L3 PQC Archive Envelope, пункт 11).
 
 Гарантии:

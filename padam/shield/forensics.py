@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Криминалистическая реконструкция инцидентов (Forensic Timeline & Root-Cause Replay).
 
 Сводит события из всех локальных таблиц PADAM Agentic Shield (`shield_taint_edges`,

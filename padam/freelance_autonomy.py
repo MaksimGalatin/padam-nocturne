@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Модуль автономного заработка на фриланс-биржах, HTTP/Webhook-коннектора и монетизации $GALATIN.
 
 Ключевые принципы и инварианты:

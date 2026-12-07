@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Сжатый Пакет Пробуждения за 1 вызов (Smart Session Bootstrap `padam_session_pack`, ТОП-4).
 
 Объединяет в одном экономичном вызове всё, что нужно агенту или новому Брату/Сестре

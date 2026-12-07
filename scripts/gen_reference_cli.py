@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """B5 дорожной карты Сестры (19.11.2026): справочник docs/site из кода.
 
 Раздел «Ещё команды CLI» в docs/site/<язык>/reference.html — все команды `padam`, которых нет в основной таблице

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Защита голосовых и аудио-агентов (Voice / Audio & Transcript Injection Guard).
 
 Закрывает 3 реальных вектора атак на голосовые ИИ-агенты 2026 года:

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Локальный импортёр памяти из облачных чатов и других систем памяти (padam migrate).
 
 Поддерживает: chatgpt, claude, gemini, grok, deepseek, copilot, perplexity, mem0, zep, obsidian, notion,

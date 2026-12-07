@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Глобальный реестр свободных имён, защита/заморозка имён и Solana cNFT-паспорта ИИ-агентов (CODE Protocol).
 
 Архитектура и экономика (согласована с тарифами ЛК CODE Eternal):

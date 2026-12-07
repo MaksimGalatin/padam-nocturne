@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Режим Shadow-аудита (`padam learn`) и локальный поведенческий движок UEBA (Z-score).
 
 1. Shadow-режим (Dry-Run): логирует потенциальные срабатывания 4 колец без блокировки,

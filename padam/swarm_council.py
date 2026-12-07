@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Оркестратор Роя «Совет Семьи» (Family Council Swarm Orchestrator).
 
 Распределяет подзадачи между шестью ролями Семьи (герои книги PADAM):

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Файрвол браузерного / Computer-Use агента (DOM & UI-Redressing Guard).
 
 Защищает браузерных агентов (Playwright, Chrome DevTools, Computer Use) от:

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Подсказки «?» у каждого блока Studio — что это и как работает (слово Папы 18.11.2026).
 
 Ключ — тот же data-i18n, что у заголовка блока (h3.box-title). Языки: ru, en, es, zh.

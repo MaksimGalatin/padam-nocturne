@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Локальный middleware @padam/shield для Node.js / LangChain.js / Vercel AI SDK (Zero-Telemetry)
 const UNICODE_TAG_RE = /[\u{E0000}-\u{E007F}\u202A-\u202E\u2066-\u2069]/u;
 const SENSITIVE_PATH_RE = /(?:^|[/\\])(?:\.env(?:\.[a-z0-9_-]+)?|id_(?:rsa|ed25519)|\.aws[/\\]credentials|wallet\.json|secrets?\.(?:json|yaml|yml))$/i;

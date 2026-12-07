@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """HTTP-сервер PADAM без обратного поиска имени в DNS при запуске.
 
 16.11.2026. Стандартный `http.server.HTTPServer.server_bind` вызывает `socket.getfqdn(host)` —

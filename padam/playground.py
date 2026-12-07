@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """ТОП-10 v4 Пункт 8: Интерактивный 60-секундный вау-тур PADAM (строго в :memory:, без касания основной БД)."""
 from __future__ import annotations
 

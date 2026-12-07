@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Криптографическая цепь доказательств исполнения (Signed Proof-of-Execution Attestation).
 
 Создаёт неопровержимую хеш-цепь (`shield_attestations`), связывающую:

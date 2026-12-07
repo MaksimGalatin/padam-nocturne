@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Английский список слов BIP-0039: по нему узнаётся сид-фраза кошелька.
 
 Источник: https://github.com/bitcoin/bips/blob/master/bip-0039/english.txt

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: Apache-2.0
 """CI/CD раннер для GitHub Action PADAM Agentic Shield (Apache-2.0)."""
 from __future__ import annotations
 

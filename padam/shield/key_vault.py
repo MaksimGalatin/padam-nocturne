@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Кроссплатформенная ОС- и аппаратная привязка корневых ключей (Key Vault / DPAPI / Keychain / KMS).
 
 Закрывает риск хранения секретных ключей подписи (`tamper_seal`, `capability_tokens`,

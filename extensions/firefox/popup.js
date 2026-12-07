@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-PADAM-1.1
 // PADAM · NOCTURNE Memory Guard — окно расширения (4 языка, безопасный вывод через textContent)
 
 const I18N = {

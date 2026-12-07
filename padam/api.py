@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """REST API для PADAM.
 
 Для тех, кто не на Python. Написан на стандартной библиотеке: своей

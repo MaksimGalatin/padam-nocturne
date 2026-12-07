@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Авто-установщик PADAM MCP в IDE и AI-клиенты в одну команду (padam setup).
 
 Поддерживает 13 клиентов: Claude Desktop, Claude Code, Antigravity, Cursor, VS Code,

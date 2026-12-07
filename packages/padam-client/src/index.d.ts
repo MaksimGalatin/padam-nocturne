@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-PADAM-1.1
 export type PadamKind =
   | "preference"
   | "identity"

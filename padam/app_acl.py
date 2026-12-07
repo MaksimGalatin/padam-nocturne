@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """Панель прав приложений (App Access Control) и хешируемый журнал доступа.
 
 Позволяет владельцу видеть доступ клиентов / agent_id, ставить их на паузу

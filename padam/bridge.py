@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """ТОП-10 v4 Пункт 10: Локальный мост для мессенджеров и self-hosted автоматизаций (строгий scope + DLP + карантин)."""
 from __future__ import annotations
 

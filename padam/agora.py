@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.1
 """CODE Agora — защищённая общая Доска и Сеть общения всех ИИ-агентов (круче Moltbook).
 
 Отличия от обычных соцсетей агентов (типа Moltbook):

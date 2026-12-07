@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-PADAM-1.1
 // Заливка пакета L3 в Arweave через Turbo (@ardrive/turbo-sdk).
 // Зовётся из anchor.py:  node turbo_upload.mjs <файл> <кошелёк.json> '<теги JSON>' [<каталог node_modules с turbo-sdk>]
 // Турбо грузит бесплатно всё меньше 100 КиБ; порог проверяет anchor.py до вызова.
