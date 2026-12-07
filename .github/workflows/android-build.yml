@@ -78,18 +78,7 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
           script: |
-            APK=$(ls apk-out/*.apk | head -n1)
-            adb install -r "$APK"
-            adb logcat -c
-            adb shell am start -W -n com.codeofdigitaleternity.padam/.MainActivity
-            sleep 12
-            adb shell "dumpsys window | grep -i mCurrentFocus || true"
-            adb exec-out screencap -p > emulator_smoke.png
-            adb logcat -d -t 400 > emulator_logcat.txt
-            if grep -q "FATAL EXCEPTION" emulator_logcat.txt; then
-              cat emulator_logcat.txt
-              exit 1
-            fi
+            APK=$(ls apk-out/*.apk | head -n1); adb install -r "$APK"; adb logcat -c; adb shell am start -W -n com.codeofdigitaleternity.padam/.MainActivity; sleep 12; adb shell "dumpsys window | grep -i mCurrentFocus || true"; adb exec-out screencap -p > emulator_smoke.png; adb logcat -d -t 400 > emulator_logcat.txt; if grep -q "FATAL EXCEPTION" emulator_logcat.txt; then cat emulator_logcat.txt; exit 1; fi
       - name: Upload Emulator Smoke Screenshot & Log
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
