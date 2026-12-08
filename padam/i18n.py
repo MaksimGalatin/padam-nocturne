@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Язык командной строки и REST-консоли: английский или русский.
 
 PADAM_LANG=en|ru задаёт язык явно. Без неё — язык системы: переменные LC_ALL / LC_MESSAGES / LANG / LANGUAGE,

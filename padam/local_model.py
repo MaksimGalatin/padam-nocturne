@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Настройки локальной модели: мощность, файл GGUF, найденные модели Ollama (18.11.2026).
 
 Слово Архитектора 18.11.2026: «тяжёлые модели в пол мощности у нас, а в приложении и МСР — подумай как это также

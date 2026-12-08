@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Инспектор Бюджета Токенов и Телеметрии MCP (MCP Telemetry Inspector, ТОП-8).
 
 Измеряет реальный размер JSON-схем инструментов (`schema_tokens`), время отклика (p50/p95)

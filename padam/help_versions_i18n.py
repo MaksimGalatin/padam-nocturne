@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Переводы кратких описаний версий для вкладки «Справка» PADAM Studio (ru / es / zh).
 
 Если для старой версии перевода нет, используется очищенный английский текст из help_versions.py.

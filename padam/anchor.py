@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """L3 — вечный слой Nocturne: Arweave + Solana.
 
 Что делает, по шагам:

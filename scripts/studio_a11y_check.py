@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Проверка доступности (accessibility) PADAM Studio с помощью axe-core (пункт 2.9).
 
 Открывает все 14 экранов Studio в тёмной и светлой темах на живом сервере с демо-базой,

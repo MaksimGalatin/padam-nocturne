@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Г6: Полная проверка соответствия протоколу MCP (2024-11-05, 2025-06-18 и 2026-07-28)
 по всем инструментам, ресурсам, шаблонам ресурсов, подсказкам, elicitation и двум транспортам (stdio и Streamable HTTP).
 """

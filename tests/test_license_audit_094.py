@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 # -*- coding: utf-8 -*-
 """Тесты лицензионной границы Apache-2.0 / PADAM-1.1, простановки SPDX и генератора One-Pager оффера."""
 from __future__ import annotations
@@ -22,20 +22,20 @@ from padam.shield.inspect_mcp import inspect_mcp_package  # noqa: E402
 def test_spdx_boundary_mapping() -> None:
     assert expected_spdx_for(".github/actions/padam-agentic-shield/scan.py") == "Apache-2.0"
     assert expected_spdx_for("packages/padam-shield-js/index.mjs") == "Apache-2.0"
-    assert expected_spdx_for("padam/memory.py") == "LicenseRef-PADAM-1.1"
-    assert expected_spdx_for("scripts/license_audit.py") == "LicenseRef-PADAM-1.1"
+    assert expected_spdx_for("padam/memory.py") == "LicenseRef-PADAM-1.2"
+    assert expected_spdx_for("scripts/license_audit.py") == "LicenseRef-PADAM-1.2"
 
 
 def test_insert_spdx_preserves_shebang_coding_and_use_strict() -> None:
     py_src = "#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\nprint('hi')\n"
-    out, changed = insert_spdx_line(py_src, ext=".py", spdx_id="LicenseRef-PADAM-1.1")
+    out, changed = insert_spdx_line(py_src, ext=".py", spdx_id="LicenseRef-PADAM-1.2")
     assert changed is True
     assert out.splitlines()[:3] == [
         "#!/usr/bin/env python3",
         "# -*- coding: utf-8 -*-",
-        "# SPDX-License-Identifier: LicenseRef-PADAM-1.1",
+        "# SPDX-License-Identifier: LicenseRef-PADAM-1.2",
     ]
-    out2, changed2 = insert_spdx_line(out, ext=".py", spdx_id="LicenseRef-PADAM-1.1")
+    out2, changed2 = insert_spdx_line(out, ext=".py", spdx_id="LicenseRef-PADAM-1.2")
     assert changed2 is False
     assert out2 == out
 
@@ -65,7 +65,7 @@ def test_process_repo_idempotent_in_tmp(tmp_path: Path) -> None:
     verify = process_repo(tmp_path, write=False)
     assert verify["ok"] is True
     assert verify["needed_updates"] == 0
-    assert "LicenseRef-PADAM-1.1" in (tmp_path / "padam" / "mod.py").read_text(encoding="utf-8")
+    assert "LicenseRef-PADAM-1.2" in (tmp_path / "padam" / "mod.py").read_text(encoding="utf-8")
     assert "Apache-2.0" in (tmp_path / "packages" / "padam-shield-js" / "index.js").read_text(encoding="utf-8")
 
 

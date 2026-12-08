@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Бесплатная ($0) генерация изображений, векторных постеров и презентационных слайдов.
 
 Архитектура без платных ключей и подписок:

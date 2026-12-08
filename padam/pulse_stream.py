@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Живой поток событий «Пульс Агентов» (Real-Time SSE + кросс-процессный sidecar pulse_events, Фишка 1 Волны 2).
 
 Позволяет видеть в живом окне PADAM Studio вызовы MCP из внешних процессов

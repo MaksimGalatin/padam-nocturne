@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Настоящий транспорт входа и браузерных сессий PADAM (Playwright persistent context).
 
 Открывает видимое окно изолированного профиля браузера PADAM (не профиль Chrome владельца),

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Единая «Феникс-Капсула» (`padam phoenix pack / unpack`) для переноса личности за 10 секунд.
 
 Упаковывает в переносимый ZIP-архив с SHA-256 манифестом:

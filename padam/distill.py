@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Экспорт датасета личности владельца для обучения LoRA (`padam distill`).
 
 Принципы безопасности:

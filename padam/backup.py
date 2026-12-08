@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Зашифрованное резервное копирование и восстановление памяти PADAM со сверкой SHA-256.
 
 Формат контейнера v1:

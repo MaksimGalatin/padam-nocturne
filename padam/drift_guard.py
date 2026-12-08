@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Когнитивный Компас и Детектор Дрейфа Личности (Soul Drift Guard, пункт 6).
 
 Ключевое правило (поправка приёмки 17.11):

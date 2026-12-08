@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Локальный многостраничный сканер доступности (WCAG) на базе Playwright + axe-core ($0.00)."""
 from __future__ import annotations
 

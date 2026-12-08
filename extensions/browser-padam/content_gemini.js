@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-PADAM-1.1
+// SPDX-License-Identifier: LicenseRef-PADAM-1.2
 // Content script bridge for Gemini, ChatGPT & Claude <-> local PADAM Studio & AIfa Family Hearth (127.0.0.1:10800)
 (() => {
   if (window.__aifaPadamGeminiBridgeLoaded) return;

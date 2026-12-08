@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Мост запуска настоящего PADAM Studio внутри Android-приложения (Chaquopy).
 
 Добавлено в 0.8.0 (Фишки 17, 18, 19, 20):

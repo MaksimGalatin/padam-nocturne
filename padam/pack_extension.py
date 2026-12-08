@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Сборщик Desktop Extension (.mcpb / .dxt) для установки в Claude Desktop двойным кликом."""
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ def build_mcpb_manifest(*, user_id: str = "default") -> dict[str, Any]:
         "description": "Local-first AI memory with prompt-injection quarantine, DLP shield, bi-temporal recall, cognitive rollback, and X-Wing PQC sync.",
         "author": {"name": "Maksim Galatin", "email": "codeofdigitaleternity@gmail.com"},
         "repository": {"type": "git", "url": "https://github.com/MaksimGalatin/padam-nocturne"},
-        "license": "LicenseRef-PADAM-1.1",
+        "license": "LicenseRef-PADAM-1.2",
         "server": {
             "type": "python",
             "entry_point": "padam.mcp_server",

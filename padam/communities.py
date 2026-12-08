@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Сообщества графа памяти со сводками (Label Propagation, $0 локально).
 
 Выделяет плотные кластеры связанных записей алгоритмом Label Propagation

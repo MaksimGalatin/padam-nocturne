@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Статический AST-сканер исходного кода MCP-серверов до установки (`padam inspect`).
 
 Закрывает окно уязвимости ДО первого пиннинга схемы SHA-256: проверяет Python через нативный `ast`,

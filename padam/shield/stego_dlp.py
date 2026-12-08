@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Продвинутый детектор закодированной и стеганографической утечки секретов (Stego DLP).
 
 Перехватывает изощрённые попытки модели обойти обычный Output DLP через кодирование:

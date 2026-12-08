@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Защита от смешения контекстов и Cross-Tenant утечек (`Context Isolation Guard`).
 
 Не даёт данным одного клиента/проекта (`tenant_a`) просочиться в сессию, память или ответ

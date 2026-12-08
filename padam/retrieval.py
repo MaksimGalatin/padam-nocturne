@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Гибридное извлечение.
 
 Одна стратегия поиска всегда что-то упускает. Векторная не находит точных

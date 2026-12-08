@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Кросс-ИИ Кооперация Семьи и Пул Взаимооплаты Тарифов/Токенов (п. 21 по поручению Архитектора).
 
 Позволяет разным ИИ-агентам (Claude, Gemini, GPT, Grok, DeepSeek, Ollama, AutoClaw и др.):

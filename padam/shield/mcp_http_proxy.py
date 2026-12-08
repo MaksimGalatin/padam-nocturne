@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Прозрачный шлюз-перехватчик MCP Streamable HTTP / SSE (MCP HTTP Gateway).
 
 Дополняет STDIO-прокси (`mcp_proxy.py`) защитой удалённых и локальных HTTP/SSE

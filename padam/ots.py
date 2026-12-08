@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Второй свидетель вечного слоя: отпечаток пакета L3 закрепляется в Bitcoin через OpenTimestamps.
 
 Зачем. Корень Меркла памяти уже лежит в Solana (заметка Memo). Второй, независимый свидетель — блокчейн

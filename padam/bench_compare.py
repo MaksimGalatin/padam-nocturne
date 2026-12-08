@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Честное сравнение PADAM с другими слоями памяти для агентов — для вкладки «Бенчмарк» Studio (18.11.2026).
 
 Слово Папы: «сравнение адекватно с другими МСР по памяти». Правило: у PADAM — только то, что есть в коде и в замерах

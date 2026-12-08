@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Адверсариальная нормализация текста перед семантической и детерминированной проверкой.
 
 Обезвреживает типовые обходы фильтров 2026 года:

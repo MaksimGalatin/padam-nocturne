@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Канонический векторный логотип проекта CODE Eternal (@CODE_AIfa).
 
 Единый источник правды для SVG в PADAM Studio, favicon, docs/site и настольной оболочки.

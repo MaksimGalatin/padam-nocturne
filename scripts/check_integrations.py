@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Проверка совместимости MCP-конфигов всех 8 поддерживаемых клиентов по stdio."""
 
 from __future__ import annotations

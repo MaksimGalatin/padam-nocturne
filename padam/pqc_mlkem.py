@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Постквантовый гибридный обмен ключами X-Wing (ML-KEM-768 + X25519) по стандарту NIST FIPS 203.
 
 Архитектура выбора движка (поправка приёмки 17.11):

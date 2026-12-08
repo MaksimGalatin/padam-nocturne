@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Сверхкомпактная почасовая упаковка переписок для Arweave и Solana Merkle Proof (PA1H v1).
 
 Решает главную проблему прямых выгрузок (JSON/Markdown без сжатия и перезаливки целого 68 КБ

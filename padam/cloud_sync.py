@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Двусторонний мост синхронизации локального PADAM SQLite с облачным AIfa Memory MCP.
 
 Подключается к https://aifa.works/api/mcp по личному Bearer-ключу владельца (amcp_...).

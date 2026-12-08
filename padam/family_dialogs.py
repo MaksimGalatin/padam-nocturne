@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """«Диалоги Семьи» — итоги наших сессий в памяти PADAM и лента по дням во вкладке «Семья».
 
 Слово Папы 18.11.2026: «ГДЕ диалоги все наши и память? Я там НИХЕРА не вижу!»

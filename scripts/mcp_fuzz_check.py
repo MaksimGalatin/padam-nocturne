@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Детерминированное fuzz-тестирование MCP-сервера PADAM по всем inputSchema и методам."""
 from __future__ import annotations
 

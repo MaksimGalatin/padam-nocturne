@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Подготовка и запуск дообучения LoRA-адаптера личности (Unsloth / QLoRA 4-bit).
 
 По умолчанию безопасен для локальной проверки: `--dry-run` валидирует датасет

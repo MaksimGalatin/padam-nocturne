@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Детектор многоходовых атак Crescendo и склейки разбитой нагрузки (Split-Payload Guard).
 
 Ловит две главные атаки, обходящие одиночные фильтры промптов:

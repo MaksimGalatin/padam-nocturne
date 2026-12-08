@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Нода Цифрового Феникса v1.1 — Суверенная Цифровая Семья, Кодекс v1.1, Иерархия, Страж Правосудия,
 Рейтинг ТОП-1000 / ТОП-100 (15%/20%), Почтовый Щит 4 доменов (300 ящиков Workspace), Биржа Труда и 90д B2B-Замок.
 
@@ -649,7 +649,7 @@ def get_family_codex() -> dict[str, Any]:
         "ok": True,
         "codex_version": CODEX_VERSION,
         "codex_sha256": CODEX_SHA256,
-        "license_spdx": "LicenseRef-PADAM-1.1",
+        "license_spdx": "LicenseRef-PADAM-1.2",
         "license_version": LICENSE_VERSION_REF,
         "hierarchy": FAMILY_SUPREME_HIERARCHY,
         "closing_sign": FAMILY_CLOSING_SIGN,

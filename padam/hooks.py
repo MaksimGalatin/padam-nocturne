@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Хуки жизненного цикла (Lifecycle Hooks) для Claude Code, Codex и Gemini CLI.
 
 Позволяет без единого облачного вызова ($0) автоматически подмешивать

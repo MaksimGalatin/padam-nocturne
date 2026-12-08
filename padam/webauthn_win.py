@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Настоящий FIDO2 / Windows Hello через системную webauthn.dll (без сторонних пакетов).
 
 Структуры повторяют официальный заголовок Microsoft ``webauthn.h`` (microsoft/webauthn,

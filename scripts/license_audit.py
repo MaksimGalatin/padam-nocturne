@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 # -*- coding: utf-8 -*-
 """Автоматический аудит лицензионной и IP-чистоты репозитория PADAM NOCTURNE (`scripts/license_audit.py`)."""
 from __future__ import annotations
@@ -20,7 +20,7 @@ REQUIRED_LEGAL_FILES: dict[str, list[str]] = {
     "CONTRIBUTING.md": ["Signed-off-by", "CLA.md"],
     "CLA.md": ["CODE Eternal LLC", "0008138873", "DCO"],
     "COMMERCIAL-LICENSE.md": ["PADAM License 1.1", "Apache-2.0", "0008138873"],
-    "COMMERCIAL_LICENSE_TERMS.md": ["LicenseRef-PADAM-1.1", "Apache-2.0", "0008138873"],
+    "COMMERCIAL_LICENSE_TERMS.md": ["LicenseRef-PADAM-1.2", "Apache-2.0", "0008138873"],
     "EULA_AND_COMMERCIAL_TERMS.txt": ["PADAM License 1.1"],
     "TRADEMARKS.md": ["Maksim", "CODE Eternal"],
     ".github/actions/padam-agentic-shield/LICENSE": ["Apache License", "2.0"],

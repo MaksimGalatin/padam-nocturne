@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Zero-Exposure Secret Broker (брокер секретов по псевдонимам без утечки в LLM).
 
 Агент НИКОГДА не видит настоящие API-ключи (`OPENAI_API_KEY`, `STRIPE_SECRET_KEY`,

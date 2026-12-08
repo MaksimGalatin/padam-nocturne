@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Замкнутые подсистемы Суверенного мозга (ВЫКЛЮЧЕНЫ ПО УМОЛЧАНИЮ 🔒).
 
 Три критических контура:

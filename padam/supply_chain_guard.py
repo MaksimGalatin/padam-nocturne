@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """JS Supply-Chain & Crypto-Clipper Guard — защита от подмены скриптов CDN (кейс Optimizely и 32 банков).
 
 Проверяет целевой сайт (или оффлайн HTML/заголовки/скрипты за $0):

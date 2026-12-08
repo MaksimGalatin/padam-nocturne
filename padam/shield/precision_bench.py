@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Двусторонний бенчмарк точности (Precision / Recall / FPR / F1 Score).
 
 Объединяет 1 000 реальных атак по 32 категориям (`run_local_pentest`) с

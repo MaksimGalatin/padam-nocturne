@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Брифинг проекта на старте сессии (Project Briefing).
 
 Формирует компактную безопасную сводку для старта сессии агента ($0, локально):

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Необязательный второй слой против приказов: локальная модель-детектор (ONNX), выключен по умолчанию.
 
 Словарь фраз (`safety.looks_like_instruction`) на новых атаках ловит около половины приказов: каждый автор находит новые

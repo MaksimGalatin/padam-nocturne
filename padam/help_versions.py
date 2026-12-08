@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Хронология версий для раздела «Справка» Studio. Собрано scripts/gen_help_versions.py из CHANGELOG.md —
 не править руками."""
 

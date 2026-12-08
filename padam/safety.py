@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Защитный слой памяти: что нельзя сохранять как есть и как выдавать сохранённое.
 
 Три угрозы, у которых нет другой защиты:

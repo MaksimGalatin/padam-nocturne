@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Книга рефлексов Ковчега («Грабли -> Подсказка до ошибки», пункт 8).
 
 Превращает записанные владельцем и агентами уроки из `ark_lesson` в предупреждающие

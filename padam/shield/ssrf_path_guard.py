@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Защита от Cloud Metadata SSRF и побега из файловой системы (Path Traversal / Symlink Escape).
 
 Закрывает два классических вектора компрометации инструментов `fetch_url` и `read_file`/`write_file`:

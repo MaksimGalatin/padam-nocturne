@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Локальный каскадный семантический классификатор атак (ONNX + встроенный TF-IDF/Logistic).
 
 Работает 100% локально без отправки данных наружу (Zero-Telemetry):

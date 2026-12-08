@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Проверка полного восстановления PADAM в CI (пункт 2.6):
 демо-база -> JSON-экспорт -> импорт в пустую базу -> поштучная сверка всех записей и связей,
 а также зашифрованный бэкап -> восстановление -> сверка SHA-256 и содержимого.

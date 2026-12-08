@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Двусторонний Output Guardrail (PII GDPR/HIPAA + SAST кода) и RAG Poisoning Shield.
 
 1. Output Guardrail (`inspect_output_guardrails`):

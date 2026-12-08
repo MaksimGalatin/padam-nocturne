@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """19.11.2026: «установлено обновление — перезапустите».
 
 Окно PADAM Studio у владельца держало в памяти код, запущенный вечером 18.11, хотя файлы на диске были уже

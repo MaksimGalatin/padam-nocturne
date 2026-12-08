@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Продвинутый интеллект памяти PADAM: Корзина/Diff, IDE-правила, Контекстный Компас, Санитар дублей, Проводник /memories и Git Team Sync (пп. 5, 6, 7, 8, 10, 17)."""
 from __future__ import annotations
 

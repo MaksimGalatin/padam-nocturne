@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Zero-dependency адаптеры для OpenAI Agents SDK, LangGraph, PydanticAI, LlamaIndex и AutoGen."""
 from __future__ import annotations
 

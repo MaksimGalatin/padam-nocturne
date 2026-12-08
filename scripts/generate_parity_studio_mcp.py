@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Генератор и проверщик таблицы паритета Studio ↔ MCP (docs/PARITY_STUDIO_MCP.md).
 
 Скрипт интроспектирует:

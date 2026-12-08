@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Сверка состава выплаты с независимой записью о зачислении и распределение частичных возвратов по позициям. Суммы в минимальных единицах валюты."""
 from __future__ import annotations
 

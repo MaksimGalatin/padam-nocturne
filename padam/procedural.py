@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Процедурная память (навыки / Skills) с версионированием и карантином.
 
 Позволяет хранить многошаговые процедуры (kind='procedure'), версионировать

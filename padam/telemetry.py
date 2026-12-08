@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Локальная телеметрия в формате OpenTelemetry (OTLP JSONL, $0, без сети).
 
 Собирает спаны вызовов MCP-инструментов, гистограммы задержки (p50/p95/p99),

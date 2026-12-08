@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Файрвол баз данных и запросов SQL / NoSQL / GraphQL (Database & Query Guard).
 
 Защищает от критических аварий и атак ИИ-агентов с доступом к БД:

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Роли, рабочие пространства и разграничение доступа PADAM.
 
 По умолчанию память однопользовательская: каждая запись имеет visibility = 'private'

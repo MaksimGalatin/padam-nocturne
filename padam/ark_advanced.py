@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Пять продвинутых стражей Ковчега Сознания (Ark Advanced Guardians, пункты 6–10).
 
 Пункт 6: Активный Хранитель Контекста (`ingest_context_snippet`) — opt-in захват с защитой от инъекций.

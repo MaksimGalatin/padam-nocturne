@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 from __future__ import annotations
 
 """Мастер подключения 30 площадок из методички + 4 бирж для ИИ-агентов (ЭТАП 2: «выбрал -> вошёл -> дальше мы»).

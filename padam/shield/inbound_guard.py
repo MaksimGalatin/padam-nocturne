@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Защита входящих триггеров: Webhook, Email и Calendar Invite Injection Guard.
 
 Защищает автономных агентов, запускаемых внешними событиями:

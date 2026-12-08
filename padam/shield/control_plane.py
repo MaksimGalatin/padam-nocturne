@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """On-Premise Control Plane для централизованного управления флотом узлов PADAM Shield.
 
 Решает корпоративную задачу управления сотнями агентских серверов внутри закрытого

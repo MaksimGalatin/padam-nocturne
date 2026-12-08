@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Коннектор Google Drive: чтение документов и текстовых файлов только на чтение."""
 
 from __future__ import annotations

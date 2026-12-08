@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Детектор Slopsquatting и подмены зависимостей (Supply-Chain Dependency Guard).
 
 Ловит галлюцинированные ИИ-агентами и поддельные имена пакетов в `requirements.txt`,

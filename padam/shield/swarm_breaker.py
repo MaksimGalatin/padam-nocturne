@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Кросс-агентный «Стоп-кран» и сдерживание AI-червей (Swarm Circuit-Breaker).
 
 Защищает мульти-агентный рой от самораспространяющихся атак (AI Worm / Morris II):

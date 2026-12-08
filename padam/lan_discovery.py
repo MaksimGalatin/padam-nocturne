@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Локальное авто-обнаружение устройств Семьи по Wi-Fi / LAN (opt-in, анонимный маячок).
 
 Правила безопасности (MESH-02):

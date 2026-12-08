@@ -9,7 +9,7 @@
 
 | Scope | Licence Identifier | Core Terms |
 |---|---|---|
-| **PADAM NOCTURNE, PADAM Studio (Desktop / Android / iOS), CLI, MCP Server, Phoenix Node, Browser & IDE Extensions (`0.8.0+`)** | `LicenseRef-PADAM-1.1` ([`LICENSE`](LICENSE)) | Source-available; `$0` for personal and internal organizational use (`Your Infrastructure`, Section 1(e)). Mandatory Earning commission (`15 %` assisted / `20 %` autopilot) under the Dual Lock (`Copyright condition + Platform Terms`). **Converts automatically to `Apache-2.0` 24 months after each version's public release date.** |
+| **PADAM NOCTURNE, PADAM Studio (Desktop / Android / iOS), CLI, MCP Server, Phoenix Node, Browser & IDE Extensions (`0.8.0+`)** | `LicenseRef-PADAM-1.2` ([`LICENSE`](LICENSE)) | Source-available; `$0` for personal and internal organizational use (`Your Infrastructure`, Section 1(e)). Mandatory Earning commission (`15 %` assisted / `20 %` autopilot) under the Dual Lock (`Copyright condition + Platform Terms`). **Converts automatically to `Apache-2.0` 24 months after each version's public release date.** |
 | **Legacy Releases (`0.7.2` and earlier)** | `AGPL-3.0-only` | Historical builds remain irrevocably under `AGPL-3.0-only`. |
 | **Open Security Gateways (`padam-shield-mcp`, `.github/actions/padam-agentic-shield/`, `@padam/shield`)** | `Apache-2.0` | Permissive open source with zero Earning ledger and zero PADAM core memory engine code. |
 | **External Contributions** | `DCO + CLA` ([`CLA.md`](CLA.md), [`CONTRIBUTING.md`](CONTRIBUTING.md)) | Mandatory `Signed-off-by:` DCO and executed CLA for all core pull requests (`100 %` IP purity). |
@@ -18,7 +18,7 @@
 
 ## 2. When a Paid Commercial License Is Required (Pre-Conversion Window)
 
-Prior to a version's 24-month `Apache-2.0` conversion date, a separate executed Commercial License ([`COMMERCIAL-LICENSE.md`](COMMERCIAL-LICENSE.md) & [`docs/COMMERCIAL_ENTERPRISE_MSA_EN.md`](docs/COMMERCIAL_ENTERPRISE_MSA_EN.md)) is required for:
+Prior to a version's `Apache-2.0` conversion date (48 months for releases under PADAM License 1.2; 24 months for 0.8.0–0.9.3), a separate executed Commercial License ([`COMMERCIAL-LICENSE.md`](COMMERCIAL-LICENSE.md) & [`docs/COMMERCIAL_ENTERPRISE_MSA_EN.md`](docs/COMMERCIAL_ENTERPRISE_MSA_EN.md)) is required for:
 
 1. **Modified Redistribution:** Publishing, selling, or distributing modified copies of `PADAM` source or binaries.
 2. **Hosted Multi-Tenant / SaaS / Managed Proxy:** Operating `PADAM` or `PADAM Studio` as a hosted API, cloud service, or service bureau for unaffiliated third parties.

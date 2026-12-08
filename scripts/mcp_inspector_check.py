@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Проверка совместимости MCP-сервера PADAM через официальный @modelcontextprotocol/inspector CLI."""
 
 from __future__ import annotations

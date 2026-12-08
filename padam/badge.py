@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """ТОП-10 v4 Пункт 9: Виральная карточка суверенности PADAM (SVG + Markdown по реальным метрикам, без приватных данных)."""
 from __future__ import annotations
 

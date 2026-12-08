@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Клиент единого кабинета CODE Eternal / AIfa для PADAM Studio.
 
 Отвечает за:

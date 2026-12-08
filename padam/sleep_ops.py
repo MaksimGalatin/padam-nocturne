@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Служебный модуль расширенных операций «Сна» (NREM + REM, карта мыслей, утренний консилиум, откат).
 
 Вынесен в отдельный модуль, чтобы не перегружать `nocturne.py`, `rem_sleep.py` и `api.py`:

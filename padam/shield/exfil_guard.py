@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Детектор скрытых каналов эксфильтрации (Markdown Image Exfil, DNS-туннели, Stego-пробелы).
 
 Закрывает главные обходные каналы слива данных из ответа LLM и вызовов агента:

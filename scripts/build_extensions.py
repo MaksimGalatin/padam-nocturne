@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Сборка и проверка браузерных расширений PADAM Memory Guard (Chromium и Firefox).
 
 Все комментарии и диагностика — на русском. Деньги не тратятся, сеть не требуется.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-PADAM-1.1
+// SPDX-License-Identifier: LicenseRef-PADAM-1.2
 const vscode = require("vscode");
 const { execFile } = require("child_process");
 

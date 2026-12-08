@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Чистые переписки с каждым агентом без кода/инструментов и хронология в графе памяти."""
 from __future__ import annotations
 

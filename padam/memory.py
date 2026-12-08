@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Ядро PADAM: запись, поиск, отзыв, история версий."""
 
 from __future__ import annotations

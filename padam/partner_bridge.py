@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Мост к партнёрской программе AIfa Works (AIfaFocus): рой агентов находит клиентов, человек решает (17.11.2026).
 
 Слово Архитектора 17.11.2026: «добавляй его в этот наш МСР». Облачный MCP aifa.works уже умеет находить сайты с

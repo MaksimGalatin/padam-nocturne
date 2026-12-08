@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """MCP-сервер PADAM.
 
 Делает память общей для всех клиентов, поддерживающих Model Context

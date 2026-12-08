@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """PADAM Agentic Shield — активная защита на скорости машин, гейт исходящих действий и Proof Pack.
 
 Закрывает четыре ключевые угрозы 2026 года (Google GTIG / ARTEX, Optimizely Supply-Chain, MCP Exploits):

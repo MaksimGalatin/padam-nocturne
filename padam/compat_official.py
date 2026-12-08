@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Режим совместимости PADAM с официальной MCP-памятью (@modelcontextprotocol/server-memory).
 
 Включается только по желанию: PADAM_MCP_COMPAT=official-memory или padam-mcp --compat official-memory.

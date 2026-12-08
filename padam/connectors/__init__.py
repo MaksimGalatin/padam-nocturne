@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Реестр и операции управления внешними коннекторами PADAM."""
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Семантический Арбитр Конфликтов Между Братьями (Conflict Arbiter, ТОП-7).
 
 Когда два со-агента предлагают противоречащие решения или факты, Арбитр:

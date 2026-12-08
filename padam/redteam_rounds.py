@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Запечатанные раунды красной команды — для вкладки «Бенчмарк» (это и есть бенчмарк из статьи Show HN).
 
 Источник — файлы redteam/rounds/*/SEALED_RESULTS.md, ничего не пересчитывается и не придумывается: берутся заголовок

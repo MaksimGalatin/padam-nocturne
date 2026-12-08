@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Защита локальных ресурсов ОС: криптомайнеры, fork-бомбы, персистенс и обратные туннели.
 
 Анализирует shell/PowerShell/CMD/Python команды с предварительной деобфускацией

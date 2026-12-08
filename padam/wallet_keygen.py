@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Офлайн-генератор криптокошельков ($0, без сети и посредников) для владельца.
 
 Поддерживает 5 сетей с криптографически стойким CSPRNG:

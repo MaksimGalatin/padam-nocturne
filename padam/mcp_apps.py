@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """MCP Apps (ui://padam/*): изолированные интерактивные HTML-интерфейсы без внешних зависимостей."""
 from __future__ import annotations
 

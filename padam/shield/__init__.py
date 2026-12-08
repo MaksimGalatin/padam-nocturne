@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Пакет расширенных модулей PADAM Agentic Shield (локальный 4-кольцевой + Enterprise контур).
 
 Объединяет:

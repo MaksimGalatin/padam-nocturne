@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Брокер Аренды Файлов/Ресурсов и Персистентная Доска Задач Роя (ТОП-2, ТОП-9).
 
 Предотвращает одновременную перезапись одного и того же файла несколькими

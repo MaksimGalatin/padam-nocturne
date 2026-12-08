@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Прозрачный локальный MCP STDIO JSON-RPC прокси (`padam shield proxy -- <cmd>`).
 
 Защищает ЛЮБОЙ сторонний MCP-сервер (npm / PyPI / Go / локальный бинарник) без изменения

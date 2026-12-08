@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Названия 100 критериев AIFaSecurity на испанском и китайском (ru и en — в benchmarks/aifa_security/catalog.py).
 
 18.11.2026, слово Папы: «ГДЕ ПЕРЕВОД на все языки?» — вкладка «Бенчмарк» показывает каждую проверку на языке интерфейса.

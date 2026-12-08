@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Б20 и Б8: Экспорт памяти в Markdown / Obsidian и защищённый импорт внешней памяти.
 
 Экспорт в Markdown (Б20):

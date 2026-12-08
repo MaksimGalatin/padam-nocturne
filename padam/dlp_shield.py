@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Превентивный Семантический Фаервол (DLP & Zero-Leak Shield).
 
 Перехватывает секреты (API-ключи, пароли, приватные ключи, JWT, токены,

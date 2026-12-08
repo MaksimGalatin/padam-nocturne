@@ -15,8 +15,8 @@ def _lic():
 def test_license_11_key_clauses():
     t = _lic()
     for фраза in (
-        "PADAM LICENSE 1.1",
-        "LicenseRef-PADAM-1.1",
+        "PADAM LICENSE 1.2",
+        "LicenseRef-PADAM-1.2",
         '"Your Infrastructure"',             # облако разрешено
         "continuous-integration runners",
         "Security research and independent testing (safe harbor)",
@@ -32,7 +32,7 @@ def test_license_11_key_clauses():
         "habitually resides",
         "Platform Terms disputes",
         "@padam/shield",
-        "you may choose to use it under this version 1.1 instead",
+        "you may choose to use it under this version 1.2 instead",
     ):
         assert фраза in t, фраза
 
@@ -75,3 +75,28 @@ def test_copies_and_apache_texts():
         # Git на Windows может хранить рабочую копию с CRLF — сравниваем официальный текст с LF.
         текст = (КОРЕНЬ / apache).read_bytes().replace(b"\r\n", b"\n")
         assert hashlib.sha256(текст).hexdigest() == APACHE_SHA256, apache
+
+
+def test_license_12_protections_0712():
+    """07.12.2026, слово Папы: «1.2 лицензия должна быть идеальной… чтобы НИКТО не мог украсть и скопировать».
+    10 доработок Веги: 48 мес., порог Small/Large Entity, запрет обучения ИИ и переписывания, клон до Change Date,
+    метки, 3x за хостинг, исправление покупкой, агенты и шлюзы, удаление копий, 7 дней для форков."""
+    t = _lic()
+    for фраза in (
+        "forty-eight (48) months after its Release Date",
+        "continues to apply unchanged (Section 5(c))",
+        "(j) Agents and Intermediaries",
+        '"Small Entity" means',
+        "(f) Free Use Threshold",
+        "(j) Liquidated Damages for Hosting and Redistribution",
+        "USD 108,000",
+        "as training, fine-tuning, distillation, evaluation or retrieval data",
+        "This Section 6(e) ends on that Change Date",
+        "17 U.S.C. § 512(g)",
+        "(b) Cure by Licensing",
+        "seven (7) days after you receive notice",
+        "(l) Canary Evidence",
+        "never shortens that Release's own Change Date",
+    ):
+        assert фраза in t, фраза
+    assert "twenty-four (24) months after its Release Date." not in t

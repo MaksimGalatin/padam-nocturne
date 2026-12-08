@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Middleware-обёртки в один клик для LangChain, LlamaIndex, CrewAI, AutoGen и любых Python-агентов.
 
 Позволяет подключить все кольца PADAM Agentic Shield (семантика, Taint Tracking, UEBA,

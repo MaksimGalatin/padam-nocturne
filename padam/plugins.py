@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """B6 дорожной карты Сестры (19.11.2026): Plugin SDK — инструменты сообщества без форка репозитория.
 
 Плагин — папка в PADAM_HOME/plugins/<имя>/ с двумя файлами:

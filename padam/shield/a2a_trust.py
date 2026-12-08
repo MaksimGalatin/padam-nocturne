@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Защита мультиагентных роев: взаимная Ed25519 A2A-аутентификация и Trust Score агентов.
 
 Предотвращает заражение роя при компрометации одного агента:

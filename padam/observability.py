@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """B1 дорожной карты Сестры (19.11.2026): наблюдаемость без облака.
 
 Каждый вызов MCP-инструмента — строка JSON в журнале дня: trace_id, инструмент, длительность, итог, процесс.

@@ -14,17 +14,17 @@ def _память(tmp_path):
 def test_без_согласия_заработок_закрыт(tmp_path):
     m = _память(tmp_path)
     assert terms_gate.terms_status(m)["accepted"] is False
-    with pytest.raises(PermissionError, match="PADAM License 1.1"):
+    with pytest.raises(PermissionError, match="PADAM License 1.2"):
         freelance_autonomy.run_autopilot_cycle(m)
-    with pytest.raises(PermissionError, match="PADAM License 1.1"):
+    with pytest.raises(PermissionError, match="PADAM License 1.2"):
         freelance_autonomy.propose_or_place_bid(m, "нет-заказа")
-    with pytest.raises(PermissionError, match="PADAM License 1.1"):
+    with pytest.raises(PermissionError, match="PADAM License 1.2"):
         platform_wizard.one_click_platform_auth(m, platform_id="upwork")
 
 
 def test_остановить_автопилот_можно_без_согласия(tmp_path):
     m = _память(tmp_path)
-    with pytest.raises(PermissionError, match="PADAM License 1.1"):
+    with pytest.raises(PermissionError, match="PADAM License 1.2"):
         freelance_autonomy.set_autopilot_state(m, running=True)
     res = freelance_autonomy.set_autopilot_state(m, running=False)
     assert res.get("autopilot_running") is False
@@ -34,7 +34,7 @@ def test_после_согласия_ворота_открыты(tmp_path):
     m = _память(tmp_path)
     terms_gate.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True)
     assert terms_gate.require_terms_accepted(m)["accepted"] is True
-    assert terms_gate.terms_status(m)["terms_version"] == "PADAM_LICENSE_1.1_2026-12-04"
+    assert terms_gate.terms_status(m)["terms_version"] == "PADAM_LICENSE_1.2_2026-12-08"
 
 
 def test_текст_согласия_совпадает_с_лицензией():
@@ -44,7 +44,7 @@ def test_текст_согласия_совпадает_с_лицензией():
     assert (корень / "EULA_AND_COMMERCIAL_TERMS.txt").read_text(encoding="utf-8") == lic
     for копия in ("extensions/vscode-padam/LICENSE.txt", "packages/npm-padam-mcp/LICENSE", "packages/padam-client/LICENSE"):
         assert (корень / копия).read_text(encoding="utf-8") == lic, копия
-    for слово in ("15 %", "20 %", "LicenseRef-PADAM-1.1", "0.7.2", "New Mexico"):
+    for слово in ("15 %", "20 %", "LicenseRef-PADAM-1.2", "0.7.2", "New Mexico"):
         assert слово in lic
     for язык in ("ru", "en", "es", "zh"):
         текст = " ".join([terms_gate.TERMS_COPY[язык]["summary"]] + [c["label"] for c in terms_gate.TERMS_COPY[язык]["checks"]])
@@ -61,7 +61,7 @@ def test_лицензия_усилена_по_стандарту_fair_code():
     for маркер in (
         "Competing Product",
         "Change Date",
-        "twenty-four (24)",
+        "forty-eight (48)",
         "Apache License, Version 2.0",
         "PATENT GRANT AND DEFENSIVE TERMINATION",
         "Defensive Termination",
@@ -82,7 +82,7 @@ def test_лицензия_усилена_по_стандарту_fair_code():
         "Unreleased commits on development branches",
         "within GitHub's fork network",
         "documentary verification",
-        "red-team corpora",
+        "red-team and benign corpora",
     ):
         assert маркер in lic, f"Missing in LICENSE: {маркер}"
     assert (корень / "CLA.md").is_file()

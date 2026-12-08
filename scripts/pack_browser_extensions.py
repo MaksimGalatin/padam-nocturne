@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Собирает архивы расширения для магазинов из текущих папок extensions/chromium и extensions/firefox.
 
 17.11.2026 архивы в extensions/dist оказались версии 0.5.2 при папках 0.6.4: собирались руками и отстали.

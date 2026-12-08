@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Подпись владельца на записях о личности и предпочтениях.
 
 Зачем: identity и preference не затухают, поэтому подменённая запись живёт вечно. PADAM уже

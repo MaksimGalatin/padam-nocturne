@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Защита от мультимодальных атак в изображениях и метаданных (PNG / JPEG / SVG / Polyglot Guard).
 
 Локальный бинарный сканер (0 внешних зависимостей) для файлов, передаваемых

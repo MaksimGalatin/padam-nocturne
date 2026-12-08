@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: LicenseRef-PADAM-1.1 -->
+<!-- SPDX-License-Identifier: LicenseRef-PADAM-1.2 -->
 # Proposed Hardening Addendum for PADAM LICENSE 1.2 (Draft for Founder & Legal Review)
 
 > **Status:** Draft recommendations compiled on 2026-12-07 for Maksim Galatin (CODE Eternal LLC) & legal counsel review prior to releasing `v0.9.4` / `PADAM LICENSE 1.2`. Current binding license remains [`../LICENSE`](../LICENSE) (`PADAM LICENSE 1.1`, finalized 2026-12-03).

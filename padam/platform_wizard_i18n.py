@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Переводы данных мастера бирж (platform_wizard.py) на en/es/zh — 19.11.2026, по слову Папы «ПЕРЕВОДЫ везде».
 Ключ — русская строка из данных дословно. Перевод выполнен вручную, без платных сервисов."""
 

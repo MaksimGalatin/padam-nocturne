@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Автономный пульс Хранителя Ковчега (Ark Heartbeat Daemon, пункт 5).
 
 Особенности:

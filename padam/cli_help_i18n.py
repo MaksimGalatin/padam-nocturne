@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Описания команд CLI на испанском и китайском для справочника docs/site (B5, 19.11.2026).
 Русские и английские берутся из help самих команд; здесь — то, чего в коде нет."""
 

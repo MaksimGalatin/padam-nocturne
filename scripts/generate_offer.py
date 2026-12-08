@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 # -*- coding: utf-8 -*-
 """Генератор честного персонального B2B / Web3 One-Pager оффера строго по результатам `padam inspect`."""
 from __future__ import annotations

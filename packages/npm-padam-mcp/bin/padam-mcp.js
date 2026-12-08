@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: LicenseRef-PADAM-1.1
+// SPDX-License-Identifier: LicenseRef-PADAM-1.2
 "use strict";
 
 const { spawnSync, spawn } = require("child_process");

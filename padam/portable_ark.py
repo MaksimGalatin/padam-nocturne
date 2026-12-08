@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Переносимый «Суверенный Флеш-Ковчег» (Portable USB/SSD Ark, пункт 9).
 
 Правило безопасности (поправка приёмки 17.11):

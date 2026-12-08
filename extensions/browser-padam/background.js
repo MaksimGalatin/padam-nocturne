@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-PADAM-1.1
+// SPDX-License-Identifier: LicenseRef-PADAM-1.2
 // PADAM Nocturne MV3 service worker: strictly local loopback bridge (127.0.0.1 only).
 const DEFAULT_API_URL = "http://127.0.0.1:10800";
 

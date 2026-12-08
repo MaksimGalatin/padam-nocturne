@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 """Хранилище. SQLite — по умолчанию, работает без установки чего-либо.
 
 Векторы хранятся как BLOB, поиск — полным перебором с numpy. Для объёмов

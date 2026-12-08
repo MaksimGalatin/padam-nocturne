@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.1
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
 # -*- coding: utf-8 -*-
 """Идемпотентная проставка и проверка заголовков SPDX-License-Identifier во всех исходниках репозитория."""
 from __future__ import annotations
@@ -56,7 +56,7 @@ def expected_spdx_for(rel_posix: str) -> str:
     for pref in APACHE_PREFIXES:
         if rel_posix.startswith(pref):
             return "Apache-2.0"
-    return "LicenseRef-PADAM-1.1"
+    return "LicenseRef-PADAM-1.2"
 
 
 def iter_source_files(root: Path = ROOT) -> list[Path]:
