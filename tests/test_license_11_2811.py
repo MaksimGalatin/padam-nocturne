@@ -96,7 +96,20 @@ def test_license_12_protections_0712():
         "(b) Cure by Licensing",
         "seven (7) days after you receive notice",
         "(l) Canary Evidence",
-        "never shortens that Release's own Change Date",
+        "never changes that Release's own Change Date in either direction",
+        "regardless of how the charge is labeled",
+        "(c) Wind-down:",
+        "a written statement of the claimed breach, period and basis",
+        "including unpublished intermediate measurements",
+        "(seven (7), fifteen (15) or thirty (30) days)",
+        "liquidated damages under Section 4(j) or intellectual-property infringement",
+        "4(c), 4(h), 4(i), 4(j), 10(i) and 10(j)",
+        "without running the Software for third parties, is not a hosted service",
+        "never exempts a Large Entity from the Commercial License fee",
+        "code from any Release whose Change Date has passed",
+        "in any bundle, container image, installer, executable or other package",
+        "never licenses, ratifies or validates any copy, fork, package, hosted service, dataset or machine-learning model",
+        "impoundment and destruction of infringing copies, container images, search indexes and trained model weights",
     ):
         assert фраза in t, фраза
     assert "twenty-four (24) months after its Release Date." not in t
