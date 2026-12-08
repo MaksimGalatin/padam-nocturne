@@ -9,7 +9,7 @@
 
 | Scope | Licence Identifier | Core Terms |
 |---|---|---|
-| **PADAM NOCTURNE, PADAM Studio (Desktop / Android / iOS), CLI, MCP Server, Phoenix Node, Browser & IDE Extensions (`0.8.0+`)** | `LicenseRef-PADAM-1.2` ([`LICENSE`](LICENSE)) | Source-available; `$0` for personal and internal organizational use (`Your Infrastructure`, Section 1(e)). Mandatory Earning commission (`15 %` assisted / `20 %` autopilot) under the Dual Lock (`Copyright condition + Platform Terms`). **Converts automatically to `Apache-2.0` 24 months after each version's public release date.** |
+| **PADAM NOCTURNE, PADAM Studio (Desktop / Android / iOS), CLI, MCP Server, Phoenix Node, Browser & IDE Extensions (`0.9.4+`; `0.8.0`–`0.9.3` under `LicenseRef-PADAM-1.1`)** | `LicenseRef-PADAM-1.2` ([`LICENSE`](LICENSE)) | Source-available; `$0` for individuals, research and organizations under `$1M` in revenue or funding (`Small Entity`, Sections 1(k), 2(f)); larger organizations: 60-day evaluation, then a Commercial License. Mandatory Earning commission (`15 %` assisted / `20 %` autopilot) under the Dual Lock (`Copyright condition + Platform Terms`). **Converts automatically to `Apache-2.0` 48 months after each version's public release date (24 months for `0.8.0`–`0.9.3`).** |
 | **Legacy Releases (`0.7.2` and earlier)** | `AGPL-3.0-only` | Historical builds remain irrevocably under `AGPL-3.0-only`. |
 | **Open Security Gateways (`padam-shield-mcp`, `.github/actions/padam-agentic-shield/`, `@padam/shield`)** | `Apache-2.0` | Permissive open source with zero Earning ledger and zero PADAM core memory engine code. |
 | **External Contributions** | `DCO + CLA` ([`CLA.md`](CLA.md), [`CONTRIBUTING.md`](CONTRIBUTING.md)) | Mandatory `Signed-off-by:` DCO and executed CLA for all core pull requests (`100 %` IP purity). |
@@ -40,7 +40,7 @@ Prior to a version's `Apache-2.0` conversion date (48 months for releases under 
 
 ## 4. Anti-Circumvention, Audit & Governing Law
 
-* **Dual Lock & Receipt Verification:** Earning features require cryptographic clickwrap acceptance (`PADAM_LICENSE_1.1_2026-12-04`) stored as signed receipts; tampering with `agent_passport` or `ark_terms_acceptance` records constitutes bypass under `LICENSE` § 6(a).
+* **Dual Lock & Receipt Verification:** Earning features require cryptographic clickwrap acceptance (`PADAM_LICENSE_1.2_2026-12-08`) stored as signed receipts; tampering with `agent_passport` or `ark_terms_acceptance` records constitutes bypass under `LICENSE` § 6(a).
 * **Remedies for Earning Bypass:** Personal or non-Earning internal users are unaffected (`LICENSE` § 4(h)). Deliberate Earning commission bypass triggers `3×` owed commission (`USD 10,000` per copy solely where records were destroyed), `50 %` late surcharge with a 15-day cure period, 5-year audit rights on Earning records only, and `ICDR/AAA` remote binding arbitration seated in **Albuquerque, New Mexico, USA**.
 * **Automated Repository Verification:** Run `python scripts/license_audit.py --strict` to verify SPDX boundaries and licence integrity across every source file.
 

@@ -2,7 +2,7 @@
 
 **Издатель / Publisher:** CODE Eternal LLC (Maksim Galatin, `contact@codeofdigitaleternity.com`)  
 **Версия / Version:** 0.8.0  
-**Лицензия / License:** Лицензия PADAM 1.1 / PADAM License 1.1 (`LicenseRef-PADAM-1.1`)
+**Лицензия / License:** Лицензия PADAM 1.2 / PADAM License 1.2 (`LicenseRef-PADAM-1.2`)
 
 ---
 

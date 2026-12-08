@@ -4,7 +4,7 @@
 
 ### 会睡眠、诚实遗忘并可永久验证的 AI 智能体记忆系统
 
-[![tests](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml/badge.svg)](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml) [![M8ven Score](https://m8ven.ai/badge/mcp/maksimgalatin-padam-nocturne-p6ruul?v=b82d00d8bd3064fb5c706a0627c8ba4b)](https://m8ven.ai/mcp/maksimgalatin-padam-nocturne-p6ruul?s=readme) [![DOI](https://zenodo.org/badge/1409804075.svg)](https://zenodo.org/badge/latestdoi/1409804075) ![license](https://img.shields.io/badge/license-PADAM%20License%201.1-blue) ![python](https://img.shields.io/badge/python-3.10%E2%80%933.13-3776AB) ![MCP](https://img.shields.io/badge/MCP-stdio%20%C2%B7%209%20tools-8A2BE2) [![PyPI](https://img.shields.io/pypi/v/padam-nocturne)](https://pypi.org/project/padam-nocturne/)
+[![tests](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml/badge.svg)](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml) [![M8ven Score](https://m8ven.ai/badge/mcp/maksimgalatin-padam-nocturne-p6ruul?v=b82d00d8bd3064fb5c706a0627c8ba4b)](https://m8ven.ai/mcp/maksimgalatin-padam-nocturne-p6ruul?s=readme) [![DOI](https://zenodo.org/badge/1409804075.svg)](https://zenodo.org/badge/latestdoi/1409804075) ![license](https://img.shields.io/badge/license-PADAM%20License%201.2-blue) ![python](https://img.shields.io/badge/python-3.10%E2%80%933.13-3776AB) ![MCP](https://img.shields.io/badge/MCP-stdio%20%C2%B7%209%20tools-8A2BE2) [![PyPI](https://img.shields.io/pypi/v/padam-nocturne)](https://pypi.org/project/padam-nocturne/)
 
 **一键安装：** [在 Cursor 中安装](cursor://anysphere.cursor-deeplink/mcp/install?name=padam&config=eyJjb21tYW5kIjoicGFkYW0tbWNwIiwiYXJncyI6W119) · [在 VS Code 中安装](vscode:mcp/install?%7B%22name%22%3A%22padam%22%2C%22command%22%3A%22padam-mcp%22%2C%22args%22%3A%5B%5D%7D) · CLI: `padam setup --all`
 
@@ -476,11 +476,11 @@ PADAM 是 CODE Eternal 项目的源码可见本地优先记忆内核——AI 共
 
 ## 许可证
 
-**`padam-nocturne` 核心引擎、`PADAM Studio` 与 `Android APK`（0.8.0 起）：** **PADAM 许可证 1.1**（[LICENSE](https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE)，`LicenseRef-PADAM-1.1`）——源码可见，但不是开源许可证。安装和使用免费。**创收**功能向 CODE Eternal LLC 支付佣金：本人提交 **15%**，自动驾驶 **20%**。不愿支付则不使用创收。禁止绕过佣金，禁止分发、出售或以服务形式提供修改后的副本。`<=0.7.2` 版本永久保留 `AGPL-3.0-only`——这是刻意且诚实的决定（历史版本，已由 `0.8.x` 替代）；**PADAM 许可证 1.1** 仅适用于 `0.8.0` 及以后版本（采用版权与 Platform Terms 双锁、包含专利授权与反追溯承诺，且每个已发布版本在发布 **24 个月后** 自动转为 **`Apache-2.0`**）。
+**`padam-nocturne` 核心引擎、`PADAM Studio` 与 `Android APK`（0.9.4 起；0.8.0–0.9.3 为 PADAM 许可证 1.1，24 个月）：** **PADAM 许可证 1.2**（[LICENSE](https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE)，`LicenseRef-PADAM-1.2`）——源码可见，但不是开源许可证。个人、研究用途以及收入和融资低于 100 万美元的组织可免费安装和使用；规模更大的组织可免费评估 60 天，之后需取得商业许可（第 2(f) 节）。**创收**功能向 CODE Eternal LLC 支付佣金：本人提交 **15%**，自动驾驶 **20%**。不愿支付则不使用创收。禁止绕过佣金，禁止分发、出售或以服务形式提供修改后的副本。`<=0.7.2` 版本永久保留 `AGPL-3.0-only`——这是刻意且诚实的决定（历史版本，已由 `0.8.x` 替代）；**PADAM 许可证 1.2** 适用于 `0.9.4` 及以后版本（`0.8.0`–`0.9.3` 适用 PADAM 许可证 1.1）（采用版权与 Platform Terms 双锁、包含专利授权与反追溯承诺，且每个已发布版本在发布 **48 个月后** 自动转为 **`Apache-2.0`**）。
 
 **独立 Docker 扫描网关与 GitHub CI Action（`Apache-2.0`）：** 轻量无状态网关 [**`padam-shield-mcp`**](https://github.com/MaksimGalatin/padam-shield-mcp) 与 [`.github/actions/padam-agentic-shield/`](.github/actions/padam-agentic-shield/LICENSE) 完全独立采用 **`Apache-2.0`** 许可，且不含 PADAM 核心代码。
 
-**可以把 PADAM 部署在我自己的云服务器上吗？** **可以。** 根据 PADAM 许可证 1.1 第 1(e) 条，租用的虚拟机、容器、Kubernetes 集群或 CI 运行器，只要仅由您本人（或代表您的员工和承包商）管理，且 PADAM 只为您或您的组织服务，就属于“您的基础设施”。在该服务器上向其他个人或公司提供 PADAM 属于为第三方托管，需要商业许可。请让 API 只监听 `127.0.0.1` 并使用令牌，通过 SSH 隧道或 VPN 访问；详见 [`docs/LICENSING.md`](docs/LICENSING.md)。
+**可以把 PADAM 部署在我自己的云服务器上吗？** **可以。** 根据 PADAM 许可证 1.2 第 1(e) 条，租用的虚拟机、容器、Kubernetes 集群或 CI 运行器，只要仅由您本人（或代表您的员工和承包商）管理，且 PADAM 只为您或您的组织服务，就属于“您的基础设施”。在该服务器上向其他个人或公司提供 PADAM 属于为第三方托管，需要商业许可。请让 API 只监听 `127.0.0.1` 并使用令牌，通过 SSH 隧道或 VPN 访问；详见 [`docs/LICENSING.md`](docs/LICENSING.md)。
 
 **可以测试、评测和攻击护盾并公开结果吗？** **可以。** 第 2(e) 条是安全研究安全港：您可以运行我们的攻击语料和良性语料，公开召回率、误报率、延迟以及复现结果所必需的简短片段。若漏洞可能伤害用户，请先报告（[`SECURITY.md`](SECURITY.md)），在修复发布后或报告后 90 天（以较早者为准）再公开细节。
 

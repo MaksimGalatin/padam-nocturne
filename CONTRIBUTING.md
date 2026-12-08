@@ -21,9 +21,9 @@ python redteam/run.py redteam/public_cases.jsonl
 
 ## Licensing, DCO Sign-off & CLA Policy (100% IP Purity)
 
-From `0.8.0`, PADAM core is **source-available** under [`PADAM License 1.1`](LICENSE) (`LicenseRef-PADAM-1.1`), with automatic delayed conversion of each released version to `Apache-2.0` 24 months after its release date (`docs/LICENSING.md`).
+From `0.9.4`, PADAM core is **source-available** under [`PADAM License 1.2`](LICENSE) (`0.8.0`–`0.9.3`: `PADAM License 1.1`, 24 months) (`LicenseRef-PADAM-1.2`), with automatic delayed conversion of each released version to `Apache-2.0` 48 months after its release date (`docs/LICENSING.md`).
 
-To keep copyright clean across future dual-licensing and the 24-month `Apache-2.0` conversion:
+To keep copyright clean across future dual-licensing and the 48-month `Apache-2.0` conversion:
 - **DCO Required (`git commit -s`):** Every commit in a Pull Request must carry a Developer Certificate of Origin sign-off (`Signed-off-by: Your Name <email>`), certifying you have the legal right to submit the contribution.
 - **CLA Required for Core Code ([`CLA.md`](CLA.md)):** Before any external code PR can be merged into core packages (`padam/`, Studio, extensions, `packages/`), contributors must execute the Contributor License Agreement in [`CLA.md`](CLA.md) granting full distribution, dual-licensing and `Apache-2.0` conversion rights to **CODE Eternal LLC** (`contact@codeofdigitaleternity.com`; see [`COMMERCIAL-LICENSE.md`](COMMERCIAL-LICENSE.md)). Bug reports, benchmark logs, and Red Team test cases can always be submitted via Issues without a CLA.
 

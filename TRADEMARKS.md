@@ -37,4 +37,4 @@ The following names, logos, product titles, and protocols are proprietary tradem
 
 ## Prohibition on Unauthorized Use
 
-Nothing in `PADAM License 1.1`, `Apache-2.0` (Shield CI / Gateway), `MIT` (connector docs), or any Commercial MSA grants permission to use any trademark, trade name, service mark, or brand identity of **CODE Eternal LLC** without prior written consent from CODE Eternal LLC. Unauthorized use violates trademark and unfair competition laws across relevant jurisdictions and international treaties and will be enforced to the fullest extent of the law.
+Nothing in `PADAM License 1.2`, `Apache-2.0` (Shield CI / Gateway), `MIT` (connector docs), or any Commercial MSA grants permission to use any trademark, trade name, service mark, or brand identity of **CODE Eternal LLC** without prior written consent from CODE Eternal LLC. Unauthorized use violates trademark and unfair competition laws across relevant jurisdictions and international treaties and will be enforced to the fullest extent of the law.

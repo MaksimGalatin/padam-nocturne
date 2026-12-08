@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (0.9.4) — PADAM License 1.2 (draft, pending the owner's approval)
+
+- **PADAM License 1.2** for releases from 0.9.4 (releases 0.8.0–0.9.3 keep PADAM License 1.1 and their 24-month conversion, Section 5(c)): 48-month conversion to Apache-2.0; free for individuals, research and organizations under USD 1M, larger organizations need a Commercial License after a 60-day evaluation; no AI training on or AI re-implementation of the code; liquidated damages for hosting, modified copies and unlicensed large-entity use (3× / 1×) with cure by licensing; agents, MCP gateways and marketplaces count as hosting; no sublicensing; core-engine boundary for Apache-2.0 wrappers; canary evidence; the copyright owner is a joint licensor. Consent window version `PADAM_LICENSE_1.2_2026-12-08` in 4 languages.
+
 ## 0.9.3 — 7 December 2026
 
 - **Zero-knowledge hybrid E2E envelopes (`padam/sealed_chat.py`).** Ephemeral ECDH X25519 + optional 256-bit post-quantum PSK (`hybrid-x25519-psk256-aes256gcm`) + HKDF-SHA-512 + AES-256-GCM envelopes (`PADAM_SEAL1`) via `POST /api/v2/crypto/{keypair,seal,unseal}`, `padam_mesh_sync` (`seal_keypair`, `seal`, `unseal`), and Studio's Brain tab — without storing plaintext messages or private keys in SQLite or logs.

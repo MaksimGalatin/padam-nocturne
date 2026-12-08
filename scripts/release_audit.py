@@ -122,7 +122,7 @@ def run_release_audit(root: Path = ROOT, *, require_dist_zips: bool = True) -> d
                     if canonical and mver != canonical:
                         errors.append(f"{zp.name} manifest version {mver!r} != {canonical!r}")
 
-    # Проверка лицензионных документов, границ Apache-2.0/PADAM-1.1 и 100% SPDX
+    # Проверка лицензионных документов, границ Apache-2.0/PADAM-1.2 и 100% SPDX
     scripts_dir = str((root / "scripts").resolve())
     if scripts_dir not in sys.path:
         sys.path.insert(0, scripts_dir)

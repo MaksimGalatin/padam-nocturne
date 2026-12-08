@@ -43,7 +43,7 @@
 2. Нажмите **Create new extension** и загрузите тот же архив `extensions/dist/padam-memory-guard-chromium.zip`.
 3. Заполните карточку описания, приложите 3 снимка `1280×800` из `extensions/screenshots/` и ссылку на `extensions/PRIVACY.md`.
 4. В разделе **Notes for certification** укажите:
-   > *This extension connects to the user's local PADAM memory server (source-available, PADAM License 1.1) on `http://127.0.0.1:8078` (`pip install padam-nocturne && padam studio`). No external cloud servers are contacted.*
+   > *This extension connects to the user's local PADAM memory server (source-available, PADAM License 1.2) on `http://127.0.0.1:8078` (`pip install padam-nocturne && padam studio`). No external cloud servers are contacted.*
 5. Нажмите **Publish**.
 
 ---

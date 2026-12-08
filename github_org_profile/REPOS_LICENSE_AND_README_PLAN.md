@@ -10,7 +10,7 @@
 - У организации **`CodeOfDigitalEternity`** сейчас **0 репозиториев** (отсутствует даже `.github/profile/README.md`).
 - У личного аккаунта **`MaksimGalatin`** 46 репозиториев, среди которых:
   - **4 собственных публичных / исследовательских:**
-    1. `padam-nocturne` (`isPrivate=false`, `license=LicenseRef-PADAM-1.1` с `0.8.0+`; релизы `<=0.7.2` исторически `AGPL-3.0-only`)
+    1. `padam-nocturne` (`isPrivate=false`, `license=LicenseRef-PADAM-1.2` с `0.9.4+`, `LicenseRef-PADAM-1.1` для `0.8.0`–`0.9.3`; релизы `<=0.7.2` исторически `AGPL-3.0-only`)
     2. `aifa-memory-mcp` (`isPrivate=false`, `license=mit`)
     3. `aifa-biobench` (`isPrivate=false`, `license=other` — описание: `PolyForm Noncommercial 1.0.0`, содержит timestamped результаты и скрипты статистики)
     4. `aifa-biobench-pro` (`isPrivate=true`, `license=other` — уже корректно закрыт как приватный коммерческий репозиторий с движком `aifa_sdk/`)
@@ -23,7 +23,7 @@
 
 | Репозиторий / Продукт | Рекомендуемая лицензия | Что разрешено бесплатно | Что требует оплаты / договора | Что доделать перед пушем |
 |---|---|---|---|---|
-| **`padam-nocturne`** (ядро, MCP, Studio) | **Лицензия PADAM 1.1** (`LicenseRef-PADAM-1.1`) + **`COMMERCIAL-LICENSE.md`**; версии до 0.7.2 — AGPL-3.0-only | Установка и пользование — всем бесплатно | Комиссия с Заработка 15 % / 20 %; изменённые копии, хостинг для других, встраивание, NDA/DPA/SLA — по отдельной коммерческой лицензии | Обновлены `README.md` и `COMMERCIAL-LICENSE.md` в ветке `agentic-shield-1911` |
+| **`padam-nocturne`** (ядро, MCP, Studio) | **Лицензия PADAM 1.2** (`LicenseRef-PADAM-1.2`) + **`COMMERCIAL-LICENSE.md`**; версии до 0.7.2 — AGPL-3.0-only | Установка и пользование — всем бесплатно | Комиссия с Заработка 15 % / 20 %; изменённые копии, хостинг для других, встраивание, NDA/DPA/SLA — по отдельной коммерческой лицензии | Обновлены `README.md` и `COMMERCIAL-LICENSE.md` в ветке `agentic-shield-1911` |
 | **`.github/actions/padam-agentic-shield/`** | **`Apache-2.0`** (файл `LICENSE` уже есть) | Разрешено любому бизнесу включать в закрытые приватные CI/CD пайплайны с патентной защитой | Расширенная поддержка, SIEM коннекторы, SLA — по Commercial License | Публиковать и продвигать как бесплатную воронку привлечения CISO |
 | **`aifa-memory-mcp`** | **`MIT`** для `examples/`, `scripts/`, `README.md` + **`CODE Eternal Platform Terms`** для облака | Просмотр спецификации `server.json`, запуск `scripts/conformance.py`, подключение клиентов | Облачные тарифы вечной памяти (`Spark $15`, `Family $100`, `Digital DNA $1,000+$200`), API квоты | **Обязательно дописать в `README.md`** секцию о `PADAM Agentic Shield v2`, `CodeOfDigitalEternity`, разграничении MIT (спека/примеры) vs платные услуги `aifa.works` (чтобы компании не думали, что весь облачный сервис MIT!) |
 | **`aifa-biobench`** (открытый) и **`aifa-biobench-pro`** (закрытый) | **`PolyForm-Noncommercial-1.0.0`** / **`Apache-2.0`** (`aifa-biobench`) / **Proprietary** (`aifa-biobench-pro`) | Наука, проверка результатов, некоммерческие проекты | Любое коммерческое использование бенчмарка, проприетарное ядро (`aifa_sdk/` в `aifa-biobench-pro`) | Привязать `LICENSE` файл `PolyForm-Noncommercial-1.0.0` в корне GitHub `aifa-biobench` (сейчас GitHub распознаёт как `other`); `aifa-biobench-pro` уже корректно приватный |
@@ -41,7 +41,7 @@
 
 Looking for offline local-first memory, per-record crypto-shredding, Prompt Injection & MCP Rug-Pull protection, or CI/CD supply-chain auditing (`PCI DSS v4.0.1 Req 6.4.3 / 11.6.1`)?
 
-- **Local Engine & Studio (PADAM License 1.1, source-available):** [padam-nocturne](https://github.com/MaksimGalatin/padam-nocturne)
+- **Local Engine & Studio (PADAM License 1.2, source-available):** [padam-nocturne](https://github.com/MaksimGalatin/padam-nocturne)
 - **GitHub Organization:** [CodeOfDigitalEternity](https://github.com/CodeOfDigitalEternity)
 - **Enterprise Commercial Licensing / Mutual NDA / Zero-Telemetry DPA:** `contact@codeofdigitaleternity.com`
 ```

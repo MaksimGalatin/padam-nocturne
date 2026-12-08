@@ -9,7 +9,7 @@ please tell us privately first.
 (`pip show padam-nocturne`).
 
 We will confirm receipt, keep you informed while we fix it, and credit you in the release notes unless you prefer
-otherwise. Please do not publish exploit details until a fix is released or ninety (90) days have passed since your report, whichever is earlier (PADAM License 1.1, Section 2(e)).
+otherwise. Please do not publish exploit details until a fix is released or ninety (90) days have passed since your report, whichever is earlier (PADAM License 1.2, Section 2(e)).
 
 Reviewing PADAM? The short path with all measured numbers and the known gaps is [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md).
 

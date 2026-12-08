@@ -36,7 +36,7 @@ A security platform is itself a high-value target. Below are the concrete attack
 
 | Component | License | Commercial Use |
 |---|---|---|
-| Core PADAM Memory & Shield runtime (`padam/`, `padam/shield/`) | **PADAM License 1.1** (source-available, converts to Apache-2.0 after 24 months per release; see `COMMERCIAL-LICENSE.md`) | Free for individuals, open-source, & local audit; paid Pro/Team/Enterprise license (`PADAMLIC1`) for commercial SaaS/fleet governance |
+| Core PADAM Memory & Shield runtime (`padam/`, `padam/shield/`) | **PADAM License 1.2** (source-available, converts to Apache-2.0 after 48 months per release; see `COMMERCIAL-LICENSE.md`) | Free for individuals, open-source, & local audit; paid Pro/Team/Enterprise license (`PADAMLIC1`) for commercial SaaS/fleet governance |
 | GitHub Action, CI runners, `padam-shield-mcp` wrapper & Helm chart (`deploy/helm/padam-shield/`) | **Apache-2.0** | Unrestricted commercial & CI/CD use |
 | Node.js SDK (`packages/padam-shield-js/`) | **Apache-2.0** | Unrestricted embedding in JS/TS agents |
 

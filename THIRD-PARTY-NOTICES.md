@@ -1,7 +1,7 @@
 # Third-Party Notices — PADAM NOCTURNE & PADAM Studio
 
-PADAM is licensed under the PADAM License 1.1 ([`LICENSE`](LICENSE)). It uses the third-party components below,
-each under its own licence. Nothing in the PADAM License 1.1 limits your rights under these licences. None of them is
+PADAM is licensed under the PADAM License 1.2 ([`LICENSE`](LICENSE)). It uses the third-party components below,
+each under its own licence. Nothing in the PADAM License 1.2 limits your rights under these licences. None of them is
 GPL or AGPL. The two LGPL libraries are used unmodified, as separate Python packages that you can replace with your
 own version; the MPL-2.0 package is used unmodified.
 

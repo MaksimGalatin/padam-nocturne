@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: LicenseRef-PADAM-1.2 -->
 # Proposed Hardening Addendum for PADAM LICENSE 1.2 (Draft for Founder & Legal Review)
 
+> **Status (2026-12-08):** Items 1 (core-engine boundary, Section 1(i)), 2 (commission at any sales stage, Section 4(b)) and the OEM part of item 3 (Section 6(c)) are incorporated into the `PADAM LICENSE 1.2` draft in the `license-1.2` branch. The permanent exclusion of modules from Apache conversion is not adopted. Original text below.
+>
 > **Status:** Draft recommendations compiled on 2026-12-07 for Maksim Galatin (CODE Eternal LLC) & legal counsel review prior to releasing `v0.9.4` / `PADAM LICENSE 1.2`. Current binding license remains [`../LICENSE`](../LICENSE) (`PADAM LICENSE 1.1`, finalized 2026-12-03).
 
 ## Three Specific Loopholes to Close in `PADAM LICENSE 1.2`

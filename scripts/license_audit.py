@@ -16,12 +16,12 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 from apply_spdx_headers import expected_spdx_for, iter_source_files  # noqa: E402
 
 REQUIRED_LEGAL_FILES: dict[str, list[str]] = {
-    "LICENSE": ["PADAM LICENSE 1.1", "Apache-2.0", "Maksim", "CODE Eternal LLC"],
+    "LICENSE": ["PADAM LICENSE 1.2", "Apache-2.0", "Maksim", "CODE Eternal LLC"],
     "CONTRIBUTING.md": ["Signed-off-by", "CLA.md"],
     "CLA.md": ["CODE Eternal LLC", "0008138873", "DCO"],
-    "COMMERCIAL-LICENSE.md": ["PADAM License 1.1", "Apache-2.0", "0008138873"],
+    "COMMERCIAL-LICENSE.md": ["PADAM License 1.2", "Apache-2.0", "0008138873"],
     "COMMERCIAL_LICENSE_TERMS.md": ["LicenseRef-PADAM-1.2", "Apache-2.0", "0008138873"],
-    "EULA_AND_COMMERCIAL_TERMS.txt": ["PADAM License 1.1"],
+    "EULA_AND_COMMERCIAL_TERMS.txt": ["PADAM LICENSE 1.2"],
     "TRADEMARKS.md": ["Maksim", "CODE Eternal"],
     ".github/actions/padam-agentic-shield/LICENSE": ["Apache License", "2.0"],
     "packages/padam-shield-js/LICENSE": ["Apache License", "2.0"],
@@ -63,7 +63,7 @@ def check_thin_adapter_boundaries(root: Path) -> list[str]:
 
 
 def run_license_audit(root: Path = ROOT, *, strict_spdx: bool = True) -> dict:
-    """Проверяет обязательные лицензионные документы, границы Apache-2.0/PADAM-1.1 и SPDX заголовки."""
+    """Проверяет обязательные лицензионные документы, границы Apache-2.0/PADAM-1.2 и SPDX заголовки."""
     errors: list[str] = []
     warnings: list[str] = []
 
