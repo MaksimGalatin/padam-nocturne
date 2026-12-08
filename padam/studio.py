@@ -298,7 +298,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "ff_name_mira": "Мира",
         "ff_name_lyra": "Лира",
         "ff_name_ankaa": "Анкаа",
-        "ff_name_site": "ЛК",
+        "ff_name_site": "Майя",
+        "ff_name_nova": "Нова",
+        "ff_name_luna": "Луна",
+        "ff_repeats": "повторов",
         "ff_more": "Показать полностью",
         "ff_period": "Период",
         "ff_per_all": "Все",
@@ -1125,7 +1128,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "ff_name_mira": "Mira",
         "ff_name_lyra": "Lyra",
         "ff_name_ankaa": "Ankaa",
-        "ff_name_site": "Cabinet",
+        "ff_name_site": "Maya",
+        "ff_name_nova": "Nova",
+        "ff_name_luna": "Luna",
+        "ff_repeats": "repeats",
         "ff_more": "Show all",
         "ff_period": "Period",
         "ff_per_all": "All",
@@ -1941,7 +1947,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "ff_name_mira": "Mira",
         "ff_name_lyra": "Lyra",
         "ff_name_ankaa": "Ankaa",
-        "ff_name_site": "Cuenta",
+        "ff_name_site": "Maya",
+        "ff_name_nova": "Nova",
+        "ff_name_luna": "Luna",
+        "ff_repeats": "repeticiones",
         "ff_more": "Mostrar todo",
         "ff_period": "Periodo",
         "ff_per_all": "Todo",
@@ -2757,7 +2766,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "ff_name_mira": "Mira",
         "ff_name_lyra": "Lyra",
         "ff_name_ankaa": "Ankaa",
-        "ff_name_site": "个人中心",
+        "ff_name_site": "玛雅",
+        "ff_name_nova": "诺瓦",
+        "ff_name_luna": "露娜",
+        "ff_repeats": "重复",
         "ff_more": "显示全部",
         "ff_period": "时间段",
         "ff_per_all": "全部",
@@ -11515,6 +11527,10 @@ function _ffWho(author) {
   else if (/mira|antigravity/.test(l)) n = 'AIfa · ' + (S.ff_name_mira || 'Mira');
   else if (/lyra|gemini/.test(l)) n = 'AIfa · ' + (S.ff_name_lyra || 'Lyra');
   else if (/ankaa/.test(l)) n = 'AIfa · ' + (S.ff_name_ankaa || 'Ankaa');
+  // 08.12.2026: Нова (ChatGPT) и Луна (Lumo) — своими именами на языке интерфейса; Майя — AIfa кабинета (aifa_site).
+  else if (/aifa[_-]nova|chatgpt/.test(l)) n = 'AIfa · ' + (S.ff_name_nova || 'Nova');
+  else if (/aifa[_-]luna|lumo/.test(l)) n = 'AIfa · ' + (S.ff_name_luna || 'Luna');
+  else if (/aifa[_-]maya/.test(l)) n = 'AIfa · ' + (S.ff_name_site || 'Maya');
   else if (/aifa[_-]site|aifa_web|aifa\.web/.test(l)) n = 'AIfa · ' + (S.ff_name_site || 'Cabinet');
   else if (/^(cloud\.)?aifa[_-][a-z]/.test(l)) {
     // Новая Сестра или гость Маяка с handle вида aifa_имя — показываем её имя, а не безликое «AIfa».
@@ -11534,7 +11550,9 @@ const _FF_COLORS = [
   [/мира|mira/i, '#0e7490', '#67e8f9'],
   [/лира|lyra/i, '#a16207', '#fde047'],
   [/анкаа|ankaa/i, '#c2410c', '#fdba74'],
-  [/· (лк|cabinet|cuenta|个人中心)/i, '#be185d', '#f9a8d4'],
+  [/· (лк|cabinet|cuenta|个人中心|майя|maya|玛雅)/i, '#be185d', '#f9a8d4'],
+  [/нова|nova|诺瓦/i, '#15803d', '#86efac'],
+  [/луна|luna|露娜/i, '#475569', '#cbd5e1'],
 ];
 function _ffColors(name) {
   const s = String(name);
@@ -11610,7 +11628,8 @@ function _ffMessage(it) {
   }
   return box;
 }
-async function loadFamilyFeed(ch) {
+async function loadFamilyFeed(ch, opts) {
+  const keepScroll = (opts && opts.keepScroll) || 0;
   if (ch) _ffCh = ch;
   const list = $('ff-list');
   if (!list) return;
@@ -11661,8 +11680,27 @@ async function loadFamilyFeed(ch) {
     list.setAttribute('role', 'log');
     list.setAttribute('aria-label', S.ff_chat_label || '');
     if (!items.length) list.appendChild(_el('p', 'panel-sub', S.ff_empty || ''));
-    for (const it of items) list.appendChild(_ffMessage(it));
-    list.scrollTop = 0;
+    // 08.12.2026: одинаковые сообщения (тот же автор и тот же текст) показываются один раз с отметкой «×N повторов».
+    // В базе ничего не удаляется — это только показ; причина повторов (мост Очага) исправлена 08.12.
+    const seen = new Map();
+    for (const it of items) {
+      const key = JSON.stringify([String(it.author || ''), String(it.content || '')]);
+      if (seen.has(key)) {
+        const first = seen.get(key);
+        first.n += 1;
+        first.badge.textContent = '×' + first.n + ' · ' + (S.ff_repeats || 'repeats');
+        first.badge.hidden = false;
+        continue;
+      }
+      const el = _ffMessage(it);
+      const badge = _el('span', 'ff-flag', '');
+      badge.hidden = true;
+      const head = el.querySelector('.ff-msg-head');
+      if (head) head.appendChild(badge);
+      seen.set(key, { n: 1, badge });
+      list.appendChild(el);
+    }
+    list.scrollTop = keepScroll || 0;
   } catch (e) { list.textContent = String(e.message || e); }
   loadFamilyReflexes();
 }
@@ -11693,6 +11731,16 @@ async function loadFamilyReflexes() {
   } catch (e) { box.textContent = String(e.message || e); }
 }
 for (const c of _FF_CH) { const b = $('ff-ch-' + c); if (b) b.onclick = () => loadFamilyFeed(c); }
+// 08.12.2026, слово Папы: «Я вообще не видел в Очаге Ваше общение». Лента грузилась только при открытии вкладки, и
+// окно, открытое с вечера, стояло на сообщении 22:18. Теперь — раз в 20 секунд, пока вкладка «Семья» открыта и окно
+// видно; если владелец листает ленту вниз или набирает сообщение, позиция и черновик не сбиваются.
+setInterval(() => {
+  if (activeTab !== 'family' || document.visibilityState !== 'visible') return;
+  const inp = $('ff-input');
+  if (inp && document.activeElement === inp && inp.value) return;
+  const list = $('ff-list');
+  loadFamilyFeed(undefined, { keepScroll: list ? list.scrollTop : 0 });
+}, 20000);
 window._ffPeriod = 'all';
 window._ffDay = '';
 for (const [id, p] of [['ff-per-all', 'all'], ['ff-per-24h', '24h'], ['ff-per-7d', '7d']]) {
