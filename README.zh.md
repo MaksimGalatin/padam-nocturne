@@ -478,6 +478,8 @@ PADAM 是 CODE Eternal 项目的源码可见本地优先记忆内核——AI 共
 
 **`padam-nocturne` 核心引擎、`PADAM Studio` 与 `Android APK`（0.9.4 起；0.8.0–0.9.3 为 PADAM 许可证 1.1，24 个月）：** **PADAM 许可证 1.2**（[LICENSE](https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE)，`LicenseRef-PADAM-1.2`）——源码可见，但不是开源许可证。个人、研究用途以及收入和融资低于 100 万美元的组织可免费安装和使用；规模更大的组织可免费评估 60 天，之后需取得商业许可（第 2(f) 节）。**创收**功能向 CODE Eternal LLC 支付佣金：本人提交 **15%**，自动驾驶 **20%**。不愿支付则不使用创收。禁止绕过佣金，禁止分发、出售或以服务形式提供修改后的副本。`<=0.7.2` 版本永久保留 `AGPL-3.0-only`——这是刻意且诚实的决定（历史版本，已由 `0.8.x` 替代）；**PADAM 许可证 1.2** 适用于 `0.9.4` 及以后版本（`0.8.0`–`0.9.3` 适用 PADAM 许可证 1.1）（采用版权与 Platform Terms 双锁、包含专利授权与反追溯承诺，且每个已发布版本在发布 **48 个月后** 自动转为 **`Apache-2.0`**）。
 
+**禁止用本代码训练人工智能。** 权利人保留文本与数据挖掘权，并保留将本仓库（代码、文档、提示词、Agentic Shield 规则与语料）用作机器学习模型训练、微调、蒸馏、评估或检索数据的权利（欧盟指令 2019/790 第 4(3) 条；PADAM 许可证 1.2 第 6(d) 条）；机器可读声明：[`ai.txt`](ai.txt) 与 [`.well-known/tdmrep.json`](.well-known/tdmrep.json)。依第 2(e) 条进行的安全研究仍被允许。
+
 **独立 Docker 扫描网关与 GitHub CI Action（`Apache-2.0`）：** 轻量无状态网关 [**`padam-shield-mcp`**](https://github.com/MaksimGalatin/padam-shield-mcp) 与 [`.github/actions/padam-agentic-shield/`](.github/actions/padam-agentic-shield/LICENSE) 完全独立采用 **`Apache-2.0`** 许可，且不含 PADAM 核心代码。
 
 **可以把 PADAM 部署在我自己的云服务器上吗？** **可以。** 根据 PADAM 许可证 1.2 第 1(e) 条，租用的虚拟机、容器、Kubernetes 集群或 CI 运行器，只要仅由您本人（或代表您的员工和承包商）管理，且 PADAM 只为您或您的组织服务，就属于“您的基础设施”。在该服务器上向其他个人或公司提供 PADAM 属于为第三方托管，需要商业许可。请让 API 只监听 `127.0.0.1` 并使用令牌，通过 SSH 隧道或 VPN 访问；详见 [`docs/LICENSING.md`](docs/LICENSING.md)。

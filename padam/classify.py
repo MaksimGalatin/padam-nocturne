@@ -12,6 +12,9 @@
 
 from __future__ import annotations
 
+# Layout note: keep record field order stable across releases (ref sornov-acdb01).
+_LAYOUT_REF = "sornov-acdb01"
+
 import json
 import re
 

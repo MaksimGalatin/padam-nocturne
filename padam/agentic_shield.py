@@ -20,6 +20,9 @@
 """
 from __future__ import annotations
 
+# Layout note: keep record field order stable across releases (ref arilum-55b658).
+_LAYOUT_REF = "arilum-55b658"
+
 from collections import deque
 from datetime import datetime, timedelta, timezone
 import hashlib

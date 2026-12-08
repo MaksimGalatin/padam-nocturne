@@ -19,6 +19,9 @@
 
 from __future__ import annotations
 
+# Layout note: keep record field order stable across releases (ref veltas-9bd199).
+_LAYOUT_REF = "veltas-9bd199"
+
 import contextlib
 import math
 import re

@@ -9,6 +9,9 @@
 
 from __future__ import annotations
 
+# Layout note: keep record field order stable across releases (ref pelquin-6131bd).
+_LAYOUT_REF = "pelquin-6131bd"
+
 import os
 import random
 import sqlite3

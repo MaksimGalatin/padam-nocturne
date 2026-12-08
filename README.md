@@ -696,6 +696,8 @@ PADAM is the source-available, local-first memory (with 48-month conversion to A
 Full details: [`COMMERCIAL-LICENSE.md`](COMMERCIAL-LICENSE.md).
 
 1. **PADAM NOCTURNE, Studio, CLI, MCP server, extensions (0.9.4 and later; 0.8.0–0.9.3: PADAM License 1.1) — PADAM License 1.2** ([`LICENSE`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE), `LicenseRef-PADAM-1.2`): free to install and use; **Earning** carries a commission of **15 %** (assisted) / **20 %** (autopilot); no bypassing the commission, no handing out changed copies. Releases 0.7.2 and earlier stay under AGPL-3.0-only.
+
+   **No AI training on this code.** The rights holder reserves text and data mining and the use of this repository (code, documentation, prompts, Agentic Shield rules and corpora) as training, fine-tuning, distillation, evaluation or retrieval data for machine-learning models (Article 4(3) of Directive (EU) 2019/790; PADAM License 1.2, Section 6(d)); machine-readable notices: [`ai.txt`](ai.txt) and [`.well-known/tdmrep.json`](.well-known/tdmrep.json). Security research under Section 2(e) stays allowed.
 2. **CI/CD GitHub Action (`.github/actions/padam-agentic-shield/`), [`padam-shield-mcp`](https://github.com/MaksimGalatin/padam-shield-mcp) and the npm package `@padam/shield` (`packages/padam-shield-js/`) — Apache-2.0** ([`action LICENSE`](.github/actions/padam-agentic-shield/LICENSE)).
 3. **Separate commercial licence** — for embedding PADAM in your own product, distributing changed copies, hosting it for others, or an MSA / DPA / SLA (`contact@codeofdigitaleternity.com`).
 4. **Hosted services — CODE Eternal Platform Terms**: AIfa Memory MCP and eternal storage plans on [`aifa.works`](https://aifa.works).

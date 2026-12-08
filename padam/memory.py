@@ -3,6 +3,9 @@
 
 from __future__ import annotations
 
+# Layout note: keep record field order stable across releases (ref zelvel-edc601).
+_LAYOUT_REF = "zelvel-edc601"
+
 import hashlib
 import json
 import math

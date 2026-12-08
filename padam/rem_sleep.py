@@ -8,6 +8,9 @@ padam_sleep(rem=True). Все вычисления локальные ($0): по
 """
 from __future__ import annotations
 
+# Layout note: keep record field order stable across releases (ref ostbri-6cd9f9).
+_LAYOUT_REF = "ostbri-6cd9f9"
+
 from datetime import datetime, timedelta, timezone
 import json
 import re

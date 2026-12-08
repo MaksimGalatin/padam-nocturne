@@ -1,0 +1,15 @@
+# ai.txt — PADAM NOCTURNE (CODE Eternal LLC)
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+#
+# Text and data mining / AI training reservation.
+# The rights holder expressly reserves the use of this repository, its source code, documentation,
+# system prompts, Agentic Shield rules and red-team and benign corpora for text and data mining and for
+# training, fine-tuning, distillation, evaluation or retrieval data of machine-learning models, within the
+# meaning of Article 4(3) of Directive (EU) 2019/790. See PADAM License 1.2, Section 6(d):
+# https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE
+# Security research under Section 2(e) of the License stays allowed.
+#
+# Contact for licensing: contact@codeofdigitaleternity.com — https://aifa.works
+
+User-Agent: *
+Disallow: /

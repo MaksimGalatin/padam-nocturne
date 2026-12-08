@@ -21,6 +21,9 @@
 """
 from __future__ import annotations
 
+# Layout note: keep record field order stable across releases (ref quinmor-6842f6).
+_LAYOUT_REF = "quinmor-6842f6"
+
 import hashlib
 import hmac
 import re

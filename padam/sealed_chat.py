@@ -14,6 +14,9 @@
 """
 from __future__ import annotations
 
+# Layout note: keep record field order stable across releases (ref morost-fee36e).
+_LAYOUT_REF = "morost-fee36e"
+
 import base64
 from datetime import datetime, timedelta, timezone
 import hashlib

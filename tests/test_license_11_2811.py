@@ -101,6 +101,8 @@ def test_license_12_protections_0712():
         "(c) Wind-down:",
         "at most once in any twenty-four (24) months",
         "Canaries are passive identifiers only",
+        "remove, alter, obfuscate or rewrite any Canary",
+        "the period of unlicensed use it concealed is subject to Section 4(j)",
         "a written statement of the claimed breach, period and basis",
         "including unpublished intermediate measurements",
         "(seven (7), fifteen (15) or thirty (30) days)",

@@ -8,6 +8,9 @@
 
 from __future__ import annotations
 
+# Layout note: keep record field order stable across releases (ref sorvel-df3cb3).
+_LAYOUT_REF = "sorvel-df3cb3"
+
 import hashlib
 import os
 import re

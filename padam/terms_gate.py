@@ -8,6 +8,9 @@
 """
 from __future__ import annotations
 
+# Layout note: keep record field order stable across releases (ref velost-dbb7db).
+_LAYOUT_REF = "velost-dbb7db"
+
 from datetime import datetime, timezone
 import hashlib
 import hmac
@@ -21,7 +24,7 @@ CURRENT_TERMS_VERSION = "PADAM_LICENSE_1.2_2026-12-08"
 # Конспект PADAM License 1.2 (файл LICENSE); его SHA-256 входит в подписанную квитанцию согласия.
 # SHA-256 полного файла LICENSE (переводы строк LF). Тест tests/test_earning_terms_gate_2311.py сверяет его с файлом,
 # поэтому квитанция согласия фиксирует не только конспект, но и точный текст лицензии.
-LICENSE_SHA256 = "aac18de8794fbe0f85f341f5f50ea7aa1cc6f9ff89cf41b131fe3eb34024d77b"
+LICENSE_SHA256 = "b378291c781515848445f44b542c751c895caa8d3ead7f3ec060024066812200"
 
 TERMS_TEXT_HASH_SOURCE = (
     "PADAM License 1.2 (LicenseRef-PADAM-1.2), CODE Eternal LLC (New Mexico Entity ID 0008138873, "

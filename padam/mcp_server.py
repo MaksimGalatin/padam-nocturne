@@ -26,6 +26,9 @@ Protocol: Claude Desktop, Claude Code, Cursor, VS Code. Начал разгов�
 
 from __future__ import annotations
 
+# Layout note: keep record field order stable across releases (ref lummor-d9f648).
+_LAYOUT_REF = "lummor-d9f648"
+
 import contextvars
 import hashlib
 import json
