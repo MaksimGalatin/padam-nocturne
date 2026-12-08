@@ -6621,6 +6621,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .brain-dot-off { background: #ef4444; }
 .att-name { min-width: 0; overflow-wrap: anywhere; }
 .att-val { font-weight: 600; white-space: nowrap; }
+/* 07.12.2026: строки «Как пересекаются агенты» и шаги задачи — в столбик. В строку длинный правый текст с nowrap
+   забирал всю ширину, и имена агентов сжимались до одной буквы в строке («С е с т р а …» по вертикали). */
+.inter-row { display: block; cursor: pointer; }
+.inter-row .att-name { display: block; font-weight: 600; margin-bottom: 2px; }
+.inter-row .att-val { display: block; white-space: normal; overflow-wrap: anywhere; font-weight: 400; color: var(--muted); }
 .att-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .att-qa-box { margin-top: 12px; }
 .sh-form-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
@@ -9116,7 +9121,7 @@ function _renderGraphAgentsUI(data) {
       tlCard.hidden = false;
       tlList.append(el('div', 'earn-meta', String(tl.topic || '') + ' · ' + String(tl.total_steps) + ' шагов · ' + (tl.participating_agents || []).join(', ')));
       for (const stp of tl.steps) {
-        const sr = el('div', 'att-row');
+        const sr = el('div', 'att-row inter-row');
         sr.append(
           el('span', 'att-name', '#' + String(stp.step) + ' [' + String(stp.role_ru) + '] ' + String(stp.agent_label) + (stp.l3_anchored ? ' · 🟡 L3' : '')),
           el('span', 'att-val', String(stp.preview || ''))
@@ -9136,7 +9141,7 @@ function _renderGraphAgentsUI(data) {
       iBox.append(el('p', 'panel-sub', S.graph_inter_empty || '—'));
     } else {
       for (const item of mx.slice(0, 12)) {
-        const row = el('div', 'att-row');
+        const row = el('div', 'att-row inter-row');
         const left = String(item.agent_a_label || item.agent_a) + ' ⇄ ' + String(item.agent_b_label || item.agent_b);
         const firstTopic = ((item.top_topics || [])[0] || '');
         const topics = (item.top_topics || []).slice(0, 5).join(', ');

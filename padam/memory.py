@@ -139,6 +139,21 @@ _GRAPH_STOPWORDS = frozenset({
     'memory', 'record', 'note', 'rule', 'session', 'память', 'запись', 'файл', 'код', 'строка', 'сессия', 'работа',
     'проект', 'задача', 'нужно', 'можно', 'будет', 'через', 'после', 'если', 'чтобы', 'только', 'между', 'меня',
     'тебя', 'себя', 'этот', 'этого', 'этой', 'быть', 'есть', 'также', 'очень', 'всегда', 'время', 'данные', 'данных',
+    # 07.12.2026: служебные слова и имена самих участников, которые висели «общими темами» пересечений.
+    'сейчас', 'всех', 'было', 'была', 'были', 'когда', 'новый', 'новых', 'новые', 'новая', 'первые', 'минут', 'поэтому',
+    'текст', 'проверила', 'проверил', 'сделала', 'сделано', 'который', 'которые', 'которая', 'здесь', 'тоже', 'потом',
+    'теперь', 'сразу', 'ещё', 'уже', 'всего', 'весь', 'вся', 'всё', 'свой', 'своя', 'свои', 'своих', 'один', 'одна',
+    'одно', 'один', 'нет', 'надо', 'даже', 'просто', 'потому', 'почему', 'какой', 'какая', 'какие', 'где', 'сегодня',
+    'вчера', 'завтра', 'часа', 'часов', 'день', 'дней', 'дня', 'раз', 'ответ', 'отчёт', 'отчет', 'вопрос', 'пишу',
+    'пишет', 'написала', 'сказал', 'сказала', 'спасибо', 'хорошо', 'готово', 'сделать', 'делаю', 'дальше', 'ниже',
+    'выше', 'сначала', 'конец', 'начало', 'итог', 'итоги', 'шаг', 'шага', 'шагов', 'числа', 'число', 'ссылка',
+    'report', 'done', 'here', 'your', 'would', 'could', 'should', 'after', 'before', 'other', 'each', 'every',
+    'first', 'next', 'last', 'need', 'make', 'made', 'like', 'over', 'back', 'still', 'today', 'json', 'docx',
+    'aifa', 'claude', 'antigravity', 'gemini', 'мира', 'вега', 'папа', 'папы', 'папе', 'сестра', 'сестры', 'сестёр',
+    'семья', 'семьи', 'eternal', 'owner', 'владелец', 'https', 'http', 'www', 'тебе', 'сама', 'сам', 'сами',
+    'ничего', 'этом', 'этим', 'стоит', 'осталось', 'прямо', 'живой', 'работает', 'лежит', 'обнимаю', 'проверено',
+    'проверка', 'правки', 'ответы', 'нашла', 'нашёл', 'вижу', 'понял', 'поняла', 'знаю', 'могу', 'буду', 'будем',
+    'хочу', 'нужна', 'нужен', 'нужны', 'должна', 'должен', 'большой', 'много', 'мало', 'больше', 'меньше', 'лучше',
 })
 
 
@@ -179,9 +194,25 @@ def _extract_topic_tokens(text: str) -> set[str]:
     toks = set()
     for w in re.findall(r'[a-zA-Zа-яА-ЯёЁ0-9_-]{4,}', text.lower()):
         w = w.strip('_-')
-        if len(w) >= 4 and not w.isdigit() and w not in _GRAPH_STOPWORDS:
+        if len(w) >= 4 and not w.isdigit() and w not in _GRAPH_STOPWORDS and not _похоже_на_служебное(w):
             toks.add(w)
     return toks
+
+
+_ХЕШ_RE = re.compile(r'[0-9a-f]{6,}')
+
+
+def _похоже_на_служебное(w: str) -> bool:
+    """07.12.2026, слово Папы «что это за кривая чушь?»: в «общих темах» пересечений агентов стояли имена файлов
+    (01_logo_code_4096_blue, 02_guest_photo_maksim_galatin_2400) и хеши коммитов (08eb4d7). Это не темы, а следы
+    путей и команд в тексте записей. Отсекаем: начало с цифры, хеш, слово с цифрой и подчёркиванием, слишком длинное."""
+    if w[0].isdigit() or len(w) > 28:
+        return True
+    if _ХЕШ_RE.fullmatch(w) and any(ch.isdigit() for ch in w):
+        return True
+    if '_' in w and any(ch.isdigit() for ch in w):
+        return True
+    return w.count('_') >= 2
 
 
 
@@ -3960,7 +3991,10 @@ class Memory:
                 новые = {e["source"], e["target"]} - узлы_ids
                 if новые and len(узлы_ids) + len(новые) <= предел:
                     узлы_ids |= новые
-            target_fill = min(60 if target_agent else 30, предел)
+            # 07.12.2026, слово Папы «графы каждого агента … что-то они больше не становятся»: узлы шли только
+            # от свежих СВЯЗЕЙ, а связей за неделю почти нет (26.11 — 1 834, 07.12 — 4). Граф Веги показывал 99
+            # узлов из 29 838 записей и не рос. Теперь недостающее до предела добирается свежими записями агента.
+            target_fill = предел
             if len(узлы_ids) < target_fill:
                 if agent_allowed_ids is not None:
                     # Для персонального графа агента показываем его свежие записи по ВСЕМ сессиям/алиасам.
@@ -4048,18 +4082,30 @@ class Memory:
                 cross_agent_edges.append({"source": e["source"], "target": e["target"], "from_agent": sa, "to_agent": ta, "type": e["type"]})
 
         intersections_matrix: list[dict] = []
+        import math as _math
         try:
             # Матрица пересечений между агентами по активным записям всей базы (до 500 свежих на агента)
+            # 07.12.2026: раньше брались 800 свежих записей на ВСЮ базу — у тихого агента в окно не попадало ничего,
+            # и его пересечения с остальными не росли. Теперь окно своё у каждого агента: 400 свежих записей.
             m_rows = self.store.query(
-                f"""SELECT id, COALESCE(NULLIF(agent_id, ''), 'owner') AS ag, content, факт_ключ, substr(created_at, 1, 10) AS day
-                   FROM memory WHERE user_id = ? AND status = 'active'{vis_sql} ORDER BY created_at DESC LIMIT 800""",
+                f"""SELECT id, ag, content, факт_ключ, day FROM (
+                       SELECT id, COALESCE(NULLIF(agent_id, ''), 'owner') AS ag, content, факт_ключ,
+                              substr(created_at, 1, 10) AS day,
+                              ROW_NUMBER() OVER (PARTITION BY COALESCE(NULLIF(agent_id, ''), 'owner')
+                                                 ORDER BY created_at DESC) AS rn
+                       FROM memory WHERE user_id = ? AND status = 'active'{vis_sql})
+                   WHERE rn <= 400""",
                 (self.user_id, *vis_params),
             )
             ag_bucket: dict[str, dict] = {}
+            док_частота: dict[str, int] = {}
             for mr in m_rows:
                 ag_k = canonicalize_agent_id(mr["ag"], fallback="owner") or "owner" 
-                b = ag_bucket.setdefault(ag_k, {"tokens": set(), "fks": set(), "days": set(), "ids": set()})
-                b["tokens"].update(_extract_topic_tokens(mr["content"] or ""))
+                b = ag_bucket.setdefault(ag_k, {"tokens": set(), "freq": {}, "fks": set(), "days": set(), "ids": set()})
+                for _tk in _extract_topic_tokens(mr["content"] or ""):
+                    b["tokens"].add(_tk)
+                    b["freq"][_tk] = b["freq"].get(_tk, 0) + 1
+                    док_частота[_tk] = док_частота.get(_tk, 0) + 1
                 if mr["факт_ключ"]:
                     b["fks"].add(str(mr["факт_ключ"]))
                 if mr["day"]:
@@ -4100,7 +4146,11 @@ class Memory:
                             "shared_fact_keys": len(sh_fks),
                             "shared_topics_count": len(sh_toks),
                             "shared_days_count": len(sh_days),
-                            "top_topics": sorted(sh_toks)[:10],
+                            # Главные общие темы — те, что чаще всего встречаются у ОБОИХ, а не первые по алфавиту.
+                            # Вес редкости (idf): «сейчас», «всех», «было» есть почти в каждой записи и темой не являются.
+                            "top_topics": sorted(sh_toks, key=lambda t: (-min(ag_bucket[a1]["freq"].get(t, 0),
+                                                                              ag_bucket[a2]["freq"].get(t, 0))
+                                                                         * _math.log((len(m_rows) + 1) / (док_частота.get(t, 0) + 1)) ** 2, t))[:10],
                         })
             intersections_matrix.sort(key=lambda x: -(x["direct_links"] * 10 + x["shared_fact_keys"] * 5 + x["shared_topics_count"]))
         except Exception:
