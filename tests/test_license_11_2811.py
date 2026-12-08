@@ -99,6 +99,8 @@ def test_license_12_protections_0712():
         "never changes that Release's own Change Date in either direction",
         "regardless of how the charge is labeled",
         "(c) Wind-down:",
+        "at most once in any twenty-four (24) months",
+        "Canaries are passive identifiers only",
         "a written statement of the claimed breach, period and basis",
         "including unpublished intermediate measurements",
         "(seven (7), fifteen (15) or thirty (30) days)",
