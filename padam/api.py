@@ -1287,7 +1287,8 @@ class Handler(BaseHTTPRequestHandler):
                 from . import terms_gate as _tg
                 qs_t = parse_qs(путь.query)
                 lg_t = str((qs_t.get("lang") or ["ru"])[0])
-                return self._send(200, _tg.terms_status(mem(), lang=lg_t))
+                full_t = str((qs_t.get("full") or ["0"])[0]) in ("1", "true", "yes")
+                return self._send(200, _tg.terms_status(mem(), lang=lg_t, with_text=full_t))
             if путь.path == "/api/v2/ark/fee-invoices":
                 roles.require_owner(actor, "ark_freelance")
                 from . import freelance_autonomy as _fa
@@ -3650,6 +3651,7 @@ class Handler(BaseHTTPRequestHandler):
                         accept_no_bypass=bool(data.get("accept_no_bypass")),
                         actor=actor,
                         accepted_by=str(getattr(actor, "agent_id", "") or "owner"),
+                        read_proof=(data.get("read_proof") if isinstance(data.get("read_proof"), dict) else None),
                     ))
                 except ValueError as _ve:
                     return self._send(400, {"error": str(_ve)})

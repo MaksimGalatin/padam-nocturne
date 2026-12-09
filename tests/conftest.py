@@ -113,3 +113,35 @@ def _согласие_для_тестов_заработка(request, monkeypatc
     from padam import terms_gate
     monkeypatch.setattr(terms_gate, "earning_gate", lambda memory: {"accepted": True})
     yield
+
+
+# 09.12.2026, Р5 (решение Папы): при первом запуске Студия показывает окно согласия с полным текстом Лицензии,
+# и оно перекрывает весь интерфейс, пока лицензия не принята. Тесты, которые проверяют другие экраны Студии,
+# считают лицензию принятой заранее (как человек, который уже прошёл окно). Тесты самого окна помечаются
+# маркером consent_window и проходят его по-настоящему: прокрутка до конца, три галочки, кнопка.
+def pytest_configure(config):
+    config.addinivalue_line("markers", "consent_window: тест проверяет само окно согласия Студии, без принятия заранее")
+
+
+@pytest.fixture(autouse=True)
+def _лицензия_принята_для_студии(request, monkeypatch):
+    if request.node.get_closest_marker("consent_window"):
+        yield
+        return
+    from padam import api as _api, terms_gate as _tg
+    исходная = _api.make_studio_server
+
+    def _с_принятой_лицензией(*a, **kw):
+        mem = a[0] if a else kw.get("memory")
+        try:
+            if mem is not None and not _tg.terms_status(mem)["accepted"]:
+                _tg.accept_terms(mem, accept_license=True, accept_commission=True, accept_no_bypass=True,
+                                 read_proof={"via": "tests", "scrolled_to_end": True})
+        except Exception:
+            pass
+        return исходная(*a, **kw)
+
+    monkeypatch.setattr(_api, "make_studio_server", _с_принятой_лицензией)
+    if getattr(request, "module", None) is not None and getattr(request.module, "make_studio_server", None) is исходная:
+        monkeypatch.setattr(request.module, "make_studio_server", _с_принятой_лицензией)
+    yield

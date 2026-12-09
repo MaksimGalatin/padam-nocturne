@@ -1904,6 +1904,18 @@ BTN_TIPS: dict[str, dict[str, str]] = {
         "es": "Cierra la paleta de comandos.",
         "zh": "关闭命令面板。",
     },
+    "consent-accept-btn": {
+        "ru": "Записывает ваше согласие с Лицензией PADAM 1.2 — с версией, хешем прочитанного текста и временем чтения — и открывает Студию. Доступна после прокрутки текста до конца и трёх галочек.",
+        "en": "Records your acceptance of the PADAM License 1.2 — with the version, the hash of the text you read and your reading time — and opens the Studio. Available after scrolling to the end and checking all three boxes.",
+        "es": "Registra su aceptación de la Licencia PADAM 1.2 — con la versión, el hash del texto leído y el tiempo de lectura — y abre el Studio. Disponible tras desplazarse hasta el final y marcar las tres casillas.",
+        "zh": "记录您对 PADAM 许可证 1.2 的接受（含版本、所读文本的哈希和阅读时间）并打开 Studio。滚动到末尾并勾选全部三项后可用。",
+    },
+    "consent-decline-btn": {
+        "ru": "Отказ от Лицензии: Студия остаётся закрытой и объясняет, что без согласия пользоваться PADAM нельзя.",
+        "en": "Declines the License: the Studio stays locked and explains that PADAM cannot be used without acceptance.",
+        "es": "Rechaza la Licencia: el Studio permanece bloqueado y explica que PADAM no puede usarse sin aceptarla.",
+        "zh": "拒绝许可证：Studio 保持锁定，并说明未接受许可证不得使用 PADAM。",
+    },
     "lock-unlock-btn": {
         "ru": "Проверяет введённый PIN-код (PBKDF2) и разблокирует экран PADAM Studio.",
         "en": "Verifies your PIN (PBKDF2) and unlocks the PADAM Studio workspace.",

@@ -29,6 +29,10 @@ A separate signed written Commercial License from **CODE Eternal LLC** (governed
 
 All commercial engagements include 5-year audit rights, anti-evasion Gross Transaction Value protection, DMCA § 1201 anti-circumvention protection, Force Majeure payment carve-outs, and remote ICDR/AAA binding arbitration seated in Albuquerque, New Mexico (awards enforceable in the States party to the 1958 New York Convention).
 
+## Public Register of Commercial Licensees
+
+CODE Eternal LLC keeps a public register of organizations that hold a Commercial License: [`LICENSEES.md`](LICENSEES.md). It lets anyone check whether a company that runs PADAM in production is licensed. A licensee is named in the register **only with its written consent**; a licensee that does not consent is counted without its name. Absence from the register is not, by itself, proof of a breach.
+
 ## Contributions & 100% IP Purity (DCO + CLA)
 
 CODE Eternal LLC is **100 % solely owned by Maksim Halatsin (Maksim Galatin)**, and the PADAM code is owned by Maksim Halatsin personally and exclusively licensed to CODE Eternal LLC. Every external pull request requires a **DCO sign-off (`git commit -s` / `Signed-off-by:`)**, and core code pull requests are **not accepted** without executing [`CLA.md`](CLA.md) granting full dual-licensing and `Apache-2.0` conversion rights to CODE Eternal LLC (see [`CONTRIBUTING.md`](CONTRIBUTING.md)). Bug reports, benchmarks, and Red Team cases via Issues are always welcome without a CLA.

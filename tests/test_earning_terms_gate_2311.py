@@ -34,7 +34,7 @@ def test_после_согласия_ворота_открыты(tmp_path):
     m = _память(tmp_path)
     terms_gate.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True)
     assert terms_gate.require_terms_accepted(m)["accepted"] is True
-    assert terms_gate.terms_status(m)["terms_version"] == "PADAM_LICENSE_1.2_2026-12-08"
+    assert terms_gate.terms_status(m)["terms_version"] == "PADAM_LICENSE_1.2_2026-12-09"
 
 
 def test_текст_согласия_совпадает_с_лицензией():
@@ -110,3 +110,36 @@ def test_квитанция_фиксирует_полный_текст_лице�
     for язык in ("ru", "en", "es", "zh"):
         сводка = terms_gate.TERMS_COPY[язык]["summary"]
         assert "4(h)" in сводка and "aifa.works/terms" in сводка and "LICENSE" in сводка, язык
+
+
+def test_р5_терминал_листает_весь_текст_до_согласия(tmp_path):
+    """09.12.2026, Р5: в терминале полный LICENSE постранично; согласие — только после последней страницы."""
+    import io as _io
+    m = _память(tmp_path)
+    текст, sha = terms_gate.license_full_text()
+    assert текст and sha == terms_gate.LICENSE_SHA256
+    запросы: list[str] = []
+
+    def ввод(подсказка=""):
+        запросы.append(подсказка)
+        return "I ACCEPT" if "I ACCEPT" in подсказка else ""
+
+    вывод = _io.StringIO()
+    assert terms_gate.interactive_accept(m, input_fn=ввод, out=вывод, page_lines=40) is True
+    страниц = (len(текст.split("\n")) + 39) // 40
+    assert sum("press Enter" in з for з in запросы) == страниц - 1
+    assert вывод.getvalue().count("SPDX identifier: LicenseRef-PADAM-1.2") == 1
+    st = terms_gate.terms_status(m)
+    assert st["accepted"] is True and st["signature_verified"] is True
+    assert st["read_proof"]["via"] == "cli_pager" and st["read_proof"]["scrolled_to_end"] is True
+    assert st["read_proof"]["license_sha256"] == sha
+
+
+def test_р5_отказ_и_чужой_хеш_не_принимаются(tmp_path):
+    m = _память(tmp_path)
+    assert terms_gate.interactive_accept(m, input_fn=lambda p="": "no", out=__import__("io").StringIO()) is False
+    assert terms_gate.terms_status(m)["accepted"] is False
+    with pytest.raises(ValueError):
+        terms_gate.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True,
+                                read_proof={"via": "studio_window", "scrolled_to_end": True, "license_sha256": "0" * 64})
+    assert terms_gate.terms_status(m)["accepted"] is False

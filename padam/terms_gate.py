@@ -19,17 +19,17 @@ from typing import Any
 
 from . import audit_chain, integrity, roles
 
-CURRENT_TERMS_VERSION = "PADAM_LICENSE_1.2_2026-12-08"
+CURRENT_TERMS_VERSION = "PADAM_LICENSE_1.2_2026-12-09"
 
 # Конспект PADAM License 1.2 (файл LICENSE); его SHA-256 входит в подписанную квитанцию согласия.
 # SHA-256 полного файла LICENSE (переводы строк LF). Тест tests/test_earning_terms_gate_2311.py сверяет его с файлом,
 # поэтому квитанция согласия фиксирует не только конспект, но и точный текст лицензии.
-LICENSE_SHA256 = "b378291c781515848445f44b542c751c895caa8d3ead7f3ec060024066812200"
+LICENSE_SHA256 = "0a29db5f25067c736ad62cdca9189057ec11a015c1515aa6b944ef1aed8fbd30"
 
 TERMS_TEXT_HASH_SOURCE = (
     "PADAM License 1.2 (LicenseRef-PADAM-1.2), CODE Eternal LLC (New Mexico Entity ID 0008138873, "
-    "contact@codeofdigitaleternity.com). Source-available with 24-month delayed Apache-2.0 conversion "
-    "per non-pre-release version; not open source prior to Change Date; versions 0.8.0 and later "
+    "contact@codeofdigitaleternity.com). Source-available with 48-month delayed Apache-2.0 conversion "
+    "per final Release (Releases under PADAM License 1.1 or earlier keep their 24-month Change Date); not open source prior to Change Date; versions 0.8.0 and later "
     "(0.7.2 and earlier irrevocably keep AGPL-3.0-only). Free to install and use. Dual Lock on Earning "
     "(Copyright condition + Platform Terms https://aifa.works/terms + Privacy https://aifa.works/privacy): "
     "commission on 100% gross value without splitting (15% assisted, 20% autopilot), due within 14 days "
@@ -89,6 +89,35 @@ TERMS_COPY: dict[str, dict[str, Any]] = {
     },
 }
 
+def license_full_text() -> tuple[str | None, str | None]:
+    """Полный текст файла LICENSE, который показывает окно согласия, и его SHA-256 (переводы строк LF).
+
+    09.12.2026, решение Папы Р5: «при установке все обязаны прочесть и со всем полностью и безоговорочно согласиться,
+    и нужно её полностью проскролить, чтобы долистать до конца и тогда можно нажать на галочки, … чтобы при любом
+    суде было доказательство, что они её читали». Поэтому окно показывает не конспект, а сам LICENSE.
+    Ищется рядом с пакетом (исходники, Студия), затем в метаданных установленного пакета (pip).
+    """
+    from pathlib import Path
+    кандидаты = [Path(__file__).resolve().parent.parent / "LICENSE"]
+    for путь in кандидаты:
+        try:
+            if путь.is_file():
+                текст = путь.read_bytes().replace(b"\r\n", b"\n").decode("utf-8")
+                return текст, hashlib.sha256(текст.encode("utf-8")).hexdigest()
+        except OSError:
+            continue
+    try:
+        from importlib import metadata as _md
+        for f in _md.distribution("padam-nocturne").files or []:
+            if f.name in ("LICENSE", "LICENSE.txt"):
+                текст = (f.read_text(encoding="utf-8") or "").replace("\r\n", "\n")
+                if текст.startswith("PADAM LICENSE"):
+                    return текст, hashlib.sha256(текст.encode("utf-8")).hexdigest()
+    except Exception:
+        pass
+    return None, None
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -116,7 +145,7 @@ def _sign_acceptance(memory, user_id: str, ver: str, sha: str, checks: dict[str,
     return hmac.new(k_raw, blob, hashlib.sha256).hexdigest()
 
 
-def terms_status(memory, *, lang: str = "ru") -> dict[str, Any]:
+def terms_status(memory, *, lang: str = "ru", with_text: bool = False) -> dict[str, Any]:
     _ensure_table(memory)
     row = memory.store.one(
         "SELECT user_id, terms_version, terms_sha256, checks_json, accepted_by, accepted_at, hmac_sig "
@@ -151,7 +180,12 @@ def terms_status(memory, *, lang: str = "ru") -> dict[str, Any]:
         accepted_at = row["accepted_at"]
 
     lg = lang if lang in TERMS_COPY else "en"
+    доп: dict[str, Any] = {"read_proof": (checks.get("read_proof") if isinstance(checks, dict) else None)}
+    if with_text:
+        текст, sha = license_full_text()
+        доп.update({"license_text": текст, "license_sha256": sha})
     return {
+        **доп,
         "accepted": accepted,
         "signature_verified": sig_ok,
         "terms_version": CURRENT_TERMS_VERSION,
@@ -170,6 +204,7 @@ def accept_terms(
     accept_no_bypass: bool,
     actor: Any = None,
     accepted_by: str = "owner",
+    read_proof: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     roles.require_owner(actor, "terms_accept")
     if not (bool(accept_license) and bool(accept_commission) and bool(accept_no_bypass)):
@@ -177,11 +212,26 @@ def accept_terms(
             "All 3 checkboxes (PADAM License 1.2, 15%/20% Earning commission, no-bypass) must be accepted"
         )
     _ensure_table(memory)
-    checks = {
+    checks: dict[str, Any] = {
         "accept_license": True,
         "accept_commission": True,
         "accept_no_bypass": True,
     }
+    # Р5 (09.12.2026): доказательство прочтения входит в подписанную квитанцию. Окно Студии присылает его само;
+    # CLI с постраничным показом — тоже; --accept-terms без показа текста записывает via="--accept-terms".
+    if read_proof is not None:
+        _, sha_now = license_full_text()
+        rp = {
+            "via": str(read_proof.get("via") or "unknown")[:32],
+            "scrolled_to_end": bool(read_proof.get("scrolled_to_end")),
+            "read_seconds": max(0, min(int(read_proof.get("read_seconds") or 0), 86400)),
+            "license_sha256": str(read_proof.get("license_sha256") or "")[:64],
+        }
+        if rp["via"] == "studio_window" and not rp["scrolled_to_end"]:
+            raise ValueError("The full PADAM License 1.2 text must be scrolled to its end before acceptance")
+        if sha_now and rp["license_sha256"] and rp["license_sha256"] != sha_now:
+            raise ValueError("The presented License text does not match the current LICENSE file; reload and read it again")
+        checks["read_proof"] = rp
     ts = _now()
     sig = _sign_acceptance(memory, memory.user_id, CURRENT_TERMS_VERSION, TERMS_SHA256, checks, ts)
     with memory.store._lock:
@@ -202,7 +252,8 @@ def accept_terms(
     audit_chain.append_audit(
         memory,
         "terms_accepted",
-        {"version": CURRENT_TERMS_VERSION, "sha256_prefix": TERMS_SHA256[:16]},
+        {"version": CURRENT_TERMS_VERSION, "sha256_prefix": TERMS_SHA256[:16],
+         "read_proof": checks.get("read_proof")},
         agent_id="owner",
     )
     return {"ok": True, **terms_status(memory)}
@@ -221,3 +272,46 @@ def earning_gate(memory) -> dict[str, Any]:
     """Вход в Заработок (биржи, ставки, Рой, автопилот, Мастер платформ): только после согласия с Лицензией PADAM 1.2.
     Отдельная функция, чтобы тесты работы бирж могли считать согласие данным, не трогая проверку самого шлюза."""
     return require_terms_accepted(memory)
+
+
+def interactive_accept(memory, *, input_fn=input, out=None, page_lines: int = 40, lang: str = "en") -> bool | None:
+    """Р5 в терминале (09.12.2026): полный текст LICENSE постранично, до последней строки, затем три пункта и ввод.
+
+    Нельзя перейти к согласию, не пролистав все страницы: каждая следующая открывается только по Enter.
+    В квитанцию пишется via="cli_pager", факт показа всех страниц, время чтения и хеш показанного текста.
+    Возвращает True — принял, False — отказался, None — ввода нет (никто не отвечает: скрипт, конвейер).
+    """
+    import sys as _sys
+    import time as _time
+    out = out or _sys.stdout
+    текст, sha = license_full_text()
+    st = terms_status(memory, lang=lang)
+    начало = _time.time()
+    if not текст:
+        print("Full LICENSE text not found in this installation: "
+              "https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE", file=out)
+        return False
+    строки = текст.split("\n")
+    всего = max(1, (len(строки) + page_lines - 1) // page_lines)
+    print("=== PADAM LICENSE 1.2 — read the full text to the end (the English text governs, Section 10(d)) ===", file=out)
+    for н in range(всего):
+        print("\n".join(строки[н * page_lines:(н + 1) * page_lines]), file=out)
+        if н < всего - 1:
+            try:
+                input_fn(f"--- page {н + 1}/{всего} — press Enter to continue ---")
+            except EOFError:
+                return None
+    print(f"=== End of the License (page {всего}/{всего}) ===", file=out)
+    print(st["copy"].get("summary", ""), file=out)
+    for chk in st["copy"]["checks"]:
+        print(" * " + chk["label"], file=out)
+    try:
+        ответ = input_fn("Type I ACCEPT (or YES) to accept all 3 terms: ").strip().lower()
+    except EOFError:
+        return None
+    if ответ not in ("i accept", "yes", "y", "да", "принимаю"):
+        return False
+    accept_terms(memory, accept_license=True, accept_commission=True, accept_no_bypass=True,
+                 read_proof={"via": "cli_pager", "scrolled_to_end": True,
+                             "read_seconds": int(_time.time() - начало), "license_sha256": sha})
+    return True

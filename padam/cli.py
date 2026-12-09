@@ -655,25 +655,21 @@ def cmd_setup(m, a) -> int:
                     print(st["copy"].get("summary", ""), file=sys.stderr)
                     for chk in st["copy"]["checks"]:
                         print(" * " + chk["label"], file=sys.stderr)
-                    terms_gate.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True)
+                    terms_gate.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True,
+                                            read_proof={"via": "--accept-terms", "scrolled_to_end": False})
                 elif sys.stdin.isatty():
-                    print("=== PADAM LICENSE 1.2 — CODE ETERNAL TERMS & EARNING COMMISSION ===")
-                    print(st["copy"].get("summary", ""))
-                    for chk in st["copy"]["checks"]:
-                        print(" * " + chk["label"])
-                    try:
-                        ans = input("Type YES to accept all 3 terms and continue installation: ").strip().lower()
-                    except EOFError:
+                    # Р5 (09.12.2026): в терминале — полный текст постранично до конца, затем согласие.
+                    принял = terms_gate.interactive_accept(m)
+                    if принял is None:   # ввода нет — как раньше: подсказка про --accept-terms
                         print(json.dumps({
                             "ok": False,
                             "error": "terms_acceptance_required",
                             "hint": "Read the PADAM License 1.2 (https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE), the Platform Terms (https://aifa.works/terms) and the Privacy Policy (https://aifa.works/privacy), then pass --accept-terms to confirm all 3 rules.",
                         }, ensure_ascii=False))
                         return 2
-                    if ans not in ("yes", "y", "да"):
+                    if not принял:
                         print(json.dumps({"ok": False, "error": "terms_not_accepted"}, ensure_ascii=False))
                         return 2
-                    terms_gate.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True)
                 else:
                     print(json.dumps({
                         "ok": False,
@@ -2129,7 +2125,12 @@ def main(argv=None) -> int:
             print(_st["copy"].get("summary", ""), file=sys.stderr)
             for _chk in _st["copy"]["checks"]:
                 print(" * " + _chk["label"], file=sys.stderr)
-            rep = _tg.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True)
+            rep = _tg.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True,
+                                   read_proof={"via": "terms --accept", "scrolled_to_end": False})
+        elif sys.stdin.isatty() and not _tg.terms_status(m)["accepted"]:
+            # Р5 (09.12.2026): «padam terms» в терминале — полный текст постранично до конца, затем согласие.
+            _tg.interactive_accept(m)
+            rep = _tg.terms_status(m)
         else:
             rep = _tg.terms_status(m)
         print(json.dumps(rep, ensure_ascii=False, indent=2))

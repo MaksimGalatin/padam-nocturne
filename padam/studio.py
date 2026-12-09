@@ -5866,6 +5866,16 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "lock_pin_ph": "PIN-код (мин. 4 символа)…",
         "lock_unlock_btn": "Разблокировать",
         "lock_cancel_btn": "Отмена",
+        "consent_title": "Лицензия PADAM 1.2 — прочтите до конца",
+        "consent_sub": "Пользоваться PADAM можно только после согласия с Лицензией. Ниже — её полный текст на английском (юридическую силу имеет именно он, раздел 10(d)) и краткий пересказ на вашем языке. Пролистайте текст до самого конца — тогда станут доступны галочки.",
+        "consent_summary_lbl": "Кратко на вашем языке",
+        "consent_progress": "Прочитано: {p} %",
+        "consent_locked": "Галочки станут доступны, когда вы пролистаете полный текст до конца.",
+        "consent_unlocked": "Текст прочитан до конца. Отметьте все три пункта, чтобы продолжить.",
+        "consent_accept_btn": "Принимаю и продолжаю",
+        "consent_decline_btn": "Не принимаю",
+        "consent_decline_msg": "Без согласия с Лицензией пользоваться PADAM нельзя. Если вы не согласны — закройте Студию и удалите программу.",
+        "consent_no_text": "Полный текст лицензии не найден в этой установке. Откройте его по ссылке: https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE",
         "setup_box_title": "Установщик в 1 клик для 13+ AI-клиентов",
         "setup_box_sub": "Находит Claude, Cursor, Antigravity, VS Code, Windsurf, Zed, Codex, Gemini и подключает MCP с резервной копией.",
         "setup_scan_btn": "Найти все AI-клиенты",
@@ -5955,6 +5965,16 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "lock_pin_ph": "PIN code (min 4 chars)…",
         "lock_unlock_btn": "Unlock",
         "lock_cancel_btn": "Cancel",
+        "consent_title": "PADAM License 1.2 — read it to the end",
+        "consent_sub": "You may use PADAM only after accepting the License. Below is its full English text (the governing version, Section 10(d)) and a short summary in your language. Scroll the text to its very end to enable the checkboxes.",
+        "consent_summary_lbl": "Short summary in your language",
+        "consent_progress": "Read: {p}%",
+        "consent_locked": "The checkboxes become available once you scroll the full text to its end.",
+        "consent_unlocked": "You have reached the end of the text. Check all three boxes to continue.",
+        "consent_accept_btn": "I accept and continue",
+        "consent_decline_btn": "I do not accept",
+        "consent_decline_msg": "You may not use PADAM without accepting the License. If you do not agree, close the Studio and uninstall the software.",
+        "consent_no_text": "The full License text was not found in this installation. Open it here: https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE",
         "setup_box_title": "1-Click Installer for 13+ AI Clients",
         "setup_box_sub": "Detects Claude, Cursor, Antigravity, VS Code, Windsurf, Zed, Codex, Gemini and connects MCP with .bak backup.",
         "setup_scan_btn": "Scan AI Clients",
@@ -6044,6 +6064,16 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "lock_pin_ph": "Código PIN (mín. 4 caracteres)…",
         "lock_unlock_btn": "Desbloquear",
         "lock_cancel_btn": "Cancelar",
+        "consent_title": "Licencia PADAM 1.2 — léala hasta el final",
+        "consent_sub": "Solo puede usar PADAM después de aceptar la Licencia. Abajo está su texto completo en inglés (la versión que rige, sección 10(d)) y un resumen breve en su idioma. Desplace el texto hasta el final para activar las casillas.",
+        "consent_summary_lbl": "Resumen en su idioma",
+        "consent_progress": "Leído: {p} %",
+        "consent_locked": "Las casillas se activan cuando desplace el texto completo hasta el final.",
+        "consent_unlocked": "Ha llegado al final del texto. Marque las tres casillas para continuar.",
+        "consent_accept_btn": "Acepto y continúo",
+        "consent_decline_btn": "No acepto",
+        "consent_decline_msg": "No puede usar PADAM sin aceptar la Licencia. Si no está de acuerdo, cierre el Studio y desinstale el programa.",
+        "consent_no_text": "No se encontró el texto completo de la Licencia en esta instalación. Ábralo aquí: https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE",
         "setup_box_title": "Instalador en 1 Clic para 13+ Clientes IA",
         "setup_box_sub": "Detecta Claude, Cursor, Antigravity, VS Code, Windsurf, Zed, Codex y conecta MCP con respaldo .bak.",
         "setup_scan_btn": "Buscar Clientes IA",
@@ -6133,6 +6163,16 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "lock_pin_ph": "PIN 码（至少 4 位）…",
         "lock_unlock_btn": "解锁",
         "lock_cancel_btn": "取消",
+        "consent_title": "PADAM 许可证 1.2 — 请读到最后",
+        "consent_sub": "只有接受许可证后才能使用 PADAM。下方是许可证的英文全文（具有法律效力的版本，第 10(d) 节）以及您语言的简要说明。请将全文滚动到最后，复选框才会启用。",
+        "consent_summary_lbl": "您语言的简要说明",
+        "consent_progress": "已阅读：{p}%",
+        "consent_locked": "将全文滚动到最后后，复选框才会启用。",
+        "consent_unlocked": "您已读到全文末尾。请勾选全部三项以继续。",
+        "consent_accept_btn": "我接受并继续",
+        "consent_decline_btn": "我不接受",
+        "consent_decline_msg": "未接受许可证不得使用 PADAM。如果您不同意，请关闭 Studio 并卸载本软件。",
+        "consent_no_text": "此安装中未找到许可证全文。请在此打开：https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE",
         "setup_box_title": "13+ AI 客户端一键安装器",
         "setup_box_sub": "自动发现 Claude、Cursor、Antigravity、VS Code、Windsurf、Zed、Codex 并带备份一键配置 MCP。",
         "setup_scan_btn": "扫描本机 AI 客户端",
@@ -6881,6 +6921,30 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   width: 100%;
   max-width: 540px;
   box-shadow: var(--glow);
+}
+/* Р5, 09.12.2026: окно согласия с полным текстом Лицензии. Стили здесь, а не в атрибуте style: CSP Студии
+   запрещает встроенные стили, и без ограничения высоты текст «помещался целиком» без прокрутки. */
+#consent-modal .modal-card {
+  max-width: min(960px, 96vw);
+  max-height: 94vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#consent-license-txt {
+  flex: 1 1 auto;
+  min-height: 160px;
+  height: 46vh;
+  max-height: 46vh;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  font-size: 12px;
+  line-height: 1.45;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 10px;
+  margin: 0;
 }
 .entity-grid {
   display: grid;
@@ -15523,6 +15587,75 @@ async function openLockModal(lockNow) {
   }
 }
 if ($('studio-lock-btn')) $('studio-lock-btn').onclick = () => openLockModal(true);
+
+// Р5, решение Папы 09.12.2026: окно согласия при первом запуске. Полный текст LICENSE; галочки открываются только
+// после прокрутки до конца; квитанция хранит версию, хеш показанного текста, факт прокрутки и время чтения.
+const _consent = { opened: 0, scrolledToEnd: false, sha: '' };
+function _consentCheckScroll(ev) {
+  const box = $('consent-license-txt');
+  if (!box) return;
+  const max = Math.max(1, box.scrollHeight - box.clientHeight);
+  const pct = Math.min(100, Math.round(box.scrollTop * 100 / max));
+  // «Прочитано до конца» — только по настоящей прокрутке (событие scroll) и только когда текст отрисован:
+  // при открытии окна высота может быть ещё 0, и тогда «всё видно» было бы ложью.
+  const drawn = box.clientHeight > 40 && box.scrollHeight > 0;
+  const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+  const fitsWhole = drawn && box.scrollHeight <= box.clientHeight + 4;
+  if (drawn && ((ev && atEnd) || fitsWhole)) _consent.scrolledToEnd = true;
+  const out = $('consent-progress-out');
+  if (out) out.textContent = (S.consent_progress || 'Read: {p}%').replace('{p}', String(_consent.scrolledToEnd ? 100 : pct))
+    + ' · ' + (_consent.scrolledToEnd ? (S.consent_unlocked || '') : (S.consent_locked || ''));
+  for (const id of ['consent-chk-license', 'consent-chk-commission', 'consent-chk-nobypass']) {
+    if ($(id)) $(id).disabled = !_consent.scrolledToEnd;
+  }
+  _consentSyncAccept();
+}
+function _consentSyncAccept() {
+  const all = ['consent-chk-license', 'consent-chk-commission', 'consent-chk-nobypass'].every(id => $(id) && $(id).checked);
+  if ($('consent-accept-btn')) $('consent-accept-btn').disabled = !(_consent.scrolledToEnd && all);
+}
+async function checkConsentOnBoot() {
+  if (!token || !$('consent-modal')) return;
+  let st = null;
+  try { st = await api('/api/v2/ark/terms?full=1&lang=' + encodeURIComponent(currentLang || 'en')); } catch (e) { return; }
+  if (!st || st.accepted) return;
+  const cp = st.copy || {};
+  if ($('consent-summary-txt')) $('consent-summary-txt').textContent = cp.summary || '';
+  const chks = cp.checks || [];
+  if (chks[0] && $('consent-lbl-license')) $('consent-lbl-license').textContent = chks[0].label;
+  if (chks[1] && $('consent-lbl-commission')) $('consent-lbl-commission').textContent = chks[1].label;
+  if (chks[2] && $('consent-lbl-nobypass')) $('consent-lbl-nobypass').textContent = chks[2].label;
+  const box = $('consent-license-txt');
+  _consent.sha = st.license_sha256 || '';
+  if (box) box.textContent = st.license_text || (S.consent_no_text || '');
+  _consent.scrolledToEnd = false;
+  _consent.opened = Date.now();
+  $('consent-modal').hidden = false;
+  if (box) { box.scrollTop = 0; box.focus(); }
+  _consentCheckScroll();
+}
+if ($('consent-license-txt')) $('consent-license-txt').addEventListener('scroll', _consentCheckScroll, { passive: true });
+for (const id of ['consent-chk-license', 'consent-chk-commission', 'consent-chk-nobypass']) {
+  if ($(id)) $(id).addEventListener('change', _consentSyncAccept);
+}
+if ($('consent-modal')) $('consent-modal').addEventListener('keydown', (ev) => { if (ev.key === 'Escape') ev.preventDefault(); });
+if ($('consent-decline-btn')) $('consent-decline-btn').onclick = () => {
+  if ($('consent-status-out')) $('consent-status-out').textContent = S.consent_decline_msg || 'You may not use PADAM without accepting the License.';
+};
+if ($('consent-accept-btn')) $('consent-accept-btn').onclick = async () => {
+  if (!_consent.scrolledToEnd) { _consentCheckScroll(); return; }
+  try {
+    await api('/api/v2/ark/terms', {
+      accept_license: true, accept_commission: true, accept_no_bypass: true,
+      read_proof: { via: 'studio_window', scrolled_to_end: true,
+                    read_seconds: Math.round((Date.now() - _consent.opened) / 1000), license_sha256: _consent.sha },
+    });
+    $('consent-modal').hidden = true;
+    say(S.done, true);
+    try { loadTermsAndInvoices(); } catch (e) {}
+  } catch (e) { if ($('consent-status-out')) $('consent-status-out').textContent = String(e.message || e); }
+};
+setTimeout(checkConsentOnBoot, 400);
 if ($('lock-cancel-btn')) $('lock-cancel-btn').onclick = async () => {
   try {
     const st = await api('/api/v2/power/status');
@@ -18397,6 +18530,23 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
       <button id="lock-cancel-btn" type="button" data-i18n="lock_cancel_btn">{s['lock_cancel_btn']}</button>
     </div>
     <div id="lock-status-out" class="panel-sub" aria-live="polite"></div>
+  </div>
+</div>
+<div id="consent-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="consent-title-el" hidden>
+  <div class="modal-card">
+    <h2 id="consent-title-el" class="box-title" data-i18n="consent_title">{s['consent_title']}</h2>
+    <p class="panel-sub" data-i18n="consent_sub">{s['consent_sub']}</p>
+    <details id="consent-summary-box"><summary data-i18n="consent_summary_lbl">{s['consent_summary_lbl']}</summary><p id="consent-summary-txt" class="panel-sub"></p></details>
+    <pre id="consent-license-txt" tabindex="0" aria-describedby="consent-progress-out"></pre>
+    <div id="consent-progress-out" class="panel-sub" aria-live="polite"></div>
+    <label class="panel-sub"><input id="consent-chk-license" type="checkbox" disabled> <span id="consent-lbl-license"></span></label>
+    <label class="panel-sub"><input id="consent-chk-commission" type="checkbox" disabled> <span id="consent-lbl-commission"></span></label>
+    <label class="panel-sub"><input id="consent-chk-nobypass" type="checkbox" disabled> <span id="consent-lbl-nobypass"></span></label>
+    <div class="toolbar">
+      <button id="consent-accept-btn" type="button" class="btn-primary" data-i18n="consent_accept_btn" disabled>{s['consent_accept_btn']}</button>
+      <button id="consent-decline-btn" type="button" data-i18n="consent_decline_btn">{s['consent_decline_btn']}</button>
+    </div>
+    <div id="consent-status-out" class="panel-sub" aria-live="assertive"></div>
   </div>
 </div>
 <div id="sync-qr-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="sync-qr-title-el" hidden>

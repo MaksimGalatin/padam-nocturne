@@ -169,7 +169,10 @@ def test_code_fee_invoice_autosplit_and_arrears_tamper_guard(tmp_path: Path):
         mem.close()
 
 
+@pytest.mark.consent_window
 def test_studio_terms_and_offline_wallet_gen_playwright(tmp_path: Path):
+    """09.12.2026, Р5: при первом запуске Студия закрыта окном с полным текстом Лицензии; галочки открываются
+    только после прокрутки до конца; квитанция хранит способ, факт прокрутки, хеш показанного текста и время."""
     pw = pytest.importorskip("playwright.sync_api")
     mem = Memory(user_id="ui_wal_terms_u", store=Store(tmp_path / "ui_wt.db"))
     srv = None
@@ -184,21 +187,52 @@ def test_studio_terms_and_offline_wallet_gen_playwright(tmp_path: Path):
             js_errs: list[str] = []
             page.on("pageerror", lambda e: js_errs.append(str(e)))
             page.goto(url, wait_until="networkidle")
-            page.click("#tab-earning")
-            page.wait_for_selector("#earn-terms-box", timeout=15000)
 
-            # Клик без 3 галочек не принимает соглашение
-            page.click("#terms-accept-btn")
+            # Окно согласия видно сразу и закрывает Студию; галочки и кнопка выключены до прокрутки
+            page.wait_for_selector("#consent-modal:not([hidden])", timeout=15000)
+            assert page.inner_text("#consent-license-txt").startswith("PADAM LICENSE 1.2")
+            for sel in ("#consent-chk-license", "#consent-chk-commission", "#consent-chk-nobypass", "#consent-accept-btn"):
+                assert page.is_disabled(sel), sel
+
+            # «Не принимаю» — Студия остаётся закрытой, согласия нет
+            page.click("#consent-decline-btn")
+            assert page.inner_text("#consent-status-out").strip()
             assert terms_gate.terms_status(mem)["accepted"] is False
 
-            # Отмечаем все 3 обязательные галочки и подтверждаем
-            page.check("#terms-chk-license")
-            page.check("#terms-chk-commission")
-            page.check("#terms-chk-nobypass")
+            # Сервер тоже не примет «прочитано» без прокрутки до конца
+            with pytest.raises(ValueError):
+                terms_gate.accept_terms(mem, accept_license=True, accept_commission=True, accept_no_bypass=True,
+                                        read_proof={"via": "studio_window", "scrolled_to_end": False})
+
+            # Прокрутка колесом мыши, как у человека, пока галочки не станут доступны
+            page.hover("#consent-license-txt")
+            for _ in range(400):
+                if not page.is_disabled("#consent-chk-license"):
+                    break
+                page.mouse.wheel(0, 900)
+                page.wait_for_timeout(20)
+            assert not page.is_disabled("#consent-chk-license")
+            assert "100" in page.inner_text("#consent-progress-out")
+            assert page.is_disabled("#consent-accept-btn")
+            page.check("#consent-chk-license")
+            page.check("#consent-chk-commission")
+            assert page.is_disabled("#consent-accept-btn")
+            page.check("#consent-chk-nobypass")
             with page.expect_response("**/api/v2/ark/terms", timeout=15000) as r_terms:
-                page.click("#terms-accept-btn")
+                page.click("#consent-accept-btn")
             assert r_terms.value.status == 200
-            assert terms_gate.terms_status(mem)["accepted"] is True
+            page.wait_for_selector("#consent-modal", state="hidden", timeout=15000)
+            st = terms_gate.terms_status(mem)
+            assert st["accepted"] is True and st["signature_verified"] is True
+            rp = st["read_proof"]
+            assert rp["via"] == "studio_window" and rp["scrolled_to_end"] is True
+            assert rp["license_sha256"] == terms_gate.LICENSE_SHA256
+            assert rp["read_seconds"] >= 0
+
+            # Во вкладке Заработка соглашение показано принятым
+            page.click("#tab-earning")
+            page.wait_for_selector("#earn-terms-box", timeout=15000)
+            page.wait_for_function("() => document.querySelector('#terms-chk-license').checked", timeout=15000)
 
             # Генерируем оффлайн USDT_TRC20 кошелёк прямо в браузере и видим разовый секрет + карточку
             page.select_option("#wal-earn-net", "USDT_TRC20")
