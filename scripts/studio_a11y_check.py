@@ -92,6 +92,35 @@ def run_a11y_check(axe_js_path: str | None = None) -> dict:
                         page.wait_for_selector("#tab-family[aria-selected='true']")
                         page.add_script_tag(content=axe_js)
 
+                        # 09.12.2026, Р5: на свежей базе Студия закрыта окном согласия с полным текстом Лицензии.
+                        # Окно — тоже экран Студии, поэтому сначала проверяем его доступность, потом проходим его как
+                        # человек (прокрутка до конца, три галочки, «Принимаю») и только после этого — вкладки.
+                        try:
+                            page.wait_for_selector("#consent-modal:not([hidden])", timeout=5000)
+                            есть_окно = True
+                        except Exception:
+                            есть_окно = False
+                        if есть_окно:
+                            res_c = page.evaluate("async () => await axe.run()")
+                            checked_targets.append(f"{theme}:consent-modal")
+                            for v in res_c.get("violations", []):
+                                if v.get("impact") in ("serious", "critical"):
+                                    issues.append({
+                                        "theme": theme,
+                                        "tab": "consent-modal",
+                                        "id": v["id"],
+                                        "impact": v["impact"],
+                                        "description": v.get("description"),
+                                        "nodes": [n.get("target") for n in v.get("nodes", [])[:5]],
+                                    })
+                            page.eval_on_selector(
+                                "#consent-license-txt",
+                                "e => { e.scrollTop = e.scrollHeight; e.dispatchEvent(new Event('scroll')); }")
+                            for chk in ("#consent-chk-license", "#consent-chk-commission", "#consent-chk-nobypass"):
+                                page.check(chk)
+                            page.click("#consent-accept-btn")
+                            page.wait_for_selector("#consent-modal", state="hidden")
+
                         for tab in TABS:
                             page.evaluate(f"switchTab('{tab}')")  # то же, что кнопка группы или переключатель вверху
                             page.wait_for_selector(f"#panel-{tab}:not([hidden])")
