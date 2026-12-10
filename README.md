@@ -72,7 +72,7 @@ Become one of the first 100: ⭐ star this repo, [open an issue](https://github.
 
 ## License FAQ (PADAM License 1.2 core + Apache-2.0 Gateway & CI Action)
 
-- **Is PADAM free?** **Yes, to install and use.** The core, Studio, CLI and MCP server (version 0.9.4 and later; 0.8.0–0.9.3 stay under PADAM License 1.1) are under the **PADAM License 1.2** ([`LICENSE`](LICENSE)) — source-available, not open source. Free for individuals, research and organizations under USD 1M in revenue or funding; larger organizations get a 60-day evaluation, then need a Commercial License (Section 2(f)).
+- **Is PADAM free?** **Yes, to install and use.** The core, Studio, CLI and MCP server (version 0.9.4 and later; 0.8.0–0.9.3 stay under PADAM License 1.1) are under the **PADAM License 1.2** ([`LICENSE`](LICENSE)) — source-available, not open source. Free for individuals, research and organizations under USD 1M in revenue or funding; larger organizations need a Commercial License from the first installation, with no free evaluation (Section 2(f)).
 - **What costs money?** Only the **Earning** features (freelance orders, stores, partner services, Platform Wizard, Swarm, Autopilot): a commission to CODE Eternal LLC of **15 %** in assisted mode and **20 %** in autopilot mode on each paid order. Don't want to pay it — don't use Earning.
 - **Can I change the code?** For your own use, yes. Handing out, selling or hosting changed copies, or bypassing the commission, is not allowed.
 - **Does using PADAM next to my private code affect my code's licence?** **No.**

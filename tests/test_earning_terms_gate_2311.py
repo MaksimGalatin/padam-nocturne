@@ -165,7 +165,7 @@ def test_лицензия_12_вычитка_и_пункты_анкаа():
         '"Large Entity" means any person (including an individual acting in a trade, business or profession)',
         '"Affiliate" means any person or entity that controls',
         "whose main purpose is to qualify as a Small Entity is disregarded",
-        "regardless of reinstallation, new accounts or new Releases",
+        "any installation or use of the Software by a Large Entity or any of its Affiliates",
         "with all copies, containers, replicas, deployments and accounts of that licensee counted as one",
         "he assumes none of them personally",
         "affirmatively accepted this License through the acceptance window",
@@ -214,3 +214,15 @@ def test_лицензия_12_вычитка_миры_1012():
     ):
         assert фраза in t, фраза
     assert "USA), The copyright owner" not in t
+
+
+def test_лицензия_12_без_бесплатной_пробы_для_крупных_1012():
+    """10.12.2026, слово Папы: «ЗАЧЕМ вообще бесплатный период? Плати и пользуйся». Крупным — лицензия сразу."""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1]
+    t = (root / "LICENSE").read_text(encoding="utf-8")
+    assert "There is no free evaluation period for a Large Entity" in t
+    assert "sixty (60) days" not in t
+    for f in ("README.md", "COMMERCIAL-LICENSE.md", "COMMERCIAL_LICENSE_TERMS.md", "docs/LICENSING.md", "padam/terms_gate.py", "padam/studio_help.py"):
+        s = (root / f).read_text(encoding="utf-8")
+        assert "60-day evaluation" not in s and "60 дней пробы" not in s, f
