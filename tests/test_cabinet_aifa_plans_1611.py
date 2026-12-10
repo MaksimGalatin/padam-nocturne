@@ -232,3 +232,29 @@ def test_keystore_backend_hook_avoids_disk_file(tmp_path: Path, monkeypatch: pyt
         assert cabinet.load_session() is None
     finally:
         cabinet.clear_keystore_backend()
+
+
+def test_aifa_history_without_network_is_calm_not_500(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """09.12.2026, обход всех кнопок Студии: обрыв связи с кабинетом давал 500, а значок писал «синхронизировано · 0».
+
+    Теперь сервер отвечает 200 с пометкой network_error и пустой историей, а Студия показывает «нет связи»
+    на всех четырёх языках."""
+    def _нет_сети(*a, **kw):
+        raise urllib.error.URLError("network is unreachable")
+
+    monkeypatch.setattr(cabinet, "fetch_aifa_history", _нет_сети)
+    mem = Memory(user_id="tester", store=Store(tmp_path / "mem.db"))
+    srv, _ = api.make_studio_server(memory=mem, port=0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        st, data = _api_call(f"http://127.0.0.1:{srv.server_port}", api._state["token"], "GET", "/api/v2/cabinet/aifa/history")
+        assert st == 200, data
+        assert data["ok"] is False and data["history"] == [] and "unreachable" in data["network_error"]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        mem.close()
+    for lang in ("ru", "en", "es", "zh"):
+        assert studio.STRINGS[lang]["aifa_neon_offline"], lang
+    html, _ = studio.page()
+    assert "_aifaOffline" in html and "badge badge-warn" in html

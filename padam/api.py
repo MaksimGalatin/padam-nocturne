@@ -1548,6 +1548,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, cabinet.fetch_aifa_history())
                 except PermissionError:
                     return self._send(401, {"error": "not_authenticated"})
+                except Exception as err:
+                    # 09.12.2026: обрыв связи с кабинетом давал 500, а Студия показывала «синхронизировано · 0».
+                    # Теперь — как у /cabinet/status: спокойный ответ с пометкой, страница пишет «нет связи».
+                    return self._send(200, {"ok": False, "history": [], "network_error": str(err)[:300]})
             if путь.path == "/api/v2/cabinet/plans":
                 roles.require_owner(actor, "cabinet_plans")
                 pub = cabinet.get_public_status()

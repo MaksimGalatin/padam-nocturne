@@ -5238,6 +5238,7 @@ _STRINGS_UX_2011: dict[str, dict[str, str]] = {
         "aifa_attach_too_big": "Файл превышает лимит 10 МБ.",
         "aifa_attach_clear": "Убрать вложение",
         "aifa_neon_badge": "Облако Neon: диалог синхронизирован с единым кабинетом",
+        "aifa_neon_offline": "Нет связи с кабинетом aifa.works: история не загружена, проверьте интернет и нажмите «Все диалоги»",
         "media_box_title": "Генерация изображений и слайдов (бесплатно, $0)",
         "media_box_sub": "Локальный рендер $0 (Chromium + PDF) работает оффлайн без подписок; при наличии токена доступны облачные модели без трат.",
         "media_mode_img": "Изображение (PNG)",
@@ -5315,6 +5316,7 @@ _STRINGS_UX_2011: dict[str, dict[str, str]] = {
         "aifa_attach_too_big": "File exceeds the 10 MB limit.",
         "aifa_attach_clear": "Remove file",
         "aifa_neon_badge": "Neon Cloud: chat history synced with unified cabinet",
+        "aifa_neon_offline": "No connection to the aifa.works cabinet: history not loaded, check the internet and press «All dialogs»",
         "media_box_title": "Free Image & Slide Deck Generator ($0)",
         "media_box_sub": "Zero-cost local Chromium SVG/Canvas + PDF renderer works offline; optional Cloudflare Flux / local SD supported.",
         "media_mode_img": "Image (PNG)",
@@ -5392,6 +5394,7 @@ _STRINGS_UX_2011: dict[str, dict[str, str]] = {
         "aifa_attach_too_big": "El archivo supera el límite de 10 MB.",
         "aifa_attach_clear": "Quitar adjunto",
         "aifa_neon_badge": "Nube Neon: chat sincronizado con tu gabinete unificado",
+        "aifa_neon_offline": "Sin conexión con el gabinete aifa.works: historial no cargado, revise internet y pulse «Todos los diálogos»",
         "media_box_title": "Generador gratuito de imágenes y diapositivas ($0)",
         "media_box_sub": "Renderizado local gratuito ($0) con Chromium + PDF; soporte opcional de Cloudflare Flux / SD local.",
         "media_mode_img": "Imagen (PNG)",
@@ -5469,6 +5472,7 @@ _STRINGS_UX_2011: dict[str, dict[str, str]] = {
         "aifa_attach_too_big": "文件超过 10 MB 限制。",
         "aifa_attach_clear": "移除附件",
         "aifa_neon_badge": "Neon 云端：对话已与统一账户实时同步",
+        "aifa_neon_offline": "无法连接 aifa.works 个人中心：历史未加载，请检查网络后点击「全部对话」",
         "media_box_title": "免费图像与幻灯片生成器 ($0)",
         "media_box_sub": "基于本地 Chromium + PDF 零成本离线生成，也支持 Cloudflare Flux 与本地 Stable Diffusion。",
         "media_mode_img": "生成图像 (PNG)",
@@ -10668,7 +10672,14 @@ function renderAifaChat() {
   box.replaceChildren();
   const neonEl = $('aifa-neon-status');
   if (neonEl) {
-    neonEl.textContent = (S.aifa_neon_badge || 'Neon synced') + ' · ' + String(aifaHistory.length);
+    // 09.12.2026: без связи значок не должен говорить «синхронизировано · 0»
+    if (window._aifaOffline) {
+      neonEl.textContent = S.aifa_neon_offline || 'No connection to the cabinet';
+      neonEl.className = 'badge badge-warn';
+    } else {
+      neonEl.textContent = (S.aifa_neon_badge || 'Neon synced') + ' · ' + String(aifaHistory.length);
+      neonEl.className = 'badge badge-ok';
+    }
   }
   const b24 = $('aifa-filter-24h'), bAll = $('aifa-filter-all');
   if (b24) b24.className = 'aifa-pill-btn aifa-compact-btn' + (window._aifaSince === '24h' ? ' btn-primary' : '');
@@ -10761,8 +10772,10 @@ async function loadAifaTab() {
     try {
       const h = await api('/api/v2/cabinet/aifa/history');
       aifaHistory = Array.isArray(h.history) ? h.history : [];
+      window._aifaOffline = !!(h && h.network_error);
     } catch (e) {
       aifaHistory = [];
+      window._aifaOffline = true;
     }
     renderAifaChat();
   } else {
@@ -15489,6 +15502,15 @@ window.__padamCloseTopModal = () => {
   }
   return false;
 };
+// 09.12.2026, обход всех кнопок: окна голосовых команд и QR-синхронизации не закрывались клавишей Escape
+// (остальные окна закрываются) — человек с клавиатуры застревал под окном. Escape закрывает верхнее из них.
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Escape') return;
+  for (const id of ['voice-cmd-modal', 'sync-qr-modal']) {
+    const m = $(id);
+    if (m && !m.hidden) { m.hidden = true; ev.preventDefault(); return; }
+  }
+});
 function _startSingleMic() {
   if (window.PadamAndroid && typeof window.PadamAndroid.startVoice === 'function') {
     window.PadamAndroid.startVoice();
