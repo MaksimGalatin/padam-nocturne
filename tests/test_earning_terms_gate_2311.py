@@ -191,7 +191,7 @@ def test_лицензия_12_пункты_миры_0912_группа_и_встр
     import pathlib
     root = pathlib.Path(__file__).resolve().parents[1]
     t = (root / "LICENSE").read_text(encoding="utf-8")
-    assert "the rights of you and of every Affiliate that used or benefited from that circumvention terminate together" in t
+    assert "every Affiliate that knowingly used or benefited from that circumvention, or that controls or is controlled by the person who carried it out" in t
     assert "into which the Software or any Core Engine module is embedded, with a list of the Software components so embedded" in t
     assert '"AI Training Policy"' in (root / "pyproject.toml").read_text(encoding="utf-8")
 
