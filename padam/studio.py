@@ -53,6 +53,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "role_bear": "МЕДВЕДЬ — держит необратимое: деньги, удаление, блокчейн, публикацию — до вашего слова.",
         "role_aifa": "AIFA — координатор: собирает голоса и записывает решение в журнал.",
         "grp_memory": "Память",
+        "refreshed_ok": "Обновлено в",
+        "jumped_ok": "Раздел открыт и подсвечен",
+        "found_n": "Найдено записей:",
+        "tts_on": "Озвучка ответов AIfa включена",
+        "tts_off": "Озвучка ответов AIfa выключена",
+        "filter_on": "Фильтр:",
         "grp_guard": "Защита",
         "grp_cloud": "AIfa и вечная память",
         "grp_brain": "Мозг и модели",
@@ -885,6 +891,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "role_bear": "BEAR — holds what cannot be undone: money, deletion, blockchain, publishing — for your word.",
         "role_aifa": "AIFA — coordinator: collects the votes and writes the decision to the log.",
         "grp_memory": "Memory",
+        "refreshed_ok": "Updated at",
+        "jumped_ok": "Section opened and highlighted",
+        "found_n": "Records found:",
+        "tts_on": "AIfa voice replies on",
+        "tts_off": "AIfa voice replies off",
+        "filter_on": "Filter:",
         "grp_guard": "Protection",
         "grp_cloud": "AIfa and eternal memory",
         "grp_brain": "Brain and models",
@@ -1706,6 +1718,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "role_bear": "OSO — retiene lo irreversible: dinero, borrado, blockchain, publicación — hasta su palabra.",
         "role_aifa": "AIFA — coordinadora: reúne los votos y anota la decisión en el registro.",
         "grp_memory": "Memoria",
+        "refreshed_ok": "Actualizado a las",
+        "jumped_ok": "Sección abierta y resaltada",
+        "found_n": "Registros encontrados:",
+        "tts_on": "Respuestas de AIfa por voz activadas",
+        "tts_off": "Respuestas de AIfa por voz desactivadas",
+        "filter_on": "Filtro:",
         "grp_guard": "Protección",
         "grp_cloud": "AIfa y memoria eterna",
         "grp_brain": "Cerebro y modelos",
@@ -2527,6 +2545,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "role_bear": "熊 — 守住不可逆操作：资金、删除、区块链、发布 — 等您确认。",
         "role_aifa": "AIFA — 协调者：汇总投票并把决定写入日志。",
         "grp_memory": "记忆",
+        "refreshed_ok": "已更新于",
+        "jumped_ok": "已跳转并高亮该区域",
+        "found_n": "找到记录：",
+        "tts_on": "AIfa 语音回复已开启",
+        "tts_off": "AIfa 语音回复已关闭",
+        "filter_on": "筛选：",
         "grp_guard": "防护",
         "grp_cloud": "AIfa 与永久记忆",
         "grp_brain": "大脑与模型",
@@ -6284,6 +6308,7 @@ body.simple-mode #tab-earning, body.simple-mode #tab-brain, body.simple-mode #ta
 .bench-actions .btn,.bench-actions .btn-primary{width:100%}
 .bench-cell{display:flex;flex-direction:column;gap:4px}
 .need-input{outline:2px solid #f5a524 !important;outline-offset:2px}
+.jump-flash{outline:3px solid #5ee7ff !important;outline-offset:3px;border-radius:10px}
 .btn-cell{display:inline-flex;flex-direction:column;gap:4px;max-width:320px;vertical-align:top}
 .btn-cell > button{align-self:flex-start}
 .btn-desc{display:block;font-size:12px;line-height:1.4;color:var(--muted,#94a3b8);margin:0 2px}
@@ -8276,11 +8301,12 @@ async function runSearch() {
   list.replaceChildren();
   if (!q) {
     list.append(el('p', 'panel-sub', S.empty_search || S.empty));
-    return;
+    return needInput('search-input');
   }
   try {
     const r = await api('/search', {query: q, kind, limit: 25});
     const rows = r.results || [];
+    say((S.found_n || '') + ' ' + rows.length, rows.length > 0);
     if (!rows.length) {
       list.append(el('p', 'panel-sub', S.empty_search || S.empty));
       return;
@@ -10865,8 +10891,8 @@ if ($('aifa-logout-btn')) {
     } catch (e) { say(S.failed + ': ' + e.message, false); }
   };
 }
-if ($('aifa-filter-24h')) $('aifa-filter-24h').onclick = () => { window._aifaSince = '24h'; window._aifaDateFilter = ''; if ($('aifa-filter-date')) $('aifa-filter-date').value = ''; renderAifaChat(); };
-if ($('aifa-filter-all')) $('aifa-filter-all').onclick = () => { window._aifaSince = 'all'; window._aifaDateFilter = ''; if ($('aifa-filter-date')) $('aifa-filter-date').value = ''; renderAifaChat(); };
+if ($('aifa-filter-24h')) $('aifa-filter-24h').onclick = () => { window._aifaSince = '24h'; window._aifaDateFilter = ''; if ($('aifa-filter-date')) $('aifa-filter-date').value = ''; renderAifaChat(); say((S.filter_on || '') + ' ' + $('aifa-filter-24h').textContent.trim(), true); };
+if ($('aifa-filter-all')) $('aifa-filter-all').onclick = () => { window._aifaSince = 'all'; window._aifaDateFilter = ''; if ($('aifa-filter-date')) $('aifa-filter-date').value = ''; renderAifaChat(); say((S.filter_on || '') + ' ' + $('aifa-filter-all').textContent.trim(), true); };
 if ($('aifa-filter-date')) $('aifa-filter-date').onchange = () => { window._aifaSince = 'date'; window._aifaDateFilter = $('aifa-filter-date').value || ''; renderAifaChat(); };
 if ($('aifa-sort-btn')) $('aifa-sort-btn').onclick = () => {
   window._aifaSortNewest = !(window._aifaSortNewest === true);
@@ -10878,6 +10904,7 @@ if ($('aifa-tts-btn')) {
     window._aifaTtsOn = !window._aifaTtsOn;
     $('aifa-tts-btn').setAttribute('aria-pressed', window._aifaTtsOn ? 'true' : 'false');
     if (!window._aifaTtsOn && window.speechSynthesis) { try { window.speechSynthesis.cancel(); } catch (e) {} }
+    say(window._aifaTtsOn ? (S.tts_on || '') : (S.tts_off || ''), true);
   };
 }
 if ($('aifa-msg-input')) {
@@ -12224,7 +12251,7 @@ if ($('ark-branch-create-btn')) {
   };
 }
 if ($('ark-branch-list-btn')) {
-  $('ark-branch-list-btn').onclick = () => refreshArkBranches();
+  $('ark-branch-list-btn').onclick = async () => { _apiForget(); await refreshArkBranches(); _saidRefreshed(); };
 }
 if ($('ark-proof-btn')) {
   $('ark-proof-btn').onclick = async () => {
@@ -12389,7 +12416,7 @@ if ($('brain-phoenix-local-btn')) {
     if (!p) { if (outEl) outEl.textContent = S.brain_phoenix_ph || 'Path required'; return; }
     try {
       const r = await api('/api/v2/brain/phoenix-restore', { source: 'local', backup_path: p });
-      if (outEl) outEl.textContent = JSON.stringify(r);
+      _plainTo(outEl, r);
     } catch (e) {
       if (outEl) outEl.textContent = String(e.message || e);
     }
@@ -12401,7 +12428,7 @@ if ($('brain-phoenix-arweave-btn')) {
     const outEl = $('brain-phoenix-out');
     try {
       const r = await api('/api/v2/brain/phoenix-restore', { source: 'arweave' });
-      if (outEl) outEl.textContent = JSON.stringify(r);
+      _plainTo(outEl, r);
     } catch (e) {
       if (outEl) outEl.textContent = S.brain_locked_note || String(e.message || e);
     }
@@ -13497,11 +13524,14 @@ async function refreshQuickStart() {
     if ($('qh-worker')) { $('qh-worker').textContent = 'Worker: ' + (h.worker_running ? 'ON' : 'OFF'); $('qh-worker').className = 'qs-badge' + (h.worker_running ? ' ok' : ''); }
   } catch (e) {}
 }
-if ($('qs-go-agent-btn')) { $('qs-go-agent-btn').onclick = () => { const el = $('earn-sib-id'); if (el) { el.scrollIntoView({behavior:'smooth', block:'center'}); el.focus(); } }; }
-if ($('qs-go-wiz-btn')) { $('qs-go-wiz-btn').onclick = () => { const el = $('earn-wizard-box'); if (el) { el.scrollIntoView({behavior:'smooth', block:'start'}); } }; }
-if ($('qs-go-mail-btn')) { $('qs-go-mail-btn').onclick = () => { const el = $('earn-mail-email'); if (el) { el.scrollIntoView({behavior:'smooth', block:'center'}); el.focus(); } }; }
-if ($('qs-go-leads-btn')) { $('qs-go-leads-btn').onclick = () => { const el = $('earn-mail-leads-inp'); if (el) { el.scrollIntoView({behavior:'smooth', block:'center'}); el.focus(); } }; }
-if ($('qs-refresh-btn')) { $('qs-refresh-btn').onclick = () => { loadMailHub(); refreshQuickStart(); }; }
+// 10.12.2026: быстрые переходы молчали — раздел теперь подсвечивается, а внизу видно, что переход сделан.
+function _jumpTo(id, focus) { const el = $(id); if (!el) return; el.scrollIntoView({behavior:'smooth', block:'center'}); el.classList.add('jump-flash'); setTimeout(() => el.classList.remove('jump-flash'), 1800); if (focus) el.focus(); say(S.jumped_ok || '', true); }
+if ($('qs-go-agent-btn')) { $('qs-go-agent-btn').onclick = () => _jumpTo('earn-sib-id', true); }
+if ($('qs-go-wiz-btn')) { $('qs-go-wiz-btn').onclick = () => _jumpTo('earn-wizard-box', false); }
+if ($('qs-go-mail-btn')) { $('qs-go-mail-btn').onclick = () => _jumpTo('earn-mail-email', true); }
+if ($('qs-go-leads-btn')) { $('qs-go-leads-btn').onclick = () => _jumpTo('earn-mail-leads-inp', true); }
+function _saidRefreshed() { say((S.refreshed_ok || '') + ' ' + new Date().toLocaleTimeString(), true); }
+if ($('qs-refresh-btn')) { $('qs-refresh-btn').onclick = async () => { _apiForget(); await Promise.allSettled([loadMailHub(), refreshQuickStart()]); _saidRefreshed(); }; }
 if ($('qs-launch-all-btn')) {
   $('qs-launch-all-btn').onclick = async () => {
     // 19.11.2026: включает письма настоящим людям — только после явного подтверждения владельца.
@@ -14027,7 +14057,7 @@ if ($('ff-ref-propose-btn')) {
     if (tr.length < 3 || rs.length < 3) { if (out) out.textContent = S.ff_ref_short || ''; return; }
     try {
       const r = await api('/api/v2/family/reflex/propose', { trigger: tr, response: rs });
-      if (out) out.textContent = JSON.stringify(r);
+      _plainTo(out, r);
       loadFamilyReflexes();
     } catch (e) { if (out) out.textContent = String(e.message || e); }
   };
@@ -14059,8 +14089,8 @@ function _famVal(v) {
   if (typeof v === 'number') return Number.isInteger(v) ? v.toLocaleString(currentLang === 'zh' ? 'zh-CN' : currentLang) : String(Math.round(v * 10000) / 10000);
   return String(v).slice(0, 240);
 }
-function _famShow(id, obj) {
-  const el = $(id);
+function _famShow(id, obj) { _plainTo($(id), obj); }
+function _plainTo(el, obj) {
   if (!el) return;
   if (obj === null || obj === undefined) { el.textContent = '—'; return; }
   if (typeof obj !== 'object') { el.textContent = String(obj).slice(0, 600); return; }
@@ -14291,7 +14321,7 @@ if ($('ark-branch-abn-btn')) $('ark-branch-abn-btn').onclick = async () => {
 };
 if ($('ark-proof-verify-btn')) $('ark-proof-verify-btn').onclick = async () => {
   const out = $('ark-proof-out');
-  try { const r = await api('/api/v2/ark/proof', { verify: true, proof: window._lastProof || {} }); if (out) out.textContent = JSON.stringify(r).slice(0, 240); } catch (e) { if (out) out.textContent = String(e.message || e); }
+  try { const r = await api('/api/v2/ark/proof', { verify: true, proof: window._lastProof || {} }); _plainTo(out, r); } catch (e) { if (out) out.textContent = String(e.message || e); }
 };
 if ($('ark-mesh-id-btn')) $('ark-mesh-id-btn').onclick = async () => {
   try { const r = await api('/api/v2/ark/mesh/identity'); window._lastMeshId = r; _famShow('ark-mesh-out', r); } catch (e) { _famShow('ark-mesh-out', { error: String(e.message || e) }); }
@@ -15240,7 +15270,7 @@ if ($('chats-import-btn')) $('chats-import-btn').onclick = async () => {
 async function _runMcpAudit(pinFlag) {
   const inp = $('sh-mcp-input'), srvEl = $('sh-mcp-server'), outEl = $('sh-mcp-out');
   const raw = (inp && inp.value || '').trim();
-  if (!raw) { if (inp) inp.classList.add('need-input'); if (outEl) outEl.textContent = S.sh_mcp_need_inp || 'Input required'; return; }
+  if (!raw) { if (outEl) outEl.textContent = S.sh_mcp_need_inp || S.need_input || ''; return needInput('sh-mcp-input'); }
   if (inp) inp.classList.remove('need-input');
   try {
     const r = await api('/api/v2/shield/scan-mcp', { tools: raw, server_name: (srvEl && srvEl.value || '').trim() || 'mcp', pin: !!pinFlag });
@@ -15510,7 +15540,7 @@ if ($('cloud-sync-btn')) $('cloud-sync-btn').onclick = async () => {
   const out = $('cloud-sync-out');
   try {
     const r = await api('/api/v2/cloud/sync', { direction: 'both', limit: 20 });
-    if (out) out.textContent = JSON.stringify(r);
+    _plainTo(out, r);
     say(r.ok ? S.done : String((r.push && r.push.error) || (r.pull && r.pull.error) || S.failed), Boolean(r.ok));
   } catch (e) { if (out) out.textContent = String(e.message || e); }
 };
@@ -15518,7 +15548,7 @@ if ($('agents-canon-btn')) $('agents-canon-btn').onclick = async () => {
   const out = $('cloud-sync-out');
   try {
     const r = await api('/api/v2/agents/canonicalize', {});
-    if (out) out.textContent = JSON.stringify(r);
+    _plainTo(out, r);
     say(S.done, true);
     if (typeof loadOverview === 'function') loadOverview();
   } catch (e) { if (out) out.textContent = String(e.message || e); }
@@ -16174,7 +16204,7 @@ if ($('terms-accept-btn')) {
   };
 }
 if ($('earn-fee-inv-refresh-btn')) {
-  $('earn-fee-inv-refresh-btn').onclick = () => loadTermsAndInvoices();
+  $('earn-fee-inv-refresh-btn').onclick = async () => { _apiForget(); await loadTermsAndInvoices(); _saidRefreshed(); };
 }
 
 for (const prefix of ['l3', 'earn']) {

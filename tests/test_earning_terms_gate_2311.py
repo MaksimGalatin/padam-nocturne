@@ -42,7 +42,7 @@ def test_текст_согласия_совпадает_с_лицензией():
     корень = pathlib.Path(__file__).resolve().parents[1]
     lic = (корень / "LICENSE").read_text(encoding="utf-8")
     assert (корень / "EULA_AND_COMMERCIAL_TERMS.txt").read_text(encoding="utf-8") == lic
-    for копия in ("extensions/vscode-padam/LICENSE.txt", "packages/npm-padam-mcp/LICENSE", "packages/padam-client/LICENSE"):
+    for копия in ("extensions/vscode-padam/LICENSE.txt", "packages/npm-padam-mcp/LICENSE", "packages/padam-client/LICENSE", "padam/LICENSE.txt"):
         assert (корень / копия).read_text(encoding="utf-8") == lic, копия
     for слово in ("15 %", "20 %", "LicenseRef-PADAM-1.2", "0.7.2", "New Mexico"):
         assert слово in lic

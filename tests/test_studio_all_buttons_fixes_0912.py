@@ -68,3 +68,20 @@ def test_заработок_показывает_понятный_текст_а_
         code = "\n;\n".join(re.findall(r"<script(?![^>]*application/json)[^>]*>(.*?)</script>", html, re.S))
         r = subprocess.run([node, "--check", "-"], input=code, capture_output=True, text=True, encoding="utf-8")
         assert r.returncode == 0, r.stderr[:500]
+
+
+def test_тихие_кнопки_говорят_и_лицензия_в_пакете_1012():
+    """10.12.2026: «тихие» кнопки из обхода 723 кнопок теперь отвечают человеку; сырого JSON в Студии нет;
+    полный текст Лицензии лежит внутри пакета, и окно согласия находит его без файла LICENSE рядом."""
+    import pathlib
+    import shutil
+    from padam import studio, terms_gate
+    html, _ = studio.page()
+    assert "textContent = JSON.stringify(" not in html
+    for кусок in ("function _plainTo(el, obj)", "function _jumpTo(id, focus)", "function _saidRefreshed()",
+                  "return needInput('search-input')", "return needInput('sh-mcp-input')", "S.tts_on", "S.filter_on"):
+        assert кусок in html, кусок
+    for фраза in ("Обновлено в", "Updated at", "Actualizado a las", "已更新于"):
+        assert фраза in html, фраза
+    pkg = pathlib.Path(terms_gate.__file__).resolve().parent
+    assert (pkg / "LICENSE.txt").read_bytes().replace(b"\r\n", b"\n") == (pkg.parent / "LICENSE").read_bytes().replace(b"\r\n", b"\n")

@@ -98,7 +98,8 @@ def license_full_text() -> tuple[str | None, str | None]:
     Ищется рядом с пакетом (исходники, Студия), затем в метаданных установленного пакета (pip).
     """
     from pathlib import Path
-    кандидаты = [Path(__file__).resolve().parent.parent / "LICENSE"]
+    # 10.12.2026: копия LICENSE.txt лежит и внутри пакета — в установленной Студии рядом с пакетом файла LICENSE не было.
+    кандидаты = [Path(__file__).resolve().parent.parent / "LICENSE", Path(__file__).resolve().parent / "LICENSE.txt"]
     for путь in кандидаты:
         try:
             if путь.is_file():

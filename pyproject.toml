@@ -53,4 +53,4 @@ packages = ["padam", "padam.connectors", "padam.shield", "padam.aifa_security"]
 "padam.aifa_security" = "benchmarks/aifa_security"
 
 [tool.setuptools.package-data]
-padam = ["turbo_upload.mjs", "assets/axe.min.js"]
+padam = ["turbo_upload.mjs", "assets/axe.min.js", "LICENSE.txt"]
