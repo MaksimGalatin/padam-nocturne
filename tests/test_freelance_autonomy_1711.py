@@ -17,6 +17,38 @@ from padam.memory import Memory
 from padam.store import Store
 
 
+def test_agent_budget_includes_older_credits_and_excludes_other_wallets(tmp_path):
+    store = Store(tmp_path / "agent_budgets.db")
+    memory = Memory(user_id="family", store=store)
+    try:
+        freelance_autonomy.get_agent_ledger(memory)
+        store.conn.executemany(
+            """
+            INSERT INTO ark_agent_ledger
+                (ledger_entry_id, order_id, user_id, agent_id, status, agent_amount_usdt, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+            """,
+            [
+                ("1", "o1", "family", "nova", "credited", 12, 1),
+                ("2", "o2", "family", "nova", "pending", 5, 2),
+                ("3", "o3", "family", "nova", "cancelled", 99, 3),
+                ("4", "o4", "family", "mira", "credited", 4, 4),
+                ("5", "o5", "other", "nova", "credited", 100, 5),
+            ],
+        )
+        store.conn.commit()
+        ledger = freelance_autonomy.get_agent_ledger(memory, limit=1)
+        assert len(ledger["entries"]) == 1
+        assert ledger["agent_budgets"] == [
+            {"agent_id": "mira", "credited_usdt": 4, "pending_usdt": 0},
+            {"agent_id": "nova", "credited_usdt": 12, "pending_usdt": 5},
+        ]
+        filtered = freelance_autonomy.get_agent_ledger(memory, agent_id="nova")
+        assert filtered["agent_budgets"] == ledger["agent_budgets"][1:]
+    finally:
+        store.close()
+
+
 def test_freelance_no_plaintext_token_and_injection_veto(tmp_path):
     """Токен OAuth не хранится открытым текстом в БД, а ТЗ с инъекцией мгновенно блокируется."""
     m = Memory(user_id="fr_sec", store=Store(tmp_path / "fr_sec.db"))
