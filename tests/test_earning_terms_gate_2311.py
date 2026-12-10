@@ -194,3 +194,23 @@ def test_лицензия_12_пункты_миры_0912_группа_и_встр
     assert "the rights of you and of every Affiliate that used or benefited from that circumvention terminate together" in t
     assert "into which the Software or any Core Engine module is embedded, with a list of the Software components so embedded" in t
     assert '"AI Training Policy"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+
+
+def test_лицензия_12_вычитка_миры_1012():
+    """10.12.2026, Мира (Очаг #438–439): 8 правок — без откупа SaaS без согласия, обычная работа с памятью
+    не запрещена 6(d), связывание Affiliate, прекращение по 6(a) только за умысел или невосстановление за 7 дней,
+    последствие неостановки в 7(a), определение потребителя, Affiliate с заглавной, точка в 1(a)."""
+    import pathlib
+    t = (pathlib.Path(__file__).resolve().parents[1] / "LICENSE").read_text(encoding="utf-8")
+    for фраза in (
+        "A breach of Section 6(b) or 6(c) is not curable by payment unless Licensor agrees in writing",
+        "nothing in this Section 6(d) restricts ordinary operation of the Software",
+        "You represent that you have authority to bind your Affiliates",
+        "not restored within seven (7) days after notice under Section 8",
+        "if you do not suspend it, your rights terminate on receipt of the notice",
+        "a natural person acting wholly outside any trade, business or profession",
+        "any Affiliate or entity acting on your behalf",
+        "USA). The copyright owner",
+    ):
+        assert фраза in t, фраза
+    assert "USA), The copyright owner" not in t

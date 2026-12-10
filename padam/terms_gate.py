@@ -24,7 +24,7 @@ CURRENT_TERMS_VERSION = "PADAM_LICENSE_1.2_2026-12-09"
 # Конспект PADAM License 1.2 (файл LICENSE); его SHA-256 входит в подписанную квитанцию согласия.
 # SHA-256 полного файла LICENSE (переводы строк LF). Тест tests/test_earning_terms_gate_2311.py сверяет его с файлом,
 # поэтому квитанция согласия фиксирует не только конспект, но и точный текст лицензии.
-LICENSE_SHA256 = "d1a73cc4a1e532a7c99663a14c6e7e5cfc4c8232d7f7840fca1694b4e3e95f92"
+LICENSE_SHA256 = "2270f23dc91fa212b918cbd8fd83acd6ecaab9b9055d29779193ee411a860123"
 
 TERMS_TEXT_HASH_SOURCE = (
     "PADAM License 1.2 (LicenseRef-PADAM-1.2), CODE Eternal LLC (New Mexico Entity ID 0008138873, "
