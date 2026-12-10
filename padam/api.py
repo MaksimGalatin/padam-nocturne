@@ -3690,6 +3690,12 @@ class Handler(BaseHTTPRequestHandler):
                     ))
                 except ValueError as _ve:
                     return self._send(400, {"error": str(_ve)})
+                except Exception as _we:
+                    # 09.12.2026: запертые паролем ключи записей — понятный ответ 423, а не 500
+                    from . import keyvault as _kv
+                    if isinstance(_we, _kv.KeyVaultError):
+                        return self._send(423, {"error": str(_we), "locked": True})
+                    raise
 
             if self.path == "/api/v2/shield/output/check":
                 roles.require_owner(actor, "agentic_shield")

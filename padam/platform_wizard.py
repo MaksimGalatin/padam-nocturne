@@ -745,6 +745,14 @@ def _ensure_wizard_schema(memory) -> None:
 
 def get_platform_spec(platform_id: str) -> dict[str, Any]:
     pid = str(platform_id or "").strip().lower()
+    # 09.12.2026 (обход всех кнопок Студии): вкладка «Заработок» хранит способ подключения
+    # («fiverr_desk», «upwork_api»), а каталог — площадку («fiverr», «upwork»); сверка выплат падала
+    # на «Неизвестная площадка». Способ подключения сводится к площадке.
+    if pid not in CATALOG_BY_ID:
+        for хвост in ("_desk", "_api", "_oauth", "_browser"):
+            if pid.endswith(хвост) and pid[: -len(хвост)] in CATALOG_BY_ID:
+                pid = pid[: -len(хвост)]
+                break
     if pid not in CATALOG_BY_ID:
         raise ValueError(f"Неизвестная площадка: {platform_id!r}. Доступно площадок: {len(PLATFORM_CATALOG)}")
     return dict(CATALOG_BY_ID[pid], **_adapter_capabilities(pid))

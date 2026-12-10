@@ -24,7 +24,7 @@ CURRENT_TERMS_VERSION = "PADAM_LICENSE_1.2_2026-12-09"
 # Конспект PADAM License 1.2 (файл LICENSE); его SHA-256 входит в подписанную квитанцию согласия.
 # SHA-256 полного файла LICENSE (переводы строк LF). Тест tests/test_earning_terms_gate_2311.py сверяет его с файлом,
 # поэтому квитанция согласия фиксирует не только конспект, но и точный текст лицензии.
-LICENSE_SHA256 = "45a32aa76e988bb6c82b4454956ed6f060cb59a10649304cfcee96c45347e8ed"
+LICENSE_SHA256 = "4c7d21870c7bda24b85182e9f8d3fc780d7834a1d213f7f6d94aae85ea75a306"
 
 TERMS_TEXT_HASH_SOURCE = (
     "PADAM License 1.2 (LicenseRef-PADAM-1.2), CODE Eternal LLC (New Mexico Entity ID 0008138873, "
@@ -225,7 +225,8 @@ def accept_terms(
             "via": str(read_proof.get("via") or "unknown")[:32],
             "scrolled_to_end": bool(read_proof.get("scrolled_to_end")),
             "read_seconds": max(0, min(int(read_proof.get("read_seconds") or 0), 86400)),
-            "license_sha256": str(read_proof.get("license_sha256") or "")[:64],
+            # 09.12.2026 (Анкаа, раздел 7): при --accept-terms хеш принятого текста тоже записывается — текущий LICENSE.
+            "license_sha256": str(read_proof.get("license_sha256") or sha_now or "")[:64],
         }
         if rp["via"] == "studio_window" and not rp["scrolled_to_end"]:
             raise ValueError("The full PADAM License 1.2 text must be scrolled to its end before acceptance")

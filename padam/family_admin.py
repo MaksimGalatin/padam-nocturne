@@ -674,22 +674,45 @@ def generate_offline_wallet(
     roles.require_owner(actor, "wallet_manage")
     _ensure_tables(memory)
     from . import wallet_keygen
+    from . import keyvault
+    # 09.12.2026 (обход всех кнопок Студии): при запертых паролем ключах записей адрес уже сохранялся основным
+    # кошельком, а шифрование секрета падало — секрет терялся навсегда, а деньги на этот адрес было бы не достать.
+    # Теперь (1) ключи проверяются ДО любой записи; (2) если что-то упало после записи, адрес помечается
+    # непригодным (status='failed_secret', не основной), а прежний основной кошелёк возвращается.
+    if keyvault.is_enabled(memory):
+        keyvault._kek(memory)   # Locked — до того, как в базе что-то появилось
     mat = wallet_keygen.generate_offline_wallet_material(network)
     net = mat["network"]
     addr = mat["address"]
     lbl = (label or f"{net} Offline Wallet").strip()[:80]
+    with memory.store._lock:
+        прежний = memory.store.conn.execute(
+            "SELECT id FROM owner_wallets WHERE user_id = ? AND network = ? AND is_primary = 1",
+            (memory.user_id, net),
+        ).fetchone()
     res = add_wallet(memory, network=net, address=addr, label=lbl, is_primary=is_primary, actor=actor)
     wid = str(res["wallet_id"])
-    enc_secret = _wrap_wallet_secret(memory, wid, str(mat["one_time_secret"]))
-    now = _now()
-    with memory.store._lock:
-        memory.store.conn.execute(
-            "INSERT INTO owner_wallet_secrets (wallet_id, user_id, network, secret_format, secret_enc, backup_confirmed, created_at) "
-            "VALUES (?, ?, ?, ?, ?, 0, ?) "
-            "ON CONFLICT(wallet_id) DO UPDATE SET secret_enc=excluded.secret_enc, created_at=excluded.created_at",
-            (wid, memory.user_id, net, mat["secret_format"], enc_secret, now),
-        )
-        memory.store.conn.commit()
+    try:
+        enc_secret = _wrap_wallet_secret(memory, wid, str(mat["one_time_secret"]))
+        now = _now()
+        with memory.store._lock:
+            memory.store.conn.execute(
+                "INSERT INTO owner_wallet_secrets (wallet_id, user_id, network, secret_format, secret_enc, backup_confirmed, created_at) "
+                "VALUES (?, ?, ?, ?, ?, 0, ?) "
+                "ON CONFLICT(wallet_id) DO UPDATE SET secret_enc=excluded.secret_enc, created_at=excluded.created_at",
+                (wid, memory.user_id, net, mat["secret_format"], enc_secret, now),
+            )
+            memory.store.conn.commit()
+    except Exception:
+        with memory.store._lock:
+            memory.store.conn.execute(
+                "UPDATE owner_wallets SET status = 'failed_secret', is_primary = 0, updated_at = ? WHERE id = ? AND user_id = ?",
+                (_now(), wid, memory.user_id))
+            if прежний is not None and str(прежний["id"]) != wid:
+                memory.store.conn.execute(
+                    "UPDATE owner_wallets SET is_primary = 1 WHERE id = ? AND user_id = ?", (str(прежний["id"]), memory.user_id))
+            memory.store.conn.commit()
+        raise
 
     bound_exchanges: list[str] = []
     if bind_to_exchanges:

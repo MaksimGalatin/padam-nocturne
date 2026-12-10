@@ -579,6 +579,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "sleep_no_conflicts": "Открытых споров нет — память согласована.",
         "sleep_no_insights": "Пока нет инсайтов REM.",
         "sleep_rolled_ok": "Сон откачен без потерь:",
+        "sleep_nothing_rollback": "Откатывать нечего: сон NOCTURNE ещё не запускался.",
+        "sleep_already_rolled": "Этот сон уже откачен.",
         "ff_fullscreen": "На весь экран",
         "ff_exit_fullscreen": "Свернуть",
         "ov_doctor_title": "Состояние защиты (padam doctor)",
@@ -1407,6 +1409,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "sleep_no_conflicts": "No open conflicts — memory is consistent.",
         "sleep_no_insights": "No REM insights yet.",
         "sleep_rolled_ok": "Sleep rolled back safely:",
+        "sleep_nothing_rollback": "Nothing to roll back: NOCTURNE sleep has not run yet.",
+        "sleep_already_rolled": "This sleep has already been rolled back.",
         "ff_fullscreen": "Full screen",
         "ff_exit_fullscreen": "Exit full screen",
         "ov_doctor_title": "Security Posture (padam doctor)",
@@ -2226,6 +2230,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "sleep_no_conflicts": "No hay conflictos abiertos.",
         "sleep_no_insights": "Aún no hay hallazgos REM.",
         "sleep_rolled_ok": "Sueño revertido con seguridad:",
+        "sleep_nothing_rollback": "No hay nada que revertir: el sueño NOCTURNE aún no se ha ejecutado.",
+        "sleep_already_rolled": "Este sueño ya fue revertido.",
         "ff_fullscreen": "Pantalla completa",
         "ff_exit_fullscreen": "Salir de pantalla completa",
         "ov_doctor_title": "Estado de seguridad (padam doctor)",
@@ -3045,6 +3051,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "sleep_no_conflicts": "当前无未解决冲突。",
         "sleep_no_insights": "暂无 REM 洞察。",
         "sleep_rolled_ok": "已安全回滚睡眠：",
+        "sleep_nothing_rollback": "没有可回滚的内容：NOCTURNE 睡眠尚未运行。",
+        "sleep_already_rolled": "此次睡眠已回滚。",
         "ff_fullscreen": "全屏阅读",
         "ff_exit_fullscreen": "退出全屏",
         "ov_doctor_title": "安全防护状态 (padam doctor)",
@@ -8537,7 +8545,7 @@ async function loadReview(skip) {
 // --- 5. ПАМЯТЬ НА ДАТУ ---
 async function loadAsOf() {
   const dateVal = $('asof-date').value;
-  if (!dateVal) return;
+  if (!dateVal) return needInput('asof-date');   // 09.12.2026: без даты кнопка молчала
   const q = $('asof-query').value.trim();
   const list = $('asof-results');
   list.replaceChildren();
@@ -10294,7 +10302,7 @@ if ($('entities-filter')) {
     window._entt = setTimeout(() => loadEntities(), 200);
   };
 }
-$('btn-refresh').onclick = () => loadActiveTab();
+$('btn-refresh').onclick = () => { _apiForget(); loadActiveTab(); };   // 09.12.2026: «Обновить» — всегда свежие данные, мимо кэша
 
 $('ov-sleep-btn').onclick = async () => {
   // 19.11.2026: Папа нажал — блок остался «ещё не запускался», будто кнопка мертва. Сон честно ничего не пишет при
@@ -10399,7 +10407,7 @@ $('forget-cancel-btn').onclick = () => {
 $('forget-step2-btn').onclick = async () => {
   const rid = $('forget-id-input').value.trim();
   const withDerived = $('forget-with-derived').checked;
-  if (!rid) return;
+  if (!rid) return needInput('forget-id-input');   // 09.12.2026: пустой номер — подсказка, а не тишина
   try {
     const res = await api('/forget', {id: rid, with_derived: withDerived});
     $('forget-confirm-box').hidden = true;
@@ -11229,7 +11237,9 @@ async function loadFamily() {
         } catch (e) { say(S.failed + ': ' + e.message, false); }
       };
       actRow.append(bTog, bDel);
-      item.appendChild(actRow);
+      // 09.12.2026, обход всех кнопок: владелец — не подключённый агент; «Отключить/Удалить» у его строки
+      // отвечали «Agent 'owner' not found». Кнопки управления — только у агентов.
+      if (String(a.agent_id || '') !== 'owner') item.appendChild(actRow);
       box.appendChild(item);
     }
     const ol = _el('div', 'earn-item');
@@ -12092,7 +12102,13 @@ if ($('sleep-rollback-last-btn')) {
       say((S.sleep_rolled_ok || 'OK') + ' ' + (r.dream_id || ''), true);
       loadSleepTab();
       refreshTopbarStats();
-    } catch (e) { say(S.failed + ': ' + e.message, false); }
+    } catch (e) {
+      // 09.12.2026, обход всех кнопок: вместо «Ошибка: dream_run_not_found» — понятная фраза на 4 языках
+      const m = String(e && e.message || '');
+      if (m === 'dream_run_not_found') say(S.sleep_nothing_rollback || m, false);
+      else if (m === 'already_rolled_back') say(S.sleep_already_rolled || m, false);
+      else say(S.failed + ': ' + m, false);
+    }
   };
 }
 
@@ -13290,7 +13306,9 @@ if ($('earn-eval-btn')) {
     try {
       const title = ($('earn-job-title') && $('earn-job-title').value) || '';
       const brief = ($('earn-job-brief') && $('earn-job-brief').value) || '';
-      if (!title.trim() || !brief.trim()) { say(S.failed, false); return; }
+      // 09.12.2026: вместо голого «Ошибка» — подсказка и курсор в пустое поле
+      if (!title.trim()) return needInput('earn-job-title');
+      if (!brief.trim()) return needInput('earn-job-brief');
       await api('/api/v2/ark/freelance/action', {
         action: 'evaluate_job',
         platform: ($('earn-platform') && $('earn-platform').value) || 'fiverr_desk',
@@ -13968,7 +13986,7 @@ if ($('earn-sib-reg-btn')) {
   $('earn-sib-reg-btn').onclick = async () => {
     try {
       const sid = ($('earn-sib-id') && $('earn-sib-id').value) || '';
-      if (!sid.trim()) { say(S.failed, false); return; }
+      if (!sid.trim()) return needInput('earn-sib-id');   // 09.12.2026: вместо голого «Ошибка»
       await api('/api/v2/ark/siblings', {
         action: 'register',
         agent_id: sid.trim(),

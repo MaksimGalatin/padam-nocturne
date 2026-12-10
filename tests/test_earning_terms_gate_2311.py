@@ -143,3 +143,43 @@ def test_р5_отказ_и_чужой_хеш_не_принимаются(tmp_pat
         terms_gate.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True,
                                 read_proof={"via": "studio_window", "scrolled_to_end": True, "license_sha256": "0" * 64})
     assert terms_gate.terms_status(m)["accepted"] is False
+
+
+def test_флаг_accept_terms_тоже_пишет_хеш_текста(tmp_path):
+    """09.12.2026 (Анкаа, раздел 7 Лицензии): при --accept-terms без показа текста квитанция всё равно называет
+    принятый текст его SHA-256 — раньше поле оставалось пустым, а Лицензия это обещает."""
+    m = _память(tmp_path)
+    terms_gate.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True,
+                            read_proof={"via": "--accept-terms", "scrolled_to_end": False})
+    st = terms_gate.terms_status(m)
+    assert st["accepted"] is True and st["signature_verified"] is True
+    assert st["read_proof"]["via"] == "--accept-terms" and st["read_proof"]["scrolled_to_end"] is False
+    assert st["read_proof"]["license_sha256"] == terms_gate.LICENSE_SHA256
+
+
+def test_лицензия_12_вычитка_и_пункты_анкаа():
+    """09.12.2026: юридическая вычитка и 12 пунктов Анкаа есть в тексте Лицензии."""
+    import pathlib
+    t = (pathlib.Path(__file__).resolve().parents[1] / "LICENSE").read_text(encoding="utf-8")
+    for фраза in (
+        '"Large Entity" means any person (including an individual acting in a trade, business or profession)',
+        '"Affiliate" means any person or entity that controls',
+        "whose main purpose is to qualify as a Small Entity is disregarded",
+        "regardless of reinstallation, new accounts or new Releases",
+        "with all copies, containers, replicas, deployments and accounts of that licensee counted as one",
+        "he assumes none of them personally",
+        "affirmatively accepted this License through the acceptance window",
+        "Article 25(1) of the EU eIDAS Regulation",
+        "TPMs) to the extent they qualify as such",
+        "(m) No Waiver",
+        "the same amount that a cure by licensing would cost",
+        "no new evaluation period starts",
+        "suspend the public distribution or third-party hosting as soon as you receive the notice",
+        "but only if Licensor agrees in writing to license that use",
+        "including through synthetic data, outputs or logs generated from them",
+        "including through nominees, trusts or voting agreements",
+        "only that claim or remedy is severed",
+        "no single or partial exercise of a right or remedy prevents its further exercise",
+    ):
+        assert фраза in t, фраза
+    assert "equivalent to a signed writing" not in t
