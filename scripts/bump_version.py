@@ -96,7 +96,41 @@ def plan(new: str, date: str, root: Path = ROOT) -> list[tuple[str, str, str, st
     return out
 
 
+def problems(root: Path = ROOT) -> list[str]:
+    """10.12.2026 (Нова, п.6): каждое место обязано найтись ровно один раз, иначе не пишем ничего.
+
+    Переименованный манифест или изменённый формат иначе оставили бы рабочую копию с частично поднятой версией.
+    """
+    out: list[str] = []
+    for rel in JSON_FILES:
+        p = root / rel
+        if not p.exists():
+            out.append(f"{rel}: file not found")
+            continue
+        k = len(re.findall(r'"version"\s*:\s*"[^"]+"', _read(p)[0]))
+        if k < 1:
+            out.append(f"{rel}: no \"version\" field")
+    for rel, pat in REGEX_FILES:
+        p = root / rel
+        if not p.exists():
+            out.append(f"{rel}: file not found")
+            continue
+        k = len(re.findall(pat, _read(p)[0]))
+        if k != 1:
+            out.append(f"{rel}: pattern {pat!r} matched {k} times (expected 1)")
+    for rel in ("server.json", ".claude-plugin/marketplace.json", "CITATION.cff"):
+        if not (root / rel).exists():
+            out.append(f"{rel}: file not found")
+    p = root / "CITATION.cff"
+    if p.exists() and len(re.findall(r'(?m)^date-released:\s*"[^"]+"', _read(p)[0])) != 1:
+        out.append("CITATION.cff: date-released matched not exactly once")
+    return out
+
+
 def apply(new: str, date: str, root: Path = ROOT) -> int:
+    беды = problems(root)
+    if беды:
+        raise SystemExit("bump_version: nothing written, the plan is incomplete:\n  " + "\n  ".join(беды))
     n = 0
     for rel in JSON_FILES:
         p = root / rel
@@ -152,6 +186,10 @@ def main(argv: list[str] | None = None) -> int:
     for rel, what, было, станет in rows:
         mark = "=" if было == станет else "->"
         print(f"{rel:48} {what:22} {было} {mark} {станет}")
+    беды = problems()
+    if беды:
+        print("\nthe plan is incomplete, nothing will be written:\n  " + "\n  ".join(беды), file=sys.stderr)
+        return 3
     if not a.write:
         print(f"\n{len(rows)} places; dry run, nothing written (add --write).")
         return 0

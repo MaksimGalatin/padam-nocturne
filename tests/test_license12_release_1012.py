@@ -224,3 +224,113 @@ def test_changelog_094_has_no_old_threshold_or_trial():
     for плохое in ("USD 1M", "$1M", "60-day", "60 days"):
         assert плохое not in раздел, плохое
     assert "USD 200,000" in раздел and "no free evaluation" in раздел
+
+
+# ---------- Нова (10.12.2026, проверка кода на d9a8278) ----------
+
+def test_license_text_is_this_release_not_a_foreign_site_packages_file(tmp_path, monkeypatch):
+    """Нова п.1: «на уровень выше пакета» после установки — общий site-packages с чужим LICENSE."""
+    pkg = tmp_path / "site-packages" / "padam"
+    pkg.mkdir(parents=True)
+    (tmp_path / "site-packages" / "LICENSE").write_text("MIT License\nCopyright (c) someone else\n", encoding="utf-8")
+    monkeypatch.setattr(terms_gate, "__file__", str(pkg / "terms_gate.py"))
+    текст, sha = terms_gate.license_full_text()
+    assert текст is None or sha == terms_gate.LICENSE_SHA256, "чужой файл не показывается"
+    if текст:
+        assert "MIT License" not in текст
+    (pkg / "LICENSE.txt").write_bytes((ROOT / "LICENSE").read_bytes())
+    текст, sha = terms_gate.license_full_text()
+    assert текст and sha == terms_gate.LICENSE_SHA256 and текст.startswith("PADAM LICENSE 1.2")
+
+
+def test_no_window_acceptance_without_the_license_text(tmp_path, monkeypatch):
+    m = Memory(user_id="notext", store=Store(str(tmp_path / "n.db")))
+    monkeypatch.setattr(terms_gate, "license_full_text", lambda: (None, None))
+    import pytest
+    for via in ("studio_window", "cli_pager"):
+        with pytest.raises(ValueError, match="not found"):
+            terms_gate.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True,
+                                    read_proof={"via": via, "scrolled_to_end": True})
+    s = (ROOT / "padam" / "studio.py").read_text(encoding="utf-8")
+    assert "_consent.noText = !st.license_text;" in s and "!_consent.noText &&" in s
+    assert s.count('"consent_no_text":') == 4 and "blob/main/LICENSE" not in s[s.index('"consent_no_text":'):][:400]
+
+
+def test_env_acceptance_names_all_three_confirmations_and_what_was_observed(monkeypatch, tmp_path):
+    m = Memory(user_id="env3", store=Store(str(tmp_path / "e.db")))
+    monkeypatch.delenv("PADAM_ACCEPT_LICENSE_SHA256", raising=False)
+    msg = terms_gate.license_gate_message(m)
+    assert "all three confirmations" in msg and "15%/20% commission on Earning" in msg and "not to bypass" in msg
+    _, sha = terms_gate.license_full_text()
+    monkeypatch.setenv("PADAM_ACCEPT_LICENSE_SHA256", sha)
+    assert terms_gate.license_gate_message(m) is None
+    rp = terms_gate.terms_status(m)["checks"]["read_proof"]
+    assert rp["via"] == "env_sha256" and "no text was shown" in rp["observed"]
+    assert "three confirmations" in (ROOT / "examples" / "forget_two_agents.py").read_text(encoding="utf-8")
+
+
+def test_cli_pager_receipt_says_what_the_program_saw(tmp_path):
+    m = Memory(user_id="pager", store=Store(str(tmp_path / "p.db")))
+    import io
+    ответ = lambda prompt="": "I ACCEPT" if "Type I ACCEPT" in prompt else ""
+    assert terms_gate.interactive_accept(m, input_fn=ответ, out=io.StringIO()) is True
+    rp = terms_gate.terms_status(m)["checks"]["read_proof"]
+    assert rp["via"] == "cli_pager" and "pages printed" in rp["observed"] and "time from the first page" in rp["observed"]
+
+
+def test_summaries_do_not_promise_free_use_unconditionally():
+    for lg, старое in (("ru", "Пользоваться PADAM без Заработка — бесплатно"),
+                       ("en", "Using PADAM without Earning is free"),
+                       ("es", "Usar PADAM sin Ingresos es gratis"),
+                       ("zh", "不使用创收功能时，PADAM 免费使用")):
+        s = terms_gate.TERMS_COPY[lg]["summary"]
+        assert старое not in s and "2(f)" in s.split(".")[0] + s.split("。")[0], lg
+    es = terms_gate.TERMS_COPY["es"]["summary"]
+    assert "ingresos o financiación" not in es and "sumados" in es
+
+
+def test_bump_version_writes_nothing_when_a_marker_is_missing(tmp_path):
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import bump_version
+    files = set(bump_version.JSON_FILES) | {rel for rel, _ in bump_version.REGEX_FILES} | {
+        "server.json", ".claude-plugin/marketplace.json"}
+    for rel in files:
+        if (ROOT / rel).exists():
+            (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / rel, tmp_path / rel)
+    (tmp_path / "plugins" / "cursor" / ".cursor-plugin" / "plugin.json").unlink()
+    до = {rel: (tmp_path / rel).read_bytes() for rel in files if (tmp_path / rel).exists()}
+    assert any("plugin.json: file not found" in b for b in bump_version.problems(tmp_path))
+    import pytest
+    with pytest.raises(SystemExit):
+        bump_version.apply("9.9.9", "2030-01-02", root=tmp_path)
+    assert all((tmp_path / rel).read_bytes() == data for rel, data in до.items()), "ни один файл не изменён"
+
+
+def test_release_audit_compares_extension_code_with_sources():
+    t = (ROOT / "scripts" / "release_audit.py").read_text(encoding="utf-8")
+    assert "differs from extensions/" in t and "is missing from the archive" in t
+    for flavor in ("chromium", "firefox"):
+        src = ROOT / "extensions" / flavor
+        with zipfile.ZipFile(ROOT / "extensions" / "dist" / f"padam-memory-guard-{flavor}.zip") as z:
+            for p in src.rglob("*"):
+                if p.is_file() and p.name != "README.md":
+                    assert z.read(p.relative_to(src).as_posix()) == p.read_bytes(), (flavor, p.name)
+
+
+def test_shield_proxy_real_cli_process(tmp_path):
+    """Нова п.7: не поиск строки в исходнике, а настоящий процесс CLI с временной базой."""
+    import os
+    import subprocess
+    import sys
+    env = {k: v for k, v in os.environ.items() if k != "PADAM_ACCEPT_LICENSE_SHA256"}
+    env.update(PADAM_DB=str(tmp_path / "m.db"), PADAM_HOME=str(tmp_path), PADAM_EMBEDDER="builtin",
+               PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8")
+    cmd = [sys.executable, "-X", "utf8", "-m", "padam.cli", "shield", "proxy", "--", sys.executable, "-c", "import sys"]
+    r = subprocess.run(cmd, env=env, cwd=str(ROOT), input="", capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert r.returncode == 2 and "has not been accepted" in r.stderr, (r.returncode, r.stderr[-400:])
+    _, sha = terms_gate.license_full_text()
+    env["PADAM_ACCEPT_LICENSE_SHA256"] = sha
+    r2 = subprocess.run(cmd, env=env, cwd=str(ROOT), input="", capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert r2.returncode != 2 and "has not been accepted" not in r2.stderr, (r2.returncode, r2.stderr[-400:])

@@ -5929,7 +5929,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "consent_accept_btn": "Принимаю и продолжаю",
         "consent_decline_btn": "Не принимаю",
         "consent_decline_msg": "Без согласия с Лицензией пользоваться PADAM нельзя. Если вы не согласны — закройте Студию и удалите программу.",
-        "consent_no_text": "Полный текст лицензии не найден в этой установке. Откройте его по ссылке: https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE",
+        "consent_no_text": "Полный текст Лицензии этого выпуска не найден в установке, поэтому принять её здесь нельзя. Переустановите PADAM; прочитать текст можно на GitHub в теге своей версии.",
         "setup_box_title": "Установщик в 1 клик для 13+ AI-клиентов",
         "setup_box_sub": "Находит Claude, Cursor, Antigravity, VS Code, Windsurf, Zed, Codex, Gemini и подключает MCP с резервной копией.",
         "setup_scan_btn": "Найти все AI-клиенты",
@@ -6030,7 +6030,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "consent_accept_btn": "I accept and continue",
         "consent_decline_btn": "I do not accept",
         "consent_decline_msg": "You may not use PADAM without accepting the License. If you do not agree, close the Studio and uninstall the software.",
-        "consent_no_text": "The full License text was not found in this installation. Open it here: https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE",
+        "consent_no_text": "The License text of this release was not found in this installation, so it cannot be accepted here. Reinstall PADAM; you can read the text on GitHub under the tag of your version.",
         "setup_box_title": "1-Click Installer for 13+ AI Clients",
         "setup_box_sub": "Detects Claude, Cursor, Antigravity, VS Code, Windsurf, Zed, Codex, Gemini and connects MCP with .bak backup.",
         "setup_scan_btn": "Scan AI Clients",
@@ -6131,7 +6131,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "consent_accept_btn": "Acepto y continúo",
         "consent_decline_btn": "No acepto",
         "consent_decline_msg": "No puede usar PADAM sin aceptar la Licencia. Si no está de acuerdo, cierre el Studio y desinstale el programa.",
-        "consent_no_text": "No se encontró el texto completo de la Licencia en esta instalación. Ábralo aquí: https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE",
+        "consent_no_text": "No se encontró en esta instalación el texto de la Licencia de esta versión, así que no puede aceptarse aquí. Reinstale PADAM; el texto puede leerse en GitHub, en la etiqueta de su versión.",
         "setup_box_title": "Instalador en 1 Clic para 13+ Clientes IA",
         "setup_box_sub": "Detecta Claude, Cursor, Antigravity, VS Code, Windsurf, Zed, Codex y conecta MCP con respaldo .bak.",
         "setup_scan_btn": "Buscar Clientes IA",
@@ -6232,7 +6232,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "consent_accept_btn": "我接受并继续",
         "consent_decline_btn": "我不接受",
         "consent_decline_msg": "未接受许可证不得使用 PADAM。如果您不同意，请关闭 Studio 并卸载本软件。",
-        "consent_no_text": "此安装中未找到许可证全文。请在此打开：https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE",
+        "consent_no_text": "此安装中未找到本版本的许可证全文，因此无法在此接受。请重新安装 PADAM；可在 GitHub 上对应版本的标签中阅读全文。",
         "setup_box_title": "13+ AI 客户端一键安装器",
         "setup_box_sub": "自动发现 Claude、Cursor、Antigravity、VS Code、Windsurf、Zed、Codex 并带备份一键配置 MCP。",
         "setup_scan_btn": "扫描本机 AI 客户端",
@@ -15752,7 +15752,7 @@ if ($('studio-lock-btn')) $('studio-lock-btn').onclick = () => openLockModal(tru
 
 // Р5, решение Папы 09.12.2026: окно согласия при первом запуске. Полный текст LICENSE; галочки открываются только
 // после прокрутки до конца; квитанция хранит версию, хеш показанного текста, факт прокрутки и время чтения.
-const _consent = { opened: 0, scrolledToEnd: false, sha: '' };
+const _consent = { opened: 0, scrolledToEnd: false, sha: '', noText: false };
 function _consentCheckScroll(ev) {
   const box = $('consent-license-txt');
   if (!box) return;
@@ -15764,7 +15764,8 @@ function _consentCheckScroll(ev) {
   const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
   const fitsWhole = drawn && box.scrollHeight <= box.clientHeight + 4;
   const былоЗакрыто = !_consent.scrolledToEnd;
-  if (drawn && ((ev && atEnd) || fitsWhole)) _consent.scrolledToEnd = true;
+  // 10.12.2026: нет текста Лицензии — короткая заглушка «помещается целиком», но это не прочитанная Лицензия.
+  if (drawn && !_consent.noText && ((ev && atEnd) || fitsWhole)) _consent.scrolledToEnd = true;
   // 10.12.2026 (Анкаа п.3): экранный диктор слышит не каждый процент, а один раз — что галочки открылись.
   if (былоЗакрыто && _consent.scrolledToEnd && $('consent-status-out')) $('consent-status-out').textContent = S.consent_unlocked || '';
   const out = $('consent-progress-out');
@@ -15792,6 +15793,7 @@ async function checkConsentOnBoot() {
   if (chks[2] && $('consent-lbl-nobypass')) $('consent-lbl-nobypass').textContent = chks[2].label;
   const box = $('consent-license-txt');
   _consent.sha = st.license_sha256 || '';
+  _consent.noText = !st.license_text;
   if (box) box.textContent = st.license_text || (S.consent_no_text || '');
   if (box) box.setAttribute('aria-label', S.consent_text_label || 'PADAM License 1.2');
   _consent.scrolledToEnd = false;
