@@ -316,7 +316,8 @@ def test_release_audit_compares_extension_code_with_sources():
         with zipfile.ZipFile(ROOT / "extensions" / "dist" / f"padam-memory-guard-{flavor}.zip") as z:
             for p in src.rglob("*"):
                 if p.is_file() and p.name != "README.md":
-                    assert z.read(p.relative_to(src).as_posix()) == p.read_bytes(), (flavor, p.name)
+                    norm = lambda b: b.replace(b"\r\n", b"\n")  # CRLF на Windows, LF в CI
+                    assert norm(z.read(p.relative_to(src).as_posix())) == norm(p.read_bytes()), (flavor, p.name)
 
 
 def test_shield_proxy_real_cli_process(tmp_path):

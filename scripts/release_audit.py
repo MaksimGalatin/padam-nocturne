@@ -141,12 +141,13 @@ def run_release_audit(root: Path = ROOT, *, require_dist_zips: bool = True) -> d
                     # 10.12.2026 (Нова, п.5): в архиве могли остаться свежие LICENSE и версия вместе со старым кодом.
                     # Каждый файл исходной папки расширения обязан лежать в архиве байт в байт, лишних файлов нет.
                     src_dir = root / "extensions" / flavor
-                    src_files = {p.relative_to(src_dir).as_posix(): p.read_bytes()
+                    # Текстовые файлы сравниваются без учёта концов строк (CRLF в рабочей копии Windows, LF в CI).
+                    src_files = {p.relative_to(src_dir).as_posix(): p.read_bytes().replace(b"\r\n", b"\n")
                                  for p in sorted(src_dir.rglob("*")) if p.is_file() and p.name != "README.md"}  # как в pack_browser_extensions.py
                     for rel_name, data in src_files.items():
                         if rel_name not in names:
                             errors.append(f"{zp.name}: {rel_name} is missing from the archive")
-                        elif zf.read(rel_name) != data:
+                        elif zf.read(rel_name).replace(b"\r\n", b"\n") != data:
                             errors.append(f"{zp.name}: {rel_name} differs from extensions/{flavor}/{rel_name}")
                     for extra in sorted(names - set(src_files) - {"LICENSE"}):
                         if not extra.endswith("/"):

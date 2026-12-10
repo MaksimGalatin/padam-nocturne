@@ -30,14 +30,18 @@ def собрать(папка: str, имя: str) -> None:
         for p in файлы:
             info = zipfile.ZipInfo(p.relative_to(src).as_posix(), date_time=(2026, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            z.writestr(info, p.read_bytes())
+            данные = p.read_bytes()
+            # 10.12.2026: на Windows рабочая копия даёт CRLF, на Linux/macOS — LF; архив должен быть одним и тем же.
+            if p.suffix.lower() in (".js", ".json", ".html", ".css", ".md", ".txt", ".svg"):
+                данные = данные.replace(b"\r\n", b"\n")
+            z.writestr(info, данные)
         # 23.11.2026: Лицензия PADAM 1.1, пункт 2(c) — копии раздаются только вместе с текстом лицензии.
         # Магазин расширений — это раздача копий, поэтому LICENSE лежит в каждом архиве.
         info = zipfile.ZipInfo("LICENSE", date_time=(2026, 1, 1, 0, 0, 0))
         info.compress_type = zipfile.ZIP_DEFLATED
-        z.writestr(info, (КОРЕНЬ / "LICENSE").read_bytes())
+        z.writestr(info, (КОРЕНЬ / "LICENSE").read_bytes().replace(b"\r\n", b"\n"))
     with zipfile.ZipFile(dst) as z:
-        if z.read("LICENSE") != (КОРЕНЬ / "LICENSE").read_bytes():
+        if z.read("LICENSE") != (КОРЕНЬ / "LICENSE").read_bytes().replace(b"\r\n", b"\n"):
             sys.exit(f"{имя}: LICENSE в архиве не совпадает с корневым")
         внутри = json.loads(z.read("manifest.json"))["version"]
     print(f"{имя}: файлов {len(файлы)}, версия внутри {внутри}, sha256 {hashlib.sha256(dst.read_bytes()).hexdigest()[:16]}")
