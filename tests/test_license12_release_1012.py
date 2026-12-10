@@ -87,6 +87,13 @@ def test_ci_scripts_pass_acceptance_to_server_processes():
     for rel in ("scripts/mcp_protocol_check.py", "scripts/mcp_inspector_check.py", "scripts/check_integrations.py"):
         t = (ROOT / rel).read_text(encoding="utf-8")
         assert "PADAM_ACCEPT_LICENSE_SHA256" in t and "def _license_sha256" in t, rel
+    # 10.12.2026: CI упал на benchmarks/quality — класс «наши замеры вызывают инструменты на временной базе».
+    for rel in ("benchmarks/quality/mcp_quality_bench.py", "benchmarks/scale/mcp_bench.py",
+                "benchmarks/aifa_security/adapters.py", "benchmarks/aifa_security/targets.py",
+                "benchmarks/aifa_security/experiments_d6_d10.py", "scripts/mcp_fuzz_check.py"):
+        assert "_padam_accept_license_for_temp_db()" in (ROOT / rel).read_text(encoding="utf-8"), rel
+    пример = (ROOT / "examples" / "forget_two_agents.py").read_text(encoding="utf-8")
+    assert "Read the PADAM License 1.2" in пример and "setdefault(\"PADAM_ACCEPT" not in пример
 
 
 # ---------- Анкаа п.5–7: сводки окна согласия и документы ----------

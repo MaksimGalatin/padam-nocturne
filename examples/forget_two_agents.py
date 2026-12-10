@@ -18,6 +18,12 @@ import tempfile
 БАЗА = ПАПКА / f"juliano_{int(time.time())}.db"
 PY = sys.executable
 ОКР = {**os.environ, "PADAM_DB": str(БАЗА), "PADAM_USER": "owner", "PADAM_EMBEDDER": "builtin"}
+if not os.environ.get("PADAM_ACCEPT_LICENSE_SHA256"):
+    # 10.12.2026: с 0.9.4 инструменты PADAM работают только после принятия Лицензии 1.2. Пример заводит свою временную
+    # базу, поэтому согласие передаётся так же, как серверу без экрана: прочитайте LICENSE и укажите его SHA-256.
+    raise SystemExit("Read the PADAM License 1.2 (LICENSE) first, then set PADAM_ACCEPT_LICENSE_SHA256 to its SHA-256 "
+                     "(for example: python -c \"import hashlib;print(hashlib.sha256(open('LICENSE','rb').read()"
+                     ".replace(b'\\r\\n',b'\\n')).hexdigest())\") and run this example again.")
 ЗНАЧЕНИЕ = "The owner's favourite code editor is Helix"
 ЗАПРОС = "favourite code editor"
 журнал: list[str] = []
