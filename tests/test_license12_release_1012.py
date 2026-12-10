@@ -220,7 +220,9 @@ def test_citation_comment_names_license_12():
 def test_changelog_094_has_no_old_threshold_or_trial():
     """10.12.2026: в CHANGELOG 0.9.4 остались «USD 1M» и «60-day evaluation» — Папа запретил старый порог везде."""
     t = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    раздел = t[t.index("## Unreleased"):t.index("## 0.9.3")]
+    # После выпуска заголовок «## Unreleased (0.9.4) …» стал «## 0.9.4 — …» (bump_version --date).
+    начало = t.index("## Unreleased") if "## Unreleased" in t else t.index("## 0.9.4")
+    раздел = t[начало:t.index("## 0.9.3")]
     for плохое in ("USD 1M", "$1M", "60-day", "60 days"):
         assert плохое not in раздел, плохое
     assert "USD 200,000" in раздел and "no free evaluation" in раздел

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.9.4) — PADAM License 1.2 (draft, pending the owner's approval)
+## 0.9.4 — 10 December 2026 — PADAM License 1.2
 
 - **PADAM License 1.2** for releases from 0.9.4 (releases 0.8.0–0.9.3 keep PADAM License 1.1 and their 24-month conversion, Section 5(c)): 48-month conversion to Apache-2.0; free for individuals, research and organizations with less than USD 200,000 in revenue and funds raised over the last 12 months (counted with Affiliates), larger organizations need a Commercial License from the first installation, with no free evaluation; no AI training on or AI re-implementation of the code; liquidated damages for hosting, modified copies and unlicensed large-entity use (3× / 1×) with cure by licensing; agents, MCP gateways and marketplaces count as hosting; no sublicensing; core-engine boundary for Apache-2.0 wrappers; canary evidence; the copyright owner joins the License only to grant and enforce the rights, and all obligations and liabilities stay with CODE Eternal LLC. Consent window version `PADAM_LICENSE_1.2_2026-12-09` in 4 languages.
 

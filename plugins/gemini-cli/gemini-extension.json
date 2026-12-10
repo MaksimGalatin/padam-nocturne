@@ -1,6 +1,6 @@
 {
   "name": "padam-nocturne",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "description": "PADAM · NOCTURNE verifiable local memory extension for Gemini CLI",
   "contextFileName": "GEMINI.md",
   "mcpServers": {
