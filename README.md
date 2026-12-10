@@ -24,7 +24,7 @@
 | **🖥️ Everyday AI Users (Desktop / Android / Web)** | Open [PADAM Studio & Android APK](https://github.com/MaksimGalatin/padam-nocturne/releases/latest) or [Free Browser Scanner](https://aifa.works/shield) | Visual Memory Graph, Quarantine Review, `PADAM_SEAL1` Zero-Knowledge E2E Chat (`X25519 + PSK + AES-256-GCM`), & Express Scan |
 | **🏢 Security Teams, Enterprises & Web3** | `docker run` [Stateless Shield (`Apache-2.0`)](https://github.com/MaksimGalatin/padam-shield-mcp) · [Commercial License Terms](./COMMERCIAL_LICENSE_TERMS.md) | 0-telemetry CI/CD & MCP gate (`AIFaSecurity-100`), Ed25519 + OpenTimestamps proofs, & [Launch / Offer Kit](./docs/DISTRIBUTION_LAUNCH_PACK.md) |
 
-> **Governance & Licensing Clarity:** Open-source CI/CD Shield actions & `padam-shield-mcp` are `Apache-2.0`; PADAM Core (`0.9.4+`; `0.8.0`–`0.9.3`: `PADAM License 1.1`) uses `PADAM License 1.2` (free for personal, research, educational, and small-business internal use under `$1M` revenue — 48-month delayed conversion to `Apache-2.0`). See [`COMMERCIAL_LICENSE_TERMS.md`](./COMMERCIAL_LICENSE_TERMS.md) and verify repository compliance anytime with `python scripts/license_audit.py --strict`.
+> **Governance & Licensing Clarity:** Open-source CI/CD Shield actions & `padam-shield-mcp` are `Apache-2.0`; PADAM Core (`0.9.4+`; `0.8.0`–`0.9.3`: `PADAM License 1.1`) uses `PADAM License 1.2` (free for personal, research, educational, and small-business internal use under `$200K` revenue and funding a year — 48-month delayed conversion to `Apache-2.0`). See [`COMMERCIAL_LICENSE_TERMS.md`](./COMMERCIAL_LICENSE_TERMS.md) and verify repository compliance anytime with `python scripts/license_audit.py --strict`.
 
 <p align="center">
   <img src="./docs/assets/demo-quarantine.svg" alt="PADAM Agentic Shield 4-Ring Defense Demo" width="100%" />
@@ -72,7 +72,7 @@ Become one of the first 100: ⭐ star this repo, [open an issue](https://github.
 
 ## License FAQ (PADAM License 1.2 core + Apache-2.0 Gateway & CI Action)
 
-- **Is PADAM free?** **Yes, to install and use.** The core, Studio, CLI and MCP server (version 0.9.4 and later; 0.8.0–0.9.3 stay under PADAM License 1.1) are under the **PADAM License 1.2** ([`LICENSE`](LICENSE)) — source-available, not open source. Free for individuals, research and organizations under USD 1M in revenue or funding; larger organizations need a Commercial License from the first installation, with no free evaluation (Section 2(f)).
+- **Is PADAM free?** **Yes, to install and use.** The core, Studio, CLI and MCP server (version 0.9.4 and later; 0.8.0–0.9.3 stay under PADAM License 1.1) are under the **PADAM License 1.2** ([`LICENSE`](LICENSE)) — source-available, not open source. Free for individuals, research and organizations under USD 200,000 in revenue and funding over the last 12 months; larger organizations need a Commercial License from the first installation, with no free evaluation (Section 2(f)).
 - **What costs money?** Only the **Earning** features (freelance orders, stores, partner services, Platform Wizard, Swarm, Autopilot): a commission to CODE Eternal LLC of **15 %** in assisted mode and **20 %** in autopilot mode on each paid order. Don't want to pay it — don't use Earning.
 - **Can I change the code?** For your own use, yes. Handing out, selling or hosting changed copies, or bypassing the commission, is not allowed.
 - **Does using PADAM next to my private code affect my code's licence?** **No.**

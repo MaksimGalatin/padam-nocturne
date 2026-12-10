@@ -226,3 +226,18 @@ def test_лицензия_12_без_бесплатной_пробы_для_кр�
     for f in ("README.md", "COMMERCIAL-LICENSE.md", "COMMERCIAL_LICENSE_TERMS.md", "docs/LICENSING.md", "padam/terms_gate.py", "padam/studio_help.py"):
         s = (root / f).read_text(encoding="utf-8")
         assert "60-day evaluation" not in s and "60 дней пробы" not in s, f
+
+
+def test_лицензия_12_порог_200_тысяч_1012():
+    """10.12.2026, решение Папы: бесплатно малым — до USD 200 000 выручки и привлечённых денег за 12 месяцев (как Unity)."""
+    import pathlib
+    import re
+    root = pathlib.Path(__file__).resolve().parents[1]
+    t = (root / "LICENSE").read_text(encoding="utf-8")
+    assert "less than USD 200,000 in combined gross revenue and funds raised" in t
+    assert "1,000,000" not in t
+    for f in ("README.md", "README.ru.md", "README.es.md", "README.zh.md", "COMMERCIAL-LICENSE.md", "COMMERCIAL_LICENSE_TERMS.md",
+              "docs/LICENSING.md", "padam/terms_gate.py", "padam/studio_help.py"):
+        s = (root / f).read_text(encoding="utf-8")
+        assert not re.search(r"USD 1M|\$1M|1 млн долл|1,000,000 or more|1 000 000 долл|100 万美元|1 millón de USD", s), f
+        assert re.search(r"200,000|200 000|200K|20 万", s), f
