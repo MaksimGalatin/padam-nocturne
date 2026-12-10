@@ -308,6 +308,36 @@ def test_bump_version_writes_nothing_when_a_marker_is_missing(tmp_path):
     assert all((tmp_path / rel).read_bytes() == data for rel, data in до.items()), "ни один файл не изменён"
 
 
+def test_bump_version_turns_the_changelog_draft_into_the_release_heading(tmp_path):
+    """10.12.2026: заголовок «Unreleased (X) … (draft…)» не уходит в выпуск; чужая версия не трогается."""
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import bump_version
+    files = set(bump_version.JSON_FILES) | {rel for rel, _ in bump_version.REGEX_FILES} | {
+        "server.json", ".claude-plugin/marketplace.json"}
+    for rel in files:
+        if (ROOT / rel).exists():
+            (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / rel, tmp_path / rel)
+    cl = tmp_path / "CHANGELOG.md"
+    cl.write_text("# Changelog\n\n## Unreleased (9.9.9) — PADAM License 1.2 (draft, pending the owner's approval)\n\n"
+                  "- item\n\n## 0.9.3 — 7 December 2026\n", encoding="utf-8")
+    rows = [r for r in bump_version.plan("9.9.9", "2030-01-02", root=tmp_path) if r[0] == "CHANGELOG.md"]
+    assert rows and rows[0][3] == "9.9.9 — 2 January 2030 — PADAM License 1.2", rows
+    bump_version.apply("9.9.9", "2030-01-02", root=tmp_path)
+    t = cl.read_text(encoding="utf-8")
+    assert "## 9.9.9 — 2 January 2030 — PADAM License 1.2\n" in t
+    assert "Unreleased" not in t and "draft" not in t and "## 0.9.3 — 7 December 2026" in t
+    # Раздел другой версии не трогается: выпуск 9.9.10 не переименовывает чужой черновик.
+    cl.write_text("## Unreleased (9.9.9) — x (draft)\n", encoding="utf-8")
+    bump_version.apply("9.9.10", "2030-01-02", root=tmp_path)
+    assert cl.read_text(encoding="utf-8") == "## Unreleased (9.9.9) — x (draft)\n"
+    # Настоящий CHANGELOG выпускаемой версии виден в плане.
+    real = bump_version._changelog_unreleased()
+    if real:
+        assert any(r[0] == "CHANGELOG.md" for r in bump_version.plan(real, "2030-01-02"))
+
+
 def test_release_audit_compares_extension_code_with_sources():
     t = (ROOT / "scripts" / "release_audit.py").read_text(encoding="utf-8")
     assert "differs from extensions/" in t and "is missing from the archive" in t

@@ -8,7 +8,7 @@ CITATION.cff писал Лицензию 1.1 — номер версии пра�
 
     python scripts/bump_version.py 0.9.4            # показать, что изменится (ничего не пишет)
     python scripts/bump_version.py 0.9.4 --write    # записать
-    python scripts/bump_version.py 0.9.4 --write --date 2026-12-11   # дата выпуска для CITATION.cff
+    python scripts/bump_version.py 0.9.4 --write --date 2026-12-11   # дата выпуска: CITATION.cff и заголовок CHANGELOG
 
 После записи: python scripts/pack_browser_extensions.py (архивы расширений с новой версией и LICENSE),
 затем python scripts/release_audit.py — он проверяет все эти места.
@@ -93,7 +93,41 @@ def plan(new: str, date: str, root: Path = ROOT) -> list[tuple[str, str, str, st
         m = re.search(r'(?m)^date-released:\s*"([^"]+)"', _read(p)[0])
         if m:
             out.append(("CITATION.cff", "date-released", m.group(1), date))
+    head = _changelog_head(new, date, root)
+    if head:
+        out.append(("CHANGELOG.md", "heading", head[0][3:], head[1][3:]))
     return out
+
+
+# 10.12.2026: заголовок раздела выпуска в CHANGELOG. Скрипт поднимал номер в 20 местах, а заголовок
+# «## Unreleased (0.9.4) — … (draft, pending the owner's approval)» оставался бы в выпуске на PyPI и в GitHub Release.
+# Меняется только раздел той же версии, что выпускается; пометка «draft…» снимается, дата пишется как у прежних
+# выпусков («## 0.9.3 — 7 December 2026»). Месяцы списком: strftime('%B') зависит от локали системы.
+_CHANGELOG_HEAD = re.compile(r"(?m)^## Unreleased \(([^)]+)\)([^\n]*)$")
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+           "November", "December")
+
+
+def _changelog_unreleased(root: Path = ROOT) -> str | None:
+    """Версия в заголовке «## Unreleased (X)», если он есть."""
+    p = root / "CHANGELOG.md"
+    if not p.exists():
+        return None
+    m = _CHANGELOG_HEAD.search(_read(p)[0])
+    return m.group(1).strip() if m else None
+
+
+def _changelog_head(new: str, date: str, root: Path = ROOT) -> tuple[str, str] | None:
+    """(строка заголовка сейчас, строка после выпуска) — только для раздела выпускаемой версии."""
+    p = root / "CHANGELOG.md"
+    if not p.exists():
+        return None
+    m = _CHANGELOG_HEAD.search(_read(p)[0])
+    if not m or m.group(1).strip() != new:
+        return None
+    d = _dt.date.fromisoformat(date)
+    хвост = re.sub(r"\s*\((?:draft|черновик)[^)]*\)", "", m.group(2)).rstrip()
+    return m.group(0), f"## {new} — {d.day} {_MONTHS[d.month - 1]} {d.year}{хвост}"
 
 
 def problems(root: Path = ROOT) -> list[str]:
@@ -170,6 +204,12 @@ def apply(new: str, date: str, root: Path = ROOT) -> int:
         t2, k = re.subn(r'(?m)(^date-released:\s*")[^"]+(")', lambda m: m.group(1) + date + m.group(2), t, count=1)
         if k:
             _write(p, t2, crlf)
+    head = _changelog_head(new, date, root)
+    if head:
+        p = root / "CHANGELOG.md"
+        t, crlf = _read(p)
+        _write(p, t.replace(head[0], head[1], 1), crlf)
+        n += 1
     return n
 
 
@@ -182,6 +222,11 @@ def main(argv: list[str] | None = None) -> int:
     if not re.fullmatch(r"\d+\.\d+\.\d+([.-]?(a|b|rc|dev)\d+)?", a.version):
         print(f"not a version: {a.version}", file=sys.stderr)
         return 2
+    try:
+        _dt.date.fromisoformat(a.date)
+    except ValueError:
+        print(f"not a date (YYYY-MM-DD): {a.date}", file=sys.stderr)
+        return 2
     rows = plan(a.version, a.date)
     for rel, what, было, станет in rows:
         mark = "=" if было == станет else "->"
@@ -190,6 +235,9 @@ def main(argv: list[str] | None = None) -> int:
     if беды:
         print("\nthe plan is incomplete, nothing will be written:\n  " + "\n  ".join(беды), file=sys.stderr)
         return 3
+    черновик = _changelog_unreleased()
+    if черновик and черновик != a.version:
+        print(f"\nnote: CHANGELOG.md has 'Unreleased ({черновик})', not {a.version}; its heading is left as is.")
     if not a.write:
         print(f"\n{len(rows)} places; dry run, nothing written (add --write).")
         return 0
