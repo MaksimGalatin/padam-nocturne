@@ -123,6 +123,26 @@ def _resolve_agent_arg(args: dict | None, *, keys: tuple[str, ...] = ("agent_id"
     return _default_agent_id(fallback)
 
 _memory: Memory | None = None
+# Согласие проверяется в базе один раз; после «принято» повторный запрос к базе не нужен до перезапуска сервера.
+_license_ok_for: str | None = None
+
+
+def _license_gate_message() -> str | None:
+    """None — Лицензия 1.2 принята, иначе текст отказа (проверка — terms_gate.license_gate_message, 10.12.2026)."""
+    global _license_ok_for
+    try:
+        from . import terms_gate as _tg
+        m = mem()
+        ключ = f"{getattr(m.store, 'path', '')}|{m.user_id}"
+        if _license_ok_for == ключ:
+            return None
+        отказ = _tg.license_gate_message(m)
+        if отказ is None:
+            _license_ok_for = ключ
+        return отказ
+    except Exception as exc:  # база недоступна — не молчим, а говорим, что согласие проверить не удалось
+        return (f"PADAM could not check the License 1.2 acceptance on this installation ({type(exc).__name__}). "
+                "Open PADAM Studio or run `padam terms` in a terminal, then retry.")
 
 
 def mem() -> Memory:
@@ -6788,6 +6808,11 @@ def _handle_legacy(req: dict) -> dict | None:
         неверно = invalid_argument(name, args)
         if неверно:
             return ok({"content": [{"type": "text", "text": _format_tool_error_text("invalid_argument", неверно, req)}], "isError": True})
+        # 10.12.2026 (Анкаа, п.1): MCP — основной способ пользоваться PADAM. Кто прописал сервер в конфиг руками,
+        # окна согласия не видел; без принятой Лицензии 1.2 инструменты не выполняются, а ответ объясняет, как принять.
+        отказ_лицензии = _license_gate_message()
+        if отказ_лицензии:
+            return ok({"content": [{"type": "text", "text": отказ_лицензии}], "isError": True})
         task_req = params.get("task")
         if task_req is not None:
             if not _tasks_enabled():

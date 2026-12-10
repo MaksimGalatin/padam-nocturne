@@ -29,6 +29,22 @@ A separate signed written Commercial License from **CODE Eternal LLC** (governed
 
 All commercial engagements include 5-year audit rights, anti-evasion Gross Transaction Value protection, DMCA § 1201 anti-circumvention protection, Force Majeure payment carve-outs, and remote ICDR/AAA binding arbitration seated in Albuquerque, New Mexico (awards enforceable in the States party to the 1958 New York Convention).
 
+## How a breach is cured (PADAM License 1.2, Section 7)
+
+A plain map of Section 7 for licensees and their lawyers. It adds nothing to the License; the text of [`LICENSE`](LICENSE) governs.
+
+| Breach | Cure period after notice (Section 8) | How it is cured | Sections |
+|---|---|---|---|
+| A Large Entity installs or uses PADAM without a Commercial License (including a pilot not agreed in writing) | 30 days | Buy a Commercial License that covers the use from the day the breach began, paying for each year or part of a year of the breach 2× the annual fee referred to in Section 4(j) (Large Entity) or 1× (individual or Small Entity); or stop the use within the period and pay the same amount. Available once per 24 months for a licensee and its Affiliates | 2(f), 7(b) |
+| A repeated Section 2(f) breach within 24 months | — | Not curable under 7(b); Section 4(j) applies | 7(b), 4(j) |
+| A public fork, package, binary or hosted service in breach of Section 2(d), 6(b) or 6(c) | 7 days, and the public distribution or third-party hosting must be suspended on receipt of the notice | Remove or stop it. Payment cures it only if Licensor agrees in writing; otherwise Section 4(j) applies. Takedown requests may be sent at any time, without waiting | 7(a), 7(b), 4(j) |
+| Intentional circumvention of a technological protection measure, or removal of copyright management information | None | Rights terminate at once, together with Affiliates that knowingly used or benefited from it or are in control relations with the person who did it | 6(a), 7 |
+| A notice, identifier or record removed without intent | 7 days | Restore it | 6(a), 7 |
+| Unpaid or under-reported Earning commission without circumvention | 15 days; Earning Features may be suspended at once | Pay and report | 4(a)(ii), 4(b)-(c), 4(e), 7 |
+| Any other breach | 30 days | Cure the breach | 7 |
+
+After termination every production instance stops within 15 days (Section 7(c)).
+
 ## Public Register of Commercial Licensees
 
 CODE Eternal LLC keeps a public register of organizations that hold a Commercial License: [`LICENSEES.md`](LICENSEES.md). It lets anyone check whether a company that runs PADAM in production is licensed. A licensee is named in the register **only with its written consent**; a licensee that does not consent is counted without its name. Absence from the register is not, by itself, proof of a breach.

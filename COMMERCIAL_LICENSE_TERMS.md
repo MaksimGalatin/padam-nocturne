@@ -41,7 +41,7 @@ Prior to a version's `Apache-2.0` conversion date (48 months for releases under 
 ## 4. Anti-Circumvention, Audit & Governing Law
 
 * **Dual Lock & Receipt Verification:** Earning features require cryptographic clickwrap acceptance (`PADAM_LICENSE_1.2_2026-12-09`) stored as signed receipts; tampering with `agent_passport` or `ark_terms_acceptance` records constitutes bypass under `LICENSE` § 6(a).
-* **Remedies for Earning Bypass:** Personal or non-Earning internal users are unaffected (`LICENSE` § 4(h)). Deliberate Earning commission bypass triggers `3×` owed commission (`USD 10,000` per copy solely where records were destroyed), `50 %` late surcharge with a 15-day cure period, 5-year audit rights on Earning records only, and `ICDR/AAA` remote binding arbitration seated in **Albuquerque, New Mexico, USA**.
+* **Remedies for Earning Bypass:** Personal or non-Earning internal users are unaffected (`LICENSE` § 4(h)). Deliberate Earning commission bypass triggers `3×` owed commission (`USD 10,000` per licensee with its Affiliates and per year of the breach, all copies counted as one, solely where records were destroyed), `50 %` late surcharge with a 15-day cure period, 5-year audit rights on Earning records only, and `ICDR/AAA` remote binding arbitration seated in **Albuquerque, New Mexico, USA**.
 * **Automated Repository Verification:** Run `python scripts/license_audit.py --strict` to verify SPDX boundaries and licence integrity across every source file.
 
 For licensing agreements, OEM requests, or invoices: [`contact@codeofdigitaleternity.com`](mailto:contact@codeofdigitaleternity.com) · Subject: `Commercial License — CODE Eternal LLC`.

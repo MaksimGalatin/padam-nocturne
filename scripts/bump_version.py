@@ -1,0 +1,164 @@
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+"""Поднять номер версии PADAM во всех манифестах одной командой (10.12.2026).
+
+Зачем: перед 0.9.4 проверка нашла, что манифесты плагинов Claude Code, Cursor и Gemini CLI застряли на 0.9.2, а
+CITATION.cff писал Лицензию 1.1 — номер версии правили руками по памяти, и часть мест выпадала. Скрипт знает
+все места сам и по умолчанию только показывает, что изменит.
+
+    python scripts/bump_version.py 0.9.4            # показать, что изменится (ничего не пишет)
+    python scripts/bump_version.py 0.9.4 --write    # записать
+    python scripts/bump_version.py 0.9.4 --write --date 2026-12-11   # дата выпуска для CITATION.cff
+
+После записи: python scripts/pack_browser_extensions.py (архивы расширений с новой версией и LICENSE),
+затем python scripts/release_audit.py — он проверяет все эти места.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as _dt
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# (файл, вид): json — поле "version" верхнего уровня; regex — (шаблон, замена с {v}).
+JSON_FILES = (
+    "desktop/tauri/tauri.conf.json",
+    "extensions/chromium/manifest.json",
+    "extensions/firefox/manifest.json",
+    "extensions/vscode-padam/package.json",
+    "packages/npm-padam-mcp/package.json",
+    "packages/padam-client/package.json",
+    ".claude-plugin/plugin.json",
+    "plugins/cursor/.cursor-plugin/plugin.json",
+    "plugins/gemini-cli/gemini-extension.json",
+)
+REGEX_FILES = (
+    ("padam/__init__.py", r'(__version__\s*=\s*")[^"]+(")'),
+    ("pyproject.toml", r'(?m)(^version\s*=\s*")[^"]+(")'),
+    ("android/app/build.gradle.kts", r'(versionName\s*=\s*")[^"]+(")'),
+    ("desktop/tauri/Cargo.toml", r'(?m)(^version\s*=\s*")[^"]+(")'),
+    ("desktop/tauri/Cargo.lock", r'(name = "padam-studio-desktop"\nversion = ")[^"]+(")'),
+    ("CITATION.cff", r'(?m)(^version:\s*")[^"]+(")'),
+    ("CITATION.cff", r'(license-url:\s*"https://github\.com/MaksimGalatin/padam-nocturne/blob/)[^/"]+(/LICENSE")'),
+)
+
+
+def _read(p: Path) -> tuple[str, bool]:
+    raw = p.read_bytes()
+    return raw.decode("utf-8").replace("\r\n", "\n"), b"\r\n" in raw
+
+
+def _write(p: Path, text: str, crlf: bool) -> None:
+    p.write_bytes((text.replace("\n", "\r\n") if crlf else text).encode("utf-8"))
+
+
+def plan(new: str, date: str, root: Path = ROOT) -> list[tuple[str, str, str, str]]:
+    """Список (файл, что, было, станет) без записи на диск."""
+    out: list[tuple[str, str, str, str]] = []
+    for rel in JSON_FILES:
+        p = root / rel
+        if not p.exists():
+            continue
+        t, _ = _read(p)
+        m = re.search(r'"version"\s*:\s*"([^"]+)"', t)
+        if m:
+            out.append((rel, "version", m.group(1), new))
+    for rel, pat in REGEX_FILES:
+        p = root / rel
+        if not p.exists():
+            continue
+        t, _ = _read(p)
+        m = re.search(pat, t)
+        if m:
+            было = t[m.end(1):m.start(2)]
+            станет = f"v{new}" if "license-url" in pat else new
+            out.append((rel, "license-url" if "license-url" in pat else "version", было, станет))
+    p = root / "server.json"
+    if p.exists():
+        d = json.loads(_read(p)[0])
+        out.append(("server.json", "version", str(d.get("version")), new))
+        for i, pk in enumerate(d.get("packages") or []):
+            out.append(("server.json", f"packages[{i}].version", str(pk.get("version")), new))
+    p = root / ".claude-plugin" / "marketplace.json"
+    if p.exists():
+        d = json.loads(_read(p)[0])
+        for i, pl in enumerate(d.get("plugins") or []):
+            out.append((".claude-plugin/marketplace.json", f"plugins[{i}].version", str(pl.get("version")), new))
+    p = root / "CITATION.cff"
+    if p.exists():
+        m = re.search(r'(?m)^date-released:\s*"([^"]+)"', _read(p)[0])
+        if m:
+            out.append(("CITATION.cff", "date-released", m.group(1), date))
+    return out
+
+
+def apply(new: str, date: str, root: Path = ROOT) -> int:
+    n = 0
+    for rel in JSON_FILES:
+        p = root / rel
+        if not p.exists():
+            continue
+        t, crlf = _read(p)
+        t2, k = re.subn(r'("version"\s*:\s*")[^"]+(")', lambda m: m.group(1) + new + m.group(2), t, count=1)
+        if k:
+            _write(p, t2, crlf)
+            n += 1
+    for rel, pat in REGEX_FILES:
+        p = root / rel
+        if not p.exists():
+            continue
+        t, crlf = _read(p)
+        значение = f"v{new}" if "license-url" in pat else new
+        t2, k = re.subn(pat, lambda m: m.group(1) + значение + m.group(2), t, count=1)
+        if k:
+            _write(p, t2, crlf)
+            n += 1
+    for rel, keys in (("server.json", ("packages",)), (".claude-plugin/marketplace.json", ("plugins",))):
+        p = root / rel
+        if not p.exists():
+            continue
+        t, crlf = _read(p)
+        if rel == "server.json":
+            # Поля version в server.json: верхнее и у каждого пакета — все они номер выпуска.
+            t2, k = re.subn(r'("version"\s*:\s*")[0-9][^"]*(")', lambda m: m.group(1) + new + m.group(2), t)
+        else:
+            t2, k = re.subn(r'("version"\s*:\s*")[0-9][^"]*(")', lambda m: m.group(1) + new + m.group(2), t)
+        if k:
+            _write(p, t2, crlf)
+            n += k
+    p = root / "CITATION.cff"
+    if p.exists():
+        t, crlf = _read(p)
+        t2, k = re.subn(r'(?m)(^date-released:\s*")[^"]+(")', lambda m: m.group(1) + date + m.group(2), t, count=1)
+        if k:
+            _write(p, t2, crlf)
+    return n
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Bump the PADAM version in every manifest (dry run by default).")
+    ap.add_argument("version", help="new version, e.g. 0.9.4")
+    ap.add_argument("--write", action="store_true", help="write the changes (default: only show them)")
+    ap.add_argument("--date", default=_dt.date.today().isoformat(), help="release date for CITATION.cff (YYYY-MM-DD)")
+    a = ap.parse_args(argv)
+    if not re.fullmatch(r"\d+\.\d+\.\d+([.-]?(a|b|rc|dev)\d+)?", a.version):
+        print(f"not a version: {a.version}", file=sys.stderr)
+        return 2
+    rows = plan(a.version, a.date)
+    for rel, what, было, станет in rows:
+        mark = "=" if было == станет else "->"
+        print(f"{rel:48} {what:22} {было} {mark} {станет}")
+    if not a.write:
+        print(f"\n{len(rows)} places; dry run, nothing written (add --write).")
+        return 0
+    n = apply(a.version, a.date)
+    print(f"\nwritten: {n} replacements. Next: python scripts/pack_browser_extensions.py && python scripts/release_audit.py")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

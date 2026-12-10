@@ -10,6 +10,7 @@ import os
 import pathlib
 import re
 import subprocess
+from pathlib import Path
 import sys
 import tempfile
 import threading
@@ -17,6 +18,13 @@ import urllib.error
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+def _license_sha256() -> str:
+    """SHA-256 файла LICENSE (переводы строк LF) — так проверка принимает Лицензию 1.2 тем же путём, что и сервер без экрана."""
+    import hashlib as _hl
+    путь = Path(__file__).resolve().parents[1] / "LICENSE"
+    return _hl.sha256(путь.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -50,6 +58,7 @@ def run_protocol_audit() -> dict:
         env = dict(os.environ)
         env["PADAM_DB"] = str(db_path)
         env["PADAM_EMBEDDER"] = "builtin"
+        env["PADAM_ACCEPT_LICENSE_SHA256"] = _license_sha256()
         env["PYTHONIOENCODING"] = "utf-8"
 
         # 1. Проверка живого транспорта stdio через подпроцесс `python -m padam.mcp_server`

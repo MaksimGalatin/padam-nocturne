@@ -46,10 +46,27 @@ def _read_version_markers(root: Path = ROOT) -> dict[str, str]:
         "extensions/vscode-padam/package.json",
         "packages/npm-padam-mcp/package.json",
         "packages/padam-client/package.json",
+        # 10.12.2026: плагины Claude Code, Cursor и Gemini CLI стояли на 0.9.2 при пакете 0.9.3 — проверка их не видела.
+        ".claude-plugin/plugin.json",
+        "plugins/cursor/.cursor-plugin/plugin.json",
+        "plugins/gemini-cli/gemini-extension.json",
     ):
         p = root / rel
         if p.exists():
             markers[rel] = str(json.loads(p.read_text(encoding="utf-8")).get("version") or "")
+
+    mkt = root / ".claude-plugin" / "marketplace.json"
+    if mkt.exists():
+        for i, pl in enumerate(json.loads(mkt.read_text(encoding="utf-8")).get("plugins") or []):
+            markers[f".claude-plugin/marketplace.json:plugins[{i}]"] = str(pl.get("version") or "")
+    lock = root / "desktop" / "tauri" / "Cargo.lock"
+    if lock.exists():
+        m_lk = re.search(r'name = "padam-studio-desktop"\r?\nversion = "([^"]+)"', lock.read_text(encoding="utf-8"))
+        markers["desktop/tauri/Cargo.lock"] = m_lk.group(1) if m_lk else ""
+    cff = root / "CITATION.cff"
+    if cff.exists():
+        m_cf = re.search(r'(?m)^version:\s*"([^"]+)"', cff.read_text(encoding="utf-8"))
+        markers["CITATION.cff"] = m_cf.group(1) if m_cf else ""
 
     srv = root / "server.json"
     if srv.exists():
@@ -118,6 +135,12 @@ def run_release_audit(root: Path = ROOT, *, require_dist_zips: bool = True) -> d
                 if "manifest.json" not in names or "LICENSE" not in names:
                     errors.append(f"{zp.name} missing manifest.json or LICENSE")
                 else:
+                    # 10.12.2026: в архивах лежала Лицензия 1.1 при корневой 1.2 — проверялось только наличие файла.
+                    lic_zip = zf.read("LICENSE").replace(b"\r\n", b"\n")
+                    lic_root = (root / "LICENSE").read_bytes().replace(b"\r\n", b"\n")
+                    if lic_zip != lic_root:
+                        head = lic_zip.split(b"\n", 1)[0].decode("utf-8", "replace")
+                        errors.append(f"{zp.name}: LICENSE inside differs from the root LICENSE ({head!r}); run scripts/pack_browser_extensions.py")
                     mver = json.loads(zf.read("manifest.json").decode("utf-8")).get("version")
                     if canonical and mver != canonical:
                         errors.append(f"{zp.name} manifest version {mver!r} != {canonical!r}")

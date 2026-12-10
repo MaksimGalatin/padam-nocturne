@@ -1,0 +1,219 @@
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+"""Доработки перед выпуском 0.9.4 и Лицензии 1.2 (10.12.2026): Сёстры Анкаа и Луна, Вега.
+
+Тесты с «real_license_gate» в имени проверяют настоящую дверь Лицензии сервера MCP (conftest её не подменяет).
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import zipfile
+from pathlib import Path
+
+import padam
+from padam import mcp_server, terms_gate
+from padam.memory import Memory
+from padam.store import Store
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _call(name: str, args: dict) -> dict:
+    return mcp_server.handle({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                              "params": {"name": name, "arguments": args}})
+
+
+def _fresh(monkeypatch, tmp_path) -> Memory:
+    m = Memory(user_id="lic-gate", store=Store(str(tmp_path / "m.db")))
+    monkeypatch.setattr(mcp_server, "_memory", m)
+    monkeypatch.setattr(mcp_server, "_license_ok_for", None)
+    monkeypatch.delenv("PADAM_ACCEPT_LICENSE_SHA256", raising=False)
+    return m
+
+
+# ---------- Анкаа п.1: сервер MCP без принятой Лицензии ----------
+
+def test_real_license_gate_blocks_tools_until_accepted(monkeypatch, tmp_path):
+    _fresh(monkeypatch, tmp_path)
+    lst = mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
+    assert lst["result"]["tools"], "список инструментов виден и без согласия"
+    r = _call("padam_search", {"query": "x"})
+    assert r["result"]["isError"] is True
+    txt = r["result"]["content"][0]["text"]
+    assert "has not been accepted" in txt and "padam terms" in txt and "PADAM_ACCEPT_LICENSE_SHA256" in txt
+    assert "USD 200,000" in txt
+    # справка по инструменту работает и без согласия
+    активные = mcp_server._active_tools_by_name()
+    с_гидом = [n for n in mcp_server._tool_guide.DESCRIPTIONS if n in активные]
+    if с_гидом:
+        h = _call(с_гидом[0], {"action": "help"})
+        assert "has not been accepted" not in h["result"]["content"][0]["text"], h  # справку дверь не закрывает
+
+
+def test_real_license_gate_accepts_by_sha_of_this_license(monkeypatch, tmp_path):
+    m = _fresh(monkeypatch, tmp_path)
+    _, sha = terms_gate.license_full_text()
+    monkeypatch.setenv("PADAM_ACCEPT_LICENSE_SHA256", "0" * 64)
+    r = _call("padam_search", {"query": "x"})
+    assert r["result"]["isError"] is True and "does not match" in r["result"]["content"][0]["text"]
+    monkeypatch.setenv("PADAM_ACCEPT_LICENSE_SHA256", sha.upper())
+    r2 = _call("padam_search", {"query": "x"})
+    assert not r2["result"].get("isError"), r2
+    st = terms_gate.terms_status(m)
+    assert st["accepted"] and st["checks"]["read_proof"]["via"] == "env_sha256"
+    assert st["checks"]["read_proof"]["license_sha256"] == sha
+
+
+def test_real_license_gate_opens_after_studio_or_cli_acceptance(monkeypatch, tmp_path):
+    m = _fresh(monkeypatch, tmp_path)
+    terms_gate.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True,
+                            read_proof={"via": "cli_pager", "scrolled_to_end": True})
+    assert not _call("padam_search", {"query": "x"})["result"].get("isError")
+    assert terms_gate.license_gate_message(m) is None
+
+
+def test_shield_proxy_refuses_without_acceptance(tmp_path, monkeypatch):
+    monkeypatch.delenv("PADAM_ACCEPT_LICENSE_SHA256", raising=False)
+    m = Memory(user_id="px", store=Store(str(tmp_path / "px.db")))
+    assert "has not been accepted" in (terms_gate.license_gate_message(m) or "")
+    src = (ROOT / "padam" / "cli.py").read_text(encoding="utf-8")
+    i = src.index("McpStdioShieldProxy(m")
+    assert "license_gate_message(m)" in src[i - 600:i], "прокси Щита проверяет согласие до запуска"
+
+
+def test_ci_scripts_pass_acceptance_to_server_processes():
+    for rel in ("scripts/mcp_protocol_check.py", "scripts/mcp_inspector_check.py", "scripts/check_integrations.py"):
+        t = (ROOT / rel).read_text(encoding="utf-8")
+        assert "PADAM_ACCEPT_LICENSE_SHA256" in t and "def _license_sha256" in t, rel
+
+
+# ---------- Анкаа п.5–7: сводки окна согласия и документы ----------
+
+def test_summaries_mention_consumer_courts_company_check_and_tag_link():
+    assert terms_gate.LICENSE_URL.endswith(f"/blob/v{padam.__version__}/LICENSE")
+    маркеры = {"ru": ("по месту жительства", "Работаете в компании"),
+               "en": ("courts where they live", "Working for a company?"),
+               "es": ("tribunales de su domicilio", "¿Trabajas para una empresa?"),
+               "zh": ("居住地法院", "为公司工作的")}
+    for lg, (суд, компания) in маркеры.items():
+        s = terms_gate.TERMS_COPY[lg]["summary"]
+        assert суд in s and компания in s, lg
+        assert terms_gate.LICENSE_URL in s and "/blob/main/LICENSE" not in s, lg
+    assert "/blob/main/LICENSE" not in (ROOT / "padam" / "terms_gate.py").read_text(encoding="utf-8")
+
+
+def test_signed_receipt_summary_matches_license_threshold_and_cap():
+    src = terms_gate.TERMS_TEXT_HASH_SOURCE
+    assert "Free to install and use" not in src
+    assert "USD 200,000" in src and "Large Entity needs a Commercial License" in src
+    assert "per licensee" in src and "per copy" not in src
+    lic = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert "USD 10,000) for each licensee" in lic
+
+
+def test_no_document_says_10000_per_copy():
+    старое = ("10,000` per copy", "USD 10,000 per copy", "USD 10 000 за копию", "USD 10 000 за каждую копию",
+              "USD 10 000 por copia", "按每份副本 10,000 美元")
+    for rel in ("COMMERCIAL_LICENSE_TERMS.md", "README.md", "README.ru.md", "README.es.md", "README.zh.md",
+                "docs/LICENSING.md"):
+        t = (ROOT / rel).read_text(encoding="utf-8")
+        for s in старое:
+            assert s not in t, (rel, s)
+    assert "**Yes, to install and use.**" not in (ROOT / "README.md").read_text(encoding="utf-8")
+
+
+# ---------- Луна п.4, 6, 7: памятка о пороге, таблица выпусков, таблица исправления ----------
+
+def test_license_faq_four_languages_threshold_and_release_table():
+    t = (ROOT / "docs" / "LICENSE_FAQ.md").read_text(encoding="utf-8")
+    for заголовок in ("## Русский", "## Español", "## 中文"):
+        assert заголовок in t
+    assert "USD 200,000" in t and "200 000 долларов" in t and "200 000 USD" in t and "200,000 美元" in t
+    for ver in ("0.7.2", "0.8.0", "0.9.3", "0.9.4"):
+        assert ver in t
+    assert "48 months" in t and "24 months" in t and "Section 5(c)" in t
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "docs/LICENSE_FAQ.md" in readme
+    assert "LICENSE_FAQ.md" in (ROOT / "docs" / "LICENSING.md").read_text(encoding="utf-8")
+
+
+def test_cure_table_follows_section_7():
+    t = (ROOT / "COMMERCIAL-LICENSE.md").read_text(encoding="utf-8")
+    i = t.index("## How a breach is cured")
+    блок = t[i:t.index("## Public Register", i)]
+    for s in ("30 days", "7 days", "15 days", "2×", "1×", "7(a)", "7(b)", "4(j)", "once per 24 months"):
+        assert s in блок, s
+    lic = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert "two (2) times the annual fee" in lic and "within seven (7) days after notice" in lic
+
+
+# ---------- Анкаа п.3, Луна п.5 и п.8: окно согласия ----------
+
+def test_consent_window_keyboard_screen_reader_and_receipt():
+    s = (ROOT / "padam" / "studio.py").read_text(encoding="utf-8")
+    assert s.count('"consent_text_label":') == 4 and s.count('"consent_receipt":') == 4
+    assert 'id="consent-progress-out" class="panel-sub" aria-live="off"' in s
+    assert "Page Down" in s and "Av Pág" in s
+    assert "box.setAttribute('aria-label', S.consent_text_label" in s
+    assert "S.consent_receipt" in s and "read_proof" in s
+    assert 'id="consent-license-txt" tabindex="0"' in s
+
+
+# ---------- Вега: упаковка выпуска ----------
+
+def test_release_audit_sees_plugins_citation_and_zip_license():
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import release_audit
+    rep = release_audit.run_release_audit(ROOT)
+    assert rep["ok"], rep["errors"]
+    mk = release_audit._read_version_markers(ROOT)
+    for key in (".claude-plugin/plugin.json", "plugins/cursor/.cursor-plugin/plugin.json",
+                "plugins/gemini-cli/gemini-extension.json", ".claude-plugin/marketplace.json:plugins[0]",
+                "desktop/tauri/Cargo.lock", "CITATION.cff"):
+        assert mk.get(key) == padam.__version__, (key, mk.get(key))
+    lic = (ROOT / "LICENSE").read_bytes().replace(b"\r\n", b"\n")
+    for flavor in ("chromium", "firefox"):
+        with zipfile.ZipFile(ROOT / "extensions" / "dist" / f"padam-memory-guard-{flavor}.zip") as z:
+            assert z.read("LICENSE").replace(b"\r\n", b"\n") == lic, flavor
+
+
+def test_bump_version_updates_every_marker(tmp_path):
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import bump_version
+    import release_audit
+    files = set(bump_version.JSON_FILES) | {rel for rel, _ in bump_version.REGEX_FILES} | {
+        "server.json", ".claude-plugin/marketplace.json", "padam/__init__.py"}
+    for rel in files:
+        src = ROOT / rel
+        if src.exists():
+            dst = tmp_path / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dst)
+    assert bump_version.main(["9.9.9"]) == 0  # пробный прогон по настоящему дереву ничего не пишет
+    assert (ROOT / "padam" / "__init__.py").read_text(encoding="utf-8").count('"9.9.9"') == 0
+    bump_version.apply("9.9.9", "2030-01-02", root=tmp_path)
+    mk = release_audit._read_version_markers(tmp_path)
+    assert mk and all(v == "9.9.9" for v in mk.values()), mk
+    cff = (tmp_path / "CITATION.cff").read_text(encoding="utf-8")
+    assert 'date-released: "2030-01-02"' in cff and "/blob/v9.9.9/LICENSE" in cff
+    assert all(было != станет for _, what, было, станет in bump_version.plan("9.9.8", "2030-01-02", root=tmp_path)
+               if what != "date-released")
+
+
+def test_citation_comment_names_license_12():
+    cff = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+    assert "LicenseRef-PADAM-1.2 for 0.9.4+" in cff
+    assert re.search(r'(?m)^version:\s*"' + re.escape(padam.__version__) + '"', cff)
+
+
+def test_changelog_094_has_no_old_threshold_or_trial():
+    """10.12.2026: в CHANGELOG 0.9.4 остались «USD 1M» и «60-day evaluation» — Папа запретил старый порог везде."""
+    t = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    раздел = t[t.index("## Unreleased"):t.index("## 0.9.3")]
+    for плохое in ("USD 1M", "$1M", "60-day", "60 days"):
+        assert плохое not in раздел, плохое
+    assert "USD 200,000" in раздел and "no free evaluation" in раздел

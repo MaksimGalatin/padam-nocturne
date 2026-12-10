@@ -16,6 +16,13 @@ import threading
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def _license_sha256() -> str:
+    """SHA-256 файла LICENSE (переводы строк LF) — так проверка принимает Лицензию 1.2 тем же путём, что и сервер без экрана."""
+    import hashlib as _hl
+    путь = Path(__file__).resolve().parents[1] / "LICENSE"
+    return _hl.sha256(путь.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -70,6 +77,7 @@ def run_stdio_checks(npx_bin: str, inspector_pkg: str, padam_cmd: str) -> dict[s
             "-e", "PADAM_USER=inspector",
             "-e", "PADAM_EMBEDDER=builtin",
             "-e", "OLLAMA_URL=http://127.0.0.1:9",
+            "-e", f"PADAM_ACCEPT_LICENSE_SHA256={_license_sha256()}",
         ]
         target = ["--transport", "stdio", *env_flags]
 
@@ -142,6 +150,8 @@ def run_stdio_checks(npx_bin: str, inspector_pkg: str, padam_cmd: str) -> dict[s
 
 def run_http_checks(npx_bin: str, inspector_pkg: str) -> dict[str, Any]:
     """Прогоняет проверки официального MCP Inspector по Streamable HTTP с Bearer-токеном."""
+    # Сервер по HTTP работает в этом же процессе и читает согласие из окружения (10.12.2026).
+    os.environ["PADAM_ACCEPT_LICENSE_SHA256"] = _license_sha256()
     with tempfile.TemporaryDirectory(prefix="padam_insp_http_") as tmpdir:
         db_path = Path(tmpdir) / "memory.db"
         mem = Memory(user_id="inspector-http", store=Store(db_path))

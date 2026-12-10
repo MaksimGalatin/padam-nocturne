@@ -21,6 +21,11 @@ from . import audit_chain, integrity, roles
 
 CURRENT_TERMS_VERSION = "PADAM_LICENSE_1.2_2026-12-09"
 
+# 10.12.2026 (Анкаа, п.6): ссылка ведёт на текст ЭТОГО выпуска (тег vX.Y.Z), а не на main — в main позже будет
+# другая редакция, и ссылка разошлась бы с хешем, записанным в квитанции.
+from . import __version__ as _ВЕРСИЯ_ПАКЕТА
+LICENSE_URL = f"https://github.com/MaksimGalatin/padam-nocturne/blob/v{_ВЕРСИЯ_ПАКЕТА}/LICENSE"
+
 # Конспект PADAM License 1.2 (файл LICENSE); его SHA-256 входит в подписанную квитанцию согласия.
 # SHA-256 полного файла LICENSE (переводы строк LF). Тест tests/test_earning_terms_gate_2311.py сверяет его с файлом,
 # поэтому квитанция согласия фиксирует не только конспект, но и точный текст лицензии.
@@ -30,15 +35,16 @@ TERMS_TEXT_HASH_SOURCE = (
     "PADAM License 1.2 (LicenseRef-PADAM-1.2), CODE Eternal LLC (New Mexico Entity ID 0008138873, "
     "contact@codeofdigitaleternity.com). Source-available with 48-month delayed Apache-2.0 conversion "
     "per final Release (Releases under PADAM License 1.1 or earlier keep their 24-month Change Date); not open source prior to Change Date; versions 0.8.0 and later "
-    "(0.7.2 and earlier irrevocably keep AGPL-3.0-only). Free to install and use. Dual Lock on Earning "
+    "(0.7.2 and earlier irrevocably keep AGPL-3.0-only). Free for individuals, research and Small Entities (under USD 200,000 in combined revenue and funds raised over the preceding 12 months, counted with Affiliates); a Large Entity needs a Commercial License from the first installation, with no free evaluation (Section 2(f)). Dual Lock on Earning "
     "(Copyright condition + Platform Terms https://aifa.works/terms + Privacy https://aifa.works/privacy): "
     "commission on 100% gross value without splitting (15% assisted, 20% autopilot), due within 14 days "
     "unless deducted by payment rails; unpaid commission may suspend Earning Features. TPM/CMI protection "
     "(DMCA 17 U.S.C. 1201-1202, WIPO WCT, EU InfoSoc): no circumvention, no distributing changed copies, "
     "no SaaS/API hosting, no Competing Product. Patent grant with defensive termination; AI best-effort "
     "disclaimer; FAR 12.212 / DFARS 227.7202; New Mexico law & worldwide injunctive relief; English controls. "
-    "Earning circumvention: liquidated damages of 3x the commission due instead of it (USD 10,000 per copy, "
-    "deployment or account only if the Section 4(c) records were destroyed, unless the licensee proves 3x was lower), "
+    "Earning circumvention: liquidated damages of 3x the commission due instead of it (USD 10,000 per licensee with its "
+    "Affiliates and per year of the breach, all copies counted as one, only if the Section 4(c) records were destroyed, "
+    "unless the licensee proves 3x was lower), "
     "reasonable detection and enforcement costs (Section 4(i)); "
     "under-reporting over 5% or 15 days unpaid after notice: +50%, 15-day cure. Disputes individual only, "
     "no jury trial or class action, ICDR arbitration outside the U.S., claims within one year "
@@ -53,7 +59,7 @@ TERMS_SHA256 = hashlib.sha256(TERMS_TEXT_HASH_SOURCE.encode("utf-8")).hexdigest(
 TERMS_COPY: dict[str, dict[str, Any]] = {
     "ru": {
         "title": "Лицензия PADAM 1.2 и комиссия CODE Eternal",
-        "summary": "Пользоваться PADAM без Заработка — бесплатно, комиссия 0 %, раздел 4(h) к этому никогда не применяется. Лицензиар: CODE Eternal LLC (Нью-Мексико, США · Entity ID 0008138873 · contact@codeofdigitaleternity.com). PADAM — программа с доступным для чтения кодом по Лицензии PADAM 1.2 (не открытая лицензия). Организациям с выручкой и привлечёнными деньгами от 200 000 долларов США за последние 12 месяцев — сразу коммерческая лицензия, бесплатной пробы нет (раздел 2(f)); обучать ИИ на коде PADAM, переписывать его и предоставлять как сервис другим запрещено (разделы 6(c)–(d), 4(j)). Пользоваться бесплатно; с Заработка — комиссия. Без трёх галочек установка MCP и модули Заработка закрыты. Важно: при обходе учёта комиссии в Заработке — неустойка (раздел 4(h)); споры по всей Лицензии решаются индивидуально, арбитражем или судом Нью-Мексико, без суда присяжных и коллективных исков; срок давности — 1 год, кроме наших требований о комиссии, аудите и правах ИС (раздел 10). Полный текст: https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE · Условия платформы: https://aifa.works/terms · Конфиденциальность: https://aifa.works/privacy",
+        "summary": "Пользоваться PADAM без Заработка — бесплатно, комиссия 0 %, раздел 4(h) к этому никогда не применяется. Лицензиар: CODE Eternal LLC (Нью-Мексико, США · Entity ID 0008138873 · contact@codeofdigitaleternity.com). PADAM — программа с доступным для чтения кодом по Лицензии PADAM 1.2 (не открытая лицензия). Организациям с выручкой и привлечёнными деньгами от 200 000 долларов США за последние 12 месяцев — сразу коммерческая лицензия, бесплатной пробы нет (раздел 2(f)); обучать ИИ на коде PADAM, переписывать его и предоставлять как сервис другим запрещено (разделы 6(c)–(d), 4(j)). Пользоваться бесплатно; с Заработка — комиссия. Без трёх галочек установка MCP и модули Заработка закрыты. Важно: при обходе учёта комиссии в Заработке — неустойка (раздел 4(h)); споры по всей Лицензии решаются индивидуально, арбитражем или судом Нью-Мексико, без суда присяжных и коллективных исков; срок давности — 1 год, кроме наших требований о комиссии, аудите и правах ИС (раздел 10). Потребители сохраняют обязательное по закону право судиться у себя по месту жительства. Работаете в компании — до установки уточните, что она под порогом или у неё есть коммерческая лицензия. Полный текст: " + LICENSE_URL + " · Условия платформы: https://aifa.works/terms · Конфиденциальность: https://aifa.works/privacy",
         "checks": [
             {"id": "accept_license", "label": "Я прочитал(а) и принимаю Лицензию PADAM 1.2 (файл LICENSE): пользоваться можно; изменённые копии раздавать, продавать и сдавать как сервис нельзя; а также Политику конфиденциальности. Я понимаю, что споры по Лицензии решаются только индивидуально — арбитражем или судом Нью-Мексико (раздел 10), без суда присяжных и коллективных исков; большинство исков подаётся в течение 1 года (кроме требований Лицензиара о комиссии, аудите и правах ИС)."},
             {"id": "accept_commission", "label": "Для Заработка: я принимаю Условия платформы CODE Eternal (https://aifa.works/terms) и соглашаюсь платить CODE Eternal LLC комиссию с каждого оплаченного заказа, продажи или услуги, полученных или выполненных с помощью Заработка: 15% — когда отправляю сам, 20% — в автопилоте. Не хочу платить — не пользуюсь Заработком."},
@@ -62,7 +68,7 @@ TERMS_COPY: dict[str, dict[str, Any]] = {
     },
     "en": {
         "title": "PADAM License 1.2 & CODE Eternal Commission",
-        "summary": "Using PADAM without Earning is free, 0% commission, and Section 4(h) never applies to it. Licensor: CODE Eternal LLC (New Mexico, USA · Entity ID 0008138873 · contact@codeofdigitaleternity.com). PADAM is source-available software under the PADAM License 1.2 (not an open-source license). Organizations with USD 200,000 or more in revenue and funding over the last 12 months need a Commercial License from the first installation, with no free evaluation (Section 2(f)); training AI on PADAM's code, re-implementing it, and hosting it for others are prohibited (Sections 6(c)-(d), 4(j)). Free to use; Earning carries a commission. MCP setup and the Earning features stay locked until all 3 boxes are checked. Important: circumventing the commission controls in Earning triggers liquidated damages (Section 4(h)); disputes under the whole License are resolved individually, by arbitration or the courts of New Mexico, with no jury trial or class action; claims are time-barred after one year, except our claims for commissions, audit rights or intellectual property (Section 10). Full text: https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE · Platform Terms: https://aifa.works/terms · Privacy: https://aifa.works/privacy",
+        "summary": "Using PADAM without Earning is free, 0% commission, and Section 4(h) never applies to it. Licensor: CODE Eternal LLC (New Mexico, USA · Entity ID 0008138873 · contact@codeofdigitaleternity.com). PADAM is source-available software under the PADAM License 1.2 (not an open-source license). Organizations with USD 200,000 or more in revenue and funding over the last 12 months need a Commercial License from the first installation, with no free evaluation (Section 2(f)); training AI on PADAM's code, re-implementing it, and hosting it for others are prohibited (Sections 6(c)-(d), 4(j)). Free to use; Earning carries a commission. MCP setup and the Earning features stay locked until all 3 boxes are checked. Important: circumventing the commission controls in Earning triggers liquidated damages (Section 4(h)); disputes under the whole License are resolved individually, by arbitration or the courts of New Mexico, with no jury trial or class action; claims are time-barred after one year, except our claims for commissions, audit rights or intellectual property (Section 10). Consumers keep any mandatory right to sue in the courts where they live. Working for a company? Check that it is under the threshold or has a Commercial License before installing. Full text: " + LICENSE_URL + " · Platform Terms: https://aifa.works/terms · Privacy: https://aifa.works/privacy",
         "checks": [
             {"id": "accept_license", "label": "I have read and accept the PADAM License 1.2 (LICENSE file): I may use the software; I may not hand out, sell or host changed copies for others; and I accept the Privacy Policy. I understand that disputes under the License are resolved only individually — by arbitration or the courts of New Mexico (Section 10), with no jury trial and no class action; most claims must be brought within one year (except Licensor's claims for commissions, audit rights or intellectual property)."},
             {"id": "accept_commission", "label": "For Earning: I accept the CODE Eternal Platform Terms (https://aifa.works/terms) and agree to pay CODE Eternal LLC a commission on every paid order, sale or service obtained or carried out with the Earning features: 15% when I send the work myself, 20% in autopilot. If I do not want to pay, I do not use Earning."},
@@ -71,7 +77,7 @@ TERMS_COPY: dict[str, dict[str, Any]] = {
     },
     "es": {
         "title": "Licencia PADAM 1.2 y comisión de CODE Eternal",
-        "summary": "Usar PADAM sin Ingresos es gratis, comisión 0 %, y la sección 4(h) nunca se aplica a ese uso. Licenciante: CODE Eternal LLC (Nuevo México, EE. UU. · Entity ID 0008138873 · contact@codeofdigitaleternity.com). PADAM es software de código disponible bajo la Licencia PADAM 1.2 (no es una licencia de código abierto). Las organizaciones con ingresos o financiación de 200 000 USD o más en los últimos 12 meses necesitan una Licencia Comercial desde la primera instalación, sin evaluación gratuita (sección 2(f)); está prohibido entrenar IA con el código de PADAM, reimplementarlo y ofrecerlo como servicio a terceros (secciones 6(c)-(d), 4(j)). Uso gratuito; los Ingresos llevan comisión. La configuración MCP y los módulos de Ingresos siguen bloqueados sin las 3 casillas. Importante: eludir los controles de comisión en Ingresos genera una indemnización pactada (daños liquidados, sección 4(h)); las disputas sobre toda la Licencia se resuelven de forma individual, por arbitraje o ante los tribunales de Nuevo México, sin juicio por jurado ni acciones colectivas; las reclamaciones prescriben en un año, salvo las nuestras por comisiones, auditoría o propiedad intelectual (sección 10). Texto completo: https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE · Términos de la plataforma: https://aifa.works/terms · Privacidad: https://aifa.works/privacy",
+        "summary": "Usar PADAM sin Ingresos es gratis, comisión 0 %, y la sección 4(h) nunca se aplica a ese uso. Licenciante: CODE Eternal LLC (Nuevo México, EE. UU. · Entity ID 0008138873 · contact@codeofdigitaleternity.com). PADAM es software de código disponible bajo la Licencia PADAM 1.2 (no es una licencia de código abierto). Las organizaciones con ingresos o financiación de 200 000 USD o más en los últimos 12 meses necesitan una Licencia Comercial desde la primera instalación, sin evaluación gratuita (sección 2(f)); está prohibido entrenar IA con el código de PADAM, reimplementarlo y ofrecerlo como servicio a terceros (secciones 6(c)-(d), 4(j)). Uso gratuito; los Ingresos llevan comisión. La configuración MCP y los módulos de Ingresos siguen bloqueados sin las 3 casillas. Importante: eludir los controles de comisión en Ingresos genera una indemnización pactada (daños liquidados, sección 4(h)); las disputas sobre toda la Licencia se resuelven de forma individual, por arbitraje o ante los tribunales de Nuevo México, sin juicio por jurado ni acciones colectivas; las reclamaciones prescriben en un año, salvo las nuestras por comisiones, auditoría o propiedad intelectual (sección 10). Los consumidores conservan cualquier derecho imperativo a demandar ante los tribunales de su domicilio. ¿Trabajas para una empresa? Comprueba antes de instalar que está bajo el umbral o tiene una Licencia Comercial. Texto completo: " + LICENSE_URL + " · Términos de la plataforma: https://aifa.works/terms · Privacidad: https://aifa.works/privacy",
         "checks": [
             {"id": "accept_license", "label": "He leído y acepto la Licencia PADAM 1.2 (archivo LICENSE): puedo usar el software; no puedo distribuir, vender ni ofrecer como servicio copias modificadas; y acepto la Política de Privacidad. Entiendo que las disputas sobre la Licencia se resuelven solo de forma individual — por arbitraje o ante los tribunales de Nuevo México (sección 10), sin juicio por jurado ni acciones colectivas; la mayoría de las reclamaciones prescriben en un año (salvo las del Licenciante por comisiones, auditoría o propiedad intelectual)."},
             {"id": "accept_commission", "label": "Para Ingresos: acepto los Términos de la plataforma de CODE Eternal (https://aifa.works/terms) y me comprometo a pagar a CODE Eternal LLC una comisión por cada pedido, venta o servicio pagado obtenido o realizado con los Ingresos: 15% si envío yo, 20% en piloto automático. Si no quiero pagar, no uso los Ingresos."},
@@ -80,7 +86,7 @@ TERMS_COPY: dict[str, dict[str, Any]] = {
     },
     "zh": {
         "title": "PADAM 许可证 1.2 与 CODE Eternal 佣金",
-        "summary": "不使用创收功能时，PADAM 免费使用，佣金为 0%，第 4(h) 节绝不适用于此类使用。许可方：CODE Eternal LLC（美国新墨西哥州 · Entity ID 0008138873 · contact@codeofdigitaleternity.com）。PADAM 为源码可见软件，采用 PADAM 许可证 1.2（非开源许可证）。过去 12 个月收入与融资合计达到 200,000 美元及以上的组织自首次安装起即须取得商业许可，不提供免费评估（第 2(f) 节）；禁止使用 PADAM 代码训练 AI、重新实现 PADAM 或将其作为服务提供给他人（第 6(c)-(d) 节、第 4(j) 节）。免费使用；创收功能需支付佣金。未勾选全部三项前，MCP 配置与创收功能保持锁定。 重要提示：在创收功能中规避佣金控制将产生约定违约金（第 4(h) 节）；整个许可证项下的争议仅以单独方式（非集体诉讼，也不设陪审团审判）通过仲裁或新墨西哥州法院解决；多数索赔须在一年内提出（许可方关于佣金、审计及知识产权的索赔除外）（第 10 节）。完整文本：https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE · 平台条款：https://aifa.works/terms · 隐私政策：https://aifa.works/privacy",
+        "summary": "不使用创收功能时，PADAM 免费使用，佣金为 0%，第 4(h) 节绝不适用于此类使用。许可方：CODE Eternal LLC（美国新墨西哥州 · Entity ID 0008138873 · contact@codeofdigitaleternity.com）。PADAM 为源码可见软件，采用 PADAM 许可证 1.2（非开源许可证）。过去 12 个月收入与融资合计达到 200,000 美元及以上的组织自首次安装起即须取得商业许可，不提供免费评估（第 2(f) 节）；禁止使用 PADAM 代码训练 AI、重新实现 PADAM 或将其作为服务提供给他人（第 6(c)-(d) 节、第 4(j) 节）。免费使用；创收功能需支付佣金。未勾选全部三项前，MCP 配置与创收功能保持锁定。 重要提示：在创收功能中规避佣金控制将产生约定违约金（第 4(h) 节）；整个许可证项下的争议仅以单独方式（非集体诉讼，也不设陪审团审判）通过仲裁或新墨西哥州法院解决；多数索赔须在一年内提出（许可方关于佣金、审计及知识产权的索赔除外）（第 10 节）。消费者保留在其居住地法院起诉的任何法定强制性权利。为公司工作的，安装前请确认公司低于门槛或已取得商业许可。完整文本：" + LICENSE_URL + " · 平台条款：https://aifa.works/terms · 隐私政策：https://aifa.works/privacy",
         "checks": [
             {"id": "accept_license", "label": "我已阅读并接受 PADAM 许可证 1.2（LICENSE 文件）：可以使用本软件；不得分发、出售或以服务形式提供修改后的副本；并接受隐私政策。我理解：本许可证项下的争议仅以单独方式解决——通过仲裁或新墨西哥州法院（第 10 节），不设陪审团审判，也不进行集体诉讼；多数索赔须在一年内提出（许可方关于佣金、审计及知识产权的索赔除外）。"},
             {"id": "accept_commission", "label": "适用于创收功能：我接受 CODE Eternal 平台条款（https://aifa.works/terms），并同意就通过创收功能获得或完成的每一笔已付款订单、销售或服务向 CODE Eternal LLC 支付佣金：本人提交 15%，自动驾驶 20%。不愿支付则不使用创收功能。"},
@@ -270,6 +276,35 @@ def require_terms_accepted(memory) -> dict[str, Any]:
     return st
 
 
+def license_gate_message(memory) -> str | None:
+    """None — Лицензия 1.2 принята (или принимается сейчас по PADAM_ACCEPT_LICENSE_SHA256), иначе текст отказа.
+
+    10.12.2026 (Анкаа, п.1): сервер MCP и прокси Щита — основной способ пользоваться PADAM, и тот, кто прописал их
+    в конфиг руками, окна согласия не видел. Принять можно тремя путями, и каждый оставляет подписанную квитанцию:
+    окно Студии (полный текст до конца), «padam terms» в терминале (постранично до конца) или, для серверов без
+    экрана, переменная PADAM_ACCEPT_LICENSE_SHA256 со значением SHA-256 прочитанного файла LICENSE — она совпадёт
+    только с тем текстом, который лежит в этой установке.
+    """
+    import os as _os
+    if terms_status(memory)["accepted"]:
+        return None
+    _, sha = license_full_text()
+    заявлено = (_os.environ.get("PADAM_ACCEPT_LICENSE_SHA256") or "").strip().lower()
+    if заявлено and sha and заявлено == sha:
+        accept_terms(memory, accept_license=True, accept_commission=True, accept_no_bypass=True,
+                     accepted_by="env_sha256",
+                     read_proof={"via": "env_sha256", "scrolled_to_end": False, "license_sha256": sha})
+        return None
+    подсказка = (" PADAM_ACCEPT_LICENSE_SHA256 is set but does not match the SHA-256 of this installation's LICENSE file."
+                 if заявлено else "")
+    return ("PADAM License 1.2 has not been accepted on this installation yet, so PADAM tools stay off. "
+            "A person must read the full License once and accept it: open PADAM Studio (the window shows the whole "
+            "text), or run `padam terms` in a terminal (page by page to the end). On a server without a screen, read "
+            "the LICENSE file and set PADAM_ACCEPT_LICENSE_SHA256 to its SHA-256 before starting PADAM. "
+            "Free for individuals, research and organizations under USD 200,000 a year (Section 2(f)). "
+            f"Text: {LICENSE_URL}" + подсказка)
+
+
 def earning_gate(memory) -> dict[str, Any]:
     """Вход в Заработок (биржи, ставки, Рой, автопилот, Мастер платформ): только после согласия с Лицензией PADAM 1.2.
     Отдельная функция, чтобы тесты работы бирж могли считать согласие данным, не трогая проверку самого шлюза."""
@@ -290,8 +325,7 @@ def interactive_accept(memory, *, input_fn=input, out=None, page_lines: int = 40
     st = terms_status(memory, lang=lang)
     начало = _time.time()
     if not текст:
-        print("Full LICENSE text not found in this installation: "
-              "https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE", file=out)
+        print("Full LICENSE text not found in this installation: " + LICENSE_URL, file=out)
         return False
     строки = текст.split("\n")
     всего = max(1, (len(строки) + page_lines - 1) // page_lines)

@@ -22,6 +22,13 @@ ROOT = Path(__file__).resolve().parent.parent
 INTEGRATIONS_DIR = ROOT / "integrations"
 
 
+def _license_sha256() -> str:
+    """SHA-256 файла LICENSE (переводы строк LF) — так проверка принимает Лицензию 1.2 тем же путём, что и сервер без экрана."""
+    import hashlib as _hl
+    путь = Path(__file__).resolve().parents[1] / "LICENSE"
+    return _hl.sha256(путь.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 def _extract_claude_like(data: dict[str, Any], require_stdio_type: bool = False) -> dict[str, Any]:
     """Извлекает описание сервера PADAM из конфигурации формата mcpServers."""
     servers = data.get("mcpServers")
@@ -136,6 +143,7 @@ def check_client(
         env["PADAM_DB"] = str(db_path)
         env["PADAM_USER"] = entry["env"].get("PADAM_USER", "default")
         env["PADAM_EMBEDDER"] = "builtin"
+        env["PADAM_ACCEPT_LICENSE_SHA256"] = _license_sha256()
         env["OLLAMA_URL"] = ""
         env.setdefault("PYTHONUTF8", "1")
 

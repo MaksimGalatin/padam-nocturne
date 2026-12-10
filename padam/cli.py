@@ -2511,6 +2511,12 @@ def main(argv=None) -> int:
             if not cmd_argv:
                 print(t("Укажите команду MCP-сервера после --", "Pass upstream MCP server command after --"), file=sys.stderr)
                 return 2
+            # 10.12.2026 (Анкаа, п.1): прокси Щита — тоже работа с PADAM без окна; без принятой Лицензии не запускается.
+            from . import terms_gate as _tg_px
+            отказ = _tg_px.license_gate_message(m)
+            if отказ:
+                print(отказ, file=sys.stderr)
+                return 2
             px = _mp.McpStdioShieldProxy(m, server_name=getattr(args, "server", "upstream_mcp"))
             return px.run_stdio_bridge(cmd_argv)
         elif act == "replay":

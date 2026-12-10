@@ -52,6 +52,26 @@ def _без_настроек_компьютера(tmp_path_factory, monkeypatch)
     yield
 
 
+@pytest.fixture(autouse=True)
+def _лицензия_принята_в_тестах(request, monkeypatch):
+    """10.12.2026: сервер MCP без принятой Лицензии 1.2 не выполняет инструменты (Анкаа, п.1).
+
+    Тесты инструментов работают на чистых временных базах, где согласия нет, поэтому дверь в них открыта подменой
+    функции. Тесты самой двери называются с «real_license_gate» и проверяют настоящую функцию.
+    """
+    if "real_license_gate" in request.node.name:
+        yield
+        return
+    from padam import mcp_server as _ms
+    from padam import terms_gate as _tg
+    monkeypatch.setattr(_ms, "_license_gate_message", lambda: None)
+    # Сервер, запущенный тестом отдельным процессом, принимает Лицензию законным путём — по хешу файла LICENSE.
+    _, _sha = _tg.license_full_text()
+    if _sha:
+        monkeypatch.setenv("PADAM_ACCEPT_LICENSE_SHA256", _sha)
+    yield
+
+
 
 # 25.11.2026: настройки роутера моделей, которые живой PADAM берёт из окружения Windows этой машины.
 # Найдено при подготовке 0.9.0: на машине стоят настоящие ключи Gemini (PADAM_LLM_GEMINI_KEYS) и файл
