@@ -7,6 +7,11 @@
 from __future__ import annotations
 
 TRANSLATIONS: dict[str, dict[str, str]] = {
+    "0.9.4": {
+        "ru": "Лицензия PADAM 1.2 с версии 0.9.4: бесплатно для людей, исследований и организаций с оборотом до 200 000 долларов в год, крупным — лицензия с первой установки (от 49 долларов в месяц); переход на Apache-2.0 через 48 месяцев; окно согласия с полным текстом при первом запуске; Studio отвечает на каждое нажатие; 20 улучшений сна и постквантовые печати",
+        "es": "Licencia PADAM 1.2 desde la versión 0.9.4: gratis para personas, investigación y organizaciones con menos de 200 000 dólares al año, las grandes necesitan licencia desde la primera instalación (desde 49 dólares al mes); conversión a Apache-2.0 a los 48 meses; ventana de aceptación con el texto completo en el primer inicio; Studio responde a cada clic; 20 mejoras del sueño y sellos poscuánticos",
+        "zh": "自 0.9.4 起采用 PADAM 许可证 1.2：个人、研究以及年收入低于 20 万美元的组织免费使用，大型组织自首次安装起需购买许可（每月 49 美元起）；48 个月后转为 Apache-2.0；首次启动时展示完整许可文本供确认；Studio 对每次点击都有回应；20 项睡眠改进与后量子封印",
+    },
     "0.9.3": {
         "ru": "Ускоренный кэш конфликтов и ленивый декод векторов, защита от обхода подтверждения выплат и зацикливания агентов, гибридные zero-knowledge E2E-конверты без хранения переписки на сервере, дедупликация и фильтр упоминаний в Очаге Семьи, расширенный локальный мост браузера для Gemini, ChatGPT и Claude, единый отчёт здоровья БД health-report, экран восстановления Android и автозапуск APK на эмуляторе KVM в CI (паритет 240 из 240).",
         "es": "Caché rápida de conflictos y decodificación perezosa de vectores, bloqueo de omisión de pagos y bucles infinitos de agentes, sobres E2E híbridos sin almacenamiento en servidor, deduplicación y filtro de menciones en el Hogar Familiar, puente local de navegador para Gemini, ChatGPT y Claude, informe health-report, pantalla de recuperación Android y smoke test en emulador KVM en CI (paridad 240 de 240).",
