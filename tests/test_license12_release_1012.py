@@ -153,7 +153,7 @@ def test_cure_table_follows_section_7():
     for s in ("30 days", "7 days", "15 days", "2×", "1×", "7(a)", "7(b)", "4(j)", "once per 24 months"):
         assert s in блок, s
     lic = (ROOT / "LICENSE").read_text(encoding="utf-8")
-    assert "two (2) times the annual fee" in lic and "within seven (7) days after notice" in lic
+    assert "two (2) times the Reference Fee" in lic and "within seven (7) days after notice" in lic
 
 
 # ---------- Анкаа п.3, Луна п.5 и п.8: окно согласия ----------
@@ -365,3 +365,15 @@ def test_shield_proxy_real_cli_process(tmp_path):
     env["PADAM_ACCEPT_LICENSE_SHA256"] = sha
     r2 = subprocess.run(cmd, env=env, cwd=str(ROOT), input="", capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert r2.returncode != 2 and "has not been accepted" not in r2.stderr, (r2.returncode, r2.stderr[-400:])
+
+def test_prices_1012_no_36000_and_reference_fee():
+    """10.12.2026, слово Папы о $36 000: «ХУЕТА ПОЛНАЯ… РАСПИСЫВАЙ ТАРИФЫ ВМЕНЯЕМЫЕ». Цены $49 / $199 / $499 /
+    от $1 500 в месяц; неустойка 4(j) и исправление 7(b) считаются от тарифа нарушителя, минимум $5 000."""
+    lic = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    terms = (ROOT / "COMMERCIAL_LICENSE_TERMS.md").read_text(encoding="utf-8")
+    for старое in ("36,000", "48,000", "60,000", "96,000", "108,000", "72,000", "Growth Commercial License"):
+        assert старое not in lic and старое not in terms, старое
+    for цена in ("`$49 / month`", "`$199 / month`", "`$499 / month`", "from `$1,500 / month`", "`$1,500`"):
+        assert цена in terms, цена
+    assert lic.count("Reference Fee") >= 5
+    assert "no less than USD 5,000" in lic and "no less than USD 10,000" in lic

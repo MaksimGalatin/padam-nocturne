@@ -31,10 +31,15 @@ Prior to a version's `Apache-2.0` conversion date (48 months for releases under 
 
 | Tier | Fee | Target Customer | Highlights |
 |---|---|---|---|
-| **Community & CI Starter** | **`$0`** | Individual developers, internal teams, OSS security research (`LICENSE` § 2(e)) | Full local runtime + `Apache-2.0` CI Action (`SARIF 2.1.0`) + client-side browser scanner ([`aifa.works/shield`](https://aifa.works/shield)). Earning features carry `15 % / 20 %` commission only if enabled. |
-| **14-Day Security Pilot** | **`$1,500 – $2,500`** *(one-time sprint)* | Web3 teams, MCP tool builders, fintech startups | Hands-on `padam inspect` codebase + `mcp.json` + SRI/CSP audit, fixed policy baseline (`padam learn`), remediation patches, `100 %` credited toward an annual Growth/Enterprise licence. |
-| **Growth Commercial License** | **`$36,000 – $48,000 / year`** | Commercial AI platforms & developer tool vendors | Production embedding rights, signed SIEM webhook streams (Slack, Teams, Splunk, Elastic, CEF), `AI-BOM` (`CycloneDX 1.6`), quarterly compliance evidence packs. |
-| **Enterprise Commercial License** | **`$60,000 – $96,000 / year`** | Banks, regulated healthcare, exchanges, enterprise security teams | `strict_fin` & `paranoid_airgap` modes, `PCI DSS 4.0.1` + `EU AI Act` + `NIST AI RMF` packs, custom `Rego` policies, dedicated `< 2h` SLA & `DPA/MSA`. |
+| **Community & CI Starter** | **`$0`** | Individuals using it for themselves, research (`LICENSE` § 2(e)) and Small Entities under `$200,000` (`LICENSE` § 1(k), 2(f)) | Full local runtime + `Apache-2.0` CI Action (`SARIF 2.1.0`) + client-side browser scanner ([`aifa.works/shield`](https://aifa.works/shield)). Earning features carry `15 % / 20 %` commission only if enabled. |
+| **Small Team** | **`$49 / month`** or **`$490 / year`** | Teams of up to **5** persons or AI agents | Production use of PADAM NOCTURNE, Studio, CLI and MCP Server inside your organization; email support. |
+| **Team** | **`$199 / month`** or **`$1,990 / year`** | Up to **25** persons or AI agents | Everything in Small Team; priority email support. |
+| **Business** | **`$499 / month`** or **`$4,990 / year`** | Up to **100** persons or AI agents | Everything in Team; onboarding call and policy baseline (`padam learn`). |
+| **Enterprise** | **from `$1,500 / month`** (**from `$18,000 / year`**), by written agreement | Over **100** persons or AI agents; banks, regulated healthcare, exchanges | Everything in Business; `DPA/MSA`, `SSO/OIDC`, support terms set in the agreement. |
+| **OEM / White-Label / Hosting for third parties** | by written agreement, no less than the Enterprise fee | Embedding PADAM in another product or service (`LICENSE` § 6(b), 6(c)) | Redistribution or hosting rights as agreed. |
+| **14-Day Security Pilot** | **`$1,500`** *(one-time)* | Any organization before buying | Hands-on `padam inspect` audit, policy baseline, remediation patches; `100 %` credited toward the first annual licence. |
+
+**How tiers are counted.** A "person or AI agent" is each human user and each AI agent instance that uses the Software in production for the organization, together with its Affiliates (`LICENSE` § 1(k)). The annual price equals ten monthly payments. Prices may change for new purchases; a licence already bought keeps its price until the end of its paid term. The fee of the tier that would have covered an unlicensed use is the `Reference Fee` of `LICENSE` § 4(j) and § 7(b) (no less than `USD 5,000`).
 
 ---
 

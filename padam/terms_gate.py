@@ -29,7 +29,7 @@ LICENSE_URL = f"https://github.com/MaksimGalatin/padam-nocturne/blob/v{_ВЕРС
 # Конспект PADAM License 1.2 (файл LICENSE); его SHA-256 входит в подписанную квитанцию согласия.
 # SHA-256 полного файла LICENSE (переводы строк LF). Тест tests/test_earning_terms_gate_2311.py сверяет его с файлом,
 # поэтому квитанция согласия фиксирует не только конспект, но и точный текст лицензии.
-LICENSE_SHA256 = "d0f8d8a014b5146debc23f2d7e7e2f4aefc59369cc447081e82636b9377ee943"
+LICENSE_SHA256 = "b6f3321ebdb68e07b83c2c3897e613a37571447ba55117efd0f508c6dd274654"
 
 TERMS_TEXT_HASH_SOURCE = (
     "PADAM License 1.2 (LicenseRef-PADAM-1.2), CODE Eternal LLC (New Mexico Entity ID 0008138873, "
