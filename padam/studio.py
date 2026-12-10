@@ -14027,9 +14027,47 @@ if ($('ff-ref-match-btn')) {
   };
 }
 
+// 09.12.2026 (обход всех кнопок, слово Папы «понятно для человека»): раньше здесь был сырой JSON, обрезанный до 320 знаков —
+// человек видел обрывок кода. Теперь: ошибка одной строкой, готовая фраза первой, дальше «Название: значение»;
+// полный JSON — во всплывающей подсказке (title) для специалиста. Используется в 121 месте Студии.
+function _famKey(k) {
+  return String(k).replace(/_(ru|en|es|zh)$/, '').replace(/_/g, ' ')
+    .replace(/\busdt\b/gi, 'USDT').replace(/\bpct\b/gi, '%').replace(/\bid\b/gi, 'ID').replace(/^./, c => c.toUpperCase());
+}
+function _famVal(v) {
+  if (v === true) return '✓';
+  if (v === false) return '✗';
+  if (v === null || v === undefined || v === '') return '—';
+  if (Array.isArray(v)) return String(v.length) + ' ×';
+  if (typeof v === 'object') return String(Object.keys(v).length) + ' …';
+  if (typeof v === 'number') return Number.isInteger(v) ? v.toLocaleString(currentLang === 'zh' ? 'zh-CN' : currentLang) : String(Math.round(v * 10000) / 10000);
+  return String(v).slice(0, 240);
+}
 function _famShow(id, obj) {
   const el = $(id);
-  if (el) el.textContent = JSON.stringify(obj).slice(0, 320);
+  if (!el) return;
+  if (obj === null || obj === undefined) { el.textContent = '—'; return; }
+  if (typeof obj !== 'object') { el.textContent = String(obj).slice(0, 600); return; }
+  const lines = [];
+  const phrase = obj['owner_summary_' + currentLang] || obj.owner_summary_en || obj.message || obj.note;
+  if (obj.ok === false && (obj.error || obj.hint)) lines.push('⚠ ' + String(obj.error || obj.hint));
+  else if (obj.hint) lines.push(String(obj.hint));
+  if (typeof phrase === 'string' && phrase.trim()) lines.push(phrase);
+  for (const [k, v] of Object.entries(Array.isArray(obj) ? {items: obj} : obj)) {
+    if (lines.length >= 14) break;
+    if (['ok', 'error', 'hint', 'note', 'message'].includes(k) || /^owner_summary_/.test(k)) continue;
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      for (const [k2, v2] of Object.entries(v)) {
+        if (lines.length >= 14) break;
+        if (v2 === null || typeof v2 !== 'object') lines.push(_famKey(k) + ' · ' + _famKey(k2) + ': ' + _famVal(v2));
+      }
+      continue;
+    }
+    lines.push(_famKey(k) + ': ' + _famVal(v));
+  }
+  el.textContent = lines.join('\n') || '✓';
+  el.style.whiteSpace = 'pre-line';
+  el.title = JSON.stringify(obj).slice(0, 4000);
 }
 if ($('backup-export-json-btn')) $('backup-export-json-btn').onclick = async () => {
   const out = $('backup-result');

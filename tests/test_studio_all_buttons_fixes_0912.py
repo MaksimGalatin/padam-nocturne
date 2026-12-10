@@ -48,3 +48,23 @@ def test_откат_сна_говорит_по_человечески_на_4_я�
 
 def test_окна_голоса_и_qr_закрываются_escape(html: str):
     assert "for (const id of ['voice-cmd-modal', 'sync-qr-modal'])" in html
+
+
+def test_заработок_показывает_понятный_текст_а_не_обрывок_json():
+    """09.12.2026: _famShow выводил JSON.stringify(obj).slice(0, 320) в 121 месте Студии.
+    Теперь: ошибка одной строкой, готовая фраза, «Название: значение»; JSON — в подсказке."""
+    import re
+    import shutil
+    import subprocess
+    from padam import studio
+
+    html, _ = studio.page()
+    assert "JSON.stringify(obj).slice(0, 320)" not in html
+    assert "function _famKey" in html and "el.title = JSON.stringify(obj)" in html
+    assert "\x08" not in html, "в странице не должно быть символов забоя"
+    assert r"el.textContent = lines.join('\n') || '✓';" in html, "перевод строки должен быть записан как обратная косая и n"
+    node = shutil.which("node")
+    if node:
+        code = "\n;\n".join(re.findall(r"<script(?![^>]*application/json)[^>]*>(.*?)</script>", html, re.S))
+        r = subprocess.run([node, "--check", "-"], input=code, capture_output=True, text=True, encoding="utf-8")
+        assert r.returncode == 0, r.stderr[:500]

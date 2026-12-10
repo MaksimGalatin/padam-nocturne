@@ -125,7 +125,19 @@ def test_kill_switch_tool_burst_detector(tmp_path: Path, monkeypatch):
 # 2. Outbound Action & Payee-Swap Gate
 # ---------------------------------------------------------------------------
 
-def test_outbound_gate_catches_payee_swap_secrets_ssrf_shell_and_respects_allowlist(tmp_path: Path):
+def test_outbound_gate_catches_payee_swap_secrets_ssrf_shell_and_respects_allowlist(tmp_path: Path, monkeypatch):
+    # 10.12.2026: без живой сети. В CI (5493b0b) тест падал, когда DNS к api.github.com моргал, а не код.
+    # Подменяем только разрешение имён: api.github.com — публичный адрес GitHub, остальные — «нет такого домена»,
+    # как отвечает живая сеть для зарезервированных имён .example.
+    import socket as _socket
+    from padam import net_guard as _ng
+
+    def _fake_getaddrinfo(host, port, *args, **kwargs):
+        if str(host).lower() == "api.github.com":
+            return [(_socket.AF_INET, _socket.SOCK_STREAM, 6, "", ("140.82.112.5", port or 443))]
+        raise _socket.gaierror(_socket.EAI_NONAME, "Name or service not known")
+
+    monkeypatch.setattr(_ng.socket, "getaddrinfo", _fake_getaddrinfo)
     m = _make_mem(tmp_path, "gate.db")
     try:
         trusted_wallet = "0x1111111111111111111111111111111111111111"

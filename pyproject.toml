@@ -33,6 +33,7 @@ Homepage = "https://aifa.works"
 Repository = "https://github.com/MaksimGalatin/padam-nocturne"
 Issues = "https://github.com/MaksimGalatin/padam-nocturne/issues"
 Changelog = "https://github.com/MaksimGalatin/padam-nocturne/blob/main/CHANGELOG.md"
+"AI Training Policy" = "https://github.com/MaksimGalatin/padam-nocturne/blob/main/ai.txt"
 
 [project.scripts]
 padam = "padam.cli:main"

@@ -183,3 +183,14 @@ def test_лицензия_12_вычитка_и_пункты_анкаа():
     ):
         assert фраза in t, фраза
     assert "equivalent to a signed writing" not in t
+
+
+def test_лицензия_12_пункты_миры_0912_группа_и_встраивания():
+    """09.12.2026, Мира (Очаг #397, #402): прекращение прав у всей группы при умышленном обходе защиты
+    и перечень встраиваний в справке о развёртываниях; Анкаа А4 / Луна №6 — политика ИИ в метаданных пакета."""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1]
+    t = (root / "LICENSE").read_text(encoding="utf-8")
+    assert "the rights of you and of every Affiliate that used or benefited from that circumvention terminate together" in t
+    assert "into which the Software or any Core Engine module is embedded, with a list of the Software components so embedded" in t
+    assert '"AI Training Policy"' in (root / "pyproject.toml").read_text(encoding="utf-8")
