@@ -23,7 +23,7 @@ Prior to a version's `Apache-2.0` conversion date (48 months for releases under 
 1. **Modified Redistribution:** Publishing, selling, or distributing modified copies of `PADAM` source or binaries.
 2. **Hosted Multi-Tenant / SaaS / Managed Proxy:** Operating `PADAM` or `PADAM Studio` as a hosted API, cloud service, or service bureau for unaffiliated third parties.
 3. **OEM / White-Label / Hardware Embedding:** Embedding `PADAM` inside another software product, AI platform, router, or appliance (see Objective Competing Product definitions in `LICENSE` Section 1(f)).
-4. **Enterprise Governance, SIEM & Compliance SLAs:** Corporate affiliate-wide rollouts, custom `SSO/OIDC`, `DPA/SOC2` schedules, and `< 2h` SLA support.
+4. **Enterprise Governance & Compliance Schedules:** Corporate affiliate-wide rollouts, custom `SSO/OIDC`, `DPA` schedules and support terms, each as set in the signed Order Form.
 
 ---
 
@@ -36,6 +36,7 @@ Prior to a version's `Apache-2.0` conversion date (48 months for releases under 
 | **Team** | **`$199 / month`** or **`$1,990 / year`** | Up to **25** persons or AI agents | Everything in Small Team; priority email support. |
 | **Business** | **`$499 / month`** or **`$4,990 / year`** | Up to **100** persons or AI agents | Everything in Team; onboarding call and policy baseline (`padam learn`). |
 | **Enterprise** | **from `$1,500 / month`** (**from `$18,000 / year`**), by written agreement | Over **100** persons or AI agents; banks, regulated healthcare, exchanges | Everything in Business; `DPA/MSA`, `SSO/OIDC`, support terms set in the agreement. |
+| **Corporate** | **individual price**, agreed personally with the founder by written contract | Banks, exchanges, large enterprises and groups | Price, scope, DPA, MSA and support terms negotiated for the case; OEM embedding, hosting for others and private builds may be included. |
 | **OEM / White-Label / Hosting for third parties** | by written agreement, no less than the Enterprise fee | Embedding PADAM in another product or service (`LICENSE` § 6(b), 6(c)) | Redistribution or hosting rights as agreed. |
 | **14-Day Security Pilot** | **`$1,500`** *(one-time)* | Any organization before buying | Hands-on `padam inspect` audit, policy baseline, remediation patches; `100 %` credited toward the first annual licence. |
 

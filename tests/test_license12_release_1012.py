@@ -211,6 +211,31 @@ def test_bump_version_updates_every_marker(tmp_path):
                if what != "date-released")
 
 
+def test_bump_version_raises_android_version_code_once(tmp_path):
+    """11.12.2026: у 0.9.3 и 0.9.4 versionCode был одинаковый (15) — скрипт поднимал только versionName."""
+    import re as _re
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import bump_version
+    files = set(bump_version.JSON_FILES) | {rel for rel, _ in bump_version.REGEX_FILES} | {
+        "server.json", ".claude-plugin/marketplace.json", "padam/__init__.py"}
+    for rel in files:
+        src = ROOT / rel
+        if src.exists():
+            dst = tmp_path / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dst)
+    gradle = tmp_path / "android/app/build.gradle.kts"
+    код = lambda: int(_re.search(r"versionCode\s*=\s*(\d+)", gradle.read_text(encoding="utf-8")).group(1))
+    было = код()
+    assert ("android/app/build.gradle.kts", "versionCode", str(было), str(было + 1)) in bump_version.plan(
+        "9.9.9", "2030-01-02", root=tmp_path)
+    bump_version.apply("9.9.9", "2030-01-02", root=tmp_path)
+    assert код() == было + 1
+    assert 'versionName = "9.9.9"' in gradle.read_text(encoding="utf-8")
+    bump_version.apply("9.9.9", "2030-01-02", root=tmp_path)  # повторный запуск того же номера
+    assert код() == было + 1
+
 def test_citation_comment_names_license_12():
     cff = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
     assert "LicenseRef-PADAM-1.2 for 0.9.4+" in cff

@@ -47,6 +47,26 @@ REGEX_FILES = (
 )
 
 
+# 11.12.2026: versionCode Android. Скрипт поднимал versionName, а versionCode остался 15 и у 0.9.3, и у 0.9.4 —
+# Android сравнивает именно versionCode, и при следующем выпуске с тем же числом обновление поверх могло бы не встать.
+# Правило: versionName меняется — versionCode растёт на 1; тот же versionName — versionCode не трогаем (повторный запуск).
+_GRADLE = "android/app/build.gradle.kts"
+_VCODE = re.compile(r"(versionCode\s*=\s*)(\d+)")
+_VNAME = re.compile(r'versionName\s*=\s*"([^"]+)"')
+
+
+def _version_code_step(new: str, root: Path) -> tuple[int, int] | None:
+    """(было, станет) для versionCode или None, если поднимать не нужно."""
+    p = root / _GRADLE
+    if not p.exists():
+        return None
+    t = _read(p)[0]
+    mc, mn = _VCODE.search(t), _VNAME.search(t)
+    if not mc or not mn or mn.group(1) == new:
+        return None
+    return int(mc.group(2)), int(mc.group(2)) + 1
+
+
 def _read(p: Path) -> tuple[str, bool]:
     raw = p.read_bytes()
     return raw.decode("utf-8").replace("\r\n", "\n"), b"\r\n" in raw
@@ -77,6 +97,9 @@ def plan(new: str, date: str, root: Path = ROOT) -> list[tuple[str, str, str, st
             было = t[m.end(1):m.start(2)]
             станет = f"v{new}" if "license-url" in pat else new
             out.append((rel, "license-url" if "license-url" in pat else "version", было, станет))
+    шаг = _version_code_step(new, root)
+    if шаг:
+        out.append((_GRADLE, "versionCode", str(шаг[0]), str(шаг[1])))
     p = root / "server.json"
     if p.exists():
         d = json.loads(_read(p)[0])
@@ -152,6 +175,9 @@ def problems(root: Path = ROOT) -> list[str]:
         k = len(re.findall(pat, _read(p)[0]))
         if k != 1:
             out.append(f"{rel}: pattern {pat!r} matched {k} times (expected 1)")
+    g = root / _GRADLE
+    if g.exists() and len(_VCODE.findall(_read(g)[0])) != 1:
+        out.append(f"{_GRADLE}: versionCode matched not exactly once")
     for rel in ("server.json", ".claude-plugin/marketplace.json", "CITATION.cff"):
         if not (root / rel).exists():
             out.append(f"{rel}: file not found")
@@ -166,6 +192,12 @@ def apply(new: str, date: str, root: Path = ROOT) -> int:
     if беды:
         raise SystemExit("bump_version: nothing written, the plan is incomplete:\n  " + "\n  ".join(беды))
     n = 0
+    шаг = _version_code_step(new, root)
+    if шаг:
+        g = root / _GRADLE
+        t, crlf = _read(g)
+        _write(g, _VCODE.sub(lambda m: m.group(1) + str(шаг[1]), t, count=1), crlf)
+        n += 1
     for rel in JSON_FILES:
         p = root / rel
         if not p.exists():
