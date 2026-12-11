@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.5 — 11 December 2026 — License window fix for the desktop app
+
+- **License acceptance window opens in the desktop app again (11.12, owner's report).** In the installed PADAM Studio (Windows, WebView2) the three acceptance boxes could stay locked at "Read: 0%": the end of the License text was counted only from the `scroll` event, and in the app window that event did not always arrive, so the owner could not enter the Studio. The end of the text is now counted by its real position: a **"Scroll to the end ↓"** button (4 languages), a position check after the mouse wheel, keys, pointer and touch, and a fallback check every 500 ms while the window is open. The meaning of the acceptance is unchanged: the boxes unlock only when the text has reached its end, and the receipt records it (`tests/test_consent_scroll_1112.py`, checked by hand in a live Studio: button → 100% → three boxes → "Accept and continue" → receipt recorded, Studio opens).
+- **Commercial terms (6043bc9).** The corporate tier is agreed by contract, without promising an SLA under 2 hours; `scripts/bump_version.py` checks this note.
+
 ## 0.9.4 — 10 December 2026 — PADAM License 1.2
 
 - **PADAM License 1.2** for releases from 0.9.4 (releases 0.8.0–0.9.3 keep PADAM License 1.1 and their 24-month conversion, Section 5(c)): 48-month conversion to Apache-2.0; free for individuals, research and organizations with less than USD 200,000 in revenue and funds raised over the last 12 months (counted with Affiliates), larger organizations need a Commercial License from the first installation, with no free evaluation; no AI training on or AI re-implementation of the code; liquidated damages for hosting, modified copies and unlicensed large-entity use (3× / 1×) with cure by licensing; agents, MCP gateways and marketplaces count as hosting; no sublicensing; core-engine boundary for Apache-2.0 wrappers; canary evidence; the copyright owner joins the License only to grant and enforce the rights, and all obligations and liabilities stay with CODE Eternal LLC. Consent window version `PADAM_LICENSE_1.2_2026-12-09` in 4 languages.

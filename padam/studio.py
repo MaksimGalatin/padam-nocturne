@@ -5922,7 +5922,8 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "consent_sub": "Пользоваться PADAM можно только после согласия с Лицензией. Ниже — её полный текст на английском (юридическую силу имеет именно он, раздел 10(d)) и краткий пересказ на вашем языке. Пролистайте текст до самого конца — тогда станут доступны галочки.",
         "consent_summary_lbl": "Кратко на вашем языке",
         "consent_progress": "Прочитано: {p} %",
-        "consent_locked": "Галочки станут доступны, когда вы пролистаете полный текст до конца — колесом мыши или клавишами Page Down и End (текст уже в фокусе).",
+        "consent_to_end_btn": "Пролистать до конца ↓",
+        "consent_locked": "Галочки станут доступны, когда вы пролистаете полный текст до конца — колесом мыши, клавишами Page Down и End или кнопкой «Пролистать до конца».",
         "consent_text_label": "Полный текст Лицензии PADAM 1.2. Листайте клавишами Page Down или End.",
         "consent_receipt": "Согласие записано: {v}, {t}, SHA-256 прочитанного текста {h}…",
         "consent_unlocked": "Текст прочитан до конца. Отметьте все три пункта, чтобы продолжить.",
@@ -6023,7 +6024,8 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "consent_sub": "You may use PADAM only after accepting the License. Below is its full English text (the governing version, Section 10(d)) and a short summary in your language. Scroll the text to its very end to enable the checkboxes.",
         "consent_summary_lbl": "Short summary in your language",
         "consent_progress": "Read: {p}%",
-        "consent_locked": "The checkboxes become available once you scroll the full text to its end — with the mouse wheel, or with Page Down and End on the keyboard (the text already has focus).",
+        "consent_to_end_btn": "Scroll to the end ↓",
+        "consent_locked": "The checkboxes become available once you scroll the full text to its end — with the mouse wheel, with Page Down and End, or with the «Scroll to the end» button.",
         "consent_text_label": "Full text of the PADAM License 1.2. Use Page Down or End to scroll.",
         "consent_receipt": "Acceptance recorded: {v}, {t}, SHA-256 of the text you read {h}…",
         "consent_unlocked": "You have reached the end of the text. Check all three boxes to continue.",
@@ -6124,7 +6126,8 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "consent_sub": "Solo puede usar PADAM después de aceptar la Licencia. Abajo está su texto completo en inglés (la versión que rige, sección 10(d)) y un resumen breve en su idioma. Desplace el texto hasta el final para activar las casillas.",
         "consent_summary_lbl": "Resumen en su idioma",
         "consent_progress": "Leído: {p} %",
-        "consent_locked": "Las casillas se activan cuando desplace el texto completo hasta el final, con la rueda del ratón o con Av Pág y Fin en el teclado (el texto ya tiene el foco).",
+        "consent_to_end_btn": "Desplazar hasta el final ↓",
+        "consent_locked": "Las casillas se activan cuando desplace el texto completo hasta el final, con la rueda del ratón, con Av Pág y Fin o con el botón «Desplazar hasta el final».",
         "consent_text_label": "Texto completo de la Licencia PADAM 1.2. Use Av Pág o Fin para desplazarse.",
         "consent_receipt": "Aceptación registrada: {v}, {t}, SHA-256 del texto leído {h}…",
         "consent_unlocked": "Ha llegado al final del texto. Marque las tres casillas para continuar.",
@@ -6225,7 +6228,8 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "consent_sub": "只有接受许可证后才能使用 PADAM。下方是许可证的英文全文（具有法律效力的版本，第 10(d) 节）以及您语言的简要说明。请将全文滚动到最后，复选框才会启用。",
         "consent_summary_lbl": "您语言的简要说明",
         "consent_progress": "已阅读：{p}%",
-        "consent_locked": "将全文滚动到最后后，复选框才会启用——可用鼠标滚轮，或键盘上的 Page Down 和 End 键（文本已获得焦点）。",
+        "consent_to_end_btn": "滚动到末尾 ↓",
+        "consent_locked": "将全文滚动到最后后，复选框才会启用——可用鼠标滚轮、Page Down 和 End 键，或点击「滚动到末尾」按钮。",
         "consent_text_label": "PADAM 许可证 1.2 全文。请用 Page Down 或 End 键滚动。",
         "consent_receipt": "已记录同意：{v}，{t}，所读文本的 SHA-256 {h}…",
         "consent_unlocked": "您已读到全文末尾。请勾选全部三项以继续。",
@@ -15765,6 +15769,9 @@ function _consentCheckScroll(ev) {
   const fitsWhole = drawn && box.scrollHeight <= box.clientHeight + 4;
   const былоЗакрыто = !_consent.scrolledToEnd;
   // 10.12.2026: нет текста Лицензии — короткая заглушка «помещается целиком», но это не прочитанная Лицензия.
+  // 11.12.2026: в окне приложения (WebView2) событие scroll от колеса доходило не всегда — Папа не мог отметить
+  // галочки. Конец теперь засчитывается и по колесу, клавишам, касанию, кнопке «Пролистать до конца» и по
+  // проверке положения раз в полсекунды: важно, что текст действительно дошёл до конца, а не каким способом.
   if (drawn && !_consent.noText && ((ev && atEnd) || fitsWhole)) _consent.scrolledToEnd = true;
   // 10.12.2026 (Анкаа п.3): экранный диктор слышит не каждый процент, а один раз — что галочки открылись.
   if (былоЗакрыто && _consent.scrolledToEnd && $('consent-status-out')) $('consent-status-out').textContent = S.consent_unlocked || '';
@@ -15802,7 +15809,25 @@ async function checkConsentOnBoot() {
   if (box) { box.scrollTop = 0; box.focus(); }
   _consentCheckScroll();
 }
-if ($('consent-license-txt')) $('consent-license-txt').addEventListener('scroll', _consentCheckScroll, { passive: true });
+if ($('consent-license-txt')) {
+  const _box = $('consent-license-txt');
+  _box.addEventListener('scroll', _consentCheckScroll, { passive: true });
+  // Положение после колеса, клавиш и касания проверяется в следующем кадре: там прокрутка уже применена.
+  const _позже = () => requestAnimationFrame(() => requestAnimationFrame(() => _consentCheckScroll({ type: 'position' })));
+  for (const t of ['wheel', 'keyup', 'pointerup', 'touchend']) _box.addEventListener(t, _позже, { passive: true });
+}
+if ($('consent-to-end-btn')) $('consent-to-end-btn').onclick = () => {
+  const box = $('consent-license-txt');
+  if (!box) return;
+  box.scrollTop = box.scrollHeight;
+  box.focus();
+  requestAnimationFrame(() => _consentCheckScroll({ type: 'button' }));
+};
+// Запасная проверка положения, пока окно согласия открыто (раз в 500 мс, без сети и без нагрузки).
+setInterval(() => {
+  const m = $('consent-modal');
+  if (m && !m.hidden && !_consent.scrolledToEnd) _consentCheckScroll({ type: 'poll' });
+}, 500);
 for (const id of ['consent-chk-license', 'consent-chk-commission', 'consent-chk-nobypass']) {
   if ($(id)) $(id).addEventListener('change', _consentSyncAccept);
 }
@@ -18712,6 +18737,7 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
     <details id="consent-summary-box"><summary data-i18n="consent_summary_lbl">{s['consent_summary_lbl']}</summary><p id="consent-summary-txt" class="panel-sub"></p></details>
     <pre id="consent-license-txt" tabindex="0" aria-describedby="consent-progress-out"></pre>
     <div id="consent-progress-out" class="panel-sub" aria-live="off"></div>
+    <button id="consent-to-end-btn" type="button" data-i18n="consent_to_end_btn">{s['consent_to_end_btn']}</button>
     <label class="panel-sub"><input id="consent-chk-license" type="checkbox" disabled> <span id="consent-lbl-license"></span></label>
     <label class="panel-sub"><input id="consent-chk-commission" type="checkbox" disabled> <span id="consent-lbl-commission"></span></label>
     <label class="panel-sub"><input id="consent-chk-nobypass" type="checkbox" disabled> <span id="consent-lbl-nobypass"></span></label>
