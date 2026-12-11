@@ -1910,6 +1910,12 @@ BTN_TIPS: dict[str, dict[str, str]] = {
         "es": "Registra su aceptación de la Licencia PADAM 1.2 — con la versión, el hash del texto leído y el tiempo de lectura — y abre el Studio. Disponible tras desplazarse hasta el final y marcar las tres casillas.",
         "zh": "记录您对 PADAM 许可证 1.2 的接受（含版本、所读文本的哈希和阅读时间）并打开 Studio。滚动到末尾并勾选全部三项后可用。",
     },
+    "consent-to-end-btn": {
+        "ru": "Пролистывает полный текст Лицензии PADAM 1.2 до последней строки. После этого открываются три галочки; квитанция запишет, что текст был прокручен до конца, и время чтения.",
+        "en": "Scrolls the full text of the PADAM License 1.2 to its last line. The three boxes then unlock; the receipt records that the text reached its end and the reading time.",
+        "es": "Desplaza el texto completo de la Licencia PADAM 1.2 hasta la última línea. Después se activan las tres casillas; el recibo registra que el texto llegó al final y el tiempo de lectura.",
+        "zh": "将 PADAM 许可证 1.2 全文滚动到最后一行。之后三个复选框启用；回执会记录文本已滚动到末尾以及阅读时间。",
+    },
     "consent-decline-btn": {
         "ru": "Отказ от Лицензии: Студия остаётся закрытой и объясняет, что без согласия пользоваться PADAM нельзя.",
         "en": "Declines the License: the Studio stays locked and explains that PADAM cannot be used without acceptance.",

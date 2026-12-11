@@ -7,6 +7,11 @@
 from __future__ import annotations
 
 TRANSLATIONS: dict[str, dict[str, str]] = {
+    "0.9.5": {
+        "ru": "Окно согласия с Лицензией снова открывается в приложении Студии: кнопка «Пролистать до конца» и проверка положения текста вместо одного события прокрутки, смысл согласия прежний",
+        "es": "La ventana de aceptación de la Licencia vuelve a abrirse en la aplicación Studio: botón «Desplazar hasta el final» y comprobación de la posición del texto en lugar de un solo evento de desplazamiento; el sentido de la aceptación no cambia",
+        "zh": "Studio 桌面应用中的许可证确认窗口恢复正常：新增「滚动到末尾」按钮，并按文本实际位置判断而非仅依赖滚动事件，确认的含义不变",
+    },
     "0.9.4": {
         "ru": "Лицензия PADAM 1.2 с версии 0.9.4: бесплатно для людей, исследований и организаций с оборотом до 200 000 долларов в год, крупным — лицензия с первой установки (от 49 долларов в месяц); переход на Apache-2.0 через 48 месяцев; окно согласия с полным текстом при первом запуске; Studio отвечает на каждое нажатие; 20 улучшений сна и постквантовые печати",
         "es": "Licencia PADAM 1.2 desde la versión 0.9.4: gratis para personas, investigación y organizaciones con menos de 200 000 dólares al año, las grandes necesitan licencia desde la primera instalación (desde 49 dólares al mes); conversión a Apache-2.0 a los 48 meses; ventana de aceptación con el texto completo en el primer inicio; Studio responde a cada clic; 20 mejoras del sueño y sellos poscuánticos",
