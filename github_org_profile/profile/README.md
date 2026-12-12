@@ -10,7 +10,7 @@
   <a href="https://github.com/MaksimGalatin/aifa-memory-mcp/stargazers"><img src="https://img.shields.io/github/stars/MaksimGalatin/aifa-memory-mcp?style=flat-square&logo=github&color=F59E0B&label=aifa-memory-mcp" alt="aifa-memory-mcp stars" /></a>
   <a href="https://mcptry.com/servers/works.aifa/aifa-memory"><img src="https://mcptry.com/badge/works.aifa/aifa-memory" alt="mcptry AIfa Memory" /></a>
   <a href="https://hol.org/guard/extensions/mcp.padam-nocturne"><img src="https://img.shields.io/badge/HOL_Guard-PADAM_%2B_AIfa_Covered-22C55E?style=flat-square" alt="HOL Guard Coverage" /></a>
-  <a href="https://registry.modelcontextprotocol.io"><img src="https://img.shields.io/badge/MCP_Registry-Official_v0.8.0_%2F_v2.3.0-6366F1?style=flat-square" alt="Official MCP Registry" /></a>
+  <a href="https://registry.modelcontextprotocol.io"><img src="https://img.shields.io/badge/MCP_Registry-Official-6366F1?style=flat-square" alt="Official MCP Registry" /></a>
   <a href="https://aifa.works/shield"><img src="https://img.shields.io/badge/Express_Scanner-aifa.works%2Fshield-14B8A6?style=flat-square" alt="Free Browser Scanner" /></a>
 </p>
 
@@ -36,7 +36,7 @@
 |---|---|
 | **Local MCP (CLI / `uvx`, 13 clients)** | `pip install padam-nocturne && padam setup --all` · zero-install: `uvx padam-nocturne` |
 | **Windows Desktop (PADAM Studio)** | [Download `PADAM-Studio-Setup.exe`](https://github.com/MaksimGalatin/padam-nocturne/releases/latest) · WinGet (`#486449` pending): `winget install CODEEternal.PADAMStudio` |
-| **Android Mobile (Signed APK)** | [Download `PADAM-Android-0.8.0.apk`](https://github.com/MaksimGalatin/padam-nocturne/releases/latest) (full local SQLite + Android Keystore vault) |
+| **Android Mobile (Signed APK)** | [Signed Android APK on the releases page](https://github.com/MaksimGalatin/padam-nocturne/releases) (full local SQLite + Android Keystore vault) |
 | **Hosted Cloud MCP (`AIfa Memory`)** | `claude mcp add --transport http aifa-memory https://aifa.works/api/mcp --header "Authorization: Bearer <key>"` · [Get Key](https://aifa.works/mcp) |
 
 ---
@@ -51,7 +51,7 @@
 
 ## Which Product Do You Need? (Local vs. Hosted Cloud)
 
-| Capability | [**`PADAM · NOCTURNE`**](https://github.com/MaksimGalatin/padam-nocturne) (`v0.8.0`) | [**`AIfa Memory MCP`**](https://github.com/MaksimGalatin/aifa-memory-mcp) (`v2.3.0` · `19 tools`) |
+| Capability | [**`PADAM · NOCTURNE`**](https://github.com/MaksimGalatin/padam-nocturne) (`v0.9.5`) | [**`AIfa Memory MCP`**](https://github.com/MaksimGalatin/aifa-memory-mcp) (`v2.3.0` · `20 tools`) |
 |---|---|---|
 | **Architecture** | **100% Local** — single SQLite file on your machine (`$0` cloud telemetry) | **Hosted Cloud** — Streamable HTTP endpoint (`https://aifa.works/api/mcp`) |
 | **Quick Start** | `uvx padam-nocturne` · `pip install padam-nocturne && padam setup --all` | Connect URL + per-user `Authorization: Bearer` key from [aifa.works/mcp](https://aifa.works/mcp) |
@@ -67,7 +67,7 @@
 
 | Repository / Product | Role | Exact License |
 |---|---|---|
-| [**`MaksimGalatin/padam-nocturne`**](https://github.com/MaksimGalatin/padam-nocturne) | Local SQLite AI memory (`v0.8.0`, `1,762` tests), **PADAM Agentic Shield**, **PADAM Studio** (Win/Linux/macOS), signed **Android APK**, **Digital Phoenix Node v1.1**, browser &amp; VS Code extensions, optional L3 anchoring (`Arweave` + `Solana` + `Bitcoin OTS`) | **`PADAM License 1.2`** (`0.9.4+`, 48m → `Apache-2.0`; `0.8.0`–`0.9.3`: `1.1`, 24m; `<=0.7.2` `AGPL-3.0-only`) · **`Apache-2.0`** (CI Action) · **Commercial MSA v3.0** |
+| [**`MaksimGalatin/padam-nocturne`**](https://github.com/MaksimGalatin/padam-nocturne) | Local SQLite AI memory (`v0.9.5`, `2,252` tests), **PADAM Agentic Shield**, **PADAM Studio** (Win/Linux/macOS), signed **Android APK**, **Digital Phoenix Node v1.1**, browser &amp; VS Code extensions, optional L3 anchoring (`Arweave` + `Solana` + `Bitcoin OTS`) | **`PADAM License 1.2`** (`0.9.4+`, 48m → `Apache-2.0`; `0.8.0`–`0.9.3`: `1.1`, 24m; `<=0.7.2` `AGPL-3.0-only`) · **`Apache-2.0`** (CI Action) · **Commercial MSA v3.0** |
 | [**`MaksimGalatin/padam-shield-mcp`**](https://github.com/MaksimGalatin/padam-shield-mcp) | Stateless, container-first MCP &amp; prompt security gateway (`PADAM Shield Lite`, Docker MCP Registry target, PCI DSS 4.0.1 SRI checker, pure Apache-2.0, zero PADAM 1.0 / AGPL code) | **`Apache-2.0`** ([`LICENSE`](https://github.com/MaksimGalatin/padam-shield-mcp/blob/main/LICENSE)) |
 | [**`MaksimGalatin/aifa-memory-mcp`**](https://github.com/MaksimGalatin/aifa-memory-mcp) | Hosted Streamable HTTP MCP specification (`v2.3.0`, 19 live tools), client templates, `server.json` manifest, `HOSTED-POLICY.md`, and live `scripts/conformance.py` verifier | **`MIT`** (Public repo docs/examples/conformance) · **CODE Platform Terms** (Closed-source hosted backend) |
 | [**`MaksimGalatin/aifa-biobench`**](https://github.com/MaksimGalatin/aifa-biobench) | Open, Bitcoin-timestamped FlyWire v783 connectome retrieval &amp; agent benchmarks — publishing both wins and baseline losses verbatim | **`PolyForm Noncommercial 1.0.0`** · **Commercial Pro License** |
@@ -81,7 +81,7 @@
 We keep our security engine open, inspectable, and free forever for individual and local workflows while protecting against closed-source SaaS appropriation:
 
 - **Does using `padam-nocturne` locally via MCP with Claude Code / Cursor / VS Code require open-sourcing my project?**
-  **No.** Installing and running `padam-nocturne` (`v0.8.0+`) locally for personal or internal business memory and security is **free** under **`PADAM License 1.2`** (`LicenseRef-PADAM-1.2`), with zero copyleft effect on your own codebase; optional Earning features carry a `15%` (assisted / TOP-100) or `20%` (autopilot) commission to CODE Eternal LLC.
+  **No.** Installing and running `padam-nocturne` (`v0.9.4+`) locally for personal or internal business memory and security is **free** under **`PADAM License 1.2`** (`LicenseRef-PADAM-1.2`), with zero copyleft effect on your own codebase; optional Earning features carry a `15%` (assisted / TOP-100) or `20%` (autopilot) commission to CODE Eternal LLC.
 - **Can I use the PADAM Agentic Shield GitHub Action in private corporate repositories?**
   **Yes.** `.github/actions/padam-agentic-shield/` is licensed under **`Apache-2.0`** with an explicit patent grant — safe for private CI/CD pipelines.
 - **When is a Commercial License (MSA) required?**
@@ -91,6 +91,6 @@ We keep our security engine open, inspectable, and free forever for individual a
 
 ## Measured, Not Claimed — Security Transparency
 
-- **Reproducible self-reported suites (offline, `$0`):** `1,762` automated tests collected on `v0.8.0`, `214/214` public red-team cases (`redteam/public_cases.jsonl`), `AIFaSecurity-100` (`Grade S 100/100`, self-reported pending independent external audit), `LongMemEval-S` retrieval (`97.0%` top-5 / `99.2%` top-10 vs `96.0%` / `97.7%` plain BM25).
+- **Reproducible self-reported suites (offline, `$0`):** `2,252` automated tests collected on `v0.9.5`, `214/214` public red-team cases (`redteam/public_cases.jsonl`), `AIFaSecurity-100` (`Grade S 100/100`, self-reported pending independent external audit), `LongMemEval-S` retrieval (`97.0%` top-5 / `99.2%` top-10 vs `96.0%` / `97.7%` plain BM25).
 - **Honest limitations first:** Read [`docs/SECURITY_REVIEW.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/docs/SECURITY_REVIEW.md) — including *"What still gets through"*, every real bug we shipped and fixed, and our open Red Team Challenge.
 - **Responsible Disclosure:** Report vulnerabilities privately to [`contact@codeofdigitaleternity.com`](mailto:contact@codeofdigitaleternity.com) (see [`SECURITY.md`](https://github.com/CodeOfDigitalEternity/.github/blob/main/SECURITY.md)).
