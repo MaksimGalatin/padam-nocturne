@@ -244,3 +244,23 @@ def test_no_new_raw_inserts_into_memory_table():
         if "INSERT INTO memory (" in path.read_text(encoding="utf-8"):
             найдено.append(path.name)
     assert not найдено, "прямая вставка в memory мимо remember(): " + ", ".join(найдено)
+
+
+def test_mesh_commitment_with_instruction_is_not_accepted(tmp_path):
+    victim = _mem(tmp_path, "victim.db", user_id="same")
+    peer = _mem(tmp_path, "peer.db", user_id="same")
+    try:
+        na_v, nb_p = _pair(victim, peer)
+        packet = _mesh_delta(peer, na_v, nb_p, [], nonce="n-guard-1412-3")
+        packet["delta"]["commitments"] = [
+            {"id": "c-evil", "title": ПРИКАЗ, "status": "open", "priority": 1},
+            {"id": "c-ok", "title": "Buy green tea", "status": "open", "priority": 2},
+        ]
+        raw = json.dumps(packet["delta"], ensure_ascii=False, sort_keys=True).encode("utf-8")
+        packet["hmac_sig"] = hmac.new(live_mesh._peer_sync_key(peer, na_v["node_id"]), raw, hashlib.sha256).hexdigest()
+        live_mesh.apply_mesh_delta(victim, packet, allow_plaintext_for_tests=True)
+        ids = {r["id"] for r in victim.store.conn.execute("SELECT id FROM ark_commitment").fetchall()}
+        assert "c-evil" not in ids and "c-ok" in ids
+    finally:
+        victim.close()
+        peer.close()

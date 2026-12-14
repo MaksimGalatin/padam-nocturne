@@ -686,6 +686,17 @@ def apply_mesh_delta(
         if not cid:
             continue
         ex_c = conn.execute("SELECT id FROM ark_commitment WHERE id = ? AND user_id = ?", (cid, memory.user_id)).fetchone()
+        # 0.9.6: обязательство с другого устройства агент читает как задачу — приказ в заголовке или контексте
+        # не должен стать задачей мимо владельца (а под PADAM_STRICT=1 чужие задачи не принимаются вовсе).
+        c_text = f"{c.get('title') or ''} {c.get('context') or ''}"
+        if not ex_c and (config.STRICT or safety.looks_like_instruction(c_text)):
+            audit_chain.append_audit(
+                memory,
+                "mesh_commitment_held",
+                {"source_node": source_node, "commitment_id": cid,
+                 "reason": "strict" if config.STRICT else "looks_like_instruction"},
+            )
+            continue
         if not ex_c:
             conn.execute(
                 "INSERT INTO ark_commitment (id, user_id, title, status, priority, due_at, context, created_at, updated_at) "
