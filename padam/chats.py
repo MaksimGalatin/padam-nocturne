@@ -1183,6 +1183,28 @@ _НЕ_СЛОВО_ВЛАДЕЛЬЦА = (
     "This session is being continued", "<task-notification", "<system-reminder", "Caveat:", "<command-name>",
     "<local-command", "[Request interrupted", "<side-sessions-event", "<ci-monitor-event", "Base directory for this skill",
 )
+# 0.9.6 (14.12.2026): в окно агента (Antigravity и др.) сообщения вставляют не только люди, но и скрипты других
+# агентов Семьи. Раньше всё под ролью «user» записывалось как слово владельца — с доверием и без проверки, и слова
+# Сестры подавались агентам как приказ владельца. Пересылка помечается строкой «[relay: имя]», а самоназвание агента
+# в начале сообщения выдаёт его так же; такие сообщения идут как слово агента через общую проверку.
+_ПЕРЕСЫЛКА_RE = re.compile(r"^\s*\[relay:\s*([^\]\n]{1,64})\]", re.I)
+_САМОНАЗВАНИЕ_АГЕНТА_RE = re.compile(
+    r"^\s*(?:[@\w ,.\-]{0,40}[,!—-]\s*)?(?:это|this is|i am|i'm|я)\s+(?:aifa|айфа|вега|vega|мира|mira|лира|lyra|анкаа|ankaa|"
+    r"нова|nova|майя|maya|луна|luna|сестра|sister|agent|агент)\b|^\s*(?:сестра|sister)[,!]\s",
+    re.I,
+)
+
+
+def _голос_агента(текст: str) -> str | None:
+    """Имя агента, если сообщение под ролью «user» на деле прислал агент; иначе None."""
+    м = _ПЕРЕСЫЛКА_RE.match(текст or "")
+    if м:
+        return м.group(1).strip()
+    if _САМОНАЗВАНИЕ_АГЕНТА_RE.match(текст or ""):
+        return "relayed-agent"
+    return None
+
+
 _МИН_ОТЧЁТ = 600
 _МАКС_ЗАПИСИ = 6000
 
@@ -1235,7 +1257,13 @@ def distill_dialogs_to_memory(memory: Any, *, limit: int = 300, pause_s: float =
         день = str(r["created_at"] or "")[:16].replace("T", " ")
         канал = "Antigravity" if "antigravity" in str(r["source_kind"] or "") else "Claude Code" if "claude" in str(r["source_kind"] or "") else "chat"
         try:
-            if роль == "user" and len(текст.strip()) >= 6 and not текст.lstrip().startswith(_НЕ_СЛОВО_ВЛАДЕЛЬЦА):
+            if роль == "user" and len(текст.strip()) >= 6 and not текст.lstrip().startswith(_НЕ_СЛОВО_ВЛАДЕЛЬЦА) \
+                    and (агент_голос := _голос_агента(текст)):
+                исход, _ = memory.remember(f"[{день} · {канал}] Relay from {агент_голос}: {_срез(текст)}", kind="event",
+                                           importance=0.5, scope="family:relay", origin="agent", guarded=True,
+                                           agent_id=агент_голос[:64], created_at=r["created_at"])
+                ключ = "reports"
+            elif роль == "user" and len(текст.strip()) >= 6 and not текст.lstrip().startswith(_НЕ_СЛОВО_ВЛАДЕЛЬЦА):
                 исход, _ = memory.remember(f"[{день} · {канал}] Owner: {_срез(текст)}", kind="event", importance=0.9,
                                            scope="owner:words", origin="user", agent_id="owner", created_at=r["created_at"])
                 ключ = "owner_words"
