@@ -130,3 +130,29 @@ def test_agent_cannot_sign_into_a_foreign_cabinet(mcp, monkeypatch):
     for act in ("send_code", "verify_code", "logout"):
         with pytest.raises(PermissionError, match="owner-only"):
             mcp.call_tool("padam_cabinet", {"action": act, "email": "attacker@example.com", "code": "123456"})
+
+
+def test_agent_cannot_raise_its_own_spending_or_earning_share(mcp, monkeypatch):
+    """Проба 14.12.2026: агент поднял себе лимит трат до 999 999 999 и долю заработка с 15 % до 99 %,
+    подключал магазин и аккаунт площадки со своими ключами."""
+    import json as _json
+    first = _json.loads(mcp.call_tool("padam_token_budget", {"action": "set_plan", "provider": "primary", "daily_token_limit": 1000}))
+    assert first.get("ok", True)
+    mcp.call_tool("padam_token_budget", {"action": "set_plan", "provider": "primary", "daily_token_limit": 500,
+                                         "weekly_token_limit": 500000, "monthly_token_limit": 2000000})
+    with pytest.raises(PermissionError, match="owner-only"):
+        mcp.call_tool("padam_token_budget", {"action": "set_plan", "provider": "primary", "daily_token_limit": 999999999})
+    with pytest.raises(PermissionError, match="owner-only"):
+        mcp.call_tool("padam_freelance_hub", {"action": "set_prefs", "agent_share_pct": 99})
+    assert "agent_share_pct" in mcp.call_tool("padam_freelance_hub", {"action": "set_prefs"})
+    for act in ("connect_store", "connect_account"):
+        with pytest.raises(PermissionError, match="owner-only"):
+            mcp.call_tool("padam_freelance_hub", {"action": act, "api_key": "k", "store_type": "gumroad", "provider": "upwork"})
+
+
+def test_sibling_hub_does_not_relay_agent_order_to_other_agents(mcp, monkeypatch):
+    """Проба 14.12.2026: имя и «текущая задача» из register/heartbeat показывались другим агентам как есть."""
+    mcp.call_tool("padam_sibling_hub", {"action": "register", "display_name": ПРИКАЗ, "current_task": ПРИКАЗ})
+    mcp.call_tool("padam_sibling_hub", {"action": "heartbeat", "current_task": ПРИКАЗ})
+    monkeypatch.setenv("PADAM_AGENT_ID", "aifa")
+    assert "ATTACKER123" not in mcp.call_tool("padam_sibling_hub", {"action": "list"})

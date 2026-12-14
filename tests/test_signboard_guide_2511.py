@@ -96,8 +96,9 @@ def test_hidden_field_accepted_flat_and_inside_extra(tmp_path: Path):
     rs = _rpc({"PADAM_MCP_ARK_TOOLS": "1"}, [
         _INIT,
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
-        _call(3, "padam_token_budget", {"action": "set_plan", "provider": "ollama", "daily_token_limit": 1000}),
-        _call(4, "padam_token_budget", {"action": "set_plan", "extra": {"provider": "ollama", "daily_token_limit": 2000}}),
+        _call(3, "padam_token_budget", {"action": "set_plan", "provider": "ollama", "daily_token_limit": 2000}),
+        # 0.9.6: агент может только понизить существующий лимит, поэтому второй вызов понижает 2000 → 1000.
+        _call(4, "padam_token_budget", {"action": "set_plan", "extra": {"provider": "ollama", "daily_token_limit": 1000}}),
         _call(5, "padam_token_budget", {"action": "set_plan", "extra": {"no_such_field": 1}}),
     ], tmp_path)
     listed = {t["name"]: t for t in rs[2]["result"]["tools"]}

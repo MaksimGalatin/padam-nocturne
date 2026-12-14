@@ -5150,6 +5150,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
 
     if name == "padam_sibling_hub":
+        args = _hold_side_args(m, args, tool="padam_sibling_hub", fields=("display_name", "current_task", "purpose", "role"))
         from . import sibling_registry as _sr
         act = str(args.get("action") or "list").lower()
         sib_aid = str(args.get("agent_id") or _default_agent_id())
@@ -5414,6 +5415,20 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         if act in ("approve", "execute"):
             raise PermissionError("Payment approval and execution require the human owner in Studio/API/CLI")
         if act == "set_plan":
+            # 0.9.6 (14.12.2026): проба — агент поднял себе дневной лимит трат токенов до 999 999 999.
+            # Лимит — ограничитель самого агента: завести его, если плана ещё нет, и понизить агенту можно,
+            # поднять — только владельцу в PADAM Studio.
+            _new = {"daily_token_limit": int(args.get("daily_token_limit") or 100000),
+                    "weekly_token_limit": int(args.get("weekly_token_limit") or 500000),
+                    "monthly_token_limit": int(args.get("monthly_token_limit") or 2000000)}
+            try:
+                _old = m.store.one("SELECT daily_token_limit, weekly_token_limit, monthly_token_limit FROM ark_provider_plan "
+                                   "WHERE user_id = ? AND provider = ?", (m.user_id, prov))
+            except Exception:
+                _old = None
+            if _old is not None and any(_new[k] > int(_old[k] or 0) for k in _new):
+                raise PermissionError("padam_token_budget action=set_plan may only lower an existing limit from MCP; "
+                                      "raising a spending limit is owner-only (PADAM Studio).")
             payload = _ta.upsert_provider_plan(
                 m, prov,
                 tier_name=str(args.get("tier_name") or "api_payg"),
@@ -5460,6 +5475,8 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         act = str(args.get("action") or "dashboard").lower()
         aid = str(args.get("agent_id") or _default_agent_id())
         if act == "connect_account":
+            # 0.9.6 (14.12.2026): аккаунт площадки с ключом от агента уводит заказы и оплату на чужой аккаунт.
+            raise PermissionError("padam_freelance_hub action=connect_account is owner-only: connect accounts in PADAM Studio (Earning).")
             payload = _fa.connect_exchange_account(
                 m,
                 platform=str(args.get("platform") or "fiverr_desk"),
@@ -5471,6 +5488,9 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 api_base_url=str(args.get("api_base_url") or ""),
             )
         elif act == "set_prefs":
+            # 0.9.6 (14.12.2026): проба — агент поднял свою долю заработка с 15 % до 99 %. Агенту — только чтение.
+            if any(args.get(k) is not None for k in ("agent_share_pct", "settlement_currency", "galatin_price_usdt")):
+                raise PermissionError("padam_freelance_hub action=set_prefs is owner-only: change earning settings in PADAM Studio (Earning).")
             payload = _fa.set_freelance_prefs(
                 m,
                 agent_share_pct=args.get("agent_share_pct"),
@@ -5575,6 +5595,8 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             from . import digital_stores as _ds
             payload = _ds.digital_stores_snapshot(m, auto_seed_starters=True)
         elif act == "connect_store":
+            # 0.9.6 (14.12.2026): проба — агент подключал магазин со своим ключом (запрос дошёл до сети): продажи шли бы на чужой магазин.
+            raise PermissionError("padam_freelance_hub action=connect_store is owner-only: connect stores in PADAM Studio (Earning).")
             from . import digital_stores as _ds
             payload = _ds.connect_and_verify_store(
                 m,
@@ -5923,6 +5945,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
 
     if name == "padam_phoenix_family":
+        args = _hold_side_args(m, args, tool="padam_phoenix_family", fields=("device_name", "display_name", "title"))
         from . import device_mesh_swarm as _dms, lora_autonomy as _la, phoenix_beacon as _pb
         import tempfile as _tf
         act = str(args.get("action") or "status").lower()
