@@ -139,7 +139,8 @@ def transcribe_local(
     clean_text, redacted = safety.redact(raw_text)
     mem_id = None
     if memory is not None and clean_text.strip():
-        mem_id = memory.remember(clean_text, kind="event", scope=scope, origin="user")
+        # 0.9.6: в микрофон может звучать чужой голос или видео — приказы ждут проверки владельца.
+        _outcome, mem_id = memory.remember(clean_text, kind="event", scope=scope, origin="user", guarded=True)
 
     return {
         "ok": True,

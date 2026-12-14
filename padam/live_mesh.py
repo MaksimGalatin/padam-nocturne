@@ -33,7 +33,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from .store import add_column_safe as _acs
-from . import ark, audit_chain, integrity, pqc_mlkem, safety
+from . import ark, audit_chain, config, integrity, pqc_mlkem, safety
 
 _MESH_DDL = """
 CREATE TABLE IF NOT EXISTS ark_mesh_peer (
@@ -644,10 +644,19 @@ def apply_mesh_delta(
         if exists and str(exists["status"]) in ("forgotten", "deleted", "revoked"):
             continue
         clean_content, _ = safety.redact(str(m.get("content") or ""))
+        # 0.9.6: запись с другого устройства не минует проверку — приказ или процедура ждут владельца,
+        # а под PADAM_STRICT=1 ждёт всё пришедшее извне.
+        mesh_hold = None
+        if config.STRICT:
+            mesh_hold = "mesh sync held for the owner (PADAM_STRICT=1)"
+        elif str(m.get("kind") or "") == "procedure":
+            mesh_hold = "mesh sync: procedure requires owner approval"
+        elif safety.looks_like_instruction(clean_content):
+            mesh_hold = "mesh sync: looks like an instruction"
         if not exists:
             conn.execute(
-                "INSERT INTO memory (id, user_id, scope, kind, content, importance, confidence, created_at, last_seen_at, last_confirmed_at, status, origin, owner_sig) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)",
+                "INSERT INTO memory (id, user_id, scope, kind, content, importance, confidence, created_at, last_seen_at, last_confirmed_at, status, origin, owner_sig, quarantine_reason) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     mid,
                     memory.user_id,
@@ -659,8 +668,10 @@ def apply_mesh_delta(
                     str(m.get("created_at") or now_s),
                     str(m.get("last_seen_at") or now_s),
                     str(m.get("last_confirmed_at") or now_s),
+                    "quarantined" if mesh_hold else "active",
                     str(m.get("origin") or "user"),
-                    m.get("owner_sig"),
+                    None if mesh_hold else m.get("owner_sig"),
+                    mesh_hold,
                 ),
             )
             applied_memories += 1

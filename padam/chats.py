@@ -443,6 +443,9 @@ def _sync_milestone_to_memory(
            ORDER BY created_at DESC LIMIT 1""",
         (memory.user_id, agent_id, body, "%" + escaped_marker + "%", date_part),
     )
+    if existing and safety.looks_like_instruction(body):
+        # 0.9.6: обновление вехи не должно протаскивать приказ мимо очереди проверки.
+        return existing["id"]
     if existing:
         mid = existing["id"]
         memory.store.execute(
@@ -456,7 +459,7 @@ def _sync_milestone_to_memory(
             importance=0.65,
             scope="family:timeline",
             origin="agent",
-            guarded=False,
+            guarded=True,
             agent_id=agent_id,
             valid_from=eff_at or None,
             created_at=eff_at or None,
@@ -1238,7 +1241,8 @@ def distill_dialogs_to_memory(memory: Any, *, limit: int = 300, pause_s: float =
                 ключ = "owner_words"
             elif роль == "assistant" and len(текст.strip()) >= _МИН_ОТЧЁТ:
                 исход, _ = memory.remember(f"[{день} · {r['agent_id']}] Report: {_срез(текст)}", kind="event", importance=0.6,
-                                           scope="work:reports", origin="agent", agent_id=str(r["agent_id"] or "agent"),
+                                           scope="work:reports", origin="agent", guarded=True,
+                                           agent_id=str(r["agent_id"] or "agent"),
                                            created_at=r["created_at"])
                 ключ = "reports"
             else:

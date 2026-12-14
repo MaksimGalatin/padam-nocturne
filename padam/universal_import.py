@@ -549,6 +549,8 @@ def commit_universal_import(
                 kind=item["kind"],
                 scope=sc,
                 origin="user",
+                # 0.9.6: импортируемый текст писал не владелец — приказы и процедуры ждут проверки.
+                guarded=True,
                 agent_id=assigned_agent,
             )
             if rec_id:

@@ -57,8 +57,15 @@ _CHECKS_EN = {"Доля острых эпизодов": "Share of sharp episodes
 
 
 def cmd_remember(m: Memory, a) -> int:
+    # 0.9.6 (внешний тест BJ Beyond, 12.12.2026): агент с доступом к оболочке мог вызвать этот CLI с --agent и
+    # получить доверие владельца, а PADAM_STRICT=1 его не останавливал. Теперь запись с идентификатором агента
+    # и любая запись под PADAM_STRICT=1 идёт через ту же очередь проверки, что MCP и API.
+    agent = getattr(a, "agent", None)
+    via_agent = bool(agent)
     outcome, mid = m.remember(a.text, kind=a.kind, importance=a.importance,
-                              scope=a.scope, agent_id=getattr(a, "agent", None))
+                              scope=a.scope, agent_id=agent,
+                              origin="agent" if via_agent else "user",
+                              guarded=via_agent or config.STRICT)
     labels = {
         "created": t("запомнено", "remembered"),
         "duplicate": t("уже известно, уверенность повышена", "already known; confidence raised"),

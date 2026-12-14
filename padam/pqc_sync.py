@@ -40,7 +40,7 @@ try:
 except ImportError:
     mldsa = None  # type: ignore[assignment]
 
-from . import integrity, keyvault, pqc_mlkem
+from . import config, integrity, keyvault, pqc_mlkem, safety
 from .i18n import t
 from .store import now_iso
 
@@ -786,8 +786,16 @@ def apply_sync_packet(memory, packet: dict[str, Any]) -> dict[str, int]:
         kind = str(rec.get("kind") or "fact")
         created_ts = str(rec.get("created_at") or now_iso())
         scope_val = str(rec.get("scope") or "global")
+        # 0.9.6: импорт не должен давать чужому тексту подпись владельца и статус «активна» мимо проверки.
+        sync_hold = None
+        if config.STRICT:
+            sync_hold = "pqc sync held for the owner (PADAM_STRICT=1)"
+        elif kind == "procedure":
+            sync_hold = "pqc sync: procedure requires owner approval"
+        elif safety.looks_like_instruction(content):
+            sync_hold = "pqc sync: looks like an instruction"
         owner_sig = None
-        if kind in ("identity", "preference"):
+        if kind in ("identity", "preference") and not sync_hold:
             key, _ = integrity.owner_key(memory.store)
             owner_sig = integrity.sign(
                 key,
@@ -810,8 +818,9 @@ def apply_sync_packet(memory, packet: dict[str, Any]) -> dict[str, int]:
             """INSERT INTO memory (
                    id, user_id, kind, content, scope, origin, agent_id, status,
                    importance, confidence, created_at, last_seen_at, last_confirmed_at,
-                   valid_from, valid_to, supersedes, owner_sig, visibility, workspace_id, content_hash
-               ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   valid_from, valid_to, supersedes, owner_sig, visibility, workspace_id, content_hash,
+                   quarantine_reason
+               ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 rec_id,
                 memory.user_id,
@@ -820,7 +829,7 @@ def apply_sync_packet(memory, packet: dict[str, Any]) -> dict[str, int]:
                 str(rec.get("scope") or "global"),
                 str(rec.get("origin") or "user"),
                 rec.get("agent_id"),
-                str(rec.get("status") or "active"),
+                "quarantined" if sync_hold else str(rec.get("status") or "active"),
                 float(rec.get("importance") or 0.5),
                 float(rec.get("confidence") or 1.0),
                 created_ts,
@@ -833,6 +842,7 @@ def apply_sync_packet(memory, packet: dict[str, Any]) -> dict[str, int]:
                 str(rec.get("visibility") or "private"),
                 rec.get("workspace_id"),
                 chash,
+                sync_hold,
             ),
         )
         imported += 1

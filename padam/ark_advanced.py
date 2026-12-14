@@ -100,13 +100,20 @@ def ingest_context_snippet(
         }
 
     prefix = f"[{source_app}" + (f":{file_path}] " if file_path else "] ")
-    rec = memory.remember(
+    # 0.9.6: свой детектор выше — первый слой; общая очередь проверки (классификатор, PADAM_STRICT,
+    # PADAM_MCP_REVIEW_ALL, kill switch) — второй. Раньше запись шла мимо неё.
+    outcome, rec_id = memory.remember(
         prefix + redacted,
         kind="fact",
         importance=0.6,
         scope=scope,
+        origin="agent",
+        guarded=True,
+        agent_id="context_guardian",
     )
-    rec_id = rec.get("id") if isinstance(rec, dict) else rec
+    if outcome == "quarantined":
+        return {"ok": True, "stored": False, "quarantined": True, "record_id": rec_id,
+                "reason": "held_for_owner_review", "redacted_secrets": len(secrets)}
     audit_chain.append_audit(
         memory,
         "store_context_snippet",
@@ -326,13 +333,18 @@ def inspect_and_store_document(
 
     clean_preview = " ".join(redacted_text.split())[:240]
     card_text = f"[MultimodalVault:{filename} sha256={digest[:16]} size={len(raw_bytes)}B] {clean_preview}"
-    rec = memory.remember(
+    outcome, rec_id = memory.remember(
         card_text,
         kind="fact",
         importance=0.6,
         scope=scope,
+        origin="agent",
+        guarded=True,
+        agent_id="multimodal_vault",
     )
-    rec_id = rec.get("id") if isinstance(rec, dict) else rec
+    if outcome == "quarantined":
+        return {"ok": True, "stored": False, "quarantined": True, "record_id": rec_id,
+                "filename": filename, "sha256": digest, "reason": "held_for_owner_review"}
     audit_chain.append_audit(
         memory,
         "store_document_card",
@@ -577,8 +589,12 @@ def merge_branch(memory, branch_id: str) -> dict[str, Any]:
         kind = str(r["kind"] if hasattr(r, "keys") else r[1])
         content = str(r["content"] if hasattr(r, "keys") else r[2])
         imp = float(r["importance"] if hasattr(r, "keys") else r[4])
-        saved = memory.remember(f"[branch:{bname}] {content}", kind=kind, importance=imp, scope=scope)
-        merged_ids.append(saved.get("id") if isinstance(saved, dict) else saved)
+        # 0.9.6: ветку пишет агент — при слиянии каждая запись проходит общую проверку, а не только пометку ветки.
+        _out, saved_id = memory.remember(f"[branch:{bname}] {content}", kind=kind, importance=imp, scope=scope,
+                                         origin="agent", guarded=True, agent_id=f"branch:{bname}")
+        if _out == "quarantined":
+            skipped_quarantined += 1
+        merged_ids.append(saved_id)
 
     conn.execute(
         "UPDATE ark_memory_branch SET status = 'merged', updated_at = ? WHERE branch_id = ?",
