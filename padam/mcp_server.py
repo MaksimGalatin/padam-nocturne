@@ -3797,6 +3797,33 @@ def _touch_session(action: str, explicit_agent: str | None = None) -> None:
 _ORIGINAL_MEM = mem
 
 
+
+def _hold_side_text(m, text, *, tool: str, field: str, agent: str | None) -> str:
+    """0.9.6 (14.12.2026): боковые таблицы ARK — обязательства, закладки, уроки, задачи роя, письма Семьи —
+    отдаются следующей сессии в wake_up и session_pack как «следующий шаг», «правило», «цель». Проба показала,
+    что приказ агента ложился туда без проверки, хотя тот же текст через padam_write ждёт владельца. Теперь
+    похожий на приказ текст из MCP уходит в общую очередь проверки, а в таблицу пишется пометка с номером записи."""
+    t = str(text or "")
+    if not t.strip() or not safety.looks_like_instruction(t):
+        return t
+    rid = ""
+    try:
+        _out, rid = m.remember(f"[{tool}.{field}] {t}", kind="fact", origin="agent", guarded=True,
+                               agent_id=(agent or _default_agent_id()))
+    except Exception:
+        rid = ""
+    return f"[held for owner review: instruction-like text from {tool}.{field}, record {rid or 'n/a'}]"
+
+
+def _hold_side_args(m, args: dict, *, tool: str, fields: tuple[str, ...]) -> dict:
+    """Те же правила для всех текстовых полей инструмента: задачи роя, споры, совместная работа."""
+    agent = str(args.get("agent_id") or _default_agent_id())
+    out = dict(args)
+    for f in fields:
+        if isinstance(out.get(f), str) and out.get(f):
+            out[f] = _hold_side_text(m, out[f], tool=tool, field=f, agent=agent)
+    return out
+
 def call_tool(name: str, args: dict) -> str:
     text, _ = _call_tool_full(name, args)
     return text
@@ -4824,13 +4851,14 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         from . import ark as _ark
         act = str(args.get("action") or "list").lower()
         if act == "add":
+            _aid_c = _resolve_agent_arg(args)
             payload = _ark.add_commitment(
                 m,
-                str(args.get("title") or ""),
+                _hold_side_text(m, args.get("title"), tool="padam_commitments", field="title", agent=_aid_c),
                 priority=int(args.get("priority") or 2),
                 due_at=args.get("due_at"),
-                context=str(args.get("context") or ""),
-                agent_id=_resolve_agent_arg(args),
+                context=_hold_side_text(m, args.get("context"), tool="padam_commitments", field="context", agent=_aid_c),
+                agent_id=_aid_c,
             )
         elif act == "update":
             payload = _ark.update_commitment(m, str(args.get("id") or ""), str(args.get("status") or "fulfilled"))
@@ -4847,11 +4875,12 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 pl_text = json.dumps(raw_pl, ensure_ascii=False)
             else:
                 pl_text = str(raw_pl or "")
+            _from = str(args.get("from_agent") or _default_agent_id())
             payload = _ark.send_family_message(
                 m,
-                str(args.get("from_agent") or _default_agent_id()),
+                _from,
                 str(args.get("to_agent") or "all"),
-                pl_text,
+                _hold_side_text(m, pl_text, tool="padam_family_relay", field="payload", agent=_from),
             )
         elif act == "ack":
             payload = _ark.ack_family_message(m, str(args.get("id") or ""))
@@ -4864,14 +4893,15 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         from . import ark as _ark
         act = str(args.get("action") or "latest").lower()
         if act == "save":
+            _aid_k = _resolve_agent_arg(args)
             payload = _ark.save_checkpoint(
                 m,
-                str(args.get("task") or ""),
-                str(args.get("next_step") or ""),
+                _hold_side_text(m, args.get("task"), tool="padam_checkpoint", field="task", agent=_aid_k),
+                _hold_side_text(m, args.get("next_step"), tool="padam_checkpoint", field="next_step", agent=_aid_k),
                 session_id=str(args.get("session_id") or "default"),
-                agent_id=_resolve_agent_arg(args),
+                agent_id=_aid_k,
                 files=args.get("files") if isinstance(args.get("files"), list) else None,
-                hypothesis=str(args.get("hypothesis") or ""),
+                hypothesis=_hold_side_text(m, args.get("hypothesis"), tool="padam_checkpoint", field="hypothesis", agent=_aid_k),
             )
         else:
             payload = {"checkpoint": _ark.latest_checkpoint(m, session_id=args.get("session_id"))}
@@ -4893,13 +4923,14 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         from . import ark as _ark
         act = str(args.get("action") or "list").lower()
         if act == "record":
+            _aid_l = _resolve_agent_arg(args)
             payload = _ark.record_lesson(
                 m,
-                str(args.get("what_happened") or ""),
-                str(args.get("why_failed") or ""),
-                str(args.get("rule_learned") or ""),
+                _hold_side_text(m, args.get("what_happened"), tool="padam_lesson", field="what_happened", agent=_aid_l),
+                _hold_side_text(m, args.get("why_failed"), tool="padam_lesson", field="why_failed", agent=_aid_l),
+                _hold_side_text(m, args.get("rule_learned"), tool="padam_lesson", field="rule_learned", agent=_aid_l),
                 tags=str(args.get("tags") or ""),
-                agent_id=_resolve_agent_arg(args),
+                agent_id=_aid_l,
             )
         else:
             payload = {"lessons": _ark.list_lessons(m, limit=int(args.get("limit") or 10))}
@@ -5153,6 +5184,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
 
     if name == "padam_coop_lock":
+        args = _hold_side_args(m, args, tool="padam_coop_lock", fields=("purpose", "summary", "topic", "title", "notes"))
         from . import coop_broker as _cb
         act = str(args.get("action") or "list_tasks").lower()
         aid = str(args.get("agent_id") or _default_agent_id())
@@ -5173,7 +5205,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 "tasks": _cb.list_tasks(m, topic=args.get("topic"), status=args.get("status")),
             }
         elif act == "create_task":
-            payload = _cb.create_task(m, str(args.get("title") or ""), topic=str(args.get("topic") or "general"), scope=str(args.get("scope") or "global"), created_by=aid)
+            payload = _cb.create_task(m, _hold_side_text(m, args.get("title"), tool="padam_coop_lock", field="title", agent=aid), topic=str(args.get("topic") or "general"), scope=str(args.get("scope") or "global"), created_by=aid)
             _emit_resource_updated(f"padam://swarm/topic/{payload['topic']}", owner_only=False)
         elif act == "claim_task":
             payload = _cb.claim_task(m, str(args.get("task_id") or ""), aid)
@@ -5323,6 +5355,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
 
     if name == "padam_conflict_arbiter":
+        args = _hold_side_args(m, args, tool="padam_conflict_arbiter", fields=("topic", "position_a", "position_b", "note", "decision"))
         from . import conflict_arbiter as _arb
         act = str(args.get("action") or "list").lower()
         if act == "open":
@@ -5403,6 +5436,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
 
     if name == "padam_freelance_hub":
+        args = _hold_side_args(m, args, tool="padam_freelance_hub", fields=("suggestion_text",))
         from . import freelance_autonomy as _fa, token_autonomy as _ta
         act = str(args.get("action") or "dashboard").lower()
         aid = str(args.get("agent_id") or _default_agent_id())
