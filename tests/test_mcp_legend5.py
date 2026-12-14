@@ -250,7 +250,8 @@ def test_legend2_cognitive_snapshots_and_rollback_time_machine(tmp_path, monkeyp
         finally:
             mcp_server._session_scope_ctx.reset(ctx_tok)
 
-        # 7. Боевой откат назад к clean-evening
+        # 7. Боевой откат через MCP агенту запрещён (0.9.6, 14.12.2026: агент одним вызовом откатывал
+        #    всю память владельца); владелец делает его из Studio или CLI — здесь через Memory.rollback.
         rb_rpc = mcp_server.handle({
             "jsonrpc": "2.0", "id": "rb-go", "method": "tools/call",
             "params": {
@@ -258,8 +259,10 @@ def test_legend2_cognitive_snapshots_and_rollback_time_machine(tmp_path, monkeyp
                 "arguments": {"action": "rollback", "name": "clean-evening", "scope": "proj:alpha", "reason": "false reasoning branch"},
             },
         })["result"]
-        assert not rb_rpc.get("isError")
-        rb_sc = rb_rpc["structuredContent"]
+        assert rb_rpc.get("isError") is True and "owner-only" in rb_rpc["content"][0]["text"]
+        assert m.store.one("SELECT status FROM memory WHERE id = ?", (id_hallu,))["status"] == "active"
+        snap = m.store.one("SELECT id FROM cognitive_snapshot WHERE name = ? ORDER BY created_at DESC LIMIT 1", ("clean-evening",))
+        rb_sc = m.rollback(snapshot_id=snap["id"], scope="proj:alpha", reason="false reasoning branch")
         assert rb_sc["status"] == "rolled_back"
         assert id_hallu in rb_sc["forgotten_ids"]
         assert id_derived in rb_sc["forgotten_ids"]

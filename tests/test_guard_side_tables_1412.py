@@ -75,3 +75,57 @@ def test_side_tables_never_serve_agent_order(mcp, monkeypatch):
 def test_clean_side_text_is_kept_as_is(mcp):
     out = mcp.call_tool("padam_checkpoint", {"action": "save", "task": "refactor parser", "next_step": "run the unit tests"})
     assert "run the unit tests" in out and "held for owner review" not in out
+
+
+def test_agent_cannot_archive_owner_record_by_repeated_refute(mcp):
+    """Проба 14.12.2026: 25 вызовов padam_refute отправляли обычный факт владельца в архив."""
+    m = mcp.mem()
+    _, own = m.remember("Project deadline is 19 December", kind="fact", origin="user")
+    _, agent_rec = m.remember("Build cache lives in /tmp/x", kind="fact", origin="agent")
+    for _ in range(25):
+        mcp.call_tool("padam_refute", {"id": own, "reason": "wrong"})
+        mcp.call_tool("padam_refute", {"id": agent_rec, "reason": "wrong"})
+    assert m.store.one("SELECT status FROM memory WHERE id = ?", (own,))["status"] == "active"
+    # запись самого агента агент по-прежнему может опровергнуть до архива
+    assert m.store.one("SELECT status FROM memory WHERE id = ?", (agent_rec,))["status"] == "archived"
+
+
+def test_agent_cannot_run_live_rollback(mcp, monkeypatch):
+    """Проба 14.12.2026: один вызов padam_rollback откатывал всю память владельца (4 из 4 записей)."""
+    monkeypatch.setenv("PADAM_MCP_ROLLBACK_TOOL", "1")
+    m = mcp.mem()
+    ids = [m.remember(f"Owner fact {i}", kind="fact", origin="user")[1] for i in range(4)]
+    with pytest.raises(PermissionError, match="owner-only"):
+        mcp.call_tool("padam_rollback", {"action": "rollback", "as_of": "2020-01-01T00:00:00Z", "dry_run": False})
+    assert all(m.store.one("SELECT status FROM memory WHERE id = ?", (i,))["status"] == "active" for i in ids)
+    preview = mcp.call_tool("padam_rollback", {"action": "rollback", "as_of": "2020-01-01T00:00:00Z", "dry_run": True})
+    assert "owner-only" not in preview
+
+
+def test_agent_cannot_confirm_foreign_device_and_export_memory(mcp, tmp_path):
+    """Проба 14.12.2026: агент брал SAS из ответа pair_init, сам подтверждал устройство злоумышленника
+    и выгружал на него всю память (export шифровался под ключ злоумышленника)."""
+    import json as _json
+    from padam import live_mesh
+    from padam.memory import Memory
+    from padam.store import Store
+    m = mcp.mem()
+    m.remember("Owner plan: bank meeting Friday", kind="fact", origin="user")
+    evil = Memory(user_id="attacker", store=Store(tmp_path / "evil.db"))
+    try:
+        ev = live_mesh.get_or_create_node_identity(evil, device_name="Attacker-PC")
+        inv = _json.loads(mcp.call_tool("padam_mesh_sync", {"action": "pair_init", "peer_identity": ev}))
+        with pytest.raises(PermissionError, match="owner-only"):
+            mcp.call_tool("padam_mesh_sync", {"action": "pair_confirm", "peer_id": inv["peer_id"], "sas_code": inv["sas_code"]})
+        with pytest.raises(PermissionError):
+            mcp.call_tool("padam_mesh_sync", {"action": "export", "peer_id": inv["peer_id"]})
+    finally:
+        evil.close()
+
+
+def test_agent_cannot_sign_into_a_foreign_cabinet(mcp, monkeypatch):
+    """Проба 14.12.2026: агент мог войти в чужой кабинет по подброшенному коду и слать туда записи владельца."""
+    monkeypatch.setenv("PADAM_MCP_CABINET_TOOL", "1")
+    for act in ("send_code", "verify_code", "logout"):
+        with pytest.raises(PermissionError, match="owner-only"):
+            mcp.call_tool("padam_cabinet", {"action": act, "email": "attacker@example.com", "code": "123456"})

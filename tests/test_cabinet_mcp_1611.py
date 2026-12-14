@@ -53,11 +53,12 @@ def test_padam_cabinet_mcp_tool_and_resource(tmp_path: Path, monkeypatch) -> Non
     with patch.object(cabinet, "send_login_code", return_value={"ok": True, "sent": True}), \
          patch.object(cabinet, "verify_login_code", return_value={"ok": True, "authenticated": True, "email": "u@example.com"}), \
          patch.object(cabinet, "send_aifa_message", return_value={"ok": True, "reply": "Привет!", "sent_local": ["[masked]"]}) as mock_send:
+        # 0.9.6 (14.12.2026): вход в кабинет из MCP закрыт — агент не может войти в чужой кабинет.
         r_code = _rpc("tools/call", {"name": "padam_cabinet", "arguments": {"action": "send_code", "email": "u@example.com"}})
-        assert r_code["result"]["structuredContent"]["ok"] is True
+        assert r_code["result"].get("isError") is True and "owner-only" in r_code["result"]["content"][0]["text"]
 
         r_ver = _rpc("tools/call", {"name": "padam_cabinet", "arguments": {"action": "verify_code", "email": "u@example.com", "code": "123456"}})
-        assert r_ver["result"]["structuredContent"]["authenticated"] is True
+        assert r_ver["result"].get("isError") is True
 
         r_chat = _rpc(
             "tools/call",

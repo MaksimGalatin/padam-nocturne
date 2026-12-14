@@ -3824,6 +3824,13 @@ def _hold_side_args(m, args: dict, *, tool: str, fields: tuple[str, ...]) -> dic
             out[f] = _hold_side_text(m, out[f], tool=tool, field=f, agent=agent)
     return out
 
+
+def _rollback_dry_run(args: dict) -> bool:
+    v = args.get("dry_run", False)
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "yes", "on")
+    return bool(v)
+
 def call_tool(name: str, args: dict) -> str:
     text, _ = _call_tool_full(name, args)
     return text
@@ -4529,9 +4536,14 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         }
 
     if name == "padam_refute":
-        row = m.store.one("SELECT kind FROM memory WHERE id = ? AND user_id = ?",
+        row = m.store.one("SELECT kind, origin, owner_sig FROM memory WHERE id = ? AND user_id = ?",
                           (args["id"], m.user_id))
-        защищена = (row is not None and row["kind"] in config.PROTECTED_KINDS
+        # 0.9.6 (14.12.2026): проба показала, что агент 25 вызовами padam_refute отправлял в архив обычный
+        # факт владельца. Теперь пол уверенности держит не только защищённые виды, но и всё, что записал
+        # или подписал сам владелец: агент может понизить уверенность, а убрать запись — только владелец.
+        от_владельца = row is not None and (
+            str(row["origin"] or "user") in ("user", "owner") or bool(row["owner_sig"]))
+        защищена = (row is not None and (row["kind"] in config.PROTECTED_KINDS or от_владельца)
                     and not config.MCP_TRUST_WRITES)
         try:
             ok = m.refute(args["id"], drop=float(args.get("drop", 0.3)),
@@ -4552,7 +4564,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         _emit_resource_updated("padam://stats", **rm_kw)
         текст = "Confidence lowered. Record not refreshed." 
         if защищена:
-            текст += " This is a protected record: only the owner can archive it."
+            текст += " This record is protected (owner's own or a protected kind): only the owner can archive it."
         return текст, {"id": args["id"], "refuted": True, "protected": bool(защищена)}
 
     if name == "padam_timeline":
@@ -4754,6 +4766,10 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             return "Permission denied: cabinet account and billing require the owner role.", None
         from . import cabinet as _cab
         act = str(args.get("action") or "status").strip()
+        # 0.9.6 (14.12.2026): вход в кабинет — решение человека. Иначе агент по коду, подброшенному
+        # злоумышленником, входит в ЧУЖОЙ кабинет и шлёт туда записи владельца через chat_send.
+        if act in ("send_code", "verify_code", "logout"):
+            raise PermissionError(f"padam_cabinet action={act} is owner-only: sign in or out yourself in PADAM Studio (owner endpoints /api/v2/cabinet/auth/*).")
         lang = str(args.get("lang") or "ru").strip()
         if act == "plans":
             payload = {"action": "plans", "ok": True, "upgrade_url": _cab.get_upgrade_url(), "plans": _cab.PLANS}
@@ -5089,7 +5105,10 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         elif act == "pair_accept":
             payload = _mesh.accept_pairing_invite(m, dict(args.get("pairing_invite") or {}))
         elif act == "pair_confirm":
-            payload = _mesh.confirm_peer_sas(m, str(args.get("peer_id") or ""), str(args.get("sas_code") or ""))
+            # 0.9.6 (14.12.2026): SAS сверяет человек. Проба показала, что агент брал код из ответа pair_init,
+            # сам подтверждал чужое устройство и выгружал на него всю память (export под ключ злоумышленника).
+            raise PermissionError("padam_mesh_sync action=pair_confirm is owner-only: compare the 6-digit code on both "
+                                  "devices and confirm it yourself in PADAM Studio, Live Mesh block (or POST /api/v2/ark/mesh/pair-confirm with the owner token).")
         elif act == "export":
             payload = _mesh.export_mesh_delta(m, peer_id=args.get("peer_id"))
         elif act == "apply":
@@ -6262,6 +6281,12 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         if actor is not None and not actor.is_owner:
             return "Permission denied: cognitive rollback and snapshots require the owner role.", None
         act = str(args.get("action") or "rollback").strip()
+        # 0.9.6 (14.12.2026): проба показала, что агент одним вызовом откатывал всю память владельца
+        # (4 из 4 записей стали недействующими). Снимок, список, разница и пробный откат агенту доступны;
+        # настоящий откат — только владельцу, как сброс аварийного выключателя у padam_agentic_shield.
+        if act == "rollback" and not _rollback_dry_run(args):
+            raise PermissionError("padam_rollback action=rollback is owner-only: use PADAM Studio or `padam rollback` CLI "
+                                  "(an agent may run it with dry_run=true to preview).")
         pinned_scope = _session_scope_ctx.get()
         req_scope = args.get("scope")
         if pinned_scope or req_scope:
