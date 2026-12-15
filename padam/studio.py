@@ -7739,7 +7739,7 @@ function applyI18n() {
   if (typeof renderTopbarStats === 'function' && window._lastTopStats) {
     try { renderTopbarStats(window._lastTopStats); } catch (e) {}
   }
-  for (const staleId of ['fam-setup', 'fam-memory', 'fam-agents', 'fam-roles-grid', 'pp-list', 'ag-feed-list', 'ag-status-out', 'fd-list', 'ff-list', 'ff-reflexes', 'rt-list', 'att-qa-summary', 'att-aifasec-summary', 'att-aifasec-honest', 'att-aifasec-standards', 'att-aifasec-domains', 'earn-mail-status', 'earn-partner-status', 'terms-summary-txt', 'review-list', 'wal-list', 'wal-earn-list', 'earn-fee-invoices-out', 'ov-kinds-list', 'ov-attention-box', 'ov-sleep-info', 'ov-agents-grid', 'ov-doctor-banner', 'ov-doctor-checks']) {
+  for (const staleId of ['fam-setup', 'fam-memory', 'fam-agents', 'fam-roles-grid', 'pp-list', 'ag-feed-list', 'ag-status-out', 'fd-list', 'ff-list', 'ff-stats', 'ff-reflexes', 'rt-list', 'att-qa-summary', 'att-aifasec-summary', 'att-aifasec-honest', 'att-aifasec-standards', 'att-aifasec-domains', 'earn-mail-status', 'earn-partner-status', 'terms-summary-txt', 'review-list', 'wal-list', 'wal-earn-list', 'earn-fee-invoices-out', 'ov-kinds-list', 'ov-attention-box', 'ov-sleep-info', 'ov-agents-grid', 'ov-doctor-banner', 'ov-doctor-checks']) {
     const el = $(staleId);
     if (el && el.dataset && el.dataset.lang !== currentLang) { el.textContent = '…'; }
   }
@@ -11831,7 +11831,7 @@ async function loadFamilyFeed(ch, opts) {
       let line = (S.ff_total || 'Total') + ': ' + total + (m.held ? (' (+' + m.held + ')') : '') + ' · ' + (S.ff_in_period || 'In period') + ': ' + (m.matched != null ? m.matched : items.length)
         + ' · ' + (S.ff_shown || 'Shown') + ': ' + items.length;
       if (m.held) line += ' · ⚠ ' + (S.ff_held_count || 'Held by filter') + ': ' + m.held;
-      st.textContent = line;
+      st.textContent = line; st.dataset.lang = reqLang;   // 15.12: при смене языка строка не остаётся на прежнем, пока грузится
     }
     list.textContent = '';
     list.className = 'ff-chat';

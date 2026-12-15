@@ -2241,7 +2241,7 @@ class Handler(BaseHTTPRequestHandler):
                         ttl_sec=int(data.get("ttl_sec") or 3600),
                     ))
                 except (ValueError, TypeError, KeyError) as exc:
-                    return self._send(400, {"error": f"invalid_capability_params: {exc}"})
+                    return self._send(400, {"error": f"invalid_capability_params: {_внятно(exc)}"})
             if self.path == "/api/v2/shield/scan-rules":
                 roles.require_owner(actor, "agentic_shield")
                 from .shield import memory_rules_guard as _mrg
@@ -2265,7 +2265,7 @@ class Handler(BaseHTTPRequestHandler):
                         ))
                     return self._send(200, _bg.inspect_dom_html(str(data.get("html") or ""), page_url=str(data.get("page_url") or "")))
                 except (ValueError, TypeError) as exc:
-                    return self._send(400, {"error": f"invalid_dom_params: {exc}"})
+                    return self._send(400, {"error": f"invalid_dom_params: {_внятно(exc)}"})
             if self.path == "/api/v2/shield/crescendo":
                 roles.require_owner(actor, "agentic_shield")
                 from .shield import crescendo_guard as _cg
@@ -2300,7 +2300,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     raw_b = _b64.b64decode(str(data.get("base64") or ""), validate=True) if data.get("base64") else str(data.get("text") or "").encode("utf-8")
                 except (_bina.Error, ValueError) as exc:
-                    return self._send(400, {"error": f"invalid_base64: {exc}"})
+                    return self._send(400, {"error": f"invalid_base64: {_внятно(exc)}"})
                 return self._send(200, _mmg.inspect_media_bytes(raw_b, filename=str(data.get("filename") or "upload.bin")))
             if self.path == "/api/v2/shield/aibom":
                 roles.require_owner(actor, "agentic_shield")
@@ -2359,7 +2359,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self._send(200, pipe.inspect_output(str(data.get("text") or "")))
                     return self._send(200, pipe.inspect_input(str(data.get("text") or ""), is_html=bool(data.get("is_html", False))))
                 except (ValueError, TypeError) as exc:
-                    return self._send(400, {"error": f"invalid_pipeline_params: {exc}"})
+                    return self._send(400, {"error": f"invalid_pipeline_params: {_внятно(exc)}"})
             if self.path == "/api/v2/shield/inspect-sql":
                 roles.require_owner(actor, "agentic_shield")
                 from .shield import sql_guard as _sqlg
@@ -2376,7 +2376,7 @@ class Handler(BaseHTTPRequestHandler):
                         require_limit_on_select=bool(data.get("require_limit_on_select", False)),
                     ))
                 except (ValueError, TypeError) as exc:
-                    return self._send(400, {"error": f"invalid_sql_params: {exc}"})
+                    return self._send(400, {"error": f"invalid_sql_params: {_внятно(exc)}"})
             if self.path == "/api/v2/shield/approval":
                 roles.require_owner(actor, "agentic_shield")
                 from .shield import approval_binding as _ab
@@ -2404,7 +2404,7 @@ class Handler(BaseHTTPRequestHandler):
                         ttl_sec=int(data.get("ttl_sec") or 300),
                     ))
                 except (ValueError, TypeError) as exc:
-                    return self._send(400, {"error": f"invalid_approval_params: {exc}"})
+                    return self._send(400, {"error": f"invalid_approval_params: {_внятно(exc)}"})
             if self.path == "/api/v2/shield/scan-diff":
                 roles.require_owner(actor, "agentic_shield")
                 from .shield import diff_guard as _dg
@@ -2517,7 +2517,7 @@ class Handler(BaseHTTPRequestHandler):
                     try:
                         raw_a = _b64.b64decode(str(data["base64"]), validate=True)
                     except (_bina.Error, ValueError) as exc:
-                        return self._send(400, {"error": f"invalid_base64: {exc}"})
+                        return self._send(400, {"error": f"invalid_base64: {_внятно(exc)}"})
                     kind_a = str(data.get("format") or "zip").lower()
                     if kind_a == "tar":
                         return self._send(200, _axg.inspect_tar_bytes(raw_a, filename=str(data.get("filename") or "a.tar")))
@@ -2536,7 +2536,7 @@ class Handler(BaseHTTPRequestHandler):
                     try:
                         raw_v = _b64.b64decode(str(data["base64"]), validate=True)
                     except (_bina.Error, ValueError) as exc:
-                        return self._send(400, {"error": f"invalid_base64: {exc}"})
+                        return self._send(400, {"error": f"invalid_base64: {_внятно(exc)}"})
                     return self._send(200, _vg.inspect_audio_bytes(raw_v, filename=str(data.get("filename") or "audio.wav")))
                 return self._send(200, _vg.inspect_voice_transcript(str(data.get("transcript") or ""), caller_id=str(data.get("caller_id") or "")))
             if self.path == "/api/v2/shield/goal-drift":
