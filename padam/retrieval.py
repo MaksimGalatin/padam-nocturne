@@ -28,7 +28,7 @@ _ENTITY_PATTERNS = [
     r"\b[a-z]+\d[\w\-]*\b",                # i7, llama3, nomic-embed
     r"\b\d{4}-\d{2}-\d{2}\b",              # 2026-10-08
     r"\b\d[\d\s.,]*\d\b",                  # 14700, 10 000, 44,919
-    r"\b[\w.\-]+@[\w.\-]+\b",              # почта
+    r"(?<![\w.\-])[\w.\-]+@[\w.\-]+\b",              # почта
     r"https?://\S+",                       # ссылки
     r"\b[0-9A-F]{4,}-[0-9A-F\-]+\b",       # идентификаторы вроде 01DAF7-8B0717
 ]
@@ -438,7 +438,8 @@ def rank_lexical(store, user_id: str, scope: str | tuple[str, ...] | list[str], 
     orig_terms, stems = _query_terms_and_stems(query)
     if not stems:
         return []
-    terms = list(dict.fromkeys(stems))
+    # 15.12.2026: «слово» в 20 000 знаков FTS5 читает как фразу из тысяч токенов; начала в 80 знаков хватает (поиск по префиксу)
+    terms = list(dict.fromkeys(s[:80] for s in stems))[:400]
     # OR по терминам: пусть BM25 сам взвесит редкие выше частых, а затем поднимем записи с полным охватом терминов
     match = " OR ".join(f'"{t}"*' for t in terms)
     st_placeholders = ",".join("?" * len(statuses))
