@@ -515,6 +515,51 @@ def cmd_ingest(m, a) -> int:
     return 0
 
 
+def _invoice_key() -> bytes:
+    import os
+    k = os.environ.get("PADAM_INVOICE_KEY", "")
+    if len(k) < 16:
+        raise SystemExit(t("Задайте PADAM_INVOICE_KEY (не короче 16 знаков): им владелец подписывает инвойсы.",
+                           "Set PADAM_INVOICE_KEY (16+ characters): the owner signs invoices with it."))
+    return k.encode()
+
+
+def cmd_pay_sign(m, a) -> int:
+    """14.12.2026: владелец подписывает инвойс; агент не может поменять в нём ни поля."""
+    import time as _time
+    import uuid as _uuid
+    from . import payment_gate
+    inv = payment_gate.sign_invoice({"invoice_id": a.invoice_id or str(_uuid.uuid4()), "destination": a.destination,
+                                     "mint": a.mint or "", "amount": int(a.amount),
+                                     "expires_at": int(_time.time()) + int(a.ttl), "task_id": a.task}, _invoice_key())
+    print(json.dumps(inv, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_pay_check(m, a) -> int:
+    """Проверка транзакции шлюзом: печатает решение; при отказе — код и причину, выход 2."""
+    from pathlib import Path
+    from . import payment_gate
+    inv = json.loads(Path(a.invoice).read_text(encoding="utf-8"))
+    tx = Path(a.tx).read_text(encoding="utf-8").strip() if Path(a.tx).is_file() else a.tx
+    try:
+        d = payment_gate.check(m, tx, inv, policy=payment_gate.Policy.load(a.policy), invoice_key=_invoice_key(),
+                               payer=a.payer)
+    except payment_gate.GateError as e:
+        print(json.dumps({"allowed": False, "code": e.code, "reason": e.message}, ensure_ascii=False, indent=2))
+        return 2
+    print(json.dumps(d, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_pay_settle(m, a) -> int:
+    from . import payment_gate
+    payment_gate.Ledger(m.store).settle(a.reservation_id, confirmed=not a.failed, reason=a.reason or "")
+    row = m.store.one("SELECT status FROM payment_gate_ledger WHERE id = ?", (a.reservation_id,))
+    print(json.dumps({"reservation_id": a.reservation_id, "status": row["status"] if row else None}, ensure_ascii=False))
+    return 0 if row else 1
+
+
 def cmd_ingest_status(m, a) -> int:
     from . import doc_ingest
     print(json.dumps(doc_ingest.status(m, a.collection), ensure_ascii=False, indent=2))
@@ -1906,6 +1951,27 @@ def main(argv=None) -> int:
     igs = sub.add_parser("ingest-status", help=t("коллекции документов", "document collections"))
     igs.add_argument("--collection", default=None)
     igs.set_defaults(fn=cmd_ingest_status)
+    ps = sub.add_parser("pay-sign", help=t("подписать инвойс для платёжного шлюза агента",
+                                           "sign an invoice for the agent payment gate"))
+    ps.add_argument("--destination", required=True)
+    ps.add_argument("--amount", required=True, type=int, help=t("в мельчайших единицах", "in base units"))
+    ps.add_argument("--mint", default="")
+    ps.add_argument("--task", required=True)
+    ps.add_argument("--ttl", type=int, default=600)
+    ps.add_argument("--invoice-id", default=None)
+    ps.set_defaults(fn=cmd_pay_sign)
+    pc = sub.add_parser("pay-check", help=t("проверить транзакцию агента платёжным шлюзом",
+                                            "check an agent transaction with the payment gate"))
+    pc.add_argument("--tx", required=True, help=t("base64 или файл", "base64 or a file"))
+    pc.add_argument("--invoice", required=True)
+    pc.add_argument("--payer", required=True)
+    pc.add_argument("--policy", default=None)
+    pc.set_defaults(fn=cmd_pay_check)
+    pst = sub.add_parser("pay-settle", help=t("закрыть резерв платёжного шлюза", "settle a payment gate reservation"))
+    pst.add_argument("reservation_id")
+    pst.add_argument("--failed", action="store_true")
+    pst.add_argument("--reason", default="")
+    pst.set_defaults(fn=cmd_pay_settle)
 
     sa = sub.add_parser("access", help=t("права приложений/агентов и журнал доступа",
                                          "app/agent access control and audit log"))
