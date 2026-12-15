@@ -56,7 +56,7 @@ def _notify_change(event: dict) -> None:
 
 _AGENT_PALETTE = ('#22d3ee', '#a78bfa', '#34d399', '#f472b6', '#fbbf24', '#60a5fa', '#fb7185', '#4ade80')
 _AGENT_KNOWN_META = {
-    'owner': {'display_name': 'Владелец (Папа)', 'environment': 'owner', 'color': '#38bdf8'},
+    'owner': {'display_name': 'Владелец', 'environment': 'owner', 'color': '#38bdf8'},
     'aifa_antigravity': {'display_name': 'Сестра · Мира (Antigravity)', 'environment': 'antigravity', 'color': '#22d3ee'},
     'aifa_antigravity_worker': {'display_name': 'AIfa · Antigravity (воркер)', 'environment': 'antigravity', 'color': '#0891b2'},
     'antigravity': {'display_name': 'Antigravity (сессия)', 'environment': 'antigravity', 'color': '#06b6d4'},

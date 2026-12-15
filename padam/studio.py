@@ -5243,7 +5243,7 @@ for _lg, _extra2 in _STRINGS_CHATS_AGENTS_SHIELD2.items():
 # 20.11.2026: Полный UX-апгрейд: Семья + 6 ролей, Диалоги, AIfa (новые сверху, голос, файлы, медиа), L3, Кошельки
 _STRINGS_UX_2011: dict[str, dict[str, str]] = {
     "ru": {
-        "agent_owner": "Владелец (Папа)",
+        "agent_owner": "Владелец",
         "feed_guide": "Живая лента памяти: сохраняйте факты, решения или правила, фильтруйте по агенту и проверяйте историю версий.",
         "fam_add_title": "Добавить или обновить агента Семьи",
         "fam_agent_id_ph": "ID агента (например: my_claude или coder_bot)…",
@@ -7524,6 +7524,22 @@ async function _apiFetch(path, body) {
   }
   return data;
 }
+// 15.12.2026: имена агентов сервер отдаёт по-русски («Сестра · Вега»), и они стояли так на всех языках. Владелец — из
+// словаря языка, слова и имена Семьи — переводятся; имя, которое дал сам пользователь, не меняется.
+const AG_WORDS = {
+  en: {'Сестра': 'Sister', 'Брат': 'Brother', 'Мира': 'Mira', 'Вега': 'Vega', 'Лира': 'Lyra', 'Анкаа': 'Ankaa', 'сайты (облачный MCP)': 'sites (cloud MCP)', 'общий контур': 'shared core', 'будильник/воркер': 'alarm/worker', 'воркер': 'worker', 'сессия': 'session', 'в браузере': 'in the browser'},
+  es: {'Сестра': 'Hermana', 'Брат': 'Hermano', 'Мира': 'Mira', 'Вега': 'Vega', 'Лира': 'Lyra', 'Анкаа': 'Ankaa', 'сайты (облачный MCP)': 'sitios (MCP en la nube)', 'общий контур': 'núcleo común', 'будильник/воркер': 'alarma/proceso', 'воркер': 'proceso', 'сессия': 'sesión', 'в браузере': 'en el navegador'},
+  zh: {'Сестра': '姐妹', 'Брат': '兄弟', 'Мира': 'Mira', 'Вега': 'Vega', 'Лира': 'Lyra', 'Анкаа': 'Ankaa', 'сайты (облачный MCP)': '网站（云端 MCP）', 'общий контур': '共享核心', 'будильник/воркер': '定时/后台', 'воркер': '后台', 'сессия': '会话', 'в браузере': '浏览器中'}
+};
+function agName(id, name) {
+  let n = String(name || id || '');
+  const w = AG_WORDS[currentLang];
+  if (!w) return n;
+  if (String(id) === 'owner') return S.agent_owner || n;
+  if (!/^(Сестра|Брат) · |^AIfa |^Antigravity \(сессия\)$/.test(n)) return n;
+  for (const k of Object.keys(w)) n = n.split(k).join(w[k]);
+  return n;
+}
 async function api(path, body) {
   if (body !== undefined) {
     _apiForget();
@@ -8147,7 +8163,7 @@ async function loadOverview() {
           const head = el('div', 'agent-card-head');
           const titleWrap = el('strong', '');
           const dot = el('span', 'agent-badge-dot ag-env-' + String(ag.environment || 'mcp'));
-          titleWrap.append(dot, document.createTextNode(String(ag.display_name || ag.agent_id)));
+          titleWrap.append(dot, document.createTextNode(agName(ag.agent_id, ag.display_name)));
           const sesAll = Number(ag.sessions_count || 0), sesOn = Number(ag.active_sessions_count || 0);
           const sesSuffix = sesAll > 0 ? (' · ' + (sesOn > 0 ? (sesOn + '/' + sesAll) : sesAll) + ' ' + (S.ov_agent_sessions || 'sessions')) : '';
           const pill = el('span', 'badge', (ag.online ? ('🟢 ' + S.ov_agent_online) : ('⏸ ' + S.ov_agent_idle)) + (sesOn > 0 ? (' · ' + sesOn) : ''));
@@ -8225,7 +8241,7 @@ async function loadFeedAgentPills() {
     box.append(mk('', S.feed_all_agents || 'All'));
     for (const a of ags) {
       if ((a.total_records || 0) <= 0 && (a.chat_messages || 0) <= 0) continue;
-      box.append(mk(a.agent_id, String(a.display_name || a.agent_id) + ' · ' + String(a.active || 0)));
+      box.append(mk(a.agent_id, agName(a.agent_id, a.display_name) + ' · ' + String(a.active || 0)));
     }
     const hideLbl = currentLang === 'ru' ? 'Скрыть итоги сессий' : (currentLang === 'es' ? 'Ocultar resúmenes' : (currentLang === 'zh' ? '隐藏会话摘要' : 'Hide session logs'));
     const bHide = el('button', 'chip', hideLbl);
@@ -8788,7 +8804,7 @@ function layoutGraph(nodes, edges, width, height) {
       const first = agNodes[0] || {};
       spheres.push({
         agent_id: ak,
-        label: String(first.agent_label || ak),
+        label: agName(ak, first.agent_label),
         color: String(first.agent_color || '#38bdf8'),
         cx, cy, cz, r: locR,
         count: agNodes.length,
@@ -8812,7 +8828,7 @@ function layoutGraph(nodes, edges, width, height) {
       const f = nodes[0];
       spheres.push({
         agent_id: String(f.agent_id || 'owner'),
-        label: String(f.agent_label || f.agent_id || 'owner'),
+        label: agName(f.agent_id || 'owner', f.agent_label),
         color: String(f.agent_color || '#38bdf8'),
         cx: 0, cy: 0, cz: 0,
         r: Math.min(width, height) * 0.43,
@@ -9245,7 +9261,7 @@ function _renderGraphAgentsUI(data) {
     pills.replaceChildren();
     for (const ag of (data.agents || [])) {
       const sesTxt = (ag.sessions_count || 0) > 0 ? (' · ' + String(ag.sessions_count) + 's') : '';
-      const b = el('button', 'agent-pill' + (window._graphAgentFilter === ag.agent_id ? ' active' : ''), (ag.online ? '🟢 ' : '') + String(ag.display_name || ag.agent_id) + ' (' + String(ag.active || 0) + sesTxt + ')');
+      const b = el('button', 'agent-pill' + (window._graphAgentFilter === ag.agent_id ? ' active' : ''), (ag.online ? '🟢 ' : '') + agName(ag.agent_id, ag.display_name) + ' (' + String(ag.active || 0) + sesTxt + ')');
       b.type = 'button';
       b.onclick = () => { window._graphAgentFilter = ag.agent_id; window._graphMode = 'agent'; $('graph-id-input').value = ''; loadGraph(); };
       pills.append(b);
@@ -9284,7 +9300,7 @@ function _renderGraphAgentsUI(data) {
     } else {
       for (const item of mx.slice(0, 12)) {
         const row = el('div', 'att-row inter-row');
-        const left = String(item.agent_a_label || item.agent_a) + ' ⇄ ' + String(item.agent_b_label || item.agent_b);
+        const left = agName(item.agent_a, item.agent_a_label) + ' ⇄ ' + agName(item.agent_b, item.agent_b_label);
         const firstTopic = ((item.top_topics || [])[0] || '');
         const topics = (item.top_topics || []).slice(0, 5).join(', ');
         const bridgesCnt = (data.edges || []).filter(e =>
@@ -11187,7 +11203,7 @@ async function renderRoleMatrix(rolesList, agentsList) {
   if (!grid) return;
   grid.dataset.lang = currentLang;
   grid.textContent = '';
-  const allAgents = (agentsList || []).map(a => ({ id: a.agent_id, name: a.display_name || a.agent_id }));
+  const allAgents = (agentsList || []).map(a => ({ id: a.agent_id, name: agName(a.agent_id, a.display_name) }));
   if (!allAgents.some(a => a.id === 'ollama')) allAgents.push({ id: 'ollama', name: 'Ollama ($0 Local)' });
   if (!allAgents.some(a => a.id === 'aifa')) allAgents.push({ id: 'aifa', name: 'AIFA (Core MCP)' });
   for (const r of (rolesList || [])) {
@@ -11247,7 +11263,7 @@ async function loadFamily() {
     for (const a of list) {
       const item = _el('div', 'earn-item');
       const hdr = _el('div', 'fd-card-head');
-      hdr.appendChild(_el('strong', '', String(a.display_name || a.agent_id) + ' (' + String(a.agent_id) + ')'));
+      hdr.appendChild(_el('strong', '', agName(a.agent_id, a.display_name) + ' (' + String(a.agent_id) + ')'));
       const rBadge = Array.isArray(a.council_roles) && a.council_roles.length ? a.council_roles.join(' · ') : '';
       if (rBadge) hdr.appendChild(_el('span', 'badge badge-role', (S.fam_council_roles_lbl || 'Roles:') + ' ' + rBadge));
       item.appendChild(hdr);
@@ -15099,7 +15115,7 @@ async function loadChatThread(threadId) {
   try {
     const d = await api('/api/v2/chats/thread?id=' + encodeURIComponent(threadId));
     const th = d.thread || {};
-    if (headBox) headBox.textContent = String(th.agent_label || th.agent_id || '') + ' · ' + String(th.started_at || '').slice(0, 16).replace('T', ' ') + ' · ' + String(th.title || '');
+    if (headBox) headBox.textContent = agName(th.agent_id, th.agent_label) + ' · ' + String(th.started_at || '').slice(0, 16).replace('T', ' ') + ' · ' + String(th.title || '');
     logBox.replaceChildren();
     for (const msg of (d.messages || [])) {
       const b = el('div', 'chat-bubble ' + (msg.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-assistant'));
@@ -15160,7 +15176,7 @@ async function loadChatsTab() {
       const opAll = document.createElement('option'); opAll.value = ''; opAll.textContent = S.chats_all_agents || 'All'; sel.append(opAll);
       for (const a of (d.agents || [])) {
         const op = document.createElement('option'); op.value = a.agent_id;
-        op.textContent = String(a.display_name || a.agent_id) + ' (' + String(a.messages || 0) + ')';
+        op.textContent = agName(a.agent_id, a.display_name) + ' (' + String(a.messages || 0) + ')';
         sel.append(op);
       }
       if (prevVal && Array.from(sel.options).some(o => o.value === prevVal)) sel.value = prevVal;
@@ -15176,7 +15192,7 @@ async function loadChatsTab() {
       const btn = el('button', 'chat-thread-btn' + (_activeChatThreadId === t.id ? ' active' : ''));
       btn.type = 'button';
       btn.append(el('span', 'chat-thread-title', String(t.title || t.day)));
-      btn.append(el('span', 'chat-thread-meta', String(t.day || '') + ' · ' + String(t.agent_label || t.agent_id) + ' · ' + String(t.message_count || 0)));
+      btn.append(el('span', 'chat-thread-meta', String(t.day || '') + ' · ' + agName(t.agent_id, t.agent_label) + ' · ' + String(t.message_count || 0)));
       btn.onclick = () => { _activeChatThreadId = t.id; loadChatsTab(); loadChatThread(t.id); };
       listBox.append(btn);
     }
@@ -15216,7 +15232,7 @@ if ($('chats-hour-select')) $('chats-hour-select').onchange = async () => {
         logBox.replaceChildren();
         for (const msg of (hres.messages || [])) {
           const b = el('div', 'chat-bubble ' + (msg.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-assistant'));
-          const lbl = (msg.agent_label || msg.agent_id || '') + ' · ' + (msg.author_label || msg.role);
+          const lbl = agName(msg.agent_id, msg.agent_label) + ' · ' + (msg.author_label || msg.role);
           b.append(el('div', 'chat-bubble-head', String(lbl) + ' · ' + String(msg.created_at || '').slice(0, 19).replace('T', ' ')));
           b.append(el('div', 'chat-bubble-body', String(msg.content || '')));
           logBox.append(b);

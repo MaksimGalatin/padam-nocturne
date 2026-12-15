@@ -1,0 +1,56 @@
+{
+  "count": 6,
+  "pack_hmac_sha256": "d23d7af4f64a830a1c5cb2f1e9df1635115c7e149b0a043ff83aa3251e994cc5",
+  "records": [
+    {
+      "content": "Чай зелёный по утрам",
+      "created_at": "2026-12-15T07:21:24.371000+00:00",
+      "id": "1c1679f6-4dd8-41c0-a88e-b66285ecf84c",
+      "importance": 0.5,
+      "kind": "fact",
+      "scope": "global"
+    },
+    {
+      "content": "Папа пьёт чай, не кофе",
+      "created_at": "2026-12-15T07:21:24.173692+00:00",
+      "id": "21cc1132-277c-4c41-9c68-45f5ea7cdb29",
+      "importance": 0.5,
+      "kind": "fact",
+      "scope": "global"
+    },
+    {
+      "content": "Сестра Antigravity пишет код",
+      "created_at": "2026-12-15T07:21:24.323090+00:00",
+      "id": "4c2eff26-c724-4aa6-8584-c2f73087049e",
+      "importance": 0.5,
+      "kind": "fact",
+      "scope": "global"
+    },
+    {
+      "content": "PADAM хранит память локально",
+      "created_at": "2026-12-15T07:21:24.246088+00:00",
+      "id": "69179274-aef4-4411-bbec-a904eef6caea",
+      "importance": 0.5,
+      "kind": "fact",
+      "scope": "global"
+    },
+    {
+      "content": "Проект CODE: память агентов",
+      "created_at": "2026-12-15T07:21:24.212213+00:00",
+      "id": "92c76033-2107-4233-83b5-afa379739062",
+      "importance": 0.5,
+      "kind": "fact",
+      "scope": "global"
+    },
+    {
+      "content": "Бенчмарк AIFaSecurity 100 из 100",
+      "created_at": "2026-12-15T07:21:24.280417+00:00",
+      "id": "c1d040b2-cb45-4587-b05a-6f3d7337d8cb",
+      "importance": 0.5,
+      "kind": "fact",
+      "scope": "global"
+    }
+  ],
+  "schema": "padam-git-team-memory/1.0",
+  "scope": "global"
+}
