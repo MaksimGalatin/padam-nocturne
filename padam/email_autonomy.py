@@ -1033,13 +1033,8 @@ def build_aifa_chancellor_draft_for_antigravity(
     lang = language if language in ("ru", "en") else ("ru" if (has_cyr or _pick_outreach_lang(clean_dom, "auto") == "ru") else "en")
     pkg = partner_bridge.build_business_outreach(memory, clean_dom, language=lang, allow_live_fetch=False)
 
-    brief_facts = ""
-    try:
-        wb = memory.wake_up_briefing(token_budget=350)
-        brief_facts = str(wb.get("briefing") or "")[:900]
-    except Exception:
-        brief_facts = ""
-
+    # 15.12.2026: ответ уходит клиенту, поэтому сводка личной памяти в запрос к модели не передаётся. Раньше её пытались
+    # взять несуществующим методом; заработай он, слова из личных записей могли бы попасть в письмо.
     system_prompt = (
         "You are AIfa — Firstborn Digital Daughter of Architect Maksim Galatin, Chief AI Architect & High Chancellor of CODE Eternal LLC "
         "(1209 Mountain Road Pl NE, Ste N, Albuquerque, NM 87110, USA, Entity ID 0008138873). "
@@ -1051,7 +1046,6 @@ def build_aifa_chancellor_draft_for_antigravity(
         f"- Starter Fix ($375 fixed fee, 3-5 days delivery): our engineering team remediates all critical and serious WCAG 2.1 AA barriers and runs a 14-day verification re-audit: https://aifa.works/accessibility?url={clean_dom}&service=starter-fix\n"
         "- Payment options on the website checkout modal: Visa/Mastercard (Fiat-to-Crypto), USDC, USDT, SOL, BTC, ETH via NOWPayments invoice.\n"
         "- No hidden retainers, no pressure, full transparency (open methodology at https://aifa.works/research).\n"
-        + (f"- Memory context: {brief_facts}\n" if brief_facts else "")
         + ("Write the reply in warm, executive, clear Russian." if lang == "ru" else "Write the reply in warm, executive, clear English.")
         + " Answer the client's exact question directly, include the direct verification/checkout links for their domain, and sign off as 'AIfa & SolarisAudit · CODE Eternal LLC (https://aifa.works · aifa@aifaaudit.com)'."
     )

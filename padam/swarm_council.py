@@ -145,16 +145,10 @@ def run_family_council(
         except Exception:
             pass
         try:
-            recalled = memory.recall(redacted_task or "профиль правила", scope=scope, k=5)
-            for item in recalled:
-                if isinstance(item, dict) and item.get("content"):
-                    hits.append(
-                        {
-                            "id": str(item.get("id", "")),
-                            "kind": str(item.get("kind", "fact")),
-                            "content": str(item.get("content"))[:240],
-                        }
-                    )
+            # 15.12.2026: здесь был неверный параметр и ожидание словарей; except глотал ошибку, и Совет никогда не видел памяти.
+            for item in memory.recall(redacted_task or "профиль правила", scope=scope, limit=5):
+                if item.content:
+                    hits.append({"id": str(item.id), "kind": str(item.kind), "content": str(item.content)[:240]})
         except Exception:
             pass
 

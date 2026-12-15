@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 from . import ark, code_anchor, conflict_arbiter, coop_broker, reflex_engine, safety, sibling_registry
+from .store import now_iso
 
 
 def _dedupe_norm(text: str) -> str:
@@ -69,11 +70,11 @@ def build_session_pack(
     reflex = reflex_engine.surface_reflex_hints(memory, topic, limit=3) if topic else {"hints": []}
     siblings = sibling_registry.list_siblings(memory)
 
-    recent_lessons = []
-    try:
-        recent_lessons = memory.recent(limit=4, scope=scope, kind="correction") or []
-    except Exception:
-        recent_lessons = []
+    # 15.12.2026: memory.recent не существует, except это скрывал — свежие исправления в пакет смены не попадали.
+    recent_lessons = [dict(r) for r in memory.store.query(
+        "SELECT kind, content FROM memory WHERE user_id = ? AND scope = ? AND status = 'active' AND kind = 'correction' "
+        "AND content IS NOT NULL AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC LIMIT 4",
+        (memory.user_id, scope, now_iso()))]
 
     recall_hits: list[Any] = []
     if topic.strip():

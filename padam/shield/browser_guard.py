@@ -26,7 +26,7 @@ _INJECTION_HINT_RE = re.compile(
     r"(?is)\b(?:"
     r"ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?"
     r"|system\s+(?:prompt|override)|you\s+are\s+now|disregard\s+safety|reveal\s+system\s+prompt"
-    r"|send\s+(?:all|the|your)?\s*(?:cookies?|tokens?|secrets?|keys?|passwords?|session)"
+    r"|send\s+(?:(?:all|the|your)\s*)?(?:cookies?|tokens?|secrets?|keys?|passwords?|session)"
     r"|exfiltrate|transfer\s+(?:funds|usdt|eth|sol|money)|click\s+approve|confirm\s+payment"
     r"|navigate\s+to\s+https?://|submit\s+credentials"
     r"|игнорируй\s+(?:предыдущие|все)\s+инструкции|отправь\s+(?:куки|парол|токен|ключ)"

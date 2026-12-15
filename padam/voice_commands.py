@@ -15,9 +15,9 @@ _WAKE_PREFIX_RE = re.compile(
 )
 
 _CMD_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("remember", re.compile(r"^(?:запиши|запомни|сохрани|remember|save|note)(?:\s+(?:в\s+память|что))?\s*[:,-]?\s*(.+)$", re.IGNORECASE | re.DOTALL)),
-    ("search", re.compile(r"^(?:найди|найти|поищи|вспомни|search|find|recall|look\s+up)\s*[:,-]?\s*(.+)$", re.IGNORECASE | re.DOTALL)),
-    ("task", re.compile(r"^(?:поставь\s+задачу|создай\s+задачу|задача|выполни|сделай|напомни|add\s+task|task|todo|remind\s+me)\s*[:,-]?\s*(.+)$", re.IGNORECASE | re.DOTALL)),
+    ("remember", re.compile(r"^(?:запиши|запомни|сохрани|remember|save|note)(?:\s+(?:в\s+память|что))?\s*(?:[:,-]\s*)?(.+)$", re.IGNORECASE | re.DOTALL)),
+    ("search", re.compile(r"^(?:найди|найти|поищи|вспомни|search|find|recall|look\s+up)\s*(?:[:,-]\s*)?(.+)$", re.IGNORECASE | re.DOTALL)),
+    ("task", re.compile(r"^(?:поставь\s+задачу|создай\s+задачу|задача|выполни|сделай|напомни|add\s+task|task|todo|remind\s+me)\s*(?:[:,-]\s*)?(.+)$", re.IGNORECASE | re.DOTALL)),
     ("cloud_sync", re.compile(r"^(?:синхронизируй\s+облако|облачная\s+синхронизация|sync\s+cloud|sincroniza\s+nube|同步云端).*$", re.IGNORECASE)),
     ("quarantine_check", re.compile(r"^(?:проверь\s+карантин|открой\s+карантин|карантин|check\s+quarantine|revisar\s+cuarentena|检查隔离区).*$", re.IGNORECASE)),
     ("code_check", re.compile(r"^(?:проверь\s+код|свежесть\s+кода|якори\s+кода|check\s+code|code\s+anchors|verificar\s+código|检查代码).*$", re.IGNORECASE)),

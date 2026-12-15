@@ -303,7 +303,7 @@ class Nocturne:
     def _run(self) -> dict:
         episodes = self.pending()
         if not episodes:
-            return {"episodes_sampled": 0, "note": _msg("буфер пуст", "the buffer is empty")}
+            return {"episodes_sampled": 0, "note": _msg("буфер пуст", "episode buffer is empty")}
 
         n = len(episodes)
         raw = np.array([e["priority"] for e in episodes], dtype=np.float64)

@@ -1480,32 +1480,16 @@ def _collect_bid_context(memory, order: dict[str, Any]) -> dict[str, Any]:
             skills = [str(s) for s in (acc.get("skills") or []) if str(s).strip()]
             if skills:
                 break
+    # 15.12.2026: текст уходит ЗАКАЗЧИКУ, поэтому из памяти берётся только область portfolio — то, что владелец сам положил
+    # туда для чужих глаз. Прежний код искал по всей памяти несуществующим методом; заработай он, личные записи попали бы в отклик.
     profile_facts: list[str] = []
-    try:
-        prof = memory.profile(compact=True)
-        for sec_key in ("identity", "preferences", "decisions", "facts"):
-            items = prof.get(sec_key) if isinstance(prof, dict) else None
-            if isinstance(items, list):
-                for item in items[:2]:
-                    txt = str(item.get("text") if isinstance(item, dict) else item).strip()
-                    if txt:
-                        clean_txt, _ = sanitize_for_delivery(txt)
-                        profile_facts.append(clean_txt[:140])
-    except Exception:
-        pass
     memory_hits: list[str] = []
-    try:
-        query_str = f"{order.get('title', '')} {order.get('brief_redacted', '')[:160]}".strip()
-        if query_str:
-            res = memory.search(query_str, limit=4)
-            hits = res if isinstance(res, list) else (res.get("results") or res.get("records") or [])
-            for item in hits[:3]:
-                txt = str(item.get("text") if isinstance(item, dict) else item).strip()
-                if txt and txt not in profile_facts:
-                    clean_txt, _ = sanitize_for_delivery(txt)
-                    memory_hits.append(clean_txt[:160])
-    except Exception:
-        pass
+    запрос = f"{order.get('title', '')} {(order.get('brief_redacted') or '')[:160]}".strip()
+    if запрос:
+        for item in memory.recall(запрос, scope="portfolio", limit=3):
+            чисто, _ = sanitize_for_delivery(str(item.content or "").strip())
+            if чисто and not item.expired:
+                memory_hits.append(чисто[:160])
     return {
         "account_label": account_label,
         "skills": skills[:8],

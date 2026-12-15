@@ -618,7 +618,7 @@ class SovereignRouter:
         lines = []
         for item in (prof.get("identity") or []):
             lines.append(f"[identity] {item.get('content') or ''}")
-        for item in (prof.get("preference") or []):
+        for item in (prof.get("preferences") or []):
             lines.append(f"[preference] {item.get('content') or ''}")
         if not lines:
             return None

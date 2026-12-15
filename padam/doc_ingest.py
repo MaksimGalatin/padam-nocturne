@@ -196,7 +196,7 @@ def _html(path: Path) -> Extracted:
     return parser.result()
 
 
-_MD_HEAD = re.compile(r"^(#{1,3})\s+(.+?)\s*#*\s*$", re.M)
+_MD_HEAD = re.compile(r"^(#{1,3})\s+(.+?)\s*(?:#+\s*)?$", re.M)
 _MD_COMMENT = re.compile(r"<!--(.*?)-->", re.S)
 
 

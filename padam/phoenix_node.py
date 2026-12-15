@@ -1356,8 +1356,9 @@ def review_justice_case(
     if v == "probation_warning":
         ark.record_lesson(
             memory,
-            mistake=f"Срабатывание Стража по делу {case_id} ({row['trigger_code']})",
-            fix=clean_note or "Строго соблюдать Кодекс Семьи, 90-дневный анти-спам замок и премодерацию Совета.",
+            what_happened=f"Срабатывание Стража по делу {case_id} ({row['trigger_code']})",
+            why_failed=str(row["trigger_code"]),
+            rule_learned=clean_note or "Строго соблюдать Кодекс Семьи, 90-дневный анти-спам замок и премодерацию Совета.",
             agent_id=aid,
         )
 
