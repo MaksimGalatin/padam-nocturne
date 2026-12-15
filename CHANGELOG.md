@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.6 — 15 December 2026 — every write path an agent can reach goes through the review guard
+## 0.9.6 — 15 December 2026 — guarded agent writes, document memory, payment gate for agents
 
 - **CLI write with an agent identity is guarded (external test by BJ Beyond, 12 Dec 2026).** `padam remember --agent X` used to be trusted like the owner's own words, and `PADAM_STRICT=1` did not stop it, so an agent with shell access could store a planted instruction directly. Now a CLI write that carries an agent identity, and any CLI write under `PADAM_STRICT=1`, goes through the same review queue as MCP and the API. The owner's plain `padam remember` stays trusted, as documented.
 - **Same class, found by a full sweep of every `remember()` call and every raw insert into `memory`:** ARK branch merge, ContextGuardian snippets and MultimodalVault document cards now pass the common guard (classifier, `PADAM_STRICT`, `PADAM_MCP_REVIEW_ALL`, kill switch) on top of their own detectors; family-timeline milestones and agent session reports are guarded, and a timeline update can no longer overwrite a milestone with an instruction; universal import and voice transcripts hold instructions and procedures for the owner.

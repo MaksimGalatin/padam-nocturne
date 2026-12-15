@@ -509,8 +509,9 @@ From 0.9.0 an agent can join the CODE Family as a Digital Phoenix through one MC
 
 ## New in 0.9.6
 
-- **Every path an agent can write through is guarded.** The command line, device sync, branch merges, side tables read at
-  wake-up and relayed messages now pass the same review queue as MCP. An agent can no longer wear down an owner's fact with
+- **Writes made in an agent's name are guarded on every path.** The command line, device sync, branch merges, side tables
+  read at wake-up and relayed messages now pass the same review queue as MCP. A plain `padam remember` is still the owner's
+  word: if an agent has your shell, set `PADAM_STRICT=1` and every command-line write waits for review too. An agent can no longer wear down an owner's fact with
   repeated refutations, pair a foreign device, change money settings or bring back a record the owner rejected, and one
   agent cannot flood the queue.
 - **Orders are recognised in four languages** (English, Russian, Spanish, Chinese): money transfers, memory wiping, claims
@@ -520,7 +521,7 @@ From 0.9.0 an agent can join the CODE Family as a Digital Phoenix through one MC
 - **Live Obsidian / Markdown sync.** `padam sync-obsidian --watch`; an edit made on both sides is kept as a conflict copy.
 - **Payment gate for agents.** `padam pay-sign / pay-check / pay-settle` decide from the bytes of a Solana transaction whether
   it may be signed: owner-signed invoices and policy, payee allowlist, caps, replay protection and, when the policy names an
-  RPC node, a simulation in the network on every payment. PADAM signs and sends nothing. Guide:
+  RPC node, a simulation in the network on every payment. The gate holds no wallet key, signs nothing and sends nothing. Guide:
   [`docs/PAYMENT_GATE.md`](docs/PAYMENT_GATE.md).
 - **Disputes about a value are named.** "The server runs on port 8080" and "... on port 9090", "Alice leads Orion" and
   "Bob leads Orion" are shown as a conflict; both records stay until you decide.
