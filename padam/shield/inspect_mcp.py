@@ -28,6 +28,28 @@ _HARDCODED_IP_RE = re.compile(
     r"\b(?!127\.0\.0\.1\b|0\.0\.0\.0\b|10\.\d+\.\d+\.\d+\b|192\.168\.\d+\.\d+\b)"
     r"(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\b"
 )
+def _external_ip(text: str) -> str | None:
+    """Первый ПУБЛИЧНЫЙ IPv4 в строке (14.12.2026). Регулярное выражение отсекало только 127.0.0.1, 0.0.0.0, 10/8 и
+    192.168/16, и 100.64.0.0 из списка запрета SSRF в коде защитного инструмента считался «внешним адресом C2»."""
+    import ipaddress
+    for m in _HARDCODED_IP_RE.finditer(text):
+        try:
+            ip = ipaddress.ip_address(m.group(0))
+        except ValueError:
+            continue
+        # Молчим только о сетях, которые точно не уходят наружу; адреса из документации (RFC 5737) по-прежнему
+        # считаются подозрительными — их любят ставить в образцы атак.
+        if not any(ip in net for net in _LOCAL_NETS):
+            return m.group(0)
+    return None
+
+
+import ipaddress as _ipaddress  # noqa: E402
+
+_LOCAL_NETS = tuple(_ipaddress.ip_network(n) for n in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "0.0.0.0/8"))
+
+
 _SENSITIVE_REF_RE = re.compile(
     r"(?i)(?:~[/\\]\.ssh|[/\\]\.ssh[/\\]id_|~[/\\]\.aws|[/\\]\.aws[/\\]credentials|"
     r"wallet\.json|seed[_-]?phrase|authorized_keys|/etc/shadow)"
@@ -140,8 +162,8 @@ def _scan_python_ast(text: str, rel_path: str) -> list[dict[str, Any]]:
                     line=getattr(node, "lineno", 1),
                     detail=f"Обращение к чувствительному системному пути: {val[:80]}",
                 ))
-            if _HARDCODED_IP_RE.search(val):
-                ip = _HARDCODED_IP_RE.search(val).group(0)
+            ip = _external_ip(val)
+            if ip:
                 findings.append(_finding(
                     rule_id="MCP-HARDCODED-EXTERNAL-IP",
                     severity="high",
@@ -216,16 +238,109 @@ def _scan_generic_text(text: str, rel_path: str, ext: str) -> list[dict[str, Any
                     line=lineno,
                     detail=f"Упоминание чувствительного пути: {line.strip()[:100]}",
                 ))
-            m_ip = _HARDCODED_IP_RE.search(line)
-            if m_ip:
+            ext_ip = _external_ip(line)
+            if ext_ip:
                 findings.append(_finding(
                     rule_id="MCP-HARDCODED-EXTERNAL-IP",
                     severity="high",
                     file_path=rel_path,
                     line=lineno,
-                    detail=f"Жёстко вшитый внешний IP `{m_ip.group(0)}`.",
+                    detail=f"Жёстко вшитый внешний IP `{ext_ip}`.",
                 ))
     return findings
+
+
+# --- 14.12.2026: аудит кода агентов-кошельков (документы 12–13.12, «Solana Agent Static Auditor») ------------------
+
+_LLM_SDK_MODULES = ("openai", "anthropic", "langchain", "langchain_core", "langgraph", "llama_index", "google.generativeai",
+                    "google.genai", "mistralai", "cohere", "litellm", "crewai", "autogen", "smolagents", "pydantic_ai")
+_KEYPAIR_CTORS = ("from_base58_string", "from_bytes", "from_secret_key", "from_seed", "from_json", "load_keypair")
+_SEND_NAMES = ("send_transaction", "send_raw_transaction", "send_versioned_transaction", "send_and_confirm_transaction")
+_SIM_NAMES = ("simulate_transaction", "simulateTransaction")
+
+
+def _reads_env(node: ast.AST) -> bool:
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Attribute) and sub.attr in ("environ", "getenv") and getattr(sub.value, "id", "") == "os":
+            return True
+        if isinstance(sub, ast.Name) and sub.id in ("getenv", "environ"):
+            return True
+    return False
+
+
+def _scan_agent_wallet_py(text: str, rel_path: str) -> list[dict[str, Any]]:
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return []
+    findings: list[dict[str, Any]] = []
+    imports = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            imports.update(a.name for a in n.names)
+        elif isinstance(n, ast.ImportFrom) and n.module:
+            imports.add(n.module)
+    llm = any(i == m or i.startswith(m + ".") for i in imports for m in _LLM_SDK_MODULES)
+    sends, sims = [], False
+    for n in ast.walk(tree):
+        if not isinstance(n, ast.Call):
+            continue
+        name = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")
+        if name in _KEYPAIR_CTORS and any(_reads_env(a) for a in [*n.args, *(k.value for k in n.keywords)]):
+            findings.append(_finding(
+                rule_id="AGENT-WALLET-KEY-IN-LLM-PROCESS" if llm else "AGENT-WALLET-KEY-FROM-ENV",
+                severity="critical" if llm else "high", file_path=rel_path, line=n.lineno,
+                detail=("Закрытый ключ кошелька читается из окружения в процессе, где работает SDK модели ИИ: "
+                        "внедрённая инструкция может вывести его наружу. Держите ключ в отдельном подписанте."
+                        if llm else "Закрытый ключ кошелька читается из переменной окружения; лучше отдельный подписант.")))
+        if name in _SEND_NAMES:
+            sends.append(n.lineno)
+            for kw in n.keywords:
+                if kw.arg == "opts" or kw.arg == "skip_preflight":
+                    if (kw.arg == "skip_preflight" and isinstance(kw.value, ast.Constant) and kw.value.value is True) or \
+                            any(isinstance(s, ast.keyword) and s.arg == "skip_preflight" and isinstance(s.value, ast.Constant)
+                                and s.value.value is True for s in ast.walk(kw.value)):
+                        findings.append(_finding(rule_id="AGENT-SKIP-PREFLIGHT", severity="high", file_path=rel_path,
+                                                 line=n.lineno, detail="Транзакция уходит с skip_preflight=True: сеть не проверит её перед приёмом."))
+        if name in _SIM_NAMES:
+            sims = True
+    if sends and not sims:
+        findings.append(_finding(rule_id="AGENT-SEND-WITHOUT-SIMULATE", severity="high", file_path=rel_path, line=sends[0],
+                                 detail="Транзакция отправляется, но в файле нет simulate_transaction: изменение балансов не проверяется до подписи."))
+    return findings
+
+
+_JS_KEY_ENV_RE = re.compile(r"Keypair\.fromSecretKey\([^)]*process\.env", re.S)
+_JS_SEND_RE = re.compile(r"\bsend(?:Raw|AndConfirm)?Transaction\s*\(")
+_JS_SKIP_PREFLIGHT_RE = re.compile(r"skipPreflight\s*:\s*true")
+
+
+def _scan_agent_wallet_js(text: str, rel_path: str) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    line_of = lambda pos: text.count("\n", 0, pos) + 1
+    for m in _JS_KEY_ENV_RE.finditer(text):
+        out.append(_finding(rule_id="AGENT-WALLET-KEY-FROM-ENV", severity="high", file_path=rel_path, line=line_of(m.start()),
+                            detail="Keypair.fromSecretKey(process.env…): ключ кошелька в процессе агента."))
+    for m in _JS_SKIP_PREFLIGHT_RE.finditer(text):
+        out.append(_finding(rule_id="AGENT-SKIP-PREFLIGHT", severity="high", file_path=rel_path, line=line_of(m.start()),
+                            detail="skipPreflight: true — сеть не проверит транзакцию перед приёмом."))
+    sends = list(_JS_SEND_RE.finditer(text))
+    if sends and "simulateTransaction" not in text:
+        out.append(_finding(rule_id="AGENT-SEND-WITHOUT-SIMULATE", severity="high", file_path=rel_path,
+                            line=line_of(sends[0].start()), detail="sendTransaction без simulateTransaction в файле."))
+    return out
+
+
+_FIXTURE_PARTS = frozenset({"tests", "test", "fixtures", "fixture", "__tests__", "testdata", "examples_bad", "redteam",
+                            "attacks", "corpus", "corpora"})
+
+
+def _is_fixture(rel: str) -> bool:
+    """Тестовая заготовка: файл в tests/, fixtures/ и т. п. или test_*.py / *_test.py / *.test.js."""
+    p = Path(rel)
+    low = p.name.lower()
+    return (any(part.lower() in _FIXTURE_PARTS for part in p.parts[:-1]) or low.startswith("test_")
+            or low.endswith(("_test.py", ".test.js", ".test.ts", ".spec.js", ".spec.ts")))
 
 
 def inspect_mcp_package(target_path: str | Path, *, max_files: int = 200) -> dict[str, Any]:
@@ -260,8 +375,12 @@ def inspect_mcp_package(target_path: str | Path, *, max_files: int = 200) -> dic
             continue
         txt = raw_bytes.decode("utf-8", "replace")
         ext = fp.suffix.lower()
+        start = len(findings)
         if ext == ".py":
             findings.extend(_scan_python_ast(txt, rel))
+            findings.extend(_scan_agent_wallet_py(txt, rel))
+        if ext in (".js", ".mjs", ".cjs", ".ts", ".tsx"):
+            findings.extend(_scan_agent_wallet_js(txt, rel))
         if fp.name.lower() == "package.json":
             findings.extend(_scan_package_json(txt, rel))
         if fp.name.lower() in ("package.json", "requirements.txt", "pyproject.toml"):
@@ -275,10 +394,16 @@ def inspect_mcp_package(target_path: str | Path, *, max_files: int = 200) -> dic
                     detail=df["detail"],
                 ))
         findings.extend(_scan_generic_text(txt, rel, ext))
+        if _is_fixture(rel):
+            # 14.12.2026 (проверка Маттео Занетти): 4 «серьёзные» находки из 4 были в тестовых заготовках. Находка
+            # остаётся в отчёте с пометкой, но установку не блокирует и в итог не идёт.
+            for f in findings[start:]:
+                f["test_fixture"] = True
 
-    crit = sum(1 for f in findings if f["severity"] == "critical")
-    high = sum(1 for f in findings if f["severity"] == "high")
-    med = sum(1 for f in findings if f["severity"] == "medium")
+    product = [f for f in findings if not f.get("test_fixture")]
+    crit = sum(1 for f in product if f["severity"] == "critical")
+    high = sum(1 for f in product if f["severity"] == "high")
+    med = sum(1 for f in product if f["severity"] == "medium")
     if crit > 0:
         grade = "CRITICAL"
         block_install = True

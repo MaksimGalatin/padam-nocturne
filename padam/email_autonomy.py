@@ -31,6 +31,14 @@ import urllib.request
 
 from . import __version__, audit_chain, coop_broker, family_feeds, freelance_autonomy, net_guard, safety
 
+# 14.12.2026: провайдеры, у которых есть только HTTPS API, без почтового сервера IMAP. Замер на базе владельца: 12 ящиков
+# Instantly с imap_host=api.instantly.ai:443 — IMAP туда ждал приветствия 12 с на ящик и не получал его никогда.
+_ТОЛЬКО_API = {"instantly", "resend"}
+
+
+# Общий помощник: отпускает store._lock на время сети (подробно — в freelance_autonomy._без_блокировки_базы).
+_без_блокировки_базы = freelance_autonomy._без_блокировки_базы
+
 
 # 18.11.2026 (CI на Python 3.10): кэш на самом объекте хранилища, а не по id() — адрес переиспользуется после сборки мусора.
 
@@ -737,7 +745,7 @@ def _deliver_email_via_account(
             headers={"Authorization": f"Bearer {secret}", "Content-Type": "application/json"},
             method="POST",
         )
-        with net_guard.safe_urlopen(req, timeout=12, require_https=True) as r:
+        with _без_блокировки_базы(memory), net_guard.safe_urlopen(req, timeout=12, require_https=True) as r:
             return {"ok": 200 <= int(r.status) < 300, "status": int(r.status)}
 
     if prov == "instantly":
@@ -767,7 +775,7 @@ def _deliver_email_via_account(
             },
             method="POST",
         )
-        with net_guard.safe_urlopen(req_inst, timeout=12, require_https=True) as r_inst:
+        with _без_блокировки_базы(memory), net_guard.safe_urlopen(req_inst, timeout=12, require_https=True) as r_inst:
             return {"ok": 200 <= int(r_inst.status) < 300, "status": int(r_inst.status), "transport": "instantly_https_443"}
 
     msg = EmailMessage()
@@ -789,11 +797,11 @@ def _deliver_email_via_account(
 
     ctx = ssl.create_default_context()
     if int(acc["smtp_port"]) == 465:
-        with smtplib.SMTP_SSL(acc["smtp_host"], int(acc["smtp_port"]), timeout=15, context=ctx) as srv:
+        with _без_блокировки_базы(memory), smtplib.SMTP_SSL(acc["smtp_host"], int(acc["smtp_port"]), timeout=15, context=ctx) as srv:
             srv.login(acc["email"], secret)
             srv.send_message(msg)
     else:
-        with smtplib.SMTP(acc["smtp_host"], int(acc["smtp_port"]), timeout=15) as srv:
+        with _без_блокировки_базы(memory), smtplib.SMTP(acc["smtp_host"], int(acc["smtp_port"]), timeout=15) as srv:
             srv.starttls(context=ctx)
             srv.login(acc["email"], secret)
             srv.send_message(msg)
@@ -1138,11 +1146,14 @@ def process_inbox_replies(
         elif not os.environ.get("PYTEST_CURRENT_TEST") and acc_pub.get("imap_host"):
             with freelance_autonomy._lock_of(memory):
                 row = memory.store.conn.execute("SELECT * FROM ark_mail_account WHERE mail_id=? AND user_id=?", (acc_pub["mail_id"], memory.user_id)).fetchone()
+            if row and str(row["provider"] or "").strip().lower() in _ТОЛЬКО_API:
+                details.append({"mail_id": acc_pub["mail_id"], "skipped": "provider has an HTTPS API only, no IMAP server"})
+                row = None
             if row:
                 try:
                     import email as _email_pkg
                     secret = freelance_autonomy._unseal_secret(memory, str(row["secret_enc"]))
-                    with imaplib.IMAP4_SSL(acc_pub["imap_host"], int(acc_pub["imap_port"]), timeout=12) as imap:
+                    with _без_блокировки_базы(memory), imaplib.IMAP4_SSL(acc_pub["imap_host"], int(acc_pub["imap_port"]), timeout=12) as imap:
                         imap.login(acc_pub["email"], secret)
                         imap.select("INBOX")
                         typ, data = imap.search(None, "UNSEEN")

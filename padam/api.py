@@ -62,6 +62,27 @@ OWNER_GET = {"/export", "/doctor", "/overview", "/forget-receipts", "/forget-pre
 NEEDS_TOKEN = {"error": "this action is the owner's: start the API with --token or PADAM_API_TOKEN"}
 MAX_BODY = 16 * 1024 * 1024  # 16 МБ JSON-транспорт, чтобы вложения до 10 МБ в base64 проходили целиком
 
+
+def _строгий_json(raw: bytes | str):
+    """14.12.2026: тело запроса — строгий JSON. Замер: вложенность 100 000 уровней уходила мимо обработчика
+    как RecursionError (500 вместо 400); при дубле ключа побеждал последний — прокси или шлюз перед PADAM видит
+    одно значение, PADAM другое; NaN и Infinity принимались как числа и попадали в лимиты и суммы."""
+    def _пары(пары):
+        d = {}
+        for k, v in пары:
+            if k in d:
+                raise ValueError("duplicate key in JSON body: " + str(k)[:40])
+            d[k] = v
+        return d
+
+    def _константа(c):
+        raise ValueError("NaN and Infinity are not allowed in JSON body")
+
+    try:
+        return json.loads(raw, object_pairs_hook=_пары, parse_constant=_константа)
+    except RecursionError:
+        raise ValueError("JSON body is nested too deeply") from None
+
 _STUDIO_OAUTH_LOCK = threading.Lock()
 _STUDIO_OAUTH = None
 
@@ -358,7 +379,7 @@ class Handler(BaseHTTPRequestHandler):
             return {k: (v[0] if v else "") for k, v in qs.items()}, True
         if not raw:
             return {}, False
-        data = json.loads(raw.decode("utf-8"))
+        data = _строгий_json(raw.decode("utf-8"))
         if not isinstance(data, dict):
             raise ValueError("body must be a JSON object")
         return data, False
@@ -390,7 +411,7 @@ class Handler(BaseHTTPRequestHandler):
         self._тело_прочитано = self.headers
         raw = self.rfile.read(length)
         try:
-            data = json.loads(raw)
+            data = _строгий_json(raw)
         except json.JSONDecodeError:
             raise ValueError("body is not valid JSON")
         # Массив, число или null вместо объекта роняли маршруты на data.get(...) с ошибкой 500.
@@ -1667,7 +1688,7 @@ class Handler(BaseHTTPRequestHandler):
         _overview_cache.clear()  # любая запись — обзор пересчитается на следующем запросе
         if self.path == "/api/v2/lan-sync/push":
             try:
-                data_ls = self._read_json()
+                data_ls = self._body()
                 from . import qr_svg as _qrs
                 tok_p = str(data_ls.get("token") or "").strip()
                 if not tok_p or not _qrs.get_active_offer(tok_p):

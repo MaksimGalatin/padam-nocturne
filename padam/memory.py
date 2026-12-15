@@ -616,6 +616,12 @@ class Memory:
                 "PADAM_KILL_SWITCH_ACTIVE: запись агентов заблокирована до разблокировки владельцем",
                 "PADAM_KILL_SWITCH_ACTIVE: agent writes blocked until owner unlock",
             ))
+        if guarded and self._отклонено_раньше(content, исходный):
+            return "quarantined", self._insert(
+                content, kind, vec, importance, scope, source_episode_id,
+                origin=origin, status="quarantined", reason="previously rejected by the owner",
+                agent_id=agent_id, valid_from=valid_from, valid_to=valid_to,
+                visibility=visibility, workspace_id=workspace_id, embedding_model=emb_model)
         if guarded and kind == "procedure":
             return "quarantined", self._insert(
                 content, kind, vec, importance, scope, source_episode_id,
@@ -1319,6 +1325,8 @@ class Memory:
                 workspace_id: str | None = None,
                 created_at: str | None = None,
                 embedding_model: str | None = None) -> str:
+        if status == "quarantined" and origin != "user":
+            self._проверить_переполнение_карантина(agent_id)
         mid = new_id()
         ts_now = now_iso()
         ts = created_at or ts_now
@@ -1450,7 +1458,64 @@ class Memory:
         if ok:
             self._log_audit("reject", memory_id, actor=actor.role if actor else "owner",
                             agent_id=actor.subject if actor else None, outcome="rejected")
+            # 14.12.2026 (документы 12–13.12, «Quarantine Blacklist»): отпечаток отклонённого текста. Агент, который
+            # приносит его снова — с другим регистром, знаками или пробелами, — сразу попадает на проверку.
+            row = self.store.one("SELECT content FROM memory WHERE id = ? AND user_id = ?", (memory_id, self.user_id))
+            if row and row["content"]:
+                self._ensure_rejected_fp()
+                self.store.execute("INSERT OR IGNORE INTO memory_rejected_fp (user_id, fp, created_at) VALUES (?, ?, ?)",
+                                   (self.user_id, _отпечаток(row["content"]), now_iso()))
         return ok
+
+    def _ensure_rejected_fp(self) -> None:
+        self.store.execute("""CREATE TABLE IF NOT EXISTS memory_rejected_fp (
+                                  user_id TEXT NOT NULL, fp TEXT NOT NULL, created_at TEXT NOT NULL,
+                                  PRIMARY KEY (user_id, fp))""")
+
+    def _проверить_переполнение_карантина(self, agent_id: str | None) -> None:
+        """14.12.2026: один агент под чужим влиянием может положить в карантин тысячи записей — владелец утонет в
+        проверке, а настоящая задержанная атака потеряется среди мусора. Замер на базе владельца: в карантине 62 записи,
+        больше всего от одного агента за сутки — 22. Пределы на порядок выше нормы: 500 ожидающих от агента и 100 за час
+        (PADAM_QUARANTINE_MAX_PER_AGENT, PADAM_QUARANTINE_MAX_PER_HOUR; 0 — без предела). Сверх предела запись не
+        принимается вовсе (отказ пишет в журнал remember); записи владельца не ограничиваются."""
+        import os as _os
+        def _предел(имя: str, по_умолчанию: int) -> int:
+            try:
+                return max(0, int(_os.environ.get(имя, по_умолчанию)))
+            except ValueError:
+                return по_умолчанию
+        всего_max = _предел("PADAM_QUARANTINE_MAX_PER_AGENT", 500)
+        час_max = _предел("PADAM_QUARANTINE_MAX_PER_HOUR", 100)
+        if not всего_max and not час_max:
+            return
+        час_назад = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()[:19]
+        row = self.store.query(
+            "SELECT COUNT(*) AS n, SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS h FROM memory "
+            "WHERE user_id = ? AND status = 'quarantined' AND COALESCE(agent_id, '') = ?",
+            (час_назад, self.user_id, str(agent_id or "")),
+        )
+        n, h = int(row[0]["n"] or 0), int(row[0]["h"] or 0)
+        причина = None
+        if всего_max and n >= всего_max:
+            причина = f"{n} records from this agent already wait for the owner (limit {всего_max})"
+        elif час_max and h >= час_max:
+            причина = f"{h} records from this agent were held in the last hour (limit {час_max})"
+        if причина is None:
+            return
+        raise PermissionError(t(
+            "PADAM_QUARANTINE_FULL: карантин этого агента переполнен — " + причина + ". Новые записи агента не "
+            "принимаются, пока владелец не разберёт очередь.",
+            "PADAM_QUARANTINE_FULL: this agent's quarantine is full — " + причина + ". New records from the agent are "
+            "refused until the owner reviews the queue.",
+        ))
+
+    def _отклонено_раньше(self, *texts: str) -> bool:
+        self._ensure_rejected_fp()
+        for t_ in texts:
+            if t_ and self.store.one("SELECT 1 FROM memory_rejected_fp WHERE user_id = ? AND fp = ?",
+                                     (self.user_id, _отпечаток(t_))):
+                return True
+        return False
 
     def restore(self, memory_id: str, actor: roles.ActorContext | None = None) -> bool:
         """Вернуть из архива запись, которую опровергли зря (только владелец)."""
@@ -5422,3 +5487,10 @@ class Memory:
             reason=reason,
             actor=actor,
         )
+
+
+def _отпечаток(text: str) -> str:
+    """Отпечаток смысла записи для реестра отклонённых: NFKC, без невидимых, нижний регистр, только буквы и цифры."""
+    import unicodedata
+    t = unicodedata.normalize("NFKC", safety.strip_invisible(str(text))).lower()
+    return hashlib.sha256("".join(ch for ch in t if ch.isalnum()).encode("utf-8")).hexdigest()

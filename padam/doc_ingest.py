@@ -348,9 +348,20 @@ def ingest(mem, root: str | Path, *, collection: str | None = None, max_file_mb:
                               "secrets_masked": 0, "missing_files": [], "held": [], "dry_run": dry_run}
     seen: set[str] = set()
     limit = int(max_file_mb * 1024 * 1024)
+    base_real = base.resolve()
     for path in files:
         rel = path.relative_to(base).as_posix()
         if _ignored(rel, patterns):
+            continue
+        # 14.12.2026 (документы 12–13.12, «Symlink Attack»): ссылка внутри папки может вести на ~/.ssh или .env
+        # за её пределами — такой файл не читается вовсе, а не «читается и маскируется».
+        try:
+            real = path.resolve()
+            outside = base_real not in real.parents and real != base_real
+        except OSError:
+            outside = True
+        if path.is_symlink() or outside:
+            report["files_skipped"][rel] = "symbolic link or outside the folder"
             continue
         ext = path.suffix.lower()
         if ext not in TEXT_EXT | CODE_EXT | HTML_EXT | {".pdf", ".docx"}:

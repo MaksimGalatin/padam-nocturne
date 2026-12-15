@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 import base64
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 import hashlib
 import hmac
@@ -282,16 +282,58 @@ CREATE INDEX IF NOT EXISTS idx_ark_fee_inv_user ON ark_code_fee_invoice (user_id
 
 from functools import wraps
 
+_ПОТОК = threading.local()
+
+
 def _synchronized_memory(fn):
     """Сериализует работу нескольких агентов/потоков над одним SQLite Store через реентерабельный RLock."""
     @wraps(fn)
     def _wrapper(memory, *args, **kwargs):
-        with _lock_of(memory):
-            return fn(memory, *args, **kwargs)
+        lk = _lock_of(memory)
+        with lk:
+            # 14.12.2026: поток запоминает, какую блокировку держит, — чтобы сетевой вызов глубже (клиент биржи без
+            # ссылки на память) мог её отпустить через _без_блокировки_базы().
+            стек = getattr(_ПОТОК, "locks", None)
+            if стек is None:
+                стек = _ПОТОК.locks = []
+            стек.append(lk)
+            try:
+                return fn(memory, *args, **kwargs)
+            finally:
+                стек.pop()
     return _wrapper
 
 def _lock_of(memory):
     return getattr(getattr(memory, "store", None), "_lock", None) or nullcontext()
+
+
+@contextmanager
+def _без_блокировки_базы(memory=None):
+    """Отпускает общую блокировку базы на время сетевого вызова и берёт её обратно после, с той же глубиной.
+
+    14.12.2026: цикл автопилота (`run_autopilot_cycle`) целиком идёт под `store._lock`, а внутри него — опрос бирж и
+    магазинов, заказы с сайта, перемеры, вход в почту и отправка писем. Снимок стеков Studio на копии базы владельца:
+    запрос «Семьи» ждал блокировку в `_ensure_tables`, пока поток автопилота ждал ответа сети (12 почтовых ящиков ×
+    12 с ≈ 144 с на каждом цикле); вкладки «Семья», «Заработок» и «Бенчмарк» оставались пустыми. Сеть базу не трогает.
+    Без `memory` берётся блокировка, которую этот поток взял последней через @_synchronized_memory.
+    """
+    lk = _lock_of(memory) if memory is not None else None
+    if lk is None or isinstance(lk, nullcontext):
+        стек = getattr(_ПОТОК, "locks", None) or []
+        lk = стек[-1] if стек else None
+    owned = False
+    try:
+        owned = bool(lk is not None and hasattr(lk, "_release_save") and lk._is_owned())
+    except Exception:
+        owned = False
+    if not owned:
+        yield
+        return
+    state = lk._release_save()
+    try:
+        yield
+    finally:
+        lk._acquire_restore(state)
 
 
 def _ensure(memory) -> None:
@@ -972,7 +1014,7 @@ class ExchangeHttpAdapter:
         for attempt in range(self.max_retries + 1):
             req = urllib.request.Request(url, data=raw_data, headers=headers, method=method.upper())
             try:
-                with net_guard.safe_urlopen(
+                with _без_блокировки_базы(), net_guard.safe_urlopen(
                     req,
                     timeout=self.timeout_s,
                     allow_localhost=local_allowed,
@@ -2832,7 +2874,7 @@ def _try_refresh_oauth_token(memory, acc: dict[str, Any], *, allow_localhost: bo
         method="POST",
     )
     try:
-        with net_guard.safe_urlopen(
+        with _без_блокировки_базы(), net_guard.safe_urlopen(
             req,
             timeout=8.0,
             allow_localhost=local_allowed,
@@ -3284,7 +3326,7 @@ def sync_site_orders(
         method="GET",
     )
     try:
-        with net_guard.safe_urlopen(req, timeout=10, allow_localhost=allow_localhost, allow_http_localhost=True, require_https=True) as r:
+        with _без_блокировки_базы(), net_guard.safe_urlopen(req, timeout=10, allow_localhost=allow_localhost, allow_http_localhost=True, require_https=True) as r:
             payload = json.loads(r.read().decode("utf-8", errors="replace"))
     except Exception as exc:
         return {"ok": False, "error": str(exc), "imported": 0}
@@ -3449,7 +3491,7 @@ def archive_monthly_accounting_csv(
         method="GET",
     )
     try:
-        with net_guard.safe_urlopen(req, timeout=15, allow_localhost=allow_localhost, allow_http_localhost=True, require_https=not allow_localhost) as r:
+        with _без_блокировки_базы(), net_guard.safe_urlopen(req, timeout=15, allow_localhost=allow_localhost, allow_http_localhost=True, require_https=not allow_localhost) as r:
             csv_bytes = r.read()
     except Exception as exc:
         return {"ok": False, "error": str(exc)}

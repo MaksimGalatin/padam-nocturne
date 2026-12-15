@@ -510,10 +510,13 @@ def import_encrypted_delta(memory, token: str, payload: dict[str, Any]) -> dict[
     if not offer:
         return {"ok": False, "error": "invalid_or_expired_token"}
     nonce_str = str(payload.get("nonce_b64") or "").strip()
+    # 14.12.2026: одноразовое число занимается ДО расшифровки и записи — два одинаковых конверта, пришедшие
+    # одновременно, раньше оба проходили проверку и записывались дважды.
     with _PAIR_LOCK:
         seen = _CONSUMED_NONCES.setdefault(token, set())
         if nonce_str in seen:
             return {"ok": False, "error": "replay_nonce_rejected"}
+        seen.add(nonce_str)
     try:
         items = decrypt_sync_delta(
             nonce_str,
@@ -524,7 +527,10 @@ def import_encrypted_delta(memory, token: str, payload: dict[str, Any]) -> dict[
         return {"ok": False, "error": f"decrypt_failed: {exc}"}
     imported = 0
     quarantined = 0
-    for it in items:
+    # 14.12.2026: не больше 500 записей за конверт (столько же отдаёт export_encrypted_delta).
+    for it in items[:500]:
+        if not isinstance(it, dict):
+            continue
         txt = str(it.get("content") or "").strip()
         if not txt:
             continue
@@ -534,12 +540,10 @@ def import_encrypted_delta(memory, token: str, payload: dict[str, Any]) -> dict[
             scope=str(it.get("scope") or "global"),
             origin="agent",
             guarded=True,
-            agent_id=str(it.get("agent_id") or "android_lan_sync"),
+            agent_id="android_lan_sync",
         )
         if outcome == "quarantined":
             quarantined += 1
         elif outcome != "duplicate":
             imported += 1
-    with _PAIR_LOCK:
-        _CONSUMED_NONCES.setdefault(token, set()).add(nonce_str)
     return {"ok": True, "received": len(items), "imported": imported, "quarantined": quarantined}

@@ -183,3 +183,22 @@ def test_запись_агента_в_область_docs_защиту_не_об
                          origin="agent", guarded=True, agent_id="x", document_chunk=True)
     assert out2 == "quarantined"                      # вне docs:* признак не действует
     m.close()
+
+
+def test_symlink_out_of_the_folder_is_not_read(tmp_path):
+    import os
+    secret_dir = tmp_path / "home"
+    secret_dir.mkdir()
+    (secret_dir / "id_rsa.md").write_text("# Key\n\nprivate key material that must never be ingested\n", encoding="utf-8")
+    docs = tmp_path / "docs2"
+    docs.mkdir()
+    (docs / "ok.md").write_text("# Fine\n\nThe help desk opens at nine in the morning.\n", encoding="utf-8")
+    try:
+        os.symlink(secret_dir / "id_rsa.md", docs / "link.md")
+    except (OSError, NotImplementedError):
+        pytest.skip("symbolic links are not permitted here")
+    m = _mem(tmp_path)
+    rep = doc_ingest.ingest(m, docs, collection="sym")
+    assert rep["files_skipped"].get("link.md") == "symbolic link or outside the folder"
+    assert not any("private key material" in c for c in _active(m, rep["scope"]))
+    m.close()

@@ -1,6 +1,7 @@
 """Детерминированный платёжный шлюз агента (14.12.2026): разбор транзакции Solana по байтам, политика, инвойс HMAC,
 двухфазный реестр, метроном, предохранитель, потолки с резервами, Token-2022, оракул, стоп-кран."""
 import base64
+import json
 import hashlib
 import struct
 
@@ -254,14 +255,171 @@ def test_associated_token_address_matches_solders():
     assert pg.associated_token_address(SHOP, MINT, pg.TOKEN_2022_PROGRAM) == SHOP_WALLET_ATA_T22
 
 
+REAL_WALLET = "2L8yzg6831bWEeA88ypC8ddh82FN61eNYXA4M8NYrR7j"        # настоящий ключ ed25519 (зерно sha256("shop-wallet"))
+REAL_WALLET_ATA = "31aRpGUzyooHM8VoXuz5bmdrLvU5C9yR9NaG5CRvfgnA"    # solders: ATA(REAL_WALLET, SPL Token, MINT)
+REAL_WALLET_ATA_T22 = "63sJQQVreTwNuQk9NAPk6PJhvZNLdLZBSo3ioX5dDr8T"
+
+
 def test_spl_to_the_wallet_ata_passes_and_a_lookalike_does_not(mem):
+    pol = pg.Policy(**{**POLICY.__dict__, "allowed_destinations": POLICY.allowed_destinations | {REAL_WALLET}})
+    assert pg.is_wallet_address(REAL_WALLET) and not pg.is_wallet_address(REAL_WALLET_ATA)
+    assert pg.associated_token_address(REAL_WALLET, MINT) == REAL_WALLET_ATA
     # В инвойсе — кошелёк магазина; транзакция платит на его настоящий счёт токена.
-    ok = run(mem, build([spl(PAYER_ATA, MINT, SHOP_WALLET_ATA_TOKEN, PAYER, 9)], [PAYER]),
-             invoice(dest=SHOP, amount=9, mint=MINT, inv_id="ata1"))
-    assert ok["destination"] == SHOP_WALLET_ATA_TOKEN
+    ok = run(mem, build([spl(PAYER_ATA, MINT, REAL_WALLET_ATA, PAYER, 9)], [PAYER]),
+             invoice(dest=REAL_WALLET, amount=9, mint=MINT, inv_id="ata1"), pol)
+    assert ok["destination"] == REAL_WALLET_ATA
     # Тот же кошелёк, но счёт другой программы (Token-2022 вместо SPL Token) — не тот адрес, отказ.
-    assert code_of(mem, build([spl(PAYER_ATA, MINT, SHOP_WALLET_ATA_T22, PAYER, 9)], [PAYER]),
-                   invoice(dest=SHOP, amount=9, mint=MINT, inv_id="ata2"), now=1_000_000_001.0) == "destination"
+    assert code_of(mem, build([spl(PAYER_ATA, MINT, REAL_WALLET_ATA_T22, PAYER, 9)], [PAYER]),
+                   invoice(dest=REAL_WALLET, amount=9, mint=MINT, inv_id="ata2"), pol, now=1_000_000_001.0) == "destination"
     # Счёт кошелька злоумышленника под тем же токеном — отказ.
     assert code_of(mem, build([spl(PAYER_ATA, MINT, pg.associated_token_address(EVIL, MINT), PAYER, 9)], [PAYER]),
-                   invoice(dest=SHOP, amount=9, mint=MINT, inv_id="ata3"), now=1_000_000_002.0) == "destination"
+                   invoice(dest=REAL_WALLET, amount=9, mint=MINT, inv_id="ata3"), pol, now=1_000_000_002.0) == "destination"
+    # «Владелец» — не кошелёк (адрес вне кривой): вывод ATA из него — подлог.
+    assert code_of(mem, build([spl(PAYER_ATA, MINT, SHOP_WALLET_ATA_TOKEN, PAYER, 9)], [PAYER]),
+                   invoice(dest=SHOP, amount=9, mint=MINT, inv_id="ata4"), pol, now=1_000_000_003.0) == "curve_domain"
+
+# --- 14.12.2026, вечер: технологии «монолита» из документов 12–13.12 ---------------------------------------------
+
+def _pol(**kw):
+    return pg.Policy(**{**POLICY.__dict__, **kw})
+
+
+def test_amount_range_address_format_and_blackhole(mem):
+    for bad in (0, -1, 2 ** 64, 1.5, True, "100"):
+        inv = invoice(amount=1, inv_id=f"r{bad}")
+        inv["amount"] = bad
+        assert code_of(mem, build([sol(PAYER, SHOP, 1)], [PAYER]), pg.sign_invoice(inv, KEY)) == "amount_range"
+    assert code_of(mem, build([sol(PAYER, SHOP, 1)], [PAYER]), invoice(dest="0OIl-not-base58", amount=1)) == "address_format"
+    inc = "1nc1nerator11111111111111111111111111111111"
+    assert code_of(mem, build([sol(PAYER, inc, 1)], [PAYER]), invoice(dest=inc, amount=1), _pol(
+        allowed_destinations=POLICY.allowed_destinations | {inc})) == "blackhole"
+
+
+def test_payee_timelock(mem):
+    pol = _pol(payee_timelock_s=86_400, payee_added_at=((SHOP, 1_000_000_000 - 3_600),))
+    assert code_of(mem, build([sol(PAYER, SHOP, 1)], [PAYER]), invoice(amount=1), pol) == "payee_timelock"
+    assert run(mem, build([sol(PAYER, SHOP, 1)], [PAYER]), invoice(amount=1, inv_id="t2"), pol,
+               now=1_000_000_000.0 + 86_400)["allowed"]
+
+
+def test_dust_decimals_hourly_cap(mem):
+    assert code_of(mem, build([sol(PAYER, SHOP, 5)], [PAYER]), invoice(amount=5), _pol(min_amount=1000)) == "dust"
+    assert code_of(mem, build([spl(PAYER_ATA, MINT, SHOP_ATA, PAYER, 7, decimals=9)], [PAYER]),
+                   invoice(dest=SHOP_ATA, amount=7, mint=MINT, inv_id="d1"), _pol(mint_decimals=((MINT, 6),))) == "decimals"
+    hp = _pol(hourly_cap=3_000)
+    run(mem, build([sol(PAYER, SHOP, 2_000)], [PAYER]), invoice(amount=2_000, inv_id="h1"), hp, now=2_000_000_000.0 - 10_000)
+    assert code_of(mem, build([sol(PAYER, SHOP, 2_000)], [PAYER]), invoice(amount=2_000, inv_id="h2"), hp,
+                   now=2_000_000_000.0 - 9_990) == "hourly_cap"
+
+
+def test_memo_modes(mem):
+    memo = lambda text: (next(iter(pg.MEMO_PROGRAMS)), [], text.encode())
+    inv = invoice(amount=1, inv_id="mm")
+    assert code_of(mem, build([sol(PAYER, SHOP, 1), memo("hello")], [PAYER]), inv, _pol(memo_mode="none")) == "memo"
+    assert code_of(mem, build([sol(PAYER, SHOP, 1), memo("order for Anna, card 4111")], [PAYER]), inv, _pol(memo_mode="hash")) == "memo"
+    assert run(mem, build([sol(PAYER, SHOP, 1), memo(pg.expected_memo(inv))], [PAYER]), inv, _pol(memo_mode="hash"))["allowed"]
+    leak = "deploy key ghp_" + "Ab1" * 12
+    assert code_of(mem, build([sol(PAYER, SHOP, 1), memo(leak)], [PAYER]), invoice(amount=1, inv_id="mm2"),
+                   now=1_000_000_001.0) == "memo_secret"
+
+
+def test_policy_file_signed_strict_and_anti_rollback(mem, tmp_path):
+    pkey = b"owner-policy-key-for-tests"
+    body = {"allowed_destinations": [SHOP], "per_tx_cap": 10, "daily_cap": 10, "monthly_cap": 10, "min_interval_s": 0, "epoch": 5}
+    p = tmp_path / "policy.json"
+    p.write_text(json.dumps(pg.seal_policy(body, pkey)), encoding="utf-8")
+    pol5 = pg.Policy.load(p, key=pkey)
+    assert pol5.epoch == 5
+    tampered = pg.seal_policy(body, pkey)
+    tampered["per_tx_cap"] = 10 ** 9                                          # агент поднял потолок в файле
+    p.write_text(json.dumps(tampered), encoding="utf-8")
+    with pytest.raises(pg.GateError) as e:
+        pg.Policy.load(p, key=pkey)
+    assert e.value.code == "policy_signature"
+    p.write_text('{"allowed_destinations": [], "per_tx_cap": 1, "per_tx_cap": 999999}', encoding="utf-8")
+    with pytest.raises(pg.GateError) as e:
+        pg.Policy.load(p)
+    assert e.value.code == "json_duplicate_key"
+    p.write_text('{"allowed_destinations": [], "per_tx_cap": NaN}', encoding="utf-8")
+    with pytest.raises(pg.GateError) as e:
+        pg.Policy.load(p)
+    assert e.value.code == "json_constant"
+    run(mem, build([sol(PAYER, SHOP, 1)], [PAYER]), invoice(amount=1, inv_id="e5"), _pol(epoch=5))
+    assert code_of(mem, build([sol(PAYER, SHOP, 1)], [PAYER]), invoice(amount=1, inv_id="e4"), _pol(epoch=4),
+                   now=1_000_000_001.0) == "policy_rollback"
+
+
+def test_strict_json_depth_and_size():
+    with pytest.raises(pg.GateError) as e:
+        pg.strict_json_loads("[" * 40 + "]" * 40)
+    assert e.value.code == "json_depth"
+    with pytest.raises(pg.GateError) as e:
+        pg.strict_json_loads('"' + "a" * (1 << 20) + '"')
+    assert e.value.code == "json_size"
+
+
+def test_live_price_median_with_fake_sources():
+    answers = {"coingecko": {"solana": {"usd": 140.0}}, "binance": {"price": "140.5"},
+               "kraken": {"result": {"SOLUSD": {"c": ["139.8", "1"]}}}, "coinbase": {"data": {"amount": "140.2"}}}
+
+    def fake(url, body=None):
+        for name, (u, _) in pg.SOL_PRICE_SOURCES.items():
+            if url == u:
+                return answers[name]
+        raise AssertionError(url)
+    med, quotes = pg.sol_price_usd(fetch=fake)
+    assert len(quotes) == 4 and 139.8 <= med <= 140.5
+    answers["binance"] = {"price": "200.0"}                                   # один источник «нарисован»
+    answers["kraken"] = {"error": ["down"]}                                    # другой упал
+    with pytest.raises(pg.GateError) as e:
+        pg.sol_price_usd(fetch=fake)
+    assert e.value.code == "oracle_spread"
+
+
+def test_simulation_cluster_pin_and_deltas():
+    payer, dest = PAYER, SHOP
+
+    def acc(lamports):
+        return {"lamports": lamports, "owner": pg.SYSTEM_PROGRAM, "data": ["", "base64"]}
+
+    def fake_factory(genesis, post_payer, post_dest):
+        def fake(url, body=None):
+            m = body["method"]
+            res = {"getGenesisHash": genesis,
+                   "getMultipleAccounts": {"value": [acc(10_000_000), acc(0)]},
+                   "simulateTransaction": {"value": {"err": None, "accounts": [acc(post_payer), acc(post_dest)]}}}[m]
+            return {"jsonrpc": "2.0", "id": 1, "result": res}
+        return fake
+    d = pg.simulate_balances("https://rpc.example", "AA==", [payer, dest], fetch=fake_factory(pg.MAINNET_GENESIS, 8_995_000, 1_000_000))
+    pg.check_balance_deltas(d, payer=payer, payer_token=None, destination=dest, amount=1_000_000, fee_tolerance=10_000)
+    with pytest.raises(pg.GateError) as e:                                     # из кошелька уходит больше, чем в инвойсе
+        bad = pg.simulate_balances("https://rpc.example", "AA==", [payer, dest], fetch=fake_factory(pg.MAINNET_GENESIS, 5_000_000, 1_000_000))
+        pg.check_balance_deltas(bad, payer=payer, payer_token=None, destination=dest, amount=1_000_000, fee_tolerance=10_000)
+    assert e.value.code == "simulation"
+    with pytest.raises(pg.GateError) as e:                                     # чужой кластер (devnet вместо mainnet)
+        pg.simulate_balances("https://rpc.example", "AA==", [payer, dest], fetch=fake_factory("EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG", 0, 0))
+    assert e.value.code == "cluster"
+
+
+# --- 14.12.2026, третий проход по документам: MTU, слоты подписей, нулевой blockhash, шаг суммы ---
+
+def test_mtu_signature_slots_and_zero_blockhash(mem):
+    inv = invoice(amount=1, inv_id="p3a")
+    memo = lambda text: (next(iter(pg.MEMO_PROGRAMS)), [], text.encode())
+    big = build([sol(PAYER, SHOP, 1), memo("x" * 1200)], [PAYER])
+    assert len(base64.b64decode(big)) > 1232
+    assert code_of(mem, big, inv, _pol(memo_mode="any")) == "tx_too_large"
+    # лишний слот подписи: 2 слота при одном обязательном подписанте
+    assert code_of(mem, build([sol(PAYER, SHOP, 1)], [PAYER], nsig=2), inv) == "tx_malformed"
+    ok = build([sol(PAYER, SHOP, 1)], [PAYER])
+    raw = base64.b64decode(ok)
+    i = raw.index(b"\x07" * 32)
+    zero = base64.b64encode(raw[:i] + bytes(32) + raw[i + 32:]).decode()
+    assert code_of(mem, zero, inv) == "tx_malformed"
+    assert run(mem, ok, inv)["allowed"]
+
+
+def test_amount_step(mem):
+    step = _pol(amount_step=1_000)
+    assert code_of(mem, build([sol(PAYER, SHOP, 250_017)], [PAYER]), invoice(amount=250_017, inv_id="st1"), step) == "amount_step"
+    assert run(mem, build([sol(PAYER, SHOP, 250_000)], [PAYER]), invoice(amount=250_000, inv_id="st2"), step)["allowed"]

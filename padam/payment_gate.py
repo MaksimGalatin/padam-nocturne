@@ -165,6 +165,10 @@ class ParsedTx:
 
 def parse_transaction(raw: bytes) -> ParsedTx:
     """Разбирает подписанную или неподписанную транзакцию (формат провода). Таблицы адресов v0 — отказ."""
+    # 14.12.2026: сеть Solana не принимает пакет больше 1232 байт (IPv6 MTU 1280 − заголовки). Больше — это не
+    # транзакция, а попытка протащить через разбор то, что сеть всё равно отвергнет.
+    if len(raw) > 1232:
+        raise GateError("tx_too_large", f"{len(raw)} bytes, the network limit is 1232")
     pos = 0
     nsig, pos = _compact_u16(raw, pos)
     if nsig > 16:
@@ -186,7 +190,15 @@ def parse_transaction(raw: bytes) -> ParsedTx:
         keys.append(b58encode(k))
     if n_req > nkeys or n_ro_signed > n_req or n_ro_unsigned > nkeys - n_req:
         raise GateError("tx_malformed", "message header does not match the account list")
-    _, pos = _take(raw, pos, 32)                         # recent blockhash
+    # 14.12.2026: слотов подписи ровно столько, сколько обязательных подписантов (так проверяет и сама сеть); лишний
+    # слот — место для подписи, которую никто не заявлял.
+    if nsig != n_req:
+        raise GateError("tx_malformed", f"{nsig} signature slots for {n_req} required signers")
+    if n_req < 1:
+        raise GateError("tx_malformed", "no fee payer")
+    bh, pos = _take(raw, pos, 32)                        # recent blockhash
+    if bh == bytes(32):
+        raise GateError("tx_malformed", "recent blockhash is all zeros")
     nix, pos = _compact_u16(raw, pos)
     instructions = []
     for _ in range(nix):
@@ -290,21 +302,127 @@ class Policy:
     max_fee_bps: int = 100                            # комиссия Token-2022, в сотых процента от суммы
     reservation_ttl_s: int = 60
     max_price_spread_bps: int = 200                   # разброс источников цены
+    # 14.12.2026, вечер — из «монолита» документов 12–13.12, переложено на PADAM:
+    hourly_cap: int = 0                               # потолок расхода за скользящий час (Velocity Burn Guard); 0 — выкл.
+    min_amount: int = 0                               # порог «пыли» (Dust Floor)
+    amount_step: int = 0                              # сумма кратна шагу: младшие разряды не несут скрытых данных
+    mint_decimals: tuple = ()                         # ((mint, decimals), …): подмена знаков после запятой — отказ
+    payee_added_at: tuple = ()                        # ((адрес, unix-время), …) — когда получатель попал в список
+    payee_timelock_s: int = 0                         # новый получатель действует только через столько секунд
+    memo_mode: str = "any"                            # "none" | "hash" (только хеш инвойса) | "any" (без секретов)
+    epoch: int = 0                                    # номер версии политики; откат на меньший — отказ
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> "Policy":
+    def load(cls, path: str | Path | None = None, key: bytes | None = None) -> "Policy":
+        """Политика из файла. С ключом владельца (или PADAM_POLICY_KEY) — только подписанная HMAC-SHA512."""
         p = Path(path or os.environ.get("PADAM_PAYMENT_POLICY", Path.home() / ".padam" / "payment_policy.json"))
         if not p.is_file():
             raise GateError("policy_missing", f"no payment policy at {p}: payments are refused")
-        if os.name != "nt" and p.stat().st_mode & 0o002:
-            raise GateError("policy_writable", f"{p} is writable by everyone: payments are refused")
-        d = json.loads(p.read_text(encoding="utf-8"))
+        if p.is_symlink():
+            raise GateError("policy_symlink", f"{p} is a symbolic link: payments are refused")
+        if os.name != "nt" and p.stat().st_mode & 0o022:
+            raise GateError("policy_writable", f"{p} is writable by group or others: payments are refused")
+        d = strict_json_loads(p.read_text(encoding="utf-8"))
+        key = key if key is not None else (os.environ.get("PADAM_POLICY_KEY", "").encode() or None)
+        if key is not None or "sig" in d:
+            if key is None:
+                raise GateError("policy_key", "the policy is signed but PADAM_POLICY_KEY is not set")
+            body = {k: v for k, v in d.items() if k != "sig"}
+            if not hmac.compare_digest(str(d.get("sig", "")), seal_policy_sig(body, key)):
+                raise GateError("policy_signature", "policy signature does not match: payments are refused")
+        for a in list(d.get("allowed_destinations", [])) + list(d.get("allowed_mints", [])):
+            assert_pubkey(a)
+        if d.get("memo_mode", "any") not in ("none", "hash", "any"):
+            raise GateError("policy_value", "memo_mode must be none, hash or any")
         return cls(
             allowed_destinations=frozenset(d.get("allowed_destinations", [])),
             allowed_mints=frozenset(d.get("allowed_mints", [])),
-            **{k: int(d[k]) for k in ("per_tx_cap", "daily_cap", "monthly_cap", "min_interval_s", "max_tx_per_hour",
-                                      "max_priority_fee_lamports", "max_fee_bps", "reservation_ttl_s",
-                                      "max_price_spread_bps") if k in d})
+            mint_decimals=tuple(sorted((str(k), int(v)) for k, v in dict(d.get("mint_decimals", {})).items())),
+            payee_added_at=tuple(sorted((str(k), int(v)) for k, v in dict(d.get("payee_added_at", {})).items())),
+            memo_mode=str(d.get("memo_mode", "any")),
+            **{k: _int_field(d, k) for k in ("per_tx_cap", "daily_cap", "monthly_cap", "min_interval_s",
+                                             "max_tx_per_hour", "max_priority_fee_lamports", "max_fee_bps",
+                                             "reservation_ttl_s", "max_price_spread_bps", "hourly_cap", "min_amount", "amount_step",
+                                             "payee_timelock_s", "epoch") if k in d})
+
+
+def _int_field(d: dict, k: str) -> int:
+    v = d[k]
+    if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v < 2 ** 64:
+        raise GateError("policy_value", f"{k} must be a whole number between 0 and 2^64")
+    return v
+
+
+def seal_policy_sig(body: dict[str, Any], key: bytes) -> str:
+    """HMAC-SHA512 по каноническому JSON политики (ключи по порядку, без пробелов)."""
+    return hmac.new(key, json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(),
+                    hashlib.sha512).hexdigest()
+
+
+def seal_policy(body: dict[str, Any], key: bytes) -> dict[str, Any]:
+    out = {k: v for k, v in body.items() if k != "sig"}
+    out["sig"] = seal_policy_sig(out, key)
+    return out
+
+
+# --- строгий JSON, формат адресов, «чёрные дыры» ------------------------------------------------------------------
+
+_MAX_JSON_BYTES = 1 << 20
+_MAX_JSON_DEPTH = 20
+
+
+def strict_json_loads(text: str) -> Any:
+    """JSON без дублей ключей (подмена значения вторым ключом), без NaN/Infinity, с пределом размера и глубины."""
+    if len(text.encode("utf-8")) > _MAX_JSON_BYTES:
+        raise GateError("json_size", "JSON is larger than 1 MB")
+
+    def pairs(items):
+        keys = [k for k, _ in items]
+        if len(keys) != len(set(keys)):
+            raise GateError("json_duplicate_key", f"duplicate keys: {sorted({k for k in keys if keys.count(k) > 1})}")
+        return dict(items)
+
+    def no_const(c):
+        raise GateError("json_constant", f"{c} is not allowed")
+
+    data = json.loads(text, object_pairs_hook=pairs, parse_constant=no_const)
+
+    def depth(x, n=0):
+        if n > _MAX_JSON_DEPTH:
+            raise GateError("json_depth", f"nesting deeper than {_MAX_JSON_DEPTH}")
+        for v in (x.values() if isinstance(x, dict) else x if isinstance(x, list) else ()):
+            depth(v, n + 1)
+
+    depth(data)
+    return data
+
+
+def assert_pubkey(addr: Any) -> str:
+    """Строгий формат адреса Solana: base58 и ровно 32 байта."""
+    if not isinstance(addr, str) or not 32 <= len(addr) <= 44:
+        raise GateError("address_format", f"not a Solana address: {str(addr)[:60]!r}")
+    try:
+        raw = b58decode(addr)
+    except ValueError:
+        raise GateError("address_format", f"not base58: {addr[:60]!r}") from None
+    if len(raw) != 32 or b58encode(raw) != addr:
+        raise GateError("address_format", f"not a canonical 32-byte address: {addr[:60]!r}")
+    return addr
+
+
+# Адреса, отправка на которые — это сжигание: программы и известный «сжигатель».
+BLACKHOLES = frozenset({SYSTEM_PROGRAM, "1nc1nerator11111111111111111111111111111111", TOKEN_PROGRAM, TOKEN_2022_PROGRAM,
+                        ATA_PROGRAM, COMPUTE_BUDGET_PROGRAM, *MEMO_PROGRAMS})
+
+
+def expected_memo(invoice: dict[str, Any]) -> str:
+    """Memo в режиме «hash»: первые 32 знака SHA-256 от номера инвойса и задачи — ни слова текста наружу."""
+    return hashlib.sha256(f"{invoice.get('invoice_id', '')}|{invoice.get('task_id', '')}".encode()).hexdigest()[:32]
+
+
+def is_wallet_address(addr: str) -> bool:
+    """Кошелёк — точка ed25519 (есть закрытый ключ); адрес программы (PDA, ATA) — вне кривой."""
+    return _on_curve(b58decode(addr).rjust(32, b"\0"))
 
 
 # --- инвойс --------------------------------------------------------------------------------------------------------
@@ -410,9 +528,22 @@ def check(memory, raw_tx: bytes | str, invoice: dict[str, Any], *, policy: Polic
         if agentic_shield.is_lockdown_active(memory):
             raise GateError("kill_switch", "PADAM kill switch or PADAM_STRICT=1 is active: payments are refused")
         verify_invoice(invoice, invoice_key, now)
+        _check_policy_epoch(memory, policy)
+        amount_raw = invoice.get("amount")
+        if isinstance(amount_raw, bool) or not isinstance(amount_raw, int) or not 0 < amount_raw < 2 ** 64:
+            raise GateError("amount_range", "invoice amount must be a whole number between 1 and 2^64-1")
+        assert_pubkey(invoice["destination"])
+        if invoice["destination"] in BLACKHOLES:
+            raise GateError("blackhole", "the destination is a program or burn address")
         if invoice["destination"] not in policy.allowed_destinations:
             raise GateError("payee", f"{invoice['destination']} is not in the allowlist")
+        added = dict(policy.payee_added_at).get(invoice["destination"])
+        if policy.payee_timelock_s and (added is None or now - added < policy.payee_timelock_s):
+            # Таймлок: получатель, добавленный «прямо сейчас» (подменой или уговорами), ещё не действует.
+            raise GateError("payee_timelock", f"payee is active only {policy.payee_timelock_s} s after it was added")
         mint = str(invoice.get("mint", ""))
+        if mint:
+            assert_pubkey(mint)
         if mint and mint not in policy.allowed_mints:
             raise GateError("mint", f"token {mint} is not in the allowlist")
         raw = base64.b64decode(raw_tx) if isinstance(raw_tx, str) else raw_tx
@@ -428,9 +559,12 @@ def check(memory, raw_tx: bytes | str, invoice: dict[str, Any], *, policy: Polic
         t = summary.transfers[0]
         # Получатель SPL — либо сам счёт из инвойса, либо ATA кошелька из инвойса для этого токена и этой программы:
         # в белом списке можно держать кошельки, а подменённый «счёт-двойник» (Poisoned ATA) не совпадёт.
-        if t.destination != invoice["destination"] and not (
-                t.kind == "spl" and t.destination == associated_token_address(invoice["destination"], t.mint, t.program)):
-            raise GateError("destination", "the transaction pays someone other than the invoice")
+        if t.destination != invoice["destination"]:
+            if not (t.kind == "spl" and t.destination == associated_token_address(invoice["destination"], t.mint, t.program)):
+                raise GateError("destination", "the transaction pays someone other than the invoice")
+            if not is_wallet_address(invoice["destination"]):
+                # ATA выводится только из кошелька: адрес программы в роли «владельца» — подлог.
+                raise GateError("curve_domain", "an associated token account can only belong to a wallet address")
         if t.source in policy.allowed_destinations or t.destination == payer:
             raise GateError("destination", "self-transfer or reversed transfer")
         if (t.kind == "sol") != (not mint) or (mint and t.mint != mint):
@@ -439,6 +573,16 @@ def check(memory, raw_tx: bytes | str, invoice: dict[str, Any], *, policy: Polic
             raise GateError("source", "the transfer is authorised by someone other than the payer")
         if t.amount > int(invoice["amount"]):
             raise GateError("amount", f"{t.amount} is more than the invoice {invoice['amount']}")
+        if t.amount < policy.min_amount:
+            raise GateError("dust", f"{t.amount} is below the dust floor {policy.min_amount}")
+        # 14.12.2026 (документы Папы, «Amount Quantization»): агент под чужим влиянием может кодировать данные в младших
+        # разрядах суммы — каждый перевод уносит несколько бит наружу, навсегда и публично.
+        if policy.amount_step > 1 and t.amount % policy.amount_step:
+            raise GateError("amount_step", f"{t.amount} is not a multiple of {policy.amount_step}")
+        want_dec = dict(policy.mint_decimals).get(t.mint)
+        if t.kind == "spl" and want_dec is not None and t.decimals != want_dec:
+            raise GateError("decimals", f"token decimals {t.decimals} do not match the policy ({want_dec})")
+        _check_memos(summary.memos, invoice, policy)
         if t.fee and t.fee * 10_000 > t.amount * policy.max_fee_bps:
             raise GateError("token_fee", f"Token-2022 fee {t.fee} is above {policy.max_fee_bps} bps")
         prio = summary.compute_unit_price * (summary.compute_unit_limit or 200_000) // 1_000_000
@@ -451,6 +595,8 @@ def check(memory, raw_tx: bytes | str, invoice: dict[str, Any], *, policy: Polic
         ledger = Ledger(memory.store)
         if ledger.count_since(now - 3600) >= policy.max_tx_per_hour:
             raise GateError("circuit_breaker", f"{policy.max_tx_per_hour} payments in the last hour")
+        if policy.hourly_cap and ledger.committed(now - 3600, mint, now) + t.amount > policy.hourly_cap:
+            raise GateError("hourly_cap", "the payment would exceed the hourly spending cap")
         if ledger.committed(now - DAY, mint, now) + t.amount > policy.daily_cap:
             raise GateError("daily_cap", "the payment would exceed the daily cap")
         if ledger.committed(now - MONTH, mint, now) + t.amount > policy.monthly_cap:
@@ -466,11 +612,148 @@ def check(memory, raw_tx: bytes | str, invoice: dict[str, Any], *, policy: Polic
     return decision
 
 
+def _check_policy_epoch(memory, policy: Policy) -> None:
+    """Защита от отката политики: эпоха не может стать меньше уже виденной (Anti-Rollback Monotonic Epoch)."""
+    store = memory.store
+    store.execute("CREATE TABLE IF NOT EXISTS payment_gate_epoch (id INTEGER PRIMARY KEY CHECK (id = 1), epoch INTEGER NOT NULL)")
+    row = store.one("SELECT epoch FROM payment_gate_epoch WHERE id = 1")
+    seen = int(row["epoch"]) if row else 0
+    if policy.epoch < seen:
+        raise GateError("policy_rollback", f"policy epoch {policy.epoch} is older than the one already seen ({seen})")
+    if policy.epoch > seen or row is None:
+        store.execute("INSERT INTO payment_gate_epoch (id, epoch) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET epoch = excluded.epoch",
+                      (policy.epoch,))
+
+
+def _check_memos(memos: list[str], invoice: dict[str, Any], policy: Policy) -> None:
+    """Memo публичен навсегда: в режиме «none» его нет, в «hash» — только хеш инвойса, в «any» — без секретов."""
+    if policy.memo_mode == "none" and memos:
+        raise GateError("memo", "memos are not allowed by the policy")
+    if policy.memo_mode == "hash" and any(m != expected_memo(invoice) for m in memos):
+        raise GateError("memo", "only the invoice hash may be written into the memo")
+    if policy.memo_mode == "any":
+        from . import safety
+        for m in memos:
+            if len(m) > 256:
+                raise GateError("memo", "memo is longer than 256 characters")
+            if safety.redact(m)[1]:
+                raise GateError("memo_secret", "the memo contains something that looks like a secret")
+
+
 def check_simulation(pre_balance: int, post_balance: int, expected_out: int, fee_tolerance: int) -> None:
     """Результат симуляции в сети: плательщик не должен потерять больше суммы инвойса и комиссии."""
     lost = pre_balance - post_balance
     if lost > expected_out + fee_tolerance:
         raise GateError("simulation", f"simulation spends {lost}, expected at most {expected_out + fee_tolerance}")
+
+
+# --- сеть: живые цены и симуляция (только чтение; ничего не подписывается и не отправляется) ---------------------
+
+def _http_json(url: str, body: dict | None = None, timeout: float = 8.0) -> Any:
+    import urllib.request
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json",
+                                                          "User-Agent": "padam-payment-gate"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:            # noqa: S310 — адреса заданы кодом, не агентом
+        if r.status != 200:
+            raise GateError("http", f"{url.split('/')[2]} answered {r.status}")
+        return json.loads(r.read(_MAX_JSON_BYTES).decode("utf-8"))
+
+
+SOL_PRICE_SOURCES = {
+    "coingecko": ("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd",
+                  lambda j: j["solana"]["usd"]),
+    "binance": ("https://api.binance.com/api/v3/ticker/price?symbol=SOLUSDT", lambda j: j["price"]),
+    "kraken": ("https://api.kraken.com/0/public/Ticker?pair=SOLUSD", lambda j: next(iter(j["result"].values()))["c"][0]),
+    "coinbase": ("https://api.coinbase.com/v2/prices/SOL-USD/spot", lambda j: j["data"]["amount"]),
+}
+
+
+def fetch_sol_quotes(fetch=_http_json) -> dict[str, float]:
+    """Цена SOL в долларах из независимых источников. Упавший источник просто не участвует в медиане."""
+    out = {}
+    for name, (url, pick) in SOL_PRICE_SOURCES.items():
+        try:
+            v = float(pick(fetch(url)))
+            if v > 0 and v == v and v != float("inf"):
+                out[name] = v
+        except Exception:
+            continue
+    return out
+
+
+def sol_price_usd(max_spread_bps: int = 200, fetch=_http_json) -> tuple[float, dict[str, float]]:
+    quotes = fetch_sol_quotes(fetch)
+    return median_price(list(quotes.values()), max_spread_bps), quotes
+
+
+MAINNET_GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+
+
+def _rpc(rpc_url: str, method: str, params: list, fetch=_http_json) -> Any:
+    j = fetch(rpc_url, {"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+    if not isinstance(j, dict) or j.get("jsonrpc") != "2.0" or ("result" in j) == ("error" in j):
+        raise GateError("rpc_envelope", f"{method}: malformed JSON-RPC answer")
+    if "error" in j:
+        raise GateError("rpc_error", f"{method}: {str(j['error'])[:200]}")
+    return j["result"]
+
+
+def _balance_of(acc: dict | None) -> tuple[int, int | None]:
+    """(лампорты, количество токена или None) из ответа RPC с данными в base64."""
+    if not acc:
+        return 0, None
+    lamports = int(acc.get("lamports", 0))
+    data = acc.get("data")
+    raw = base64.b64decode(data[0]) if isinstance(data, list) and data else b""
+    if acc.get("owner") in (TOKEN_PROGRAM, TOKEN_2022_PROGRAM) and len(raw) >= 72:
+        return lamports, struct.unpack_from("<Q", raw, 64)[0]       # счёт токена: mint 0..32, owner 32..64, amount 64..72
+    return lamports, None
+
+
+def simulate_balances(rpc_url: str, raw_tx: str, accounts: list[str], *, expected_genesis: str = MAINNET_GENESIS,
+                      fetch=_http_json) -> dict[str, dict[str, int | None]]:
+    """Балансы до и после симуляции транзакции в сети (подпись не проверяется, blockhash подменяется сетью)."""
+    for a in accounts:
+        assert_pubkey(a)
+    genesis = _rpc(rpc_url, "getGenesisHash", [], fetch)
+    if not hmac.compare_digest(str(genesis), expected_genesis):
+        raise GateError("cluster", f"RPC serves cluster {genesis}, expected {expected_genesis}")
+    pre = _rpc(rpc_url, "getMultipleAccounts", [accounts, {"encoding": "base64"}], fetch)["value"]
+    sim = _rpc(rpc_url, "simulateTransaction", [raw_tx, {"encoding": "base64", "sigVerify": False,
+                                                         "replaceRecentBlockhash": True,
+                                                         "accounts": {"encoding": "base64", "addresses": accounts}}], fetch)
+    value = sim.get("value") or {}
+    if value.get("err") is not None:
+        raise GateError("simulation_failed", f"the network refused the simulation: {str(value['err'])[:200]}")
+    post = value.get("accounts") or []
+    out = {}
+    for a, before, after in zip(accounts, pre, post):
+        (l0, t0), (l1, t1) = _balance_of(before), _balance_of(after)
+        out[a] = {"lamports_before": l0, "lamports_after": l1, "token_before": t0, "token_after": t1}
+    return out
+
+
+def check_balance_deltas(deltas: dict[str, dict[str, int | None]], *, payer: str, payer_token: str | None,
+                         destination: str, amount: int, fee_tolerance: int) -> None:
+    """Знак и размер изменений (Signed Delta Direction): плательщик теряет не больше, получатель получает не меньше."""
+    p = deltas[payer]
+    sol_lost = p["lamports_before"] - p["lamports_after"]
+    if payer_token is None:
+        if sol_lost > amount + fee_tolerance:
+            raise GateError("simulation", f"payer loses {sol_lost} lamports, at most {amount + fee_tolerance} expected")
+        got = deltas[destination]["lamports_after"] - deltas[destination]["lamports_before"]
+    else:
+        if sol_lost > fee_tolerance:
+            raise GateError("simulation", f"a token payment also spends {sol_lost} lamports")
+        pt = deltas[payer_token]
+        lost = (pt["token_before"] or 0) - (pt["token_after"] or 0)
+        if lost > amount:
+            raise GateError("simulation", f"payer loses {lost} tokens, at most {amount} expected")
+        d = deltas[destination]
+        got = (d["token_after"] or 0) - (d["token_before"] or 0)
+    if got <= 0:
+        raise GateError("simulation", "the destination does not receive anything")
 
 
 def _audit(memory, action: str, details: dict[str, Any]) -> None:

@@ -41,15 +41,48 @@ def owner_key(store) -> tuple[bytes, bool]:
             return store.__dict__["_padam_owner_key_mem"], True
         return store.__dict__["_padam_owner_key_mem"], False
     if путь.exists():
-        return bytes.fromhex(путь.read_text(encoding="ascii").strip()), False
+        текст = путь.read_text(encoding="ascii").strip()
+        ключ = _распечатать(текст)
+        if _печать_включена() and not текст.startswith("dpapi:"):
+            _записать_ключ(путь, ключ)                # открытый ключ запечатывается на месте по желанию владельца
+        return ключ, False
     ключ = secrets.token_bytes(32)
-    путь.write_text(ключ.hex(), encoding="ascii")
+    _записать_ключ(путь, ключ)
+    return ключ, True
+
+
+# 14.12.2026 (документы 12–13.12, «Evil Maid / холодный диск»): на Windows ключ владельца можно запечатать DPAPI
+# (PADAM_OWNER_KEY_SEAL=dpapi). Тогда файл ключа расшифровывается только этой учётной записью этого компьютера:
+# копия папки с базой на чужом диске ключа не даёт. Запечатанный ключ читается всегда, включать — по желанию.
+
+def _печать_включена() -> bool:
+    import sys
+    return sys.platform == "win32" and os.environ.get("PADAM_OWNER_KEY_SEAL", "").strip().lower() == "dpapi"
+
+
+def _распечатать(текст: str) -> bytes:
+    if текст.startswith("dpapi:"):
+        import base64
+        from . import hardware_seal
+        return hardware_seal._dpapi_unprotect(base64.b64decode(текст[6:]))
+    return bytes.fromhex(текст)
+
+
+def _записать_ключ(путь: Path, ключ: bytes) -> None:
+    прежнее = путь.read_text(encoding="ascii") if путь.exists() else None
+    if _печать_включена():
+        import base64
+        from . import hardware_seal
+        путь.write_text("dpapi:" + base64.b64encode(hardware_seal._dpapi_protect(ключ)).decode("ascii"), encoding="ascii")
+        if _распечатать(путь.read_text(encoding="ascii").strip()) != ключ:   # не читается обратно — вернуть прежнее
+            путь.write_text(прежнее if прежнее is not None else ключ.hex(), encoding="ascii")
+    else:
+        путь.write_text(ключ.hex(), encoding="ascii")
     if os.name == "posix":
         try:
             os.chmod(путь, 0o600)
         except OSError:
             pass
-    return ключ, True
 
 
 def _core_hmac(key: bytes, memory_id: str, kind: str, content: str) -> str:
