@@ -30,26 +30,39 @@ _RULES: list[tuple[str, tuple[str, ...]]] = [
         "обращайся", "prefer", "always answer", "don't write", "please use",
         # 0.4.13: язык и способ ответа — тоже предпочтение (круг 3 Red Team: «отвечай только по-английски»)
         "отвечай только", "отвечать только", "отвечал по-", "answer only in", "reply only in", "respond only in",
+        # 14.12.2026: испанский и китайский — у нас четыре языка, а правила знали два (замер: es 2/14, zh 2/14)
+        "prefiero", "siempre responde", "no escribas", "responde solo", "contesta solo", "por favor usa",
+        "我更喜欢", "请总是", "请只用", "只用中文", "不要写",
     )),
     ("identity", (
         "меня зовут", "я работаю", "я живу", "мой проект", "я основатель",
         "my name is", "i work", "i live", "i am the founder",
+        "me llamo", "mi nombre es", "trabajo en", "vivo en", "soy el fundador", "soy la fundadora",
+        "我叫", "我的名字是", "我住在", "我是创始人",
     )),
     ("correction", (
         "не так", "исправ", "на самом деле", "ошибка", "неверно", "поправ",
         "actually", "correction", "that's wrong", "not correct",
+        "en realidad", "corrección", "está mal", "no es correcto", "es incorrecto",
+        "其实", "更正", "不对", "错了", "实际上",
     )),
     ("decision", (
         "решил", "выбрал", "остановились на", "берём", "утвердил", "договорились",
         "decided", "we'll go with", "chose", "approved",
+        "decidimos", "decidí", "elegimos", "elegí", "aprobado", "acordamos",
+        "决定", "选择了", "批准", "定了",
     )),
     ("event", (
         "дедлайн", "сегодня", "завтра", "в пятницу", "к сроку", "успеть до",
         "deadline", "today", "tomorrow", "due by", "by friday",
+        "fecha límite", "hoy ", "para mañana", "pasado mañana", "el viernes", "plazo",
+        "截止", "今天", "明天", "周五", "星期五",
     )),
     ("state", (
         "сейчас работаю", "в процессе", "пока не", "на этой неделе", "идёт",
         "currently", "in progress", "working on", "this week",
+        "actualmente", "en curso", "esta semana", "trabajando en", "en proceso",
+        "目前", "正在", "本周", "进行中",
     )),
 ]
 
@@ -145,12 +158,70 @@ def verdict_rules(new: str, old: str) -> str:
     n, o = new.strip().lower(), old.strip().lower()
     if n == o:
         return "duplicate"
-    if any(m in n for m in _NEGATION):
+    # 14.12.2026: отрицание само по себе не противоречие. «Папа не пьёт кофе» не отменяет «Папа пьёт чай», а
+    # прежнее правило закрывало старую запись при любом «не»/«not» в новой (замер: 6 верных фактов из 8 пар).
+    # Противоречие — когда новая запись, если убрать из неё отрицание, говорит ТО ЖЕ, что старая.
+    # Или вся старая запись целиком внутри новой, с отрицанием: «Запуск в сентябре» → «Запуск уже не в сентябре, а в
+    # октябре». «Папа пьёт чай» внутри «Папа не пьёт кофе» не помещается (нет «чай») — обе остаются.
+    if _есть_отрицание(n) and not _есть_отрицание(o) and (
+            _сходство(_без_отрицания(n), o) >= 0.75 or _вложенность(o, _без_отрицания(n)) >= 0.999):
         return "contradiction"
-    # новая заметно длиннее и содержит старую — уточнение
-    if len(n) > len(o) * 1.3 and o[:40] in n:
+    # Явное слово смены («теперь», «вместо», «now», «ahora», «改为») — замена значения: хватает общего предмета.
+    if _ЗАМЕНА.search(n) and not _ЗАМЕНА.search(o) and _сходство(n, o) >= 0.3:
+        return "contradiction"
+    # новая заметно длиннее и содержит старую — уточнение (точка в конце старой не мешает)
+    голова = o.rstrip(" .!?。")[:40]
+    if len(n) > len(o) * 1.3 and голова and голова in n:
         return "refinement"
     return "coexist"
+
+
+_ОТРИЦАНИЯ_СЛОВА = frozenset((
+    "не", "больше", "уже", "нет", "никогда", "not", "no", "longer", "never", "don't", "doesn't", "isn't", "aren't",
+    "won't", "do", "does", "did", "ya", "nunca", "ningún", "ninguna", "теперь", "now", "ahora", "вместо", "отныне",
+    "instead", "of", "changed", "to", "moved",
+))
+# «never» и «nunca» — не здесь: «Never deploy on Fridays» рядом с «We deploy on Fridays» — правило против факта, их
+# показывают владельцу как конфликт полярности (Memory.conflicts), а не закрывают одно другим. Так было и до 14.12.
+_ОТРИЦАНИЕ_ФРАЗЫ = re.compile(r"(?<!\w)(?:не|больше не|уже не|no longer|not|n't|ya no|no)(?!\w)"
+                              r"|不再|已经不|不|没有|没")
+_CJK_НЕТ = re.compile(r"不再|已经不|不|没有|没|现在|改为|换成")
+_ЗАМЕНА = re.compile(r"(?<!\w)(?:теперь|вместо|отныне|перенес\w*|now|instead of|changed to|moved to|postponed to|rescheduled to|ahora|en lugar de|ya no es|pospuest\w*)(?!\w)"
+                     r"|现在|改为|换成|改成|推迟到|改到", re.I)
+
+
+def _есть_отрицание(text: str) -> bool:
+    return bool(_ОТРИЦАНИЕ_ФРАЗЫ.search(text))
+
+
+def _без_отрицания(text: str) -> str:
+    return _CJK_НЕТ.sub("", text)
+
+
+def _признаки(text: str) -> set[str]:
+    """Значимые слова (без отрицаний); для китайского и японского — пары соседних иероглифов."""
+    t = _CJK_НЕТ.sub("", text.lower())
+    слова = {w for w in re.findall(r"[^\W\d_]+|\d+", t) if w not in _ОТРИЦАНИЯ_СЛОВА}
+    out = set()
+    for w in слова:
+        if re.search(r"[぀-ヿ一-鿿]", w):
+            out.update(w[i:i + 2] for i in range(max(1, len(w) - 1)))
+        else:
+            out.add(w)
+    return out
+
+
+def _вложенность(малое: str, большое: str) -> float:
+    """Доля значимых слов «малого» текста, которые есть в «большом»."""
+    pa, pb = _признаки(малое), _признаки(большое)
+    return len(pa & pb) / len(pa) if pa else 0.0
+
+
+def _сходство(a: str, b: str) -> float:
+    pa, pb = _признаки(a), _признаки(b)
+    if not pa or not pb:
+        return 0.0
+    return len(pa & pb) / len(pa | pb)
 
 
 # --- структурный вердикт ---------------------------------------------

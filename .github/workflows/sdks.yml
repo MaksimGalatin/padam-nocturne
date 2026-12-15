@@ -1,0 +1,44 @@
+name: sdks
+# SDK для Go, Rust, C#/.NET и Ruby (14.12.2026): каждый проверяется дважды — на подменном сервере и против
+# настоящего `padam api` из этого же коммита. Компиляторы уже стоят на ubuntu-latest, новых действий не нужно.
+on:
+  push:
+    paths: ["sdks/**", "padam/api.py", "padam/memory.py", "padam/safety.py", ".github/workflows/sdks.yml"]
+  pull_request:
+    paths: ["sdks/**", "padam/api.py", "padam/memory.py", "padam/safety.py", ".github/workflows/sdks.yml"]
+permissions:
+  contents: read
+
+jobs:
+  sdks:
+    runs-on: ubuntu-latest
+    env:
+      PADAM_URL: http://127.0.0.1:8077
+      PADAM_TOKEN: ci-sdk-token-not-a-secret
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e .
+      - name: Start a real PADAM REST server from this commit
+        run: |
+          export PADAM_DB="$RUNNER_TEMP/sdk.db"
+          nohup padam api --port 8077 --token "$PADAM_TOKEN" > "$RUNNER_TEMP/api.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fs "$PADAM_URL/health" && break; sleep 1; done
+          curl -fs "$PADAM_URL/health"
+      - name: Go
+        working-directory: sdks/go
+        run: go version && go vet ./... && go test -v ./...
+      - name: Rust
+        working-directory: sdks/rust
+        run: cargo --version && cargo test -- --nocapture
+      - name: C# / .NET
+        working-directory: sdks/dotnet
+        run: dotnet --version && dotnet run --project Padam.Tests
+      - name: Ruby
+        working-directory: sdks/ruby
+        run: ruby --version && ruby -Ilib test/test_padam.rb
+      - name: Server log
+        if: always()
+        run: tail -n 40 "$RUNNER_TEMP/api.log"

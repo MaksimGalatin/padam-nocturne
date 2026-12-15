@@ -1,0 +1,4 @@
+rust/target/
+rust/Cargo.lock
+dotnet/**/bin/
+dotnet/**/obj/

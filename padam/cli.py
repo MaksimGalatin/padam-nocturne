@@ -463,6 +463,20 @@ def cmd_sync_obsidian(m, a) -> int:
     """ТОП-10 v2 Пункт 3: двусторонняя синхронизация с Obsidian/Markdown."""
     from pathlib import Path
     from . import obsidian_sync
+    if getattr(a, "watch", False):
+        # 14.12.2026: живая синхронизация — сверка при каждом изменении папки или памяти, пока не нажат Ctrl+C.
+        print(t(f"Слежу за {a.vault_dir} (раз в {a.interval:g} с). Остановить — Ctrl+C.",
+                f"Watching {a.vault_dir} (every {a.interval:g} s). Stop with Ctrl+C."), flush=True)
+
+        def показать(res):
+            if any(res.get(k) for k in ("exported", "imported", "updated", "conflicts")):
+                print(json.dumps({k: res.get(k) for k in ("exported", "imported", "updated", "conflicts",
+                                                          "pending_delete_confirmation")}, ensure_ascii=False), flush=True)
+        totals = obsidian_sync.watch_obsidian(m, Path(a.vault_dir), interval=a.interval, on_sync=показать,
+                                              scope=a.scope, direction=a.direction, trusted_owner=bool(a.owner),
+                                              force=True)
+        print(json.dumps(totals, ensure_ascii=False, indent=2))
+        return 0
     res = obsidian_sync.sync_obsidian(
         m,
         Path(a.vault_dir),
@@ -471,6 +485,39 @@ def cmd_sync_obsidian(m, a) -> int:
         trusted_owner=bool(a.owner),
     )
     print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_ingest(m, a) -> int:
+    """14.12.2026: память по документам — PDF, DOCX, HTML, Markdown, текст и код; каждый кусок через детектор."""
+    from . import doc_ingest
+    rep = doc_ingest.ingest(m, a.path, collection=a.collection, max_file_mb=a.max_file_mb,
+                            dry_run=bool(a.dry_run), prune=bool(a.prune), hold_all=bool(a.hold_all))
+    if a.json:
+        print(json.dumps(rep, ensure_ascii=False, indent=2))
+        return 0
+    print(t(f"Коллекция {rep['collection']} (область {rep['scope']}): файлов {rep['files_seen']}, "
+            f"записано {rep['files_ingested']}, без изменений {rep['files_unchanged']}, пропущено {len(rep['files_skipped'])}.",
+            f"Collection {rep['collection']} (scope {rep['scope']}): {rep['files_seen']} files, "
+            f"{rep['files_ingested']} ingested, {rep['files_unchanged']} unchanged, {len(rep['files_skipped'])} skipped."))
+    print(t(f"Кусков в памяти: {rep['chunks_written']}, задержано на проверку: {rep['chunks_held']}, "
+            f"затёрто устаревших: {rep['chunks_revoked']}, скрытых фрагментов: {rep['hidden_spans']} "
+            f"(из них приказов: {rep['hidden_instructions']}), секретов замаскировано: {rep['secrets_masked']}.",
+            f"Chunks stored: {rep['chunks_written']}, held for review: {rep['chunks_held']}, "
+            f"outdated erased: {rep['chunks_revoked']}, hidden spans: {rep['hidden_spans']} "
+            f"(instructions among them: {rep['hidden_instructions']}), secrets masked: {rep['secrets_masked']}."))
+    if rep["missing_files"]:
+        print(t(f"Пропали из папки: {len(rep['missing_files'])} (их куски не тронуты; --prune затрёт).",
+                f"Missing from the folder: {len(rep['missing_files'])} (their chunks kept; --prune erases them)."))
+    if rep["held"]:
+        print(t("Ждут вашего решения: padam review", "Waiting for your decision: padam review"))
+    print(t(f'Поиск: padam recall "вопрос" --scope {rep["scope"]}', f'Search: padam recall "question" --scope {rep["scope"]}'))
+    return 0
+
+
+def cmd_ingest_status(m, a) -> int:
+    from . import doc_ingest
+    print(json.dumps(doc_ingest.status(m, a.collection), ensure_ascii=False, indent=2))
     return 0
 
 
@@ -1839,7 +1886,26 @@ def main(argv=None) -> int:
     so.add_argument("--direction", default="both", choices=("both", "export", "import"))
     so.add_argument("--owner", action="store_true")
     so.add_argument("--json", action="store_true")
+    so.add_argument("--watch", action="store_true",
+                    help=t("следить за папкой и памятью и сверять при каждом изменении",
+                           "keep watching the vault and the memory, sync on every change"))
+    so.add_argument("--interval", type=float, default=2.0)
     so.set_defaults(fn=cmd_sync_obsidian)
+    ig = sub.add_parser("ingest", help=t("память по документам: PDF, DOCX, HTML, Markdown, текст, код",
+                                         "document memory: PDF, DOCX, HTML, Markdown, text, code"))
+    ig.add_argument("path")
+    ig.add_argument("--collection", default=None)
+    ig.add_argument("--max-file-mb", type=float, default=50.0)
+    ig.add_argument("--dry-run", action="store_true")
+    ig.add_argument("--prune", action="store_true",
+                    help=t("затереть куски файлов, пропавших из папки", "erase chunks of files gone from the folder"))
+    ig.add_argument("--hold-all", action="store_true",
+                    help=t("чужая папка: каждый кусок ждёт вашего решения", "untrusted folder: every chunk waits for your review"))
+    ig.add_argument("--json", action="store_true")
+    ig.set_defaults(fn=cmd_ingest)
+    igs = sub.add_parser("ingest-status", help=t("коллекции документов", "document collections"))
+    igs.add_argument("--collection", default=None)
+    igs.set_defaults(fn=cmd_ingest_status)
 
     sa = sub.add_parser("access", help=t("права приложений/агентов и журнал доступа",
                                          "app/agent access control and audit log"))

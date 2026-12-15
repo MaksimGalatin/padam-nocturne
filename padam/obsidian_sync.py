@@ -113,6 +113,7 @@ def sync_obsidian(
     quarantined_protected = 0
     links_added = 0
     pending_deletes: list[dict[str, Any]] = []
+    conflicts: list[dict[str, Any]] = []
 
     state_rows = {r["rec_id"]: dict(r) for r in mem.store.query("SELECT rec_id, rel_path, last_sha256 FROM obsidian_sync_state")}
 
@@ -126,7 +127,7 @@ def sync_obsidian(
         for md_path in md_files:
             raw = md_path.read_text(encoding="utf-8")
             meta, body = _parse_markdown(raw)
-            if not body:
+            if not body or meta.get("conflict_of"):
                 continue
             stem_key = md_path.stem.split("__")[0].strip().lower()
             rec_id = (meta.get("id") or "").strip()
@@ -144,7 +145,20 @@ def sync_obsidian(
                 )
                 body_hash = _sha256(body)
                 prev_hash = (state_rows.get(rec_id) or {}).get("last_sha256")
-                if existing is not None and body_hash != _sha256(existing["content"].strip()) and body_hash != prev_hash:
+                db_hash = _sha256(existing["content"].strip()) if existing is not None else None
+                if (existing is not None and prev_hash and body_hash != db_hash and body_hash != prev_hash
+                        and db_hash != prev_hash):
+                    # 14.12.2026: правка с ОБЕИХ сторон с прошлой сверки. Раньше файл молча затирал правку в памяти.
+                    # Теперь не теряется ни одна: в памяти остаётся её версия, правка из файла ложится рядом копией
+                    # с пометкой conflict_of, и владелец сводит их сам. Копия при следующей сверке не импортируется.
+                    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+                    conflict_path = md_path.with_name(f"{md_path.stem}.conflict-{stamp}.md")
+                    conflict_path.write_text(
+                        f"---\nconflict_of: {rec_id}\npadam: conflict copy — edit the main note, then delete this file\n---\n\n{body}\n",
+                        encoding="utf-8")
+                    conflicts.append({"id": rec_id, "note": str(md_path.relative_to(root)),
+                                      "conflict_copy": str(conflict_path.relative_to(root))})
+                elif existing is not None and body_hash != db_hash and body_hash != prev_hash:
                     if existing["kind"] in PROTECTED_KINDS and not trusted_owner:
                         _, qid = mem.remember(
                             body,
@@ -295,4 +309,83 @@ def sync_obsidian(
         "quarantined_protected": quarantined_protected,
         "links_added": links_added,
         "pending_delete_confirmation": pending_deletes,
+        "conflicts": conflicts,
     }
+
+
+def _vault_signature(root: Path) -> tuple:
+    """Снимок папки: имя, размер и время правки каждого .md. Дёшево: файлы не читаются."""
+    sig = []
+    for p in sorted(root.rglob("*.md")):
+        if p.name.startswith("."):
+            continue
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        sig.append((str(p.relative_to(root)), st.st_size, st.st_mtime_ns))
+    return tuple(sig)
+
+
+def _memory_signature(mem: Memory, scope: str | None) -> tuple:
+    sql = ("SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(content)), 0) AS l, MAX(created_at) AS c, MAX(last_seen_at) AS s "
+           "FROM memory WHERE user_id = ? AND status = 'active'")
+    params: list[Any] = [mem.user_id]
+    if scope is not None:
+        sql += " AND scope = ?"
+        params.append(scope)
+    row = mem.store.one(sql, tuple(params))
+    return tuple(row) if row is not None else ()
+
+
+def watch_obsidian(
+    mem: Memory,
+    vault_dir: Path | str,
+    *,
+    interval: float = 2.0,
+    settle: float = 1.0,
+    max_cycles: int | None = None,
+    on_sync=None,
+    sleep=None,
+    **sync_kwargs: Any,
+) -> dict[str, Any]:
+    """Живая двусторонняя синхронизация: следит за папкой и памятью и сверяет их при каждом изменении.
+
+    Без сторонних библиотек (опрос раз в `interval` секунд, файлы не читаются, пока ничего не изменилось).
+    `settle` — пауза после изменения, чтобы не сверять файл, который редактор ещё дописывает. Каждая сверка —
+    та же `sync_obsidian`: защита от приказов, карантин защищённых видов, конфликтные копии, удаление только с
+    подтверждения владельца. `max_cycles` и `sleep` нужны тестам.
+    """
+    import time
+    pause = sleep or time.sleep
+    root = Path(vault_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    scope = sync_kwargs.get("scope")
+    totals = {"syncs": 0, "exported": 0, "imported": 0, "updated": 0, "conflicts": 0, "cycles": 0}
+    first = sync_obsidian(mem, root, **sync_kwargs)
+    totals["syncs"] += 1
+    for k in ("exported", "imported", "updated"):
+        totals[k] += int(first.get(k, 0))
+    totals["conflicts"] += len(first.get("conflicts", []))
+    if on_sync:
+        on_sync(first)
+    last = (_vault_signature(root), _memory_signature(mem, scope))
+    try:
+        while max_cycles is None or totals["cycles"] < max_cycles:
+            totals["cycles"] += 1
+            pause(interval)
+            now = (_vault_signature(root), _memory_signature(mem, scope))
+            if now == last:
+                continue
+            pause(settle)
+            res = sync_obsidian(mem, root, **sync_kwargs)
+            totals["syncs"] += 1
+            for k in ("exported", "imported", "updated"):
+                totals[k] += int(res.get(k, 0))
+            totals["conflicts"] += len(res.get("conflicts", []))
+            if on_sync:
+                on_sync(res)
+            last = (_vault_signature(root), _memory_signature(mem, scope))
+    except KeyboardInterrupt:
+        pass
+    return totals

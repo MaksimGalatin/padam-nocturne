@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PackageId>Padam.Client</PackageId>
+    <Version>0.1.0</Version>
+    <Description>C# client for the PADAM NOCTURNE local REST API</Description>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

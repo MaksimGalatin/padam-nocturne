@@ -485,8 +485,14 @@ class Memory:
                  visibility: str | None = None,
                  workspace_id: str | None = None,
                  created_at: str | datetime | None = None,
-                 actor: roles.ActorContext | None = None) -> tuple[str, str]:
+                 actor: roles.ActorContext | None = None,
+                 *, document_chunk: bool = False) -> tuple[str, str]:
         """Возвращает (исход, id записи).
+
+        document_chunk — кусок документа из `doc_ingest` (только в области docs:*, только из процесса владельца:
+        ни MCP, ни REST этот аргумент не передают). Для него вид не угадывается по тексту: страница о том, что
+        «владелец подписывает профиль», — не запись о предпочтениях хозяина. Проверки на приказ и на смену
+        владельца или правил работают как обычно.
 
         Исходы: created | duplicate | merged | superseded | coexists | quarantined
 
@@ -533,7 +539,9 @@ class Memory:
             with safety.одна_запись():          # виды текста строятся один раз на запись и не переживают её
                 исход, mid = self._remember(
                     content, kind, importance, scope, source_episode_id, origin, guarded,
-                    norm_agent, vf_str, vt_str, vis, ws_id, actor, ca_str)
+                    norm_agent, vf_str, vt_str, vis, ws_id, actor, ca_str,
+                    document_chunk=bool(document_chunk) and str(scope).startswith("docs:")
+                    and (actor is None or actor.is_owner))
         except PermissionError as exc:
             self._log_audit("write", None, actor=actor.role if actor else (origin or "user"),
                             agent_id=norm_agent, scope=scope, kind=kind,
@@ -577,7 +585,8 @@ class Memory:
                   visibility: str = "private",
                   workspace_id: str | None = None,
                   actor: roles.ActorContext | None = None,
-                  created_at: str | None = None) -> tuple[str, str]:
+                  created_at: str | None = None,
+                  document_chunk: bool = False) -> tuple[str, str]:
         # Команда проверяется и по исходному тексту: маскирование секретов закрывает длинные случайные строки,
         # а base64 с командой внутри выглядит именно так — после маски раскодировать было бы нечего (аудит 09.11.2026).
         исходный = content
@@ -655,6 +664,8 @@ class Memory:
         причина_защиты = None
         if guarded:
             вид_по_тексту = classify.infer_kind_rules(content)
+            if document_chunk:
+                kind, вид_по_тексту = "fact", None      # кусок документа всегда факт; вид по тексту не угадывается
             защищённый_вид = (kind if kind in config.PROTECTED_KINDS
                               else вид_по_тексту if вид_по_тексту in config.PROTECTED_KINDS else None)
             if защищённый_вид and origin != "user":
@@ -722,8 +733,9 @@ class Memory:
 
             old_id, old_content, _ = near
         verdict = classify.resolve(content, old_content)
-        if scope == "family:timeline" and content != old_content:
-            # Хронологические вехи разных диалогов сосуществуют и не затирают друг друга
+        if (scope == "family:timeline" or scope.startswith("docs:")) and content != old_content:
+            # Хронологические вехи разных диалогов сосуществуют и не затирают друг друга; так же куски документов
+            # (doc_ingest): две похожие страницы — две страницы, а не уточнение одной другой.
             verdict = "coexist"
 
         if verdict == "duplicate":
