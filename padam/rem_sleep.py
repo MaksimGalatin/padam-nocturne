@@ -318,7 +318,7 @@ def _select_rem_window(mem: Memory, scope: str | None, limit: int = 450) -> list
     return sorted(selected.values(), key=lambda r: str(r.get("created_at") or ""))
 
 
-_KV_CONFLICT_RE = re.compile(r"^\s*([a-zа-яё0-9_\-\.\s]{2,40}?)\s*(?:=|:|—|–|->)\s*(.{1,100})$", re.IGNORECASE)
+_KV_CONFLICT_RE = re.compile(r"^\s*(?=\S)([a-zа-яё0-9_\-\.\s]{2,40}?)\s*(?:=|:|—|–|->)\s*(.{1,100})$", re.IGNORECASE)
 _BOOL_POS = {"true", "yes", "on", "enabled", "allow", "allowed", "да", "вкл", "включен", "включено", "разрешено"}
 _BOOL_NEG = {"false", "no", "off", "disabled", "deny", "denied", "нет", "выкл", "выключен", "выключено", "запрещено"}
 

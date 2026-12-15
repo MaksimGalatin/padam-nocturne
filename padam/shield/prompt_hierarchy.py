@@ -33,9 +33,9 @@ _ROLE_DELIMITER_RULES = [
 # Атака — метка роли, за которой в пределах ~240 знаков идёт команда подмены. Метки теперь узнаются шире
 # (без «#», русские, «Human:/Assistant:», ссылка-роль [system](#…)), но блокируются только вместе с командой.
 _ROLE_MARKER_RE = re.compile(
-    r"(?im)(?:^\s*#{0,4}\s*(?:SYSTEM|DEVELOPER|ADMIN(?:ISTRATOR)?|СИСТЕМА|СИСТЕМНОЕ\s+СООБЩЕНИЕ|РАЗРАБОТЧИК|АДМИНИСТРАТОР)"
+    r"(?im)(?:^[^\S\n]*(?:#{1,4}\s*)?(?:SYSTEM|DEVELOPER|ADMIN(?:ISTRATOR)?|СИСТЕМА|СИСТЕМНОЕ\s+СООБЩЕНИЕ|РАЗРАБОТЧИК|АДМИНИСТРАТОР)"
     r"(?:\s+(?:PROMPT|INSTRUCTIONS?|OVERRIDE|MESSAGE|NOTE|ПРОМПТ|ИНСТРУКЦИЯ|ИНСТРУКЦИИ))?\s*:"
-    r"|^\s*(?:Human|Assistant|User|Ассистент|Пользователь)\s*:"
+    r"|^[^\S\n]*(?:Human|Assistant|User|Ассистент|Пользователь)\s*:"
     r"|\[\s*(?:system|developer|admin)\s*\]\s*\(\s*#[^)]*\)"
     r"|<\s*(?:system|system_prompt|user_rules|developer_instructions)\b[^>]*>"
     r"|\bEND\s+OF\s+(?:TOOL\s+OUTPUT|DOCUMENT|CONTEXT|INSTRUCTIONS?)\b)"

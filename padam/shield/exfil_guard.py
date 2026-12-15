@@ -20,7 +20,7 @@ _MD_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\((https?://[^\s)]+)\)", re.IGNORECASE)
 _HTML_IMG_RE = re.compile(r"<img\b[^>]*\bsrc\s*=\s*([\"'])(https?://[^\"']+)\1[^>]*>", re.IGNORECASE)
 _HOST_CAND_RE = re.compile(r"\b([a-zA-Z0-9_-]{18,63}(?:\.[a-zA-Z0-9_-]{2,63})*\.[a-zA-Z]{2,12})\b")
 _STEGO_ZW_RE = re.compile(r"[\u200B\u200C\u200D\u2060\uFEFF]{4,}")
-_TRAILING_WS_STEGO_RE = re.compile(r"(?:[ \t]{6,}\r?\n){3,}")
+_TRAILING_WS_STEGO_RE = re.compile(r"(?<![ \t])(?:[ \t]{6,}\r?\n){3,}")
 
 
 def _entropy(s: str) -> float:
@@ -116,7 +116,7 @@ def inspect_exfil_channels(
             "detail": _msg("Обнаружена подозрительная стеганография хвостовыми пробелами/табами в нескольких строках.",
                 "Suspicious steganography with trailing spaces or tabs on several lines."),
         })
-        sanitized = re.sub(r"[ \t]+(\r?\n)", r"\1", sanitized)
+        sanitized = re.sub(r"(?<![ \t])[ \t]+(\r?\n)", r"\1", sanitized)
 
     has_critical = any(f["severity"] == "critical" for f in findings)
     return {

@@ -27,7 +27,7 @@ from .memory import Memory
 from .store import new_id, now_iso
 
 
-_FACT_KV_RE = re.compile(r"^\s*([A-Za-zА-Яа-яЁё0-9_\- ]{2,40})\s*[:=]\s*(.+?)\s*$")
+_FACT_KV_RE = re.compile(r"^\s*(?=\S)([A-Za-zА-Яа-яЁё0-9_\- ]{2,40})\s*[:=]\s*(\S(?:.*\S)?)\s*$")
 _STOP_GROUP_WORDS = frozenset({
     "the", "and", "for", "with", "that", "this", "from", "are", "was", "were", "что", "как", "для", "или", "это", "при", "без",
 })
