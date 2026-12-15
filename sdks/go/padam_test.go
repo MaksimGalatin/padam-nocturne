@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-PADAM-1.2
+// SPDX-License-Identifier: Apache-2.0
 package padam
 
 import (

@@ -561,6 +561,8 @@ class _ConnUnderLock:
 class Store:
     def __init__(self, path: Path | str | None = None):
         self.path = Path(path) if path else config.DB_PATH
+        self._место_проверено = 0.0
+        self._мало_места: str | None = None
         if str(self.path) != ":memory:":
             self.path.parent.mkdir(parents=True, exist_ok=True)
             if self.path.exists() and self.path.is_file():
@@ -845,6 +847,32 @@ class Store:
             self.conn.commit()
             self.writes += 1
             return cur
+
+    def мало_места(self) -> str | None:
+        """14.12.2026: сколько свободно на диске с базой; меньше PADAM_MIN_FREE_DISK_MB (по умолчанию 200) — причина
+        отказа. На полном диске SQLite не может дописать журнал: запись теряется, а с ней и ответ владельцу. Проверка
+        раз в 5 секунд, поэтому запись она не замедляет. 0 — выключено; база в памяти не проверяется."""
+        if str(self.path) == ":memory:":
+            return None
+        now = time.monotonic()
+        if now - self._место_проверено < 5.0:
+            return self._мало_места
+        self._место_проверено = now
+        try:
+            порог = max(0, int(os.environ.get("PADAM_MIN_FREE_DISK_MB", "200")))
+        except ValueError:
+            порог = 200
+        if not порог:
+            self._мало_места = None
+            return None
+        import shutil as _sh
+        try:
+            свободно = _sh.disk_usage(str(Path(self.path).parent)).free // (1024 * 1024)
+        except OSError:
+            self._мало_места = None
+            return None
+        self._мало_места = (f"{свободно} MB free, the reserve is {порог} MB" if свободно < порог else None)
+        return self._мало_места
 
     def query(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
         with self._lock:

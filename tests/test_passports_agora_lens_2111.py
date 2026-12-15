@@ -223,6 +223,10 @@ def test_mcp_and_studio_playwright_end_to_end(tmp_path):
                     page.wait_for_function("() => (document.querySelector('#earn-wiz-q-spec')?.value || '').length > 0", timeout=10000)
                     page.select_option("#earn-wiz-q-spec-sel", "На усмотрение агента")
                     assert page.input_value("#earn-wiz-q-spec") == "На усмотрение агента"
+                    # 15.12.2026: выбор человека переживает обновление вкладки (раньше поле молча возвращалось к умолчанию)
+                    page.evaluate("loadEarning()")
+                    page.wait_for_timeout(1500)
+                    assert page.input_value("#earn-wiz-q-spec") == "На усмотрение агента"
                     assert page.input_value("#earn-wiz-max-bid") == "500"
 
                     # Вкладка Связи (3D-граф): кнопка Линза задачи

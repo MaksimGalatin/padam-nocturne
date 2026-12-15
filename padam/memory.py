@@ -616,6 +616,15 @@ class Memory:
                 "PADAM_KILL_SWITCH_ACTIVE: запись агентов заблокирована до разблокировки владельцем",
                 "PADAM_KILL_SWITCH_ACTIVE: agent writes blocked until owner unlock",
             ))
+        if guarded and origin != "user":
+            нет_места = self.store.мало_места()
+            if нет_места:
+                raise PermissionError(t(
+                    "PADAM_DISK_LOW: на диске с памятью почти нет места (" + нет_места + "). Записи агентов не "
+                    "принимаются, чтобы владелец всегда мог сохранить своё.",
+                    "PADAM_DISK_LOW: the disk with the memory is almost full (" + нет_места + "). Agent records are "
+                    "refused so the owner can always save theirs.",
+                ))
         if guarded and self._отклонено_раньше(content, исходный):
             return "quarantined", self._insert(
                 content, kind, vec, importance, scope, source_episode_id,

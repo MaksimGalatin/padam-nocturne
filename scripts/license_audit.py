@@ -25,6 +25,7 @@ REQUIRED_LEGAL_FILES: dict[str, list[str]] = {
     "TRADEMARKS.md": ["Maksim", "CODE Eternal"],
     ".github/actions/padam-agentic-shield/LICENSE": ["Apache License", "2.0"],
     "packages/padam-shield-js/LICENSE": ["Apache License", "2.0"],
+    "sdks/LICENSE": ["Apache License", "2.0"],
 }
 
 FORBIDDEN_SPDX = ("GPL-2.0", "GPL-3.0", "LGPL-", "AGPL-3.0", "WTFPL")
@@ -34,6 +35,7 @@ SPDX_RE = re.compile(r"SPDX-License-Identifier:\s*([A-Za-z0-9.\-]+)")
 THIN_ADAPTER_DIRS = (
     ".github/actions/padam-agentic-shield",
     "packages/padam-shield-js",
+    "sdks",
 )
 MODEL_SUFFIXES = {".onnx", ".gguf", ".pkl", ".pt", ".safetensors"}
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-PADAM-1.2
+// SPDX-License-Identifier: Apache-2.0
 // Tests without NuGet packages: exit code 0 = all passed. A fake handler first, then a real `padam api`
 // when PADAM_URL and PADAM_TOKEN are set (CI does this).
 using System.Net;

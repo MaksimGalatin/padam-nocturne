@@ -6,6 +6,7 @@
     <PackageId>Padam.Client</PackageId>
     <Version>0.1.0</Version>
     <Description>C# client for the PADAM NOCTURNE local REST API</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 </Project>

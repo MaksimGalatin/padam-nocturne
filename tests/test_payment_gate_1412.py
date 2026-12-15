@@ -382,12 +382,21 @@ def test_simulation_cluster_pin_and_deltas():
     def acc(lamports):
         return {"lamports": lamports, "owner": pg.SYSTEM_PROGRAM, "data": ["", "base64"]}
 
-    def fake_factory(genesis, post_payer, post_dest):
+    import time as _time
+
+    def fake_factory(genesis, post_payer, post_dest, block_age=10, sim_slot=1_005, skipped=0):
         def fake(url, body=None):
             m = body["method"]
+            if m == "getBlockTime":
+                if body["params"][0] > 1_000 - skipped:                       # пропущенный слот — ошибка узла
+                    return {"jsonrpc": "2.0", "id": 1, "error": {"code": -32009, "message": "slot was skipped"}}
+                return {"jsonrpc": "2.0", "id": 1, "result": int(_time.time()) - block_age}
+            if m == "getMultipleAccounts":
+                assert body["params"][1]["commitment"] == "finalized"
             res = {"getGenesisHash": genesis,
-                   "getMultipleAccounts": {"value": [acc(10_000_000), acc(0)]},
-                   "simulateTransaction": {"value": {"err": None, "accounts": [acc(post_payer), acc(post_dest)]}}}[m]
+                   "getMultipleAccounts": {"context": {"slot": 1_000}, "value": [acc(10_000_000), acc(0)]},
+                   "simulateTransaction": {"context": {"slot": sim_slot},
+                                           "value": {"err": None, "accounts": [acc(post_payer), acc(post_dest)]}}}[m]
             return {"jsonrpc": "2.0", "id": 1, "result": res}
         return fake
     d = pg.simulate_balances("https://rpc.example", "AA==", [payer, dest], fetch=fake_factory(pg.MAINNET_GENESIS, 8_995_000, 1_000_000))
@@ -423,3 +432,41 @@ def test_amount_step(mem):
     step = _pol(amount_step=1_000)
     assert code_of(mem, build([sol(PAYER, SHOP, 250_017)], [PAYER]), invoice(amount=250_017, inv_id="st1"), step) == "amount_step"
     assert run(mem, build([sol(PAYER, SHOP, 250_000)], [PAYER]), invoice(amount=250_000, inv_id="st2"), step)["allowed"]
+
+
+# --- свежесть снимка баланса: отставший узел, пропущенный слот, далёкая симуляция ---------------------------------
+
+def test_stale_rpc_snapshot_is_refused():
+    import time as _time
+    payer, dest = REAL_WALLET, SHOP
+
+    def acc(lamports):
+        return {"lamports": lamports, "owner": pg.SYSTEM_PROGRAM, "data": ["", "base64"]}
+
+    def fake(block_age, sim_slot=1_005, skipped=0, context=True):
+        def f(url, body=None):
+            m, ok = body["method"], lambda r: {"jsonrpc": "2.0", "id": 1, "result": r}
+            if m == "getGenesisHash":
+                return ok(pg.MAINNET_GENESIS)
+            if m == "getBlockTime":
+                if body["params"][0] > 1_000 - skipped:
+                    return {"jsonrpc": "2.0", "id": 1, "error": {"code": -32009, "message": "slot was skipped"}}
+                return ok(int(_time.time()) - block_age)
+            ctx = {"context": {"slot": 1_000}} if context else {}
+            if m == "getMultipleAccounts":
+                return ok({**ctx, "value": [acc(10_000_000), acc(0)]})
+            return ok({"context": {"slot": sim_slot}, "value": {"err": None, "accounts": [acc(8_995_000), acc(1_000_000)]}})
+        return f
+
+    def code(**kw):
+        try:
+            pg.simulate_balances("https://rpc.example", "AA==", [payer, dest], fetch=fake(**kw))
+        except pg.GateError as e:
+            return e.code
+        return "ok"
+    assert code(block_age=12) == "ok"
+    assert code(block_age=12, skipped=3) == "ok"                              # время берётся у предыдущего слота
+    assert code(block_age=600) == "stale_snapshot"                            # узел отстал на 10 минут
+    assert code(block_age=12, sim_slot=2_000) == "stale_snapshot"             # «до» и «после» из разных состояний
+    assert code(block_age=12, context=False) == "stale_snapshot"              # узел не говорит, какой слот показывает
+

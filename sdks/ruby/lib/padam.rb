@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: Apache-2.0
 # frozen_string_literal: true
 
 # Ruby client for the PADAM NOCTURNE local REST API (`padam api`, default http://127.0.0.1:8077).

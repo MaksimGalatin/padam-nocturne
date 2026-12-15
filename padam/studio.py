@@ -13887,7 +13887,9 @@ for (const [selId, inpId] of [
   ['earn-wiz-q-excl-sel', 'earn-wiz-q-excl'],
 ]) {
   if ($(selId) && $(inpId)) {
-    $(selId).onchange = () => { if ($(selId).value) $(inpId).value = $(selId).value; };
+    // 15.12.2026: выбор из списка — тоже выбор человека. Без пометки touched любое обновление вкладки или смена языка
+    // молча возвращали специализацию, тон и исключённые темы к значениям по умолчанию.
+    $(selId).onchange = () => { if ($(selId).value) { $(inpId).value = $(selId).value; $(inpId).dataset.touched = '1'; } };
   }
 }
 if ($('earn-wiz-save-limits-btn')) {

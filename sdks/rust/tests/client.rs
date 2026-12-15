@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-PADAM-1.2
+// SPDX-License-Identifier: Apache-2.0
 use padam::{Client, Error, WriteInput};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;

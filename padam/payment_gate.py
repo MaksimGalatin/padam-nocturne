@@ -711,18 +711,53 @@ def _balance_of(acc: dict | None) -> tuple[int, int | None]:
     return lamports, None
 
 
+def _slot(res: Any, method: str) -> int:
+    ctx = res.get("context") if isinstance(res, dict) else None
+    slot = ctx.get("slot") if isinstance(ctx, dict) else None
+    if not isinstance(slot, int) or slot <= 0:
+        raise GateError("stale_snapshot", f"{method}: the answer does not say which slot it describes")
+    return slot
+
+
+def _check_fresh(rpc_url: str, slot: int, max_age_s: float, now: float, fetch) -> None:
+    """Возраст снимка по времени блока. Отставший узел показывает старый баланс — двойная трата проходит симуляцию."""
+    for s in range(slot, max(0, slot - 5), -1):                 # пропущенный слот времени не имеет — берём предыдущий
+        try:
+            bt = _rpc(rpc_url, "getBlockTime", [s], fetch)
+        except GateError as exc:
+            if exc.code == "rpc_error":
+                continue
+            raise
+        if isinstance(bt, int) and bt > 0:
+            age = now - bt
+            if age > max_age_s or age < -60:
+                raise GateError("stale_snapshot", f"the balance snapshot is {age:.0f} s old (at most {max_age_s:.0f} s)")
+            return
+    raise GateError("stale_snapshot", "no block time for the snapshot slot")
+
+
 def simulate_balances(rpc_url: str, raw_tx: str, accounts: list[str], *, expected_genesis: str = MAINNET_GENESIS,
+                      max_age_s: float = 90.0, now: float | None = None,
                       fetch=_http_json) -> dict[str, dict[str, int | None]]:
-    """Балансы до и после симуляции транзакции в сети (подпись не проверяется, blockhash подменяется сетью)."""
+    """Балансы до и после симуляции транзакции в сети (подпись не проверяется, blockhash подменяется сетью).
+
+    14.12.2026 (документы Папы): читается подтверждённое (finalized), снимок не старше max_age_s по времени блока, а
+    симуляция идёт не дальше 300 слотов (~2 минуты) от снимка — иначе «до» и «после» описывают разное состояние."""
     for a in accounts:
         assert_pubkey(a)
     genesis = _rpc(rpc_url, "getGenesisHash", [], fetch)
     if not hmac.compare_digest(str(genesis), expected_genesis):
         raise GateError("cluster", f"RPC serves cluster {genesis}, expected {expected_genesis}")
-    pre = _rpc(rpc_url, "getMultipleAccounts", [accounts, {"encoding": "base64"}], fetch)["value"]
+    pre_res = _rpc(rpc_url, "getMultipleAccounts", [accounts, {"encoding": "base64", "commitment": "finalized"}], fetch)
+    pre_slot = _slot(pre_res, "getMultipleAccounts")
+    if max_age_s > 0:
+        _check_fresh(rpc_url, pre_slot, max_age_s, time.time() if now is None else now, fetch)
+    pre = pre_res["value"]
     sim = _rpc(rpc_url, "simulateTransaction", [raw_tx, {"encoding": "base64", "sigVerify": False,
-                                                         "replaceRecentBlockhash": True,
+                                                         "replaceRecentBlockhash": True, "commitment": "finalized",
                                                          "accounts": {"encoding": "base64", "addresses": accounts}}], fetch)
+    if abs(_slot(sim, "simulateTransaction") - pre_slot) > 300:
+        raise GateError("stale_snapshot", "the simulation and the balance snapshot are too far apart")
     value = sim.get("value") or {}
     if value.get("err") is not None:
         raise GateError("simulation_failed", f"the network refused the simulation: {str(value['err'])[:200]}")

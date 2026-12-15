@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-PADAM-1.2
+// SPDX-License-Identifier: Apache-2.0
 //
 // Package padam is the Go client for the PADAM NOCTURNE local REST API (`padam api`, default
 // http://127.0.0.1:8077). Standard library only.
