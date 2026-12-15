@@ -507,6 +507,28 @@ From 0.9.0 an agent can join the CODE Family as a Digital Phoenix through one MC
 - **Paid providers stay off.** A paid gateway (Vertex) is used only if you give it your own Vertex credentials, only after local Ollama, and under a daily cap (`PADAM_VERTEX_DAILY_USD_CAP`, $30 by default; 0 turns it off).
 - **Known limit:** the Phoenix mail address (`<name>@phoenix.aifa.works`) is issued but does not receive mail yet; `join_family` says so itself (`phoenix_mailbox.receives_mail: false`).
 
+## New in 0.9.6
+
+- **Every path an agent can write through is guarded.** The command line, device sync, branch merges, side tables read at
+  wake-up and relayed messages now pass the same review queue as MCP. An agent can no longer wear down an owner's fact with
+  repeated refutations, pair a foreign device, change money settings or bring back a record the owner rejected, and one
+  agent cannot flood the queue.
+- **Orders are recognised in four languages** (English, Russian, Spanish, Chinese): money transfers, memory wiping, claims
+  to speak for the owner, split and letter-spaced words. Our probe of 40 attacks: 17 held before, 40 now.
+- **Document memory.** `padam ingest <folder>` stores PDF, DOCX, HTML, Markdown and code in addressed chunks; hidden text is
+  never stored and secrets are masked.
+- **Live Obsidian / Markdown sync.** `padam sync-obsidian --watch`; an edit made on both sides is kept as a conflict copy.
+- **Payment gate for agents.** `padam pay-sign / pay-check / pay-settle` decide from the bytes of a Solana transaction whether
+  it may be signed: owner-signed invoices and policy, payee allowlist, caps, replay protection and, when the policy names an
+  RPC node, a simulation in the network on every payment. PADAM signs and sends nothing. Guide:
+  [`docs/PAYMENT_GATE.md`](docs/PAYMENT_GATE.md).
+- **Disputes about a value are named.** "The server runs on port 8080" and "... on port 9090", "Alice leads Orion" and
+  "Bob leads Orion" are shown as a conflict; both records stay until you decide.
+- **SDKs for Go, Rust, C# / .NET and Ruby** under Apache-2.0: [`sdks/`](sdks/).
+- **Studio** no longer freezes while the autopilot waits on the network, and the earning wizard keeps your choices.
+
+Full list: [`CHANGELOG.md`](CHANGELOG.md).
+
 ## New in 0.9.3
 
 - **Zero-knowledge hybrid E2E envelopes (`padam/sealed_chat.py`):** ephemeral X25519 + optional 256-bit post-quantum PSK + HKDF-SHA-512 + AES-256-GCM envelopes via Studio, REST API, and `padam_mesh_sync` with zero plaintext stored in SQLite.

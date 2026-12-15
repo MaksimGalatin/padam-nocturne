@@ -311,6 +311,9 @@ class Policy:
     payee_timelock_s: int = 0                         # новый получатель действует только через столько секунд
     memo_mode: str = "any"                            # "none" | "hash" (только хеш инвойса) | "any" (без секретов)
     epoch: int = 0                                    # номер версии политики; откат на меньший — отказ
+    # 15.12.2026: узел Solana задаёт владелец в подписанной политике. Указан — пробный перевод и свежесть баланса
+    # проверяются при КАЖДОМ платеже; агент не может ни пропустить проверку, ни подставить свой узел.
+    rpc_url: str = ""
 
     @classmethod
     def load(cls, path: str | Path | None = None, key: bytes | None = None) -> "Policy":
@@ -340,10 +343,23 @@ class Policy:
             mint_decimals=tuple(sorted((str(k), int(v)) for k, v in dict(d.get("mint_decimals", {})).items())),
             payee_added_at=tuple(sorted((str(k), int(v)) for k, v in dict(d.get("payee_added_at", {})).items())),
             memo_mode=str(d.get("memo_mode", "any")),
+            rpc_url=_rpc_url(d.get("rpc_url", "")),
             **{k: _int_field(d, k) for k in ("per_tx_cap", "daily_cap", "monthly_cap", "min_interval_s",
                                              "max_tx_per_hour", "max_priority_fee_lamports", "max_fee_bps",
                                              "reservation_ttl_s", "max_price_spread_bps", "hourly_cap", "min_amount", "amount_step",
                                              "payee_timelock_s", "epoch") if k in d})
+
+
+def _rpc_url(v: Any) -> str:
+    """Адрес узла: https, либо http только для узла на этом же компьютере; пусто — без сети."""
+    from urllib.parse import urlparse
+    if v in ("", None):
+        return ""
+    u = urlparse(v) if isinstance(v, str) else None
+    local = bool(u) and u.hostname in ("127.0.0.1", "localhost", "::1")
+    if not u or not u.hostname or u.username or u.password or not (u.scheme == "https" or (u.scheme == "http" and local)):
+        raise GateError("policy_value", "rpc_url must be an https address (http only for this computer)")
+    return v
 
 
 def _int_field(d: dict, k: str) -> int:
@@ -588,6 +604,8 @@ def check(memory, raw_tx: bytes | str, invoice: dict[str, Any], *, policy: Polic
         prio = summary.compute_unit_price * (summary.compute_unit_limit or 200_000) // 1_000_000
         if prio > policy.max_priority_fee_lamports:
             raise GateError("priority_fee", f"priority fee {prio} lamports is above {policy.max_priority_fee_lamports}")
+        if policy.rpc_url:
+            _check_network(policy.rpc_url, raw, tx, t, payer, prio, now)
         if t.amount > policy.per_tx_cap:
             raise GateError("per_tx_cap", f"{t.amount} is above the per-payment cap {policy.per_tx_cap}")
         if now - Ledger(memory.store).last_time() < policy.min_interval_s:
@@ -607,7 +625,8 @@ def check(memory, raw_tx: bytes | str, invoice: dict[str, Any], *, policy: Polic
                                            "reason": exc.message})
         raise
     decision = {"allowed": True, "reservation_id": rid, "task_id": task, "amount": t.amount, "mint": mint,
-                "destination": t.destination, "memos": summary.memos, "transaction_version": tx.version}
+                "destination": t.destination, "memos": summary.memos, "transaction_version": tx.version,
+                "simulated": bool(policy.rpc_url)}
     _audit(memory, "payment_reserved", decision)
     return decision
 
@@ -789,6 +808,23 @@ def check_balance_deltas(deltas: dict[str, dict[str, int | None]], *, payer: str
         got = (d["token_after"] or 0) - (d["token_before"] or 0)
     if got <= 0:
         raise GateError("simulation", "the destination does not receive anything")
+
+
+def _check_network(rpc_url: str, raw: bytes, tx: ParsedTx, t: Transfer, payer: str, priority_fee: int, now: float) -> None:
+    """Пробный перевод в сети до резерва. Узел молчит или отвечает непонятно — отказ: непроверенное не подписывается."""
+    accounts = [payer, t.destination] if t.kind == "sol" else [payer, t.source, t.destination]
+    # комиссия сети + приоритет; новый счёт получателя (ATA) стоит аренды около 0,002 SOL
+    tolerance = 10_000 * max(1, tx.signatures) + priority_fee
+    if any(i.program == ATA_PROGRAM for i in tx.instructions):
+        tolerance += 3_000_000
+    try:
+        deltas = simulate_balances(rpc_url, base64.b64encode(raw).decode(), accounts, now=now, fetch=_http_json)
+        check_balance_deltas(deltas, payer=payer, payer_token=None if t.kind == "sol" else t.source,
+                             destination=t.destination, amount=t.amount, fee_tolerance=tolerance)
+    except GateError:
+        raise
+    except Exception as exc:
+        raise GateError("rpc_unreachable", f"the network check failed ({type(exc).__name__}): payments are refused") from None
 
 
 def _audit(memory, action: str, details: dict[str, Any]) -> None:

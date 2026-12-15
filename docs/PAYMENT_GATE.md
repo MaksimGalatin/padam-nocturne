@@ -21,7 +21,8 @@ export PADAM_INVOICE_KEY='another long random string kept by the owner'
   "min_amount": 1000, "amount_step": 1000, "min_interval_s": 60, "max_tx_per_hour": 10,
   "max_priority_fee_lamports": 100000, "max_fee_bps": 100,
   "payee_added_at": {"<payee>": 1765670400}, "payee_timelock_s": 86400,
-  "memo_mode": "hash", "epoch": 1
+  "memo_mode": "hash", "epoch": 1,
+  "rpc_url": "https://api.mainnet-beta.solana.com"
 }
 ```
 
@@ -42,9 +43,14 @@ padam pay-check --tx <base64 transaction> --invoice invoice.json --payer <payer>
 padam pay-settle <reservation_id>            # after the transaction landed; --failed if it did not
 ```
 
-Optional, read-only network checks before signing: `pg.sol_price_usd()` (median of CoinGecko, Binance, Kraken and
-Coinbase; refused when they disagree) and `pg.simulate_balances(rpc_url, tx, [payer, payer_token_account, destination])`
-followed by `pg.check_balance_deltas(...)` (the RPC must serve mainnet: the genesis hash is checked).
+With `rpc_url` in the policy every `pay-check` also runs the transaction in a network simulation before it is reserved:
+the node must serve mainnet (genesis hash), the balance must be finalized and at most 90 seconds old, the payer may lose
+no more than the payment and the fees, and the payee must receive something. A silent or broken node means refusal. The
+address is part of the signed policy, so an agent can neither skip the check nor point it at its own node. Nothing is
+signed or sent. Without `rpc_url` the gate works offline.
+
+`pg.sol_price_usd()` gives the median SOL price of CoinGecko, Binance, Kraken and Coinbase and refuses when they disagree;
+call it yourself when an invoice is set in dollars.
 
 ## What is refused
 
@@ -58,6 +64,7 @@ followed by `pg.check_balance_deltas(...)` (the RPC must serve mainnet: the gene
 | `amount`, `amount_step`, `amount_range`, `dust`, `decimals`, `mint`, `token_fee`, `priority_fee` | amount above the invoice, not a multiple of the policy step, outside u64, below the floor, wrong decimals or token, fees above the policy |
 | `per_tx_cap`, `hourly_cap`, `daily_cap`, `monthly_cap`, `metronome`, `circuit_breaker` | caps (reservations included), minimum interval, payments per hour (expired attempts included) |
 | `memo`, `memo_secret` | memo not allowed, not the invoice hash, or containing a secret |
+| `simulation`, `simulation_failed`, `stale_snapshot`, `cluster`, `rpc_error`, `rpc_envelope`, `rpc_unreachable` | the simulated payment takes more than it should or the network refuses it, an old balance, a wrong network, a broken or silent node (only with `rpc_url`) |
 | `policy_*`, `json_*` | missing, writable, symlinked, unsigned or rolled-back policy; duplicate keys, NaN, too deep or too large JSON |
 | `tx_too_large`, `tx_lookup`, `tx_version`, `tx_malformed`, `tx_truncated` | over 1232 bytes, address lookup tables (cannot be checked offline), unknown version, broken bytes, wrong number of signature slots, zero blockhash |
 

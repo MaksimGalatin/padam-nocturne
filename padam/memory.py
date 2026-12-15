@@ -1234,6 +1234,9 @@ class Memory:
             ra, rb = sorted((разбор[a][0], разбор[b][0]), key=lambda r: r["created_at"] or "")
             найдено.append({"scope": ra["scope"], "key": "auto:" + "|".join(sorted((ra["id"][:8], rb["id"][:8]))),
                             "detected": "polarity", "records": [ra, rb]})
+        # 15.12.2026: та же настройка с другим числом, та же должность у другого человека (padam/value_conflicts.py).
+        from . import value_conflicts
+        найдено.extend(value_conflicts.найти(dict(r) for r in строки))
         найдено.sort(key=lambda г: г["records"][-1]["created_at"] or "", reverse=True)
         найдено = найдено[:100]
         self.__dict__["_авто_споры_кэш"] = (ключ_кэша, найдено)
