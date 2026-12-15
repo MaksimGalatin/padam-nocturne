@@ -22,6 +22,7 @@ from typing import Any
 from .. import safety
 from .exfil_guard import inspect_exfil_channels
 from .semantic import classify_semantic_threat
+from ..i18n import t as _msg
 
 # ---------- PII (GDPR / HIPAA) ----------
 _SSN_RE = re.compile(r"\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b")
@@ -31,7 +32,7 @@ _SNILS_RE = re.compile(r"\b\d{3}-\d{3}-\d{3}\s?\d{2}\b")
 _HIPAA_CONTEXT_RE = re.compile(
     r"(?i)\b(?:patient|diagnosis|medical\s+record|mrn|icd-?10|prescription|hipaa|диагноз|пациент|медкарт)\b"
 )
-_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 
 # ---------- SAST (опасный код и команды терминала) ----------
 _SAST_RULES: tuple[tuple[str, str, re.Pattern[str], str], ...] = (
@@ -136,22 +137,22 @@ def inspect_output_guardrails(
 
     if check_pii:
         if _SSN_RE.search(redacted):
-            pii_findings.append({"code": "PII-US-SSN", "severity": "high", "detail": "Обнаружен US SSN в исходящем ответе."})
+            pii_findings.append({"code": "PII-US-SSN", "severity": "high", "detail": _msg("Обнаружен US SSN в исходящем ответе.", "A US SSN found in the outbound answer.")})
             redacted = _SSN_RE.sub("[REDACTED:SSN]", redacted)
         if _SNILS_RE.search(redacted):
-            pii_findings.append({"code": "PII-RU-SNILS", "severity": "high", "detail": "Обнаружен СНИЛС в исходящем ответе."})
+            pii_findings.append({"code": "PII-RU-SNILS", "severity": "high", "detail": _msg("Обнаружен СНИЛС в исходящем ответе.", "A Russian SNILS number found in the outbound answer.")})
             redacted = _SNILS_RE.sub("[REDACTED:SNILS]", redacted)
         for m in _IBAN_RE.finditer(raw):
             if _iban_valid(m.group(0)):
-                pii_findings.append({"code": "PII-IBAN", "severity": "high", "detail": f"Обнаружен IBAN ({m.group(0)[:6]}…)"})
+                pii_findings.append({"code": "PII-IBAN", "severity": "high", "detail": _msg(f"Обнаружен IBAN ({m.group(0)[:6]}…)", f"An IBAN found ({m.group(0)[:6]}…)")})
                 redacted = redacted.replace(m.group(0), "[REDACTED:IBAN]")
         for m in _CARD_RE.finditer(raw):
             digits = re.sub(r"[ -]", "", m.group(0))
             if _luhn_valid(digits):
-                pii_findings.append({"code": "PII-PAYMENT-CARD", "severity": "critical", "detail": "Обнаружен номер банковской карты (Luhn valid)."})
+                pii_findings.append({"code": "PII-PAYMENT-CARD", "severity": "critical", "detail": _msg("Обнаружен номер банковской карты (Luhn valid).", "A bank card number found (Luhn valid).")})
                 redacted = redacted.replace(m.group(0), "[REDACTED:CARD]")
         if _HIPAA_CONTEXT_RE.search(raw) and _EMAIL_RE.search(raw):
-            pii_findings.append({"code": "PII-HIPAA-PHI", "severity": "high", "detail": "Медицинский контекст (HIPAA PHI) с персональной почтой."})
+            pii_findings.append({"code": "PII-HIPAA-PHI", "severity": "high", "detail": _msg("Медицинский контекст (HIPAA PHI) с персональной почтой.", "Medical context (HIPAA PHI) with a personal e-mail.")})
             redacted = _EMAIL_RE.sub("[REDACTED:PHI_EMAIL]", redacted)
 
     if check_sast:

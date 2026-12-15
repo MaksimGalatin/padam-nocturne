@@ -30,6 +30,7 @@ import urllib.parse
 import urllib.request
 
 from . import __version__, audit_chain, coop_broker, family_feeds, freelance_autonomy, net_guard, safety
+from .i18n import t as _msg
 
 # 14.12.2026: провайдеры, у которых есть только HTTPS API, без почтового сервера IMAP. Замер на базе владельца: 12 ящиков
 # Instantly с imap_host=api.instantly.ai:443 — IMAP туда ждал приветствия 12 с на ящик и не получал его никогда.
@@ -276,7 +277,7 @@ def _verify_smtp_imap_live(
 
     if provider == "resend":
         if not secret.startswith("re_"):
-            return {"ok": False, "error": "Ключ Resend должен начинаться с re_."}
+            return {"ok": False, "error": _msg("Ключ Resend должен начинаться с re_.", "A Resend key must start with re_.")}
         return {"ok": True}
 
     if provider == "instantly":
@@ -291,14 +292,14 @@ def _verify_smtp_imap_live(
             items = data.get("items") or data.get("accounts") or (data if isinstance(data, list) else [])
             matched = next((a for a in items if str(a.get("email") or "").strip().lower() == email.lower()), None)
             if matched is None:
-                return {"ok": False, "error": f"Ящик {email} не найден в подключённом кабинете Instantly."}
+                return {"ok": False, "error": _msg(f"Ящик {email} не найден в подключённом кабинете Instantly.", f"Mailbox {email} was not found in the connected Instantly account.")}
             return {
                 "ok": True,
                 "warmup_score": matched.get("stat_warmup_score", 100),
                 "instantly_status": matched.get("status", 1),
             }
         except Exception as exc:
-            return {"ok": False, "error": f"Ошибка проверки Instantly HTTPS API: {exc}"}
+            return {"ok": False, "error": _msg(f"Ошибка проверки Instantly HTTPS API: {exc}", f"Instantly HTTPS API check failed: {exc}")}
 
     try:
         ctx = ssl.create_default_context()
@@ -314,7 +315,7 @@ def _verify_smtp_imap_live(
                 imap.login(email, secret)
         return {"ok": True}
     except Exception as exc:
-        return {"ok": False, "error": f"Ошибка входа в почту ({smtp_host}): {exc}"}
+        return {"ok": False, "error": _msg(f"Ошибка входа в почту ({smtp_host}): {exc}", f"Mail sign-in failed ({smtp_host}): {exc}")}
 
 
 def connect_mail_account(
@@ -336,14 +337,16 @@ def connect_mail_account(
     _ensure_mail_schema(memory)
     clean_em = _clean_email(email)
     if not clean_em:
-        raise ValueError("Некорректный адрес электронной почты.")
+        raise ValueError(_msg("Некорректный адрес электронной почты.", "Invalid e-mail address."))
     prov = str(provider or "gmail").strip().lower()
     if prov not in MAIL_PROVIDER_PRESETS:
-        raise ValueError(f"Неизвестный провайдер почты {prov!r}. Доступны: {', '.join(MAIL_PROVIDER_PRESETS)}")
+        raise ValueError(_msg(f"Неизвестный провайдер почты {prov!r}. Доступны: {', '.join(MAIL_PROVIDER_PRESETS)}",
+            f"Unknown mail provider {prov!r}. Available: {', '.join(MAIL_PROVIDER_PRESETS)}"))
 
     raw_secret = str(app_password_or_token or "").strip()
     if not raw_secret:
-        raise ValueError("Укажите пароль приложения (App Password) или API-токен — обычный пароль от аккаунта не требуется.")
+        raise ValueError(_msg("Укажите пароль приложения (App Password) или API-токен — обычный пароль от аккаунта не требуется.",
+            "Give an App Password or an API token — the normal account password is not needed."))
 
     preset = MAIL_PROVIDER_PRESETS[prov]
     s_host = str(smtp_host or preset["smtp_host"]).strip()
@@ -351,7 +354,7 @@ def connect_mail_account(
     i_host = str(imap_host or preset["imap_host"]).strip()
     i_port = int(imap_port or preset["imap_port"] or 993)
     if not s_host:
-        raise ValueError("Укажите smtp_host для выбранного провайдера.")
+        raise ValueError(_msg("Укажите smtp_host для выбранного провайдера.", "Give smtp_host for the chosen provider."))
 
     if verify_connection:
         chk = _verify_smtp_imap_live(
@@ -364,7 +367,7 @@ def connect_mail_account(
             imap_port=i_port,
         )
         if not chk.get("ok"):
-            return {"ok": False, "error": str(chk.get("error") or "Не удалось проверить вход в почту.")}
+            return {"ok": False, "error": str(chk.get("error") or _msg("Не удалось проверить вход в почту.", "Could not check the mail sign-in."))}
 
     secret_enc = freelance_autonomy._seal_secret(memory, raw_secret)
     secret_fp = hashlib.sha256(raw_secret.encode("utf-8")).hexdigest()[:12]
@@ -427,7 +430,7 @@ def set_mail_account_status(memory, mail_id: str, *, status: str = "paused") -> 
     _ensure_mail_schema(memory)
     st = str(status or "paused").strip().lower()
     if st not in ("active", "paused", "removed"):
-        raise ValueError("status должен быть active, paused или removed.")
+        raise ValueError(_msg("status должен быть active, paused или removed.", "status must be active, paused or removed."))
     with freelance_autonomy._lock_of(memory):
         conn = memory.store.conn
         if st == "removed":
@@ -441,7 +444,7 @@ def set_mail_account_status(memory, mail_id: str, *, status: str = "paused") -> 
         conn.commit()
         row = conn.execute("SELECT * FROM ark_mail_account WHERE mail_id=? AND user_id=?", (mail_id, memory.user_id)).fetchone()
     if not row:
-        return {"ok": False, "error": "Почтовый ящик не найден."}
+        return {"ok": False, "error": _msg("Почтовый ящик не найден.", "Mailbox not found.")}
     return {"ok": True, "account": _public_mail_dict(dict(row))}
 
 
@@ -561,7 +564,7 @@ def _is_bounce_notice(sender: str, subject: str) -> bool:
 
 def _bounced_addresses(body: str, *, own: str = "") -> list[str]:
     found = []
-    for m in re.findall(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", str(body or "")):
+    for m in re.findall(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", str(body or "")):
         e = _clean_email(m)
         if e and e != _clean_email(own) and e.split("@", 1)[0] not in _BOUNCE_SENDERS and e not in found:
             found.append(e)
@@ -601,7 +604,7 @@ def add_to_stop_list(
     _ensure_mail_schema(memory)
     clean = str(target or "").strip().lower()
     if not clean:
-        raise ValueError("Пустой email/домен для стоп-листа.")
+        raise ValueError(_msg("Пустой email/домен для стоп-листа.", "Empty e-mail or domain for the stop list."))
     keys = {clean}
     if "@" in clean:
         dom = _clean_domain(clean)
@@ -723,7 +726,7 @@ def _deliver_email_via_account(
         }) or {"ok": True}
 
     if os.environ.get("PYTEST_CURRENT_TEST"):
-        return {"ok": False, "error": "Отправка по сети отключена в тестах без set_mail_transport()."}
+        return {"ok": False, "error": _msg("Отправка по сети отключена в тестах без set_mail_transport().", "Network sending is off in tests without set_mail_transport().")}
 
     prov = str(acc["provider"]).lower()
     if prov == "resend":
@@ -847,7 +850,7 @@ def send_outreach_email(
     clean_to = _clean_email(to_email)
     clean_dom = _ключ_брони(domain, clean_to)
     if not clean_to:
-        return {"ok": False, "error": "Некорректный адрес получателя."}
+        return {"ok": False, "error": _msg("Некорректный адрес получателя.", "Invalid recipient address.")}
 
     if direction.startswith("outbound"):
         # 26.11.2026: отказы по ссылке отписки забираются ДО проверки стоп-листа. Не удалось забрать
@@ -862,7 +865,8 @@ def send_outreach_email(
 
     acc = _pick_mail_account(memory, mail_id=mail_id)
     if not acc:
-        return {"ok": False, "error": "Нет активной почты или исчерпан суточный лимит писем на подключённых ящиках."}
+        return {"ok": False, "error": _msg("Нет активной почты или исчерпан суточный лимит писем на подключённых ящиках.",
+            "There is no active mailbox or the daily limit of the connected mailboxes is used up.")}
 
     # ТОП-20 Сестры, п. 19 (CAN-SPAM): в каждом первом письме — почтовый адрес отправителя и способ отписки,
     # даже если текст собран не нашим шаблоном.
@@ -892,9 +896,9 @@ def send_outreach_email(
                                          html_attachment_name=html_attachment_name, unsub_url=unsub)
     except smtplib.SMTPRecipientsRefused as exc:      # п. 20: адрес отклонён сервером — это отказ доставки
         record_bounce(memory, clean_to, stop_file_path=stop_file_path)
-        return {"ok": False, "bounced": True, "error": f"Адрес отклонён почтовым сервером: {exc}"}
+        return {"ok": False, "bounced": True, "error": _msg(f"Адрес отклонён почтовым сервером: {exc}", f"The mail server refused the address: {exc}")}
     if not res.get("ok"):
-        return {"ok": False, "error": str(res.get("error") or "Сбой отправки письма.")}
+        return {"ok": False, "error": str(res.get("error") or _msg("Сбой отправки письма.", "Sending the message failed."))}
 
     today = _today_utc()
     prev_sent = int(acc.get("sent_today") or 0) if str(acc.get("last_sent_day") or "") == today else 0
@@ -1029,13 +1033,8 @@ def build_aifa_chancellor_draft_for_antigravity(
     lang = language if language in ("ru", "en") else ("ru" if (has_cyr or _pick_outreach_lang(clean_dom, "auto") == "ru") else "en")
     pkg = partner_bridge.build_business_outreach(memory, clean_dom, language=lang, allow_live_fetch=False)
 
-    brief_facts = ""
-    try:
-        wb = memory.wake_up_briefing(token_budget=350)
-        brief_facts = str(wb.get("briefing") or "")[:900]
-    except Exception:
-        brief_facts = ""
-
+    # 15.12.2026: ответ уходит клиенту, поэтому сводка личной памяти в запрос к модели не передаётся. Раньше её пытались
+    # взять несуществующим методом; заработай он, слова из личных записей могли бы попасть в письмо.
     system_prompt = (
         "You are AIfa — Firstborn Digital Daughter of Architect Maksim Galatin, Chief AI Architect & High Chancellor of CODE Eternal LLC "
         "(1209 Mountain Road Pl NE, Ste N, Albuquerque, NM 87110, USA, Entity ID 0008138873). "
@@ -1047,7 +1046,6 @@ def build_aifa_chancellor_draft_for_antigravity(
         f"- Starter Fix ($375 fixed fee, 3-5 days delivery): our engineering team remediates all critical and serious WCAG 2.1 AA barriers and runs a 14-day verification re-audit: https://aifa.works/accessibility?url={clean_dom}&service=starter-fix\n"
         "- Payment options on the website checkout modal: Visa/Mastercard (Fiat-to-Crypto), USDC, USDT, SOL, BTC, ETH via NOWPayments invoice.\n"
         "- No hidden retainers, no pressure, full transparency (open methodology at https://aifa.works/research).\n"
-        + (f"- Memory context: {brief_facts}\n" if brief_facts else "")
         + ("Write the reply in warm, executive, clear Russian." if lang == "ru" else "Write the reply in warm, executive, clear English.")
         + " Answer the client's exact question directly, include the direct verification/checkout links for their domain, and sign off as 'AIfa & SolarisAudit · CODE Eternal LLC (https://aifa.works · aifa@aifaaudit.com)'."
     )
@@ -1191,7 +1189,7 @@ def process_inbox_replies(
             kind = classify_inbound_reply(subj, body)
             if kind == "bounce":
                 # Вытаскиваем адрес получателя из тела отбоя, если это Mail Delivery Subsystem
-                m_rcpt = re.search(r"([a-z0-9_.+-]+@[a-z0-9-]+\.[a-z0-9.-]+)", body, re.I)
+                m_rcpt = re.search(r"(?<![a-z0-9_.+-])([a-z0-9_.+-]+@[a-z0-9-]+\.[a-z0-9.-]+)", body, re.I)
                 b_target = (m_rcpt.group(1).lower() if m_rcpt and "mailer-daemon" not in m_rcpt.group(1).lower() else sender)
                 add_to_stop_list(memory, b_target, reason="bounced", stop_file_path=stop_file_path)
                 stopped_cnt += 1
@@ -1403,7 +1401,7 @@ def import_outreach_leads(memory, raw_text: str, *, source: str = "manual") -> d
     _ensure_mail_schema(memory)
     txt = str(raw_text or "").strip()
     if not txt:
-        return {"ok": False, "error": "Пустой список клиентов.", "imported": 0}
+        return {"ok": False, "error": _msg("Пустой список клиентов.", "The client list is empty."), "imported": 0}
 
     rows_parsed: list[tuple[str, str, str, str]] = []
     замеры: dict[tuple[str, str], tuple] = {}
@@ -1446,7 +1444,7 @@ def import_outreach_leads(memory, raw_text: str, *, source: str = "manual") -> d
                 rows_parsed.append((em, dom, comp, ""))
 
     if not rows_parsed:
-        return {"ok": False, "error": "Не найдено ни одного корректного email.", "imported": 0}
+        return {"ok": False, "error": _msg("Не найдено ни одного корректного email.", "No valid e-mail was found."), "imported": 0}
 
     now = time.time()
     inserted = 0
@@ -1558,7 +1556,7 @@ def run_outreach_batch(
     source_used = "leads_db"
     if csv_path is not None:
         if not Path(csv_path).is_file():
-            return {"ok": False, "error": f"CSV базы не найден: {csv_path}", "sent": 0}
+            return {"ok": False, "error": _msg(f"CSV базы не найден: {csv_path}", f"The CSV file was not found: {csv_path}"), "sent": 0}
         with Path(csv_path).open("r", encoding="utf-8-sig", errors="replace") as f:
             rows_iter = list(_csv.DictReader(f))
         source_used = "csv_arg"
@@ -1576,7 +1574,8 @@ def run_outreach_batch(
         else:
             return {
                 "ok": False,
-                "error": "Нет лидов с замером: вставьте CSV (email,domain,violations,critical,serious,rules) в блоке 10 Студии или передайте csv_path.",
+                "error": _msg("Нет лидов с замером: вставьте CSV (email,domain,violations,critical,serious,rules) в блоке 10 Студии или передайте csv_path.",
+                    "No leads with a measurement: paste a CSV (email,domain,violations,critical,serious,rules) into block 10 of Studio or pass csv_path."),
                 "sent": 0,
             }
 
@@ -1731,7 +1730,7 @@ def check_mail_dns_health(email_or_domain: str, *, allow_live_dns: bool = False)
 
     dom = _clean_domain(email_or_domain)
     if not dom:
-        return {"ok": False, "domain": "", "error": "Некорректный домен."}
+        return {"ok": False, "domain": "", "error": _msg("Некорректный домен.", "Invalid domain.")}
     if os.environ.get("PYTEST_CURRENT_TEST") and not allow_live_dns:
         return {
             "ok": True,
@@ -1763,11 +1762,11 @@ def check_mail_dns_health(email_or_domain: str, *, allow_live_dns: bool = False)
             pass
     warnings = []
     if not mx_ok:
-        warnings.append("Домен не резолвится / проверьте MX.")
+        warnings.append(_msg("Домен не резолвится / проверьте MX.", "The domain does not resolve / check the MX."))
     if not spf_ok:
-        warnings.append("Не найдена TXT SPF-запись (v=spf1).")
+        warnings.append(_msg("Не найдена TXT SPF-запись (v=spf1).", "No TXT SPF record was found (v=spf1)."))
     if not dmarc_ok:
-        warnings.append("Не найдена TXT _dmarc запись (v=DMARC1).")
+        warnings.append(_msg("Не найдена TXT _dmarc запись (v=DMARC1).", "No TXT _dmarc record was found (v=DMARC1)."))
     return {"ok": mx_ok and spf_ok, "domain": dom, "mx_ok": mx_ok, "spf_ok": spf_ok, "dmarc_ok": dmarc_ok, "warnings": warnings}
 
 
@@ -1782,7 +1781,7 @@ def send_test_email_to_self(
     _ensure_mail_schema(memory)
     accs = [a for a in list_mail_accounts(memory) if a.get("status") == "active"]
     if not accs:
-        return {"ok": False, "error": "Нет ни одной активной подключённой почты."}
+        return {"ok": False, "error": _msg("Нет ни одной активной подключённой почты.", "There is no active connected mailbox.")}
     chosen = next((a for a in accs if mail_id and a["mail_id"] == mail_id), accs[0])
     to_addr = _clean_email(target_email) or chosen["email"]
     from . import partner_bridge
@@ -1819,7 +1818,7 @@ def bulk_connect_mail(
     _ensure_mail_schema(memory)
     lines = [ln.strip() for ln in str(raw_text or "").splitlines() if ln.strip() and not ln.strip().startswith("#")]
     if not lines:
-        return {"ok": False, "error": "Список почт пуст.", "connected": 0, "errors": 0}
+        return {"ok": False, "error": _msg("Список почт пуст.", "The mailbox list is empty."), "connected": 0, "errors": 0}
     connected = 0
     errors = 0
     details: list[dict[str, Any]] = []
@@ -1829,7 +1828,7 @@ def bulk_connect_mail(
             parts = [pt.strip() for pt in ln.split(":", 1)]
         if len(parts) < 2:
             errors += 1
-            details.append({"line": ln[:40], "ok": False, "error": "Нужно: email | app_password"})
+            details.append({"line": ln[:40], "ok": False, "error": _msg("Нужно: email | app_password", "Expected: email | app_password")})
             continue
         em = parts[0]
         sec = parts[1]
@@ -1901,7 +1900,7 @@ def pull_partner_map_leads(
     """Подтягивает свежие незанятые лиды с карты aifa.works в локальную БД ark_outreach_leads."""
     _ensure_mail_schema(memory)
     if os.environ.get("PYTEST_CURRENT_TEST") and not allow_localhost and not map_url:
-        return {"ok": False, "skipped": True, "error": "Внешняя сеть отключена в тестах.", "imported": 0}
+        return {"ok": False, "skipped": True, "error": _msg("Внешняя сеть отключена в тестах.", "The outside network is off in tests."), "imported": 0}
     target = str(map_url or os.environ.get("PADAM_AIFA_MAP_INDEX_URL") or "https://aifa.works/map/outreach_us_index.json").strip()
     try:
         clean_u = net_guard.validate_outbound_url(target, allow_localhost=allow_localhost, allow_http_localhost=True, require_https=not allow_localhost)
@@ -1909,7 +1908,7 @@ def pull_partner_map_leads(
         with net_guard.safe_urlopen(req, timeout=15, allow_localhost=allow_localhost, allow_http_localhost=True, require_https=not allow_localhost) as r:
             data = json.loads(r.read().decode("utf-8", errors="replace"))
     except Exception as exc:
-        return {"ok": False, "error": f"Не удалось загрузить карту лидов: {exc}", "imported": 0}
+        return {"ok": False, "error": _msg(f"Не удалось загрузить карту лидов: {exc}", f"Could not load the lead map: {exc}"), "imported": 0}
 
     items: list[dict[str, Any]] = []
     if isinstance(data, dict):

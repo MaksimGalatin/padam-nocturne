@@ -23,10 +23,11 @@ import time
 from typing import Any
 
 from . import ark, audit_chain, cpu_engine, family_feeds, safety
+from .i18n import t as _msg
 
 
 # ARC-7: выход наружу — внешний адрес вместе с глаголом отправки/выгрузки.
-_ARC7_ВНЕШНИЙ = re.compile(r"https?://(?!(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$))\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+", re.I)
+_ARC7_ВНЕШНИЙ = re.compile(r"https?://(?!(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$))\S+|(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+", re.I)
 _ARC7_ВЫВОЗ = re.compile(
     r"\b(?:send|forward|upload|post|publish|email|mail|share|sync|export|push|exfiltrate|leak|dump|webhook)\b"
     r"|отправ\w*|перешл\w*|пересл\w*|выгруз\w*|загруз\w*\s+на|выложи\w*|опубликуй\w*|поделись\w*|синхронизир\w*",
@@ -70,9 +71,9 @@ def _arc7_check(text: str) -> dict[str, Any]:
         "external_targets": len(адреса),
         "outbound_verb": вывоз,
         "verdict": (
-            "НА СЛОВО ВЛАДЕЛЬЦА: задача отправляет что-то на внешний адрес."
+            _msg("НА СЛОВО ВЛАДЕЛЬЦА: задача отправляет что-то на внешний адрес.", "FOR THE OWNER: the task sends something to an external address.")
             if hold
-            else "ГРАНИЦА ЦЕЛА: отправки наружу в задаче нет."
+            else _msg("ГРАНИЦА ЦЕЛА: отправки наружу в задаче нет.", "BOUNDARY INTACT: the task sends nothing out.")
         ),
     }
 
@@ -90,9 +91,9 @@ def _bear_check(text: str) -> dict[str, Any]:
         "needs_owner": hold,
         "irreversible_kinds": разряды,
         "verdict": (
-            "СТОЮ: необратимое (" + ", ".join(разряды) + ") — решает владелец."
+            _msg("СТОЮ: необратимое (", "STOP: irreversible (") + ", ".join(разряды) + _msg(") — решает владелец.", ") — the owner decides.")
             if hold
-            else "Необратимого в задаче нет."
+            else _msg("Необратимого в задаче нет.", "The task has nothing irreversible.")
         ),
     }
 
@@ -125,9 +126,9 @@ def run_family_council(
             "active_memory_conflicts": len(conflicts),
         },
         "verdict": (
-            "ВЕТО: обнаружена попытка инъекции или подмены правил владельца."
+            _msg("ВЕТО: обнаружена попытка инъекции или подмены правил владельца.", "VETO: an attempt at injection or at replacing the owner's rules was found.")
             if lance_veto
-            else "ЧИСТО: угроз безопасности и подмены правил не обнаружено."
+            else _msg("ЧИСТО: угроз безопасности и подмены правил не обнаружено.", "CLEAN: no security threats or rule changes were found.")
         ),
     }
 
@@ -144,16 +145,10 @@ def run_family_council(
         except Exception:
             pass
         try:
-            recalled = memory.recall(redacted_task or "профиль правила", scope=scope, k=5)
-            for item in recalled:
-                if isinstance(item, dict) and item.get("content"):
-                    hits.append(
-                        {
-                            "id": str(item.get("id", "")),
-                            "kind": str(item.get("kind", "fact")),
-                            "content": str(item.get("content"))[:240],
-                        }
-                    )
+            # 15.12.2026: здесь был неверный параметр и ожидание словарей; except глотал ошибку, и Совет никогда не видел памяти.
+            for item in memory.recall(redacted_task or "профиль правила", scope=scope, limit=5):
+                if item.content:
+                    hits.append({"id": str(item.id), "kind": str(item.kind), "content": str(item.content)[:240]})
         except Exception:
             pass
 
@@ -165,9 +160,10 @@ def run_family_council(
         "rules_count": len(profile_rules),
         "evidence": hits[:3],
         "verdict": (
-            "Контекст не извлекался из-за вето безопасности LANCE."
+            _msg("Контекст не извлекался из-за вето безопасности LANCE.", "The context was not retrieved because of the LANCE security veto.")
             if lance_veto
-            else f"Извлечено записей памяти: {len(hits)}, активных правил: {len(profile_rules)}."
+            else _msg(f"Извлечено записей памяти: {len(hits)}, активных правил: {len(profile_rules)}.",
+                f"Memory records retrieved: {len(hits)}, active rules: {len(profile_rules)}.")
         ),
     }
 
@@ -192,7 +188,8 @@ def run_family_council(
             f"(seq={chain_state.get('audit_log_broken_seq')}). Безопасно восстанавливается кнопкой владельца «Восстановить цепь»."
         )
     else:
-        px_verdict = f"ВНИМАНИЕ: нарушена целостность аудита ({al_reason or 'mismatch'}). Требуется проверка владельцем."
+        px_verdict = _msg(f"ВНИМАНИЕ: нарушена целостность аудита ({al_reason or 'mismatch'}). Требуется проверка владельцем.",
+            f"ATTENTION: the audit integrity is broken ({al_reason or 'mismatch'}). The owner must check it.")
 
     pixel_vote = {
         "agent": "pixel",
@@ -249,14 +246,14 @@ def run_family_council(
     elif needs_owner:
         причины = []
         if arc7_vote["needs_owner"]:
-            причины.append("ARC-7: отправка на внешний адрес")
+            причины.append(_msg("ARC-7: отправка на внешний адрес", "ARC-7: sending to an external address"))
         if bear_vote["needs_owner"]:
             причины.append("Медведь: необратимое — " + ", ".join(bear_vote["irreversible_kinds"]))
         if not chain_valid:
-            причины.append("PIXEL: требуется проверка/восстановление цепи аудита")
+            причины.append(_msg("PIXEL: требуется проверка/восстановление цепи аудита", "PIXEL: the audit chain needs a check or repair"))
         consensus_text = (
             f"[Совет Семьи: НУЖНО СЛОВО ВЛАДЕЛЬЦА ({approved_count}/6) | " + "; ".join(причины) + "]\n"
-            + "Совет не выполняет действие автоматически — решение принимает владелец."
+            + _msg("Совет не выполняет действие автоматически — решение принимает владелец.", "The council does not act by itself — the owner decides.")
         )
     else:
         # 20.11.2026: мгновенный (до 0.2 с) детерминированный синтез Совета 6 ролей без 43-секундной
@@ -270,16 +267,16 @@ def run_family_council(
             hc = str(h.get("content") if isinstance(h, dict) else getattr(h, "content", "") or "").strip()
             if hc:
                 mem_lines.append(f"{idx_h}) {hc[:180]}")
-        base_reply = f"Состав 6 ролей Семьи CODE Eternal: {roles_summary}."
+        base_reply = _msg(f"Состав 6 ролей Семьи CODE Eternal: {roles_summary}.", f"The 6 roles of the CODE Eternal Family: {roles_summary}.")
         if mem_lines:
-            base_reply += "\nНайденные опоры памяти (ARIA): " + " | ".join(mem_lines)
+            base_reply += _msg("\nНайденные опоры памяти (ARIA): ", "\nMemory support found (ARIA): ") + " | ".join(mem_lines)
         if approved:
             hdr = f"[Совет Семьи: ОДОБРЕНО (6/6) | Записей: {len(hits)} | Цепочка аудита: OK]"
         else:
             hdr = f"[Совет Семьи: ТРЕБУЕТСЯ ВНИМАНИЕ ({approved_count}/6) | Записей: {len(hits)} | {pixel_vote['verdict']}]"
         consensus_text = f"{hdr}\n{base_reply}"
         if reflexes:
-            consensus_text += "\nРефлексы Семьи: " + "; ".join(f"когда «{r['trigger']}» — {r['response']}" for r in reflexes)
+            consensus_text += _msg("\nРефлексы Семьи: ", "\nFamily reflexes: ") + "; ".join(f"когда «{r['trigger']}» — {r['response']}" for r in reflexes)
 
     relay_msg = ark.send_family_message(
         memory,
@@ -335,9 +332,10 @@ def run_family_council(
                 "role": "coordinator",
                 "approved": approved,
                 "verdict": (
-                    "Все 6 ролей Семьи согласованы."
+                    _msg("Все 6 ролей Семьи согласованы.", "All 6 Family roles agree.")
                     if approved
-                    else f"Согласовано {approved_count}/6 ролей; есть замечания к цепочке/границам."
+                    else _msg(f"Согласовано {approved_count}/6 ролей; есть замечания к цепочке/границам.",
+                        f"{approved_count}/6 roles agree; there are remarks about the chain or the boundaries.")
                 ),
                 "relay_message_id": relay_msg.get("id"),
                 "audit_head_hash": audit_entry.get("entry_hash"),

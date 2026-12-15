@@ -20,6 +20,7 @@ from .. import audit_chain as _audit_chain
 from .. import integrity as _integrity
 from .attestation import verify_attestation_chain
 from .tamper_seal import verify_shield_integrity
+from ..i18n import t as _msg
 
 
 OWASP_ASI_MODULES: List[Dict[str, Any]] = [
@@ -129,15 +130,19 @@ def render_scorecard_markdown(card: Dict[str, Any]) -> str:
     """Форматирует Executive Security Scorecard в Markdown для CISO и аудиторов."""
     lines = [
         "# PADAM Agentic Shield — Executive Security Scorecard",
-        f"- **Сформирован:** {card.get('generated_at')}",
-        f"- **Изолированных модулей на диске:** `{card.get('total_shield_modules_on_disk')}`",
-        f"- **Покрытие OWASP Agentic Top 10:** `{card.get('owasp_asi_covered')}/{card.get('owasp_asi_total')}` (`{card.get('owasp_coverage_pct')}%`)",
-        f"- **Режим приватности:** Zero-Telemetry (`100%` локальное исполнение)",
-        "- **Область проверки:** Локальная самопроверка файлов и цепей (не внешний аудит; открытый Red Team Challenge: `docs/RED_TEAM_CHALLENGE.md`)",
-        f"- **Целостность:** Audit Chain=`{'OK' if card['live_integrity']['audit_chain_ok'] else 'BROKEN'}`, "
+        _msg(f"- **Сформирован:** {card.get('generated_at')}", f"- **Created:** {card.get('generated_at')}"),
+        _msg(f"- **Изолированных модулей на диске:** `{card.get('total_shield_modules_on_disk')}`",
+            f"- **Isolated modules on disk:** `{card.get('total_shield_modules_on_disk')}`"),
+        _msg(f"- **Покрытие OWASP Agentic Top 10:** `{card.get('owasp_asi_covered')}/{card.get('owasp_asi_total')}` (`{card.get('owasp_coverage_pct')}%`)",
+            f"- **OWASP Agentic Top 10 coverage:** `{card.get('owasp_asi_covered')}/{card.get('owasp_asi_total')}` (`{card.get('owasp_coverage_pct')}%`)"),
+        _msg(f"- **Режим приватности:** Zero-Telemetry (`100%` локальное исполнение)", f"- **Privacy mode:** Zero-Telemetry (`100%` local execution)"),
+        _msg("- **Область проверки:** Локальная самопроверка файлов и цепей (не внешний аудит; открытый Red Team Challenge: `docs/RED_TEAM_CHALLENGE.md`)",
+             "- **Scope:** local self-check of files and chains (not an outside audit; open Red Team Challenge: `docs/RED_TEAM_CHALLENGE.md`)"),
+        _msg("- **Целостность:**", "- **Integrity:**") + f" Audit Chain=`{'OK' if card['live_integrity']['audit_chain_ok'] else 'BROKEN'}`, "
         f"DB Seal=`{'OK' if card['live_integrity']['db_tamper_seal_ok'] else 'TAMPERED'}`, "
         f"Attestation=`{'OK' if card['live_integrity']['attestation_chain_ok'] else 'BROKEN'}`",
-        f"- **Подпись (HMAC-SHA256):** `{card.get('scorecard_hmac_sha256', '')[:24]}...`",
+        _msg(f"- **Подпись (HMAC-SHA256):** `{card.get('scorecard_hmac_sha256', '')[:24]}...`",
+            f"- **Signature (HMAC-SHA256):** `{card.get('scorecard_hmac_sha256', '')[:24]}...`"),
         "",
         "| Код | Угроза OWASP Agentic AI | Статус | Подтверждённые модули на диске |",
         "|---|---|---|---|",

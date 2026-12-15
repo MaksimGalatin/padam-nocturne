@@ -4,7 +4,7 @@
 
 ### 会睡眠、诚实遗忘并可永久验证的 AI 智能体记忆系统
 
-[![tests](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml/badge.svg)](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml) [![M8ven Score](https://m8ven.ai/badge/mcp/maksimgalatin-padam-nocturne-p6ruul?v=b82d00d8bd3064fb5c706a0627c8ba4b)](https://m8ven.ai/mcp/maksimgalatin-padam-nocturne-p6ruul?s=readme) [![DOI](https://zenodo.org/badge/1409804075.svg)](https://zenodo.org/badge/latestdoi/1409804075) ![license](https://img.shields.io/badge/license-PADAM%20License%201.2-blue) ![python](https://img.shields.io/badge/python-3.10%E2%80%933.13-3776AB) ![MCP](https://img.shields.io/badge/MCP-stdio%20%C2%B7%209%20tools-8A2BE2) [![PyPI](https://img.shields.io/pypi/v/padam-nocturne)](https://pypi.org/project/padam-nocturne/)
+[![tests](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml/badge.svg)](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml) [![M8ven Score](https://m8ven.ai/badge/mcp/maksimgalatin-padam-nocturne-p6ruul?v=b82d00d8bd3064fb5c706a0627c8ba4b)](https://m8ven.ai/mcp/maksimgalatin-padam-nocturne-p6ruul?s=readme) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23451979.svg)](https://doi.org/10.5281/zenodo.23451979) ![license](https://img.shields.io/badge/license-PADAM%20License%201.2-blue) ![python](https://img.shields.io/badge/python-3.10%E2%80%933.13-3776AB) ![MCP](https://img.shields.io/badge/MCP-stdio%20%C2%B7%209%20tools-8A2BE2) [![PyPI](https://img.shields.io/pypi/v/padam-nocturne)](https://pypi.org/project/padam-nocturne/)
 
 **一键安装：** [在 Cursor 中安装](cursor://anysphere.cursor-deeplink/mcp/install?name=padam&config=eyJjb21tYW5kIjoicGFkYW0tbWNwIiwiYXJncyI6W119) · [在 VS Code 中安装](vscode:mcp/install?%7B%22name%22%3A%22padam%22%2C%22command%22%3A%22padam-mcp%22%2C%22args%22%3A%5B%5D%7D) · CLI: `padam setup --all`
 
@@ -81,7 +81,7 @@ NOCTURNE 完成大脑在夜里做的事：保留重要信息、合并重复项�
 
 | 系统（公开 README） | 拦截隐藏指令待主人审核 + 数据围栏 | 落盘前掩码 API 密钥、Solana 钱包与银行卡 | 单条记录密钥销毁遗忘 + 删除证明回执 | 公开不可篡改证明（默克尔根 + Bitcoin OTS） | 双时钟机制（`last_seen_at` 与 `last_confirmed_at`） | `identity` / `preference` 主人签名 + Shamir 分片 |
 |---|---|---|---|---|---|---|
-| **PADAM · NOCTURNE** | **支持** — 13 语言词表、随机数据围栏、`PADAM_STRICT=1` ([`tests/test_safety.py`](tests/test_safety.py), [`redteam/`](redteam/)) | **支持** — 20+ 种密钥格式、Solana 密钥、Luhn 银行卡、可选 `PADAM_MASK_PII=1` ([`tests/test_solana_wallet_keys_0417.py`](tests/test_solana_wallet_keys_0417.py), [`docs/how-we-tested-fake-keys.md`](docs/how-we-tested-fake-keys.md)) | **支持** — 本地销毁每条记录独立的 AES-256-GCM 密钥 + JSON/HTML 删除证明 ([`tests/test_studio_1411.py`](tests/test_studio_1411.py), [`tests/test_l3_anchor.py`](tests/test_l3_anchor.py)) | **支持** — Arweave 密文包、Solana Memo 默克尔根、Bitcoin OpenTimestamps ([`tests/test_l3_anchor.py`](tests/test_l3_anchor.py)) | **支持** — 检索不刷新衰减，仅确认才刷新 ([`tests/test_nocturne.py`](tests/test_nocturne.py)) | **支持** — HMAC 主人签名 + Shamir `k`-of-`n` 分片 + `panic` ([`tests/test_safety.py`](tests/test_safety.py), [`tests/test_keyvault.py`](tests/test_keyvault.py)) |
+| **PADAM · NOCTURNE** | **支持** — 13 语言词表、随机数据围栏、`PADAM_STRICT=1` ([`tests/test_safety.py`](tests/test_safety.py), [`redteam/`](redteam/)) | **支持** — 20+ 种密钥格式、Solana 密钥、Luhn 银行卡、可选 `PADAM_MASK_PII=1` ([`tests/test_solana_wallet_keys_0417.py`](tests/test_solana_wallet_keys_0417.py), [`docs/how-we-tested-fake-keys.md`](docs/how-we-tested-fake-keys.md)) | **支持** — 本地销毁每条记录独立的 AES-256-GCM 密钥 + JSON/HTML 删除证明 ([`tests/test_studio_1411.py`](tests/test_studio_1411.py), [`tests/test_anchor.py`](tests/test_anchor.py)) | **支持** — Arweave 密文包、Solana Memo 默克尔根、Bitcoin OpenTimestamps ([`tests/test_anchor.py`](tests/test_anchor.py)) | **支持** — 检索不刷新衰减，仅确认才刷新 ([`tests/test_nocturne.py`](tests/test_nocturne.py)) | **支持** — HMAC 主人签名 + Shamir `k`-of-`n` 分片 + `panic` ([`tests/test_safety.py`](tests/test_safety.py), [`tests/test_keyvault.py`](tests/test_keyvault.py)) |
 | [mem0](https://github.com/mem0ai/mem0#readme) | README 未提及 | README 未提及 | README 未提及 | README 未提及 | README 未提及 | README 未提及 |
 | [Zep](https://github.com/getzep/zep#readme) / [Graphiti](https://github.com/getzep/graphiti#readme) | Graphiti README 明确说明其参考服务器不检测也不拦截提示词注入 | README 未提及 | README 未提及 | README 未提及 | 图谱边双时间有效期窗口；无仅按确认计算的衰减时钟 | README 未提及 |
 | [Letta](https://github.com/letta-ai/letta#readme) | README 未提及 | README 未提及 | README 未提及 | README 未提及 | README 未提及 | README 未提及 |
@@ -329,7 +329,7 @@ python -m padam l3-verify                 # 独立校验：重新下载 Arweave 
 | HTTP 方式的 MCP（`padam serve --http`） | `127.0.0.1:8079` | 仅在使用 `--host` 并设置令牌时 |
 | REST API（`python -m padam api`） | `127.0.0.1` | 仅在使用 `--host` 时，此时令牌为必填 |
 | Studio 与桌面应用（`padam studio`） | `127.0.0.1`，随机端口，一次性令牌 | 否 — 地址固定在代码中 |
-| DLP 代理（`padam dlp-proxy`） | `127.0.0.1` | 仅在使用 `--host` 时 |
+| DLP 代理（`padam dlp-proxy`） | `127.0.0.1` | 否，其他地址会被拒绝 |
 | 局域网发现 | 关闭（`PADAM_LAN_DISCOVERY`） | 仅限私有地址 |
 | 外发请求 | 默认没有 | 仅限您自己开启的功能：L3（Arweave/Solana）、连接器、通往 `aifa.works` 的 AIfa 合作伙伴桥（需要您的账户密钥）、平台和商店的 API |
 

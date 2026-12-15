@@ -27,6 +27,7 @@ from urllib.parse import unquote
 
 from .. import integrity as _integrity
 from ..store import add_column_safe
+from ..i18n import t as _msg
 
 
 TOKEN_PREFIX = "PADAMCAP1"
@@ -136,17 +137,17 @@ def _encode_token(payload: Dict[str, Any], sig: str) -> str:
 def _decode_token(token: str) -> Tuple[Optional[Dict[str, Any]], Optional[bytes], Optional[str], str]:
     parts = str(token or "").strip().split(".")
     if len(parts) != 3 or parts[0] != TOKEN_PREFIX:
-        return None, None, None, "Неверный формат токена возможностей (ожидается PADAMCAP1.<payload>.<sig>)"
+        return None, None, None, _msg("Неверный формат токена возможностей (ожидается PADAMCAP1.<payload>.<sig>)", "Invalid capability token format (PADAMCAP1.<payload>.<sig> is expected)")
     b64, sig = parts[1], parts[2]
     pad = "=" * (-len(b64) % 4)
     try:
         raw = base64.urlsafe_b64decode(b64 + pad)
         payload = json.loads(raw.decode("utf-8"))
         if not isinstance(payload, dict):
-            return None, None, None, "Полезная нагрузка токена не является JSON-объектом"
+            return None, None, None, _msg("Полезная нагрузка токена не является JSON-объектом", "The token payload is not a JSON object")
         return payload, raw, sig, ""
     except Exception as exc:
-        return None, None, None, f"Ошибка декодирования токена: {exc}"
+        return None, None, None, _msg(f"Ошибка декодирования токена: {exc}", f"Token decoding error: {exc}")
 
 
 def _collect_chain_locked(conn: Any, uid: str, token_id: str) -> Tuple[Optional[List[Dict[str, Any]]], str]:
@@ -281,7 +282,7 @@ def attenuate_capability_token(
             "ok": False,
             "blocked": True,
             "rule_id": "CAP-SIGNATURE-INVALID",
-            "reason": "Криптографическая подпись родительского мандата недействительна",
+            "reason": _msg("Криптографическая подпись родительского мандата недействительна", "The cryptographic signature of the parent capability is invalid"),
         }
 
     parent_id = str(payload.get("token_id") or "")
@@ -295,7 +296,7 @@ def attenuate_capability_token(
                 "ok": False,
                 "blocked": True,
                 "rule_id": "CAP-UNKNOWN-PARENT",
-                "reason": "Родительский мандат не найден у текущего владельца",
+                "reason": _msg("Родительский мандат не найден у текущего владельца", "The parent capability was not found for the current owner"),
             }
         parent = chain[0]
         if not hmac.compare_digest(parent["hmac_sig"], sig):
@@ -303,21 +304,21 @@ def attenuate_capability_token(
                 "ok": False,
                 "blocked": True,
                 "rule_id": "CAP-SIGNATURE-MISMATCH",
-                "reason": "Подпись родительского мандата не совпадает с реестром",
+                "reason": _msg("Подпись родительского мандата не совпадает с реестром", "The signature of the parent capability does not match the registry"),
             }
         if any(node["revoked"] for node in chain):
             return {
                 "ok": False,
                 "blocked": True,
                 "rule_id": "CAP-PARENT-REVOKED",
-                "reason": "Родительский мандат (или один из его предков) отозван",
+                "reason": _msg("Родительский мандат (или один из его предков) отозван", "The parent capability (or one of its ancestors) is revoked"),
             }
         if any(now >= node["expires_at"] for node in chain):
             return {
                 "ok": False,
                 "blocked": True,
                 "rule_id": "CAP-EXPIRED",
-                "reason": "Срок действия родительского мандата истёк",
+                "reason": _msg("Срок действия родительского мандата истёк", "The parent capability has expired"),
             }
 
         p_scope = parent["scope"]
@@ -327,42 +328,43 @@ def attenuate_capability_token(
         c_tools = _norm_list(allowed_tools, lower=True) if allowed_tools is not None else list(p_tools)
         for t in c_tools:
             if not _pattern_covered_by(t, p_tools):
-                violations.append(f"Попытка расширить инструменты: '{t}' не входит в {p_tools}")
+                violations.append(_msg(f"Попытка расширить инструменты: '{t}' не входит в {p_tools}", f"An attempt to widen the tools: '{t}' is not in {p_tools}"))
 
         p_paths = p_scope.get("allowed_paths") or []
         c_paths = [_norm_path(x) for x in _norm_list(allowed_paths, lower=False)] if allowed_paths is not None else list(p_paths)
         if p_paths:
             if not c_paths:
-                violations.append("Нельзя снять ограничение на пути родительского мандата")
+                violations.append(_msg("Нельзя снять ограничение на пути родительского мандата", "The path restriction of the parent capability cannot be removed"))
             else:
                 for cp in c_paths:
                     if ".." in cp.split("/") or not _pattern_covered_by(cp, p_paths):
-                        violations.append(f"Попытка расширить путь: '{cp}' выходит за {p_paths}")
+                        violations.append(_msg(f"Попытка расширить путь: '{cp}' выходит за {p_paths}", f"An attempt to widen the path: '{cp}' is outside {p_paths}"))
 
         p_doms = p_scope.get("allowed_domains") or []
         c_doms = _norm_list(allowed_domains, lower=True) if allowed_domains is not None else list(p_doms)
         if p_doms:
             if not c_doms:
-                violations.append("Нельзя снять ограничение на домены родительского мандата")
+                violations.append(_msg("Нельзя снять ограничение на домены родительского мандата", "The domain restriction of the parent capability cannot be removed"))
             else:
                 for cd in c_doms:
                     if not _domain_covered_by(cd, p_doms):
-                        violations.append(f"Попытка расширить домен: '{cd}' выходит за {p_doms}")
+                        violations.append(_msg(f"Попытка расширить домен: '{cd}' выходит за {p_doms}", f"An attempt to widen the domain: '{cd}' is outside {p_doms}"))
 
         rem_calls = min(max(0, int(n["scope"].get("max_calls", 0)) - n["calls_used"]) for n in chain)
         c_max_calls = int(max_calls) if max_calls is not None else rem_calls
         if c_max_calls > rem_calls or c_max_calls <= 0:
-            violations.append(f"Лимит вызовов {c_max_calls} превышает остаток цепочки ({rem_calls})")
+            violations.append(_msg(f"Лимит вызовов {c_max_calls} превышает остаток цепочки ({rem_calls})", f"The call limit {c_max_calls} exceeds the rest of the chain ({rem_calls})"))
 
         rem_spend = min(max(0.0, float(n["scope"].get("max_spend_cents", 0.0)) - n["spent_cents"]) for n in chain)
         c_max_spend = float(max_spend_cents) if max_spend_cents is not None else rem_spend
         if c_max_spend > rem_spend + 1e-6 or c_max_spend < 0:
-            violations.append(f"Бюджет {c_max_spend:.2f}¢ превышает остаток цепочки ({rem_spend:.2f}¢)")
+            violations.append(_msg(f"Бюджет {c_max_spend:.2f}¢ превышает остаток цепочки ({rem_spend:.2f}¢)",
+                f"The budget {c_max_spend:.2f}¢ exceeds the rest of the chain ({rem_spend:.2f}¢)"))
 
         min_exp = min(n["expires_at"] for n in chain)
         c_exp = (now + int(ttl_sec)) if ttl_sec is not None else min_exp
         if c_exp > min_exp + 1.0:
-            violations.append("Нельзя продлить TTL дочернего мандата дольше родительского")
+            violations.append(_msg("Нельзя продлить TTL дочернего мандата дольше родительского", "A child capability cannot have a longer TTL than its parent"))
 
         if violations:
             return {
@@ -454,7 +456,7 @@ def verify_and_consume_capability(
             "allowed": False,
             "blocked": True,
             "rule_id": "CAP-SIGNATURE-INVALID",
-            "reason": "Подпись мандата не прошла HMAC-проверку (возможна подделка)",
+            "reason": _msg("Подпись мандата не прошла HMAC-проверку (возможна подделка)", "The capability signature failed the HMAC check (possible forgery)"),
         }
 
     token_id = str(payload.get("token_id") or "")
@@ -470,7 +472,7 @@ def verify_and_consume_capability(
                 "allowed": False,
                 "blocked": True,
                 "rule_id": "CAP-NOT-FOUND",
-                "reason": "Мандат не найден у текущего владельца",
+                "reason": _msg("Мандат не найден у текущего владельца", "The capability was not found for the current owner"),
             }
         leaf = chain[0]
         if not hmac.compare_digest(leaf["hmac_sig"], sig):
@@ -479,7 +481,7 @@ def verify_and_consume_capability(
                 "allowed": False,
                 "blocked": True,
                 "rule_id": "CAP-SIGNATURE-MISMATCH",
-                "reason": "Подпись мандата не совпадает с сохранённой",
+                "reason": _msg("Подпись мандата не совпадает с сохранённой", "The capability signature does not match the stored one"),
             }
         if any(node["revoked"] for node in chain):
             return {
@@ -487,7 +489,7 @@ def verify_and_consume_capability(
                 "allowed": False,
                 "blocked": True,
                 "rule_id": "CAP-REVOKED",
-                "reason": "Мандат (или его родитель в цепочке делегирования) отозван",
+                "reason": _msg("Мандат (или его родитель в цепочке делегирования) отозван", "The capability (or its parent in the delegation chain) is revoked"),
             }
         if any(now >= node["expires_at"] for node in chain):
             return {
@@ -495,7 +497,7 @@ def verify_and_consume_capability(
                 "allowed": False,
                 "blocked": True,
                 "rule_id": "CAP-EXPIRED",
-                "reason": "Срок действия мандата истёк",
+                "reason": _msg("Срок действия мандата истёк", "The capability has expired"),
             }
 
         scope = leaf["scope"]
@@ -506,7 +508,8 @@ def verify_and_consume_capability(
                 "allowed": False,
                 "blocked": True,
                 "rule_id": "CAP-TOOL-DENIED",
-                "reason": f"Инструмент '{tool_l}' запрещён мандатом (разрешены: {scope.get('allowed_tools')})",
+                "reason": _msg(f"Инструмент '{tool_l}' запрещён мандатом (разрешены: {scope.get('allowed_tools')})",
+                    f"Tool '{tool_l}' is refused by the capability (allowed: {scope.get('allowed_tools')})"),
             }
 
         if path and scope.get("allowed_paths"):
@@ -522,7 +525,7 @@ def verify_and_consume_capability(
                     "allowed": False,
                     "blocked": True,
                     "rule_id": "CAP-PATH-DENIED",
-                    "reason": f"Путь '{path}' выходит за границы мандата ({scope['allowed_paths']})",
+                    "reason": _msg(f"Путь '{path}' выходит за границы мандата ({scope['allowed_paths']})", f"Path '{path}' is outside the capability ({scope['allowed_paths']})"),
                 }
 
         if domain and scope.get("allowed_domains"):
@@ -532,7 +535,8 @@ def verify_and_consume_capability(
                     "allowed": False,
                     "blocked": True,
                     "rule_id": "CAP-DOMAIN-DENIED",
-                    "reason": f"Домен '{domain}' не разрешён мандатом ({scope['allowed_domains']})",
+                    "reason": _msg(f"Домен '{domain}' не разрешён мандатом ({scope['allowed_domains']})",
+                        f"Domain '{domain}' is not allowed by the capability ({scope['allowed_domains']})"),
                 }
 
         # Проверка лимитов по ВСЕЙ цепочке предков (закрывает Delegation Fan-Out Bypass!)
@@ -544,7 +548,8 @@ def verify_and_consume_capability(
                     "allowed": False,
                     "blocked": True,
                     "rule_id": "CAP-CALL-LIMIT-EXCEEDED",
-                    "reason": f"Исчерпан лимит вызовов в цепочке мандата {node['token_id']} ({node['calls_used']}/{n_max_calls})",
+                    "reason": _msg(f"Исчерпан лимит вызовов в цепочке мандата {node['token_id']} ({node['calls_used']}/{n_max_calls})",
+                        f"The call limit in the capability chain {node['token_id']} is used up ({node['calls_used']}/{n_max_calls})"),
                 }
             n_max_spend = float(node["scope"].get("max_spend_cents", 0.0))
             if node["spent_cents"] + spend > n_max_spend + 1e-6:
@@ -553,7 +558,8 @@ def verify_and_consume_capability(
                     "allowed": False,
                     "blocked": True,
                     "rule_id": "CAP-BUDGET-EXCEEDED",
-                    "reason": f"Превышен бюджет в цепочке мандата {node['token_id']} ({node['spent_cents'] + spend:.2f}¢ > {n_max_spend:.2f}¢)",
+                    "reason": _msg(f"Превышен бюджет в цепочке мандата {node['token_id']} ({node['spent_cents'] + spend:.2f}¢ > {n_max_spend:.2f}¢)",
+                        f"The budget in the capability chain {node['token_id']} is exceeded ({node['spent_cents'] + spend:.2f}¢ > {n_max_spend:.2f}¢)"),
                 }
 
         if not dry_run:

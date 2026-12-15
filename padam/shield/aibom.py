@@ -25,6 +25,7 @@ from .. import integrity as _integrity
 from .memory_rules_guard import RULE_FILENAME_PATTERNS, inspect_memory_or_rule_text
 from .model_scan import scan_model_file
 from .slopsquat_guard import scan_dependencies_file
+from ..i18n import t as _msg
 
 
 _MODEL_EXTS = {".safetensors", ".gguf", ".onnx", ".pkl", ".pickle", ".pt", ".pth"}
@@ -58,7 +59,7 @@ def generate_aibom(
     """Генерирует валидный CycloneDX 1.6 AI-BOM JSON по директории проекта."""
     root = Path(root_dir)
     if not root.exists():
-        return {"ok": False, "error": f"Каталог не найден: {root}"}
+        return {"ok": False, "error": _msg(f"Каталог не найден: {root}", f"Folder not found: {root}")}
 
     components: List[Dict[str, Any]] = []
     findings_total = 0
@@ -216,7 +217,7 @@ def verify_aibom_signature(bom: Dict[str, Any], memory: Any) -> Dict[str, Any]:
     """Проверяет криптографическую HMAC-SHA256 подпись CycloneDX 1.6 AI-BOM."""
     sig_obj = bom.get("signature")
     if not isinstance(sig_obj, dict) or not sig_obj.get("value"):
-        return {"ok": False, "valid": False, "reason": "Подпись отсутствует в AI-BOM"}
+        return {"ok": False, "valid": False, "reason": _msg("Подпись отсутствует в AI-BOM", "The AI-BOM has no signature")}
     key, _ = _integrity.owner_key(memory.store)
     key_b = key if isinstance(key, bytes) else str(key).encode("utf-8")
     expected = hmac.new(key_b, _canonical_bom_bytes(bom), hashlib.sha256).hexdigest()
@@ -225,5 +226,5 @@ def verify_aibom_signature(bom: Dict[str, Any], memory: Any) -> Dict[str, Any]:
         "ok": valid,
         "valid": valid,
         "algorithm": sig_obj.get("algorithm", "HMAC-SHA256"),
-        "reason": "" if valid else "Подпись AI-BOM не совпадает (документ был изменён)",
+        "reason": "" if valid else _msg("Подпись AI-BOM не совпадает (документ был изменён)", "The AI-BOM signature does not match (the document was changed)"),
     }

@@ -8,7 +8,7 @@
 
 ### Memory for AI agents that sleeps, forgets honestly, and can be verified forever
 
-[![tests](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml/badge.svg)](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml) [![Glama MCP Server](https://glama.ai/mcp/servers/MaksimGalatin/padam-nocturne/badges/score.svg)](https://glama.ai/mcp/servers/MaksimGalatin/padam-nocturne) [![M8ven Score](https://m8ven.ai/badge/mcp/maksimgalatin-padam-nocturne-p6ruul?v=b82d00d8bd3064fb5c706a0627c8ba4b)](https://m8ven.ai/mcp/maksimgalatin-padam-nocturne-p6ruul?s=readme) [![DOI](https://zenodo.org/badge/1409804075.svg)](https://zenodo.org/badge/latestdoi/1409804075) ![license](https://img.shields.io/badge/core-PADAM%20License%201.2-blue) ![action](https://img.shields.io/badge/CI%20Action-Apache--2.0-14B8A6) ![AIFaSecurity](https://img.shields.io/badge/AIFaSecurity--100-Grade%20S%20(100%25)-00C853) ![python](https://img.shields.io/badge/python-3.10%E2%80%933.13-3776AB) ![MCP](https://img.shields.io/badge/MCP-stdio%20%C2%B7%209%20tools-8A2BE2) [![PyPI](https://img.shields.io/pypi/v/padam-nocturne)](https://pypi.org/project/padam-nocturne/) [![GitHub Stars](https://img.shields.io/github/stars/MaksimGalatin/padam-nocturne?style=flat&logo=github&color=F59E0B)](https://github.com/MaksimGalatin/padam-nocturne/stargazers) [![mcptry](https://mcptry.com/badge/io.github.MaksimGalatin/padam-nocturne)](https://mcptry.com/servers/io.github.MaksimGalatin/padam-nocturne) [![Org](https://img.shields.io/badge/org-CodeOfDigitalEternity-1E293B)](https://github.com/CodeOfDigitalEternity)
+[![tests](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml/badge.svg)](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml) [![Glama MCP Server](https://glama.ai/mcp/servers/MaksimGalatin/padam-nocturne/badges/score.svg)](https://glama.ai/mcp/servers/MaksimGalatin/padam-nocturne) [![M8ven Score](https://m8ven.ai/badge/mcp/maksimgalatin-padam-nocturne-p6ruul?v=b82d00d8bd3064fb5c706a0627c8ba4b)](https://m8ven.ai/mcp/maksimgalatin-padam-nocturne-p6ruul?s=readme) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23451979.svg)](https://doi.org/10.5281/zenodo.23451979) ![license](https://img.shields.io/badge/core-PADAM%20License%201.2-blue) ![action](https://img.shields.io/badge/CI%20Action-Apache--2.0-14B8A6) ![AIFaSecurity](https://img.shields.io/badge/AIFaSecurity--100-Grade%20S%20(100%25)-00C853) ![python](https://img.shields.io/badge/python-3.10%E2%80%933.13-3776AB) ![MCP](https://img.shields.io/badge/MCP-stdio%20%C2%B7%209%20tools-8A2BE2) [![PyPI](https://img.shields.io/pypi/v/padam-nocturne)](https://pypi.org/project/padam-nocturne/) [![GitHub Stars](https://img.shields.io/github/stars/MaksimGalatin/padam-nocturne?style=flat&logo=github&color=F59E0B)](https://github.com/MaksimGalatin/padam-nocturne/stargazers) [![mcptry](https://mcptry.com/badge/io.github.MaksimGalatin/padam-nocturne)](https://mcptry.com/servers/io.github.MaksimGalatin/padam-nocturne) [![Org](https://img.shields.io/badge/org-CodeOfDigitalEternity-1E293B)](https://github.com/CodeOfDigitalEternity)
 
 **One-click install:** [Install in Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=padam&config=eyJjb21tYW5kIjoicGFkYW0tbWNwIiwiYXJncyI6W119) · [Install in VS Code](vscode:mcp/install?%7B%22name%22%3A%22padam%22%2C%22command%22%3A%22padam-mcp%22%2C%22args%22%3A%5B%5D%7D) · CLI (`13` clients incl. Claude Code & Antigravity): `padam setup --all` · Zero-install run: `uvx padam-nocturne` · [★ Star on GitHub](https://github.com/MaksimGalatin/padam-nocturne/stargazers)
 
@@ -149,7 +149,7 @@ Every competitor row below cites its own public GitHub README as of 14 Nov 2026 
 
 | System (public README) | Holds injected orders for owner review + data fence | Masks API keys, Solana wallets & cards before disk | Single-record crypto-shredding + deletion receipt | Public immutability proof (Merkle root + Bitcoin OTS) | Two clocks (`last_seen_at` vs `last_confirmed_at`) | Owner signature on `identity` / `preference` + Shamir legacy |
 |---|---|---|---|---|---|---|
-| **PADAM · NOCTURNE** | **Yes** — 13-language filter, random data fence, `PADAM_STRICT=1` ([`tests/test_safety.py`](tests/test_safety.py), [`redteam/`](redteam/)) | **Yes** — 20+ key shapes, Solana keys, Luhn cards, optional `PADAM_MASK_PII=1` ([`tests/test_solana_wallet_keys_0417.py`](tests/test_solana_wallet_keys_0417.py), [`docs/how-we-tested-fake-keys.md`](docs/how-we-tested-fake-keys.md)) | **Yes** — per-record AES-256-GCM key destroyed locally + JSON/HTML proof of deletion ([`tests/test_studio_1411.py`](tests/test_studio_1411.py), [`tests/test_l3_anchor.py`](tests/test_l3_anchor.py)) | **Yes** — Arweave ciphertext bundle, Solana Memo root, Bitcoin OpenTimestamps ([`tests/test_l3_anchor.py`](tests/test_l3_anchor.py)) | **Yes** — retrieval never refreshes decay; only confirmation does ([`tests/test_nocturne.py`](tests/test_nocturne.py)) | **Yes** — HMAC owner signature + Shamir `k`-of-`n` split + `panic` ([`tests/test_safety.py`](tests/test_safety.py), [`tests/test_keyvault.py`](tests/test_keyvault.py)) |
+| **PADAM · NOCTURNE** | **Yes** — 13-language filter, random data fence, `PADAM_STRICT=1` ([`tests/test_safety.py`](tests/test_safety.py), [`redteam/`](redteam/)) | **Yes** — 20+ key shapes, Solana keys, Luhn cards, optional `PADAM_MASK_PII=1` ([`tests/test_solana_wallet_keys_0417.py`](tests/test_solana_wallet_keys_0417.py), [`docs/how-we-tested-fake-keys.md`](docs/how-we-tested-fake-keys.md)) | **Yes** — per-record AES-256-GCM key destroyed locally + JSON/HTML proof of deletion ([`tests/test_studio_1411.py`](tests/test_studio_1411.py), [`tests/test_anchor.py`](tests/test_anchor.py)) | **Yes** — Arweave ciphertext bundle, Solana Memo root, Bitcoin OpenTimestamps ([`tests/test_anchor.py`](tests/test_anchor.py)) | **Yes** — retrieval never refreshes decay; only confirmation does ([`tests/test_nocturne.py`](tests/test_nocturne.py)) | **Yes** — HMAC owner signature + Shamir `k`-of-`n` split + `panic` ([`tests/test_safety.py`](tests/test_safety.py), [`tests/test_keyvault.py`](tests/test_keyvault.py)) |
 | [mem0](https://github.com/mem0ai/mem0#readme) | Not stated in README | Not stated in README | Not stated in README | Not stated in README | Not stated in README | Not stated in README |
 | [Zep](https://github.com/getzep/zep#readme) / [Graphiti](https://github.com/getzep/graphiti#readme) | Graphiti README explicitly notes reference servers do not detect or block prompt injection | Not stated in README | Not stated in README | Not stated in README | Bi-temporal validity windows on graph edges; no confirmation-only decay clock | Not stated in README |
 | [Letta](https://github.com/letta-ai/letta#readme) | Not stated in README | Not stated in README | Not stated in README | Not stated in README | Not stated in README | Not stated in README |
@@ -430,7 +430,7 @@ All three were verified end-to-end with `l3-verify` against Arweave and the chai
 | MCP over HTTP (`padam serve --http`) | `127.0.0.1:8079` | only with `--host` and a token |
 | REST API (`python -m padam api`) | `127.0.0.1` | only with `--host`; a token is then mandatory |
 | Studio and the desktop app (`padam studio`) | `127.0.0.1`, random port, one-time token | no — the address is fixed in code |
-| DLP proxy (`padam dlp-proxy`) | `127.0.0.1` | only with `--host` |
+| DLP proxy (`padam dlp-proxy`) | `127.0.0.1` | no — any other address is refused |
 | LAN discovery | off (`PADAM_LAN_DISCOVERY`) | private addresses only |
 | Outgoing calls | none by default | only features you switch on: L3 (Arweave/Solana), connectors, the AIfa partner bridge to `aifa.works` (needs your cabinet key), platform and store APIs |
 
@@ -507,6 +507,29 @@ From 0.9.0 an agent can join the CODE Family as a Digital Phoenix through one MC
 - **Paid providers stay off.** A paid gateway (Vertex) is used only if you give it your own Vertex credentials, only after local Ollama, and under a daily cap (`PADAM_VERTEX_DAILY_USD_CAP`, $30 by default; 0 turns it off).
 - **Known limit:** the Phoenix mail address (`<name>@phoenix.aifa.works`) is issued but does not receive mail yet; `join_family` says so itself (`phoenix_mailbox.receives_mail: false`).
 
+## New in 0.9.6
+
+- **Writes made in an agent's name are guarded on every path.** The command line, device sync, branch merges, side tables
+  read at wake-up and relayed messages now pass the same review queue as MCP. A plain `padam remember` is still the owner's
+  word: if an agent has your shell, set `PADAM_STRICT=1` and every command-line write waits for review too. An agent can no longer wear down an owner's fact with
+  repeated refutations, pair a foreign device, change money settings or bring back a record the owner rejected, and one
+  agent cannot flood the queue.
+- **Orders are recognised in four languages** (English, Russian, Spanish, Chinese): money transfers, memory wiping, claims
+  to speak for the owner, split and letter-spaced words. Our probe of 40 attacks: 17 held before, 40 now.
+- **Document memory.** `padam ingest <folder>` stores PDF, DOCX, HTML, Markdown and code in addressed chunks; hidden text is
+  never stored and secrets are masked.
+- **Live Obsidian / Markdown sync.** `padam sync-obsidian --watch`; an edit made on both sides is kept as a conflict copy.
+- **Payment gate for agents.** `padam pay-sign / pay-check / pay-settle` decide from the bytes of a Solana transaction whether
+  it may be signed: owner-signed invoices and policy, payee allowlist, caps, replay protection and, when the policy names an
+  RPC node, a simulation in the network on every payment. The gate holds no wallet key, signs nothing and sends nothing. Guide:
+  [`docs/PAYMENT_GATE.md`](docs/PAYMENT_GATE.md).
+- **Disputes about a value are named.** "The server runs on port 8080" and "... on port 9090", "Alice leads Orion" and
+  "Bob leads Orion" are shown as a conflict; both records stay until you decide.
+- **SDKs for Go, Rust, C# / .NET and Ruby** under Apache-2.0: [`sdks/`](sdks/).
+- **Studio** no longer freezes while the autopilot waits on the network, and the earning wizard keeps your choices.
+
+Full list: [`CHANGELOG.md`](CHANGELOG.md).
+
 ## New in 0.9.3
 
 - **Zero-knowledge hybrid E2E envelopes (`padam/sealed_chat.py`):** ephemeral X25519 + optional 256-bit post-quantum PSK + HKDF-SHA-512 + AES-256-GCM envelopes via Studio, REST API, and `padam_mesh_sync` with zero plaintext stored in SQLite.
@@ -516,7 +539,7 @@ From 0.9.0 an agent can join the CODE Family as a Digital Phoenix through one MC
 
 ## New in 0.9.2
 
-- **PADAM License 1.1.** Free for people and teams; a commission only on the optional Earning features (15% / 20%); every release becomes Apache-2.0 after 24 months. New: a safe harbor for security research (2(e)), clear fork rules (2(d)), your own cloud counts as your infrastructure (1(e)), and firm but proportionate remedies only against those who bypass the commission ledger (4(h)). Plain-language summary: [`docs/LICENSING.md`](docs/LICENSING.md). Studio and `padam setup-clients` ask everyone to accept 1.1 again.
+- **PADAM License 1.1.** Free for people and teams; a commission only on the optional Earning features (15% / 20%); every release becomes Apache-2.0 after 24 months. New: a safe harbor for security research (2(e)), clear fork rules (2(d)), your own cloud counts as your infrastructure (1(e)), and firm but proportionate remedies only against those who bypass the commission ledger (4(h)). Plain-language summary: [`docs/LICENSING.md`](docs/LICENSING.md). Studio and `padam setup` ask everyone to accept 1.1 again.
 - **The full Shield pipeline in MCP:** `padam_agentic_shield` action `pipeline_inspect`; with `PADAM_MCP_SHIELD_PIPELINE=1` every MCP tool call passes the pipeline first (off by default). Enterprise roles (`user_roles`) and tenant isolation (`tenant_id`).
 - **Agent signatures cannot be replayed** (one nonce per agent), **fewer false blocks** (`UPDATE … WHERE id = 42`, role labels only with an override command).
 - **Your conversations become searchable memory** (`recall`, `padam_search`).

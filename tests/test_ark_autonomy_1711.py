@@ -575,7 +575,7 @@ def test_block_v_12_autonomy_readiness_honest_report_and_cli(tmp_path):
     rep = autonomy_readiness.run_autonomy_readiness_drill()
     assert rep["ok"] is True and rep["cost_usd"] == 0.0
     assert rep["passed"] == 8 and rep["total"] == 8
-    assert rep["summary"] == "8 из 8 сценариев"
+    assert rep["summary"] in ("8 из 8 сценариев", "8 of 8 scenarios")
     raw_dump = json.dumps(rep, ensure_ascii=False).lower()
     assert "сертификат" not in raw_dump
     assert "100/100" not in raw_dump
@@ -589,4 +589,4 @@ def test_block_v_12_autonomy_readiness_honest_report_and_cli(tmp_path):
     )
     assert proc.returncode == 0, proc.stderr
     cli_rep = json.loads(proc.stdout)
-    assert cli_rep["summary"] == "8 из 8 сценариев"
+    assert cli_rep["summary"] in ("8 из 8 сценариев", "8 of 8 scenarios")

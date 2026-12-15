@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .platform_wizard import get_platform_spec
+from .i18n import t as _msg
 
 
 def allocate_partial_refund_minor(
@@ -12,7 +13,7 @@ def allocate_partial_refund_minor(
 ) -> list[dict]:
     """Распределяет частичный возврат по позициям пропорционально остаткам методом наибольших остатков без потери центов."""
     if type(refund_minor) is not int or refund_minor < 0:
-        raise ValueError("Сумма возврата должна быть неотрицательным целым числом минимальных единиц.")
+        raise ValueError(_msg("Сумма возврата должна быть неотрицательным целым числом минимальных единиц.", "The refund must be a non-negative whole number of minor units."))
     if not items:
         return []
     prior = already_refunded_by_item or {}
@@ -27,7 +28,7 @@ def allocate_partial_refund_minor(
         total_remaining += rem
 
     if refund_minor > total_remaining:
-        raise ValueError("Сумма возврата превышает оставшуюся стоимость позиций заказа.")
+        raise ValueError(_msg("Сумма возврата превышает оставшуюся стоимость позиций заказа.", "The refund exceeds the remaining value of the order items."))
     if refund_minor == 0 or total_remaining == 0:
         return [{"item_id": e["item_id"], "allocated_minor": 0} for e in eligible]
 
@@ -58,7 +59,7 @@ def reconcile_payout(platform_id: str, statement: dict, deposit: dict) -> dict:
     platform = get_platform_spec(platform_id)["platform_id"]
     keys = ("seller_id", "payout_id", "currency")
     if not isinstance(statement, dict) or not isinstance(deposit, dict):
-        raise ValueError("Нужны реестр выплаты и запись о зачислении.")
+        raise ValueError(_msg("Нужны реестр выплаты и запись о зачислении.", "A payout register and a credit record are needed."))
     issues = []
     if any(row.get("platform") != platform for row in (statement, deposit)):
         issues.append("platform_mismatch")
@@ -74,7 +75,7 @@ def reconcile_payout(platform_id: str, statement: dict, deposit: dict) -> dict:
         issues.append("deposit_unconfirmed")
     entries = statement.get("entries")
     if not isinstance(entries, list) or not entries:
-        raise ValueError("В реестре отсутствуют строки выплаты.")
+        raise ValueError(_msg("В реестре отсутствуют строки выплаты.", "The register has no payout lines."))
 
     amounts = {"sale": 0, "refund": 0, "fee": 0, "adjustment": 0}
     seen = set()
@@ -94,13 +95,13 @@ def reconcile_payout(platform_id: str, statement: dict, deposit: dict) -> dict:
 
     for entry in entries:
         if not isinstance(entry, dict):
-            raise ValueError("Неверная строка реестра.")
+            raise ValueError(_msg("Неверная строка реестра.", "Invalid register line."))
         kind = entry.get("kind")
         amount = entry.get("amount_minor")
         ident = entry.get("entry_id")
         if (not isinstance(ident, str) or not ident.strip() or not isinstance(kind, str) or kind not in amounts
                 or type(amount) is not int or (amount < 0 and kind != "adjustment")):
-            raise ValueError("Проверьте вид операции, идентификатор и сумму строки реестра.")
+            raise ValueError(_msg("Проверьте вид операции, идентификатор и сумму строки реестра.", "Check the operation type, the id and the amount of the register line."))
         if ident in seen:
             issues.append("duplicate_entry")
             continue

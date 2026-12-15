@@ -7,6 +7,11 @@
 from __future__ import annotations
 
 TRANSLATIONS: dict[str, dict[str, str]] = {
+    "0.9.6": {
+        "ru": "Все пути, по которым агент может писать в память, идут через проверку владельца; приказы распознаются на четырёх языках; память документов и живая связь с Obsidian; платёжный шлюз для агентов с пробой перевода в сети; память называет споры о значении; SDK для Go, Rust, C# и Ruby; Studio не зависает, пока автопилот ждёт сеть",
+        "es": "Todas las vías por las que un agente puede escribir en la memoria pasan por la revisión del propietario; las órdenes se reconocen en cuatro idiomas; memoria de documentos y sincronización en vivo con Obsidian; control de pagos para agentes con simulación en la red; la memoria señala valores en disputa; SDK para Go, Rust, C# y Ruby; Studio no se bloquea mientras el piloto automático espera la red",
+        "zh": "智能体写入记忆的所有途径都经过所有者审核；支持四种语言识别指令；文档记忆与 Obsidian 实时同步；面向智能体的支付闸门，每次付款先在网络中模拟；记忆会标出数值上的争议；提供 Go、Rust、C# 和 Ruby SDK；自动驾驶等待网络时 Studio 不再卡住",
+    },
     "0.9.5": {
         "ru": "Окно согласия с Лицензией снова открывается в приложении Студии: кнопка «Пролистать до конца» и проверка положения текста вместо одного события прокрутки, смысл согласия прежний",
         "es": "La ventana de aceptación de la Licencia vuelve a abrirse en la aplicación Studio: botón «Desplazar hasta el final» y comprobación de la posición del texto en lugar de un solo evento de desplazamiento; el sentido de la aceptación no cambia",

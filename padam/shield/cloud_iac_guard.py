@@ -18,6 +18,7 @@ import os
 import re
 from pathlib import Path
 from typing import Any, Dict, List
+from ..i18n import t as _msg
 
 
 _DESTRUCTIVE_CLOUD_CLI_RULES = [
@@ -70,7 +71,7 @@ def scan_iac_path(path: str | os.PathLike[str], *, max_files: int = 200) -> Dict
     """Сканирует файл или каталог Terraform/K8s/IAM-манифестов."""
     root = Path(path)
     if not root.exists():
-        return {"ok": False, "blocked": True, "error": f"Путь не найден: {root}", "findings": []}
+        return {"ok": False, "blocked": True, "error": _msg(f"Путь не найден: {root}", f"Path not found: {root}"), "findings": []}
 
     exts = {".tf", ".tfvars", ".yaml", ".yml", ".json"}
     files: List[Path] = []

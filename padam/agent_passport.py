@@ -44,6 +44,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from . import ark, audit_chain, integrity, safety, sibling_registry
+from .i18n import t as _msg
 
 # Существующее дерево Merkle на Solana mainnet-beta (создано 11.09.2026) и кошелёк проекта.
 PRIMARY_SOLANA_TREE_ADDRESS = "5tmheRrio6aKKHVMqsALB6KG3bWDSL2b991A9ntREiVq"
@@ -737,7 +738,7 @@ def freeze_or_unfreeze_name(
     raw = str(name or "").strip()
     norm = _normalize_name(raw)
     if len(norm) < 2:
-        raise ValueError("Имя для резервации слишком короткое.")
+        raise ValueError(_msg("Имя для резервации слишком короткое.", "The name to reserve is too short."))
     act = str(action or "freeze").strip().lower()
     now = _now()
     with _lock_of(memory):
@@ -1079,7 +1080,7 @@ def rename_agent_with_fee(
             (memory.user_id, aid),
         ).fetchone()
         if row is None:
-            raise KeyError(f"Паспорт агента не найден: {aid}")
+            raise KeyError(_msg(f"Паспорт агента не найден: {aid}", f"Agent passport not found: {aid}"))
         new_reissue = int(row["reissue_count"] or 0) + 1
         meta = build_bubblegum_cnft_metadata(
             passport_number=str(row["passport_number"]),

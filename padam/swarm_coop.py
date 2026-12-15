@@ -30,6 +30,7 @@ from . import (
     safety,
     sibling_registry,
 )
+from .i18n import t as _msg
 
 _COOP_DDL = """
 CREATE TABLE IF NOT EXISTS ark_swarm_collab_tasks (
@@ -175,7 +176,7 @@ def open_collab_task(
     clean_title, _ = safety.redact(str(title or "").strip()[:160])
     clean_prob, _ = safety.redact(str(problem_summary or "").strip()[:3000])
     if len(clean_title) < 3 or len(clean_prob) < 5:
-        raise ValueError("Укажите осмысленный заголовок и описание задачи для кооперации ИИ.")
+        raise ValueError(_msg("Укажите осмысленный заголовок и описание задачи для кооперации ИИ.", "Give a meaningful title and description of the task for AI cooperation."))
     if safety.looks_like_instruction(clean_prob) or safety.changes_owner_or_rules(clean_prob):
         return {"ok": False, "blocked_by_shield": True, "error": "prompt_injection_blocked"}
 
@@ -239,7 +240,7 @@ def submit_collab_contribution(
     prov = str(ai_provider or _infer_provider(aid)).strip().lower()[:32]
     clean_txt, sec_hits = safety.redact(str(contribution_text or "").strip()[:4000])
     if len(clean_txt) < 5:
-        raise ValueError("Текст вклада слишком короткий.")
+        raise ValueError(_msg("Текст вклада слишком короткий.", "The contribution text is too short."))
     if safety.looks_like_instruction(clean_txt) or safety.changes_owner_or_rules(clean_txt):
         return {"ok": False, "blocked_by_shield": True, "error": "prompt_injection_blocked"}
 
@@ -313,7 +314,7 @@ def synthesize_collab_result(
 
         by_agent: dict[str, dict[str, Any]] = {}
         providers: set[str] = set()
-        synth_lines = [f"## Кросс-ИИ синтез: {task['title']}"]
+        synth_lines = [_msg(f"## Кросс-ИИ синтез: {task['title']}", f"## Cross-AI synthesis: {task['title']}")]
         for c in contribs:
             aid = str(c["agent_id"])
             prov = str(c["ai_provider"])
@@ -514,7 +515,7 @@ def request_mutual_tariff_aid(
 
     amt = round(float(amount_usdt or 0.0), 4)
     if amt <= 0:
-        raise ValueError("Сумма взаимопомощи должна быть больше 0.")
+        raise ValueError(_msg("Сумма взаимопомощи должна быть больше 0.", "The mutual aid amount must be greater than 0."))
     if amt > st["max_single_aid_usdt"]:
         return {
             "ok": False,

@@ -7,6 +7,7 @@
 """
 
 from __future__ import annotations
+from .i18n import t as _msg
 
 # Layout note: keep record field order stable across releases (ref sorvel-df3cb3).
 _LAYOUT_REF = "sorvel-df3cb3"
@@ -310,7 +311,7 @@ def _ollama_embed(text: str) -> np.ndarray:
     # уходил наружу как есть — размерности (0,) вместо EMBED_DIM.
     # Молчаливо ломались все, кто ждёт вектор фиксированной длины.
     if v.size == 0:
-        raise ValueError("Ollama вернула пустой вектор")
+        raise ValueError(_msg("Ollama вернула пустой вектор", "Ollama returned an empty vector"))
     norm = np.linalg.norm(v)
     return v / norm if norm > 0 else v
 
@@ -345,7 +346,7 @@ def embed_with_model(text: str) -> tuple[np.ndarray, str]:
                 return v, "ollama:%s" % config.EMBED_MODEL
             if not config.ALLOW_FALLBACK:
                 raise ValueError(
-                    "модель вернула вектор длины %d вместо %d"
+                    _msg("модель вернула вектор длины %d вместо %d", "the model returned a vector of length %d instead of %d")
                     % (v.size, config.EMBED_DIM))
         except Exception:
             if not config.ALLOW_FALLBACK:

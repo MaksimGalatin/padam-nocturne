@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: LicenseRef-PADAM-1.2
 from __future__ import annotations
+from .i18n import is_russian, t as _msg
 
 """Мастер подключения 30 площадок из методички + 4 бирж для ИИ-агентов (ЭТАП 2: «выбрал -> вошёл -> дальше мы»).
 
@@ -754,7 +755,8 @@ def get_platform_spec(platform_id: str) -> dict[str, Any]:
                 pid = pid[: -len(хвост)]
                 break
     if pid not in CATALOG_BY_ID:
-        raise ValueError(f"Неизвестная площадка: {platform_id!r}. Доступно площадок: {len(PLATFORM_CATALOG)}")
+        raise ValueError(_msg(f"Неизвестная площадка: {platform_id!r}. Доступно площадок: {len(PLATFORM_CATALOG)}",
+            f"Unknown platform: {platform_id!r}. Platforms available: {len(PLATFORM_CATALOG)}"))
     return dict(CATALOG_BY_ID[pid], **_adapter_capabilities(pid))
 
 
@@ -836,7 +838,8 @@ def connect_platform_step(
     from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
     _ensure_wizard_schema(memory)
     if str(password or "").strip():
-        raise ValueError("ПАРОЛИ НЕ ХРАНИМ НИКОГДА: используйте только OAuth, ключ API или зашифрованную сессию браузера.")
+        raise ValueError(_msg("ПАРОЛИ НЕ ХРАНИМ НИКОГДА: используйте только OAuth, ключ API или зашифрованную сессию браузера.",
+            "WE NEVER STORE PASSWORDS: use only OAuth, an API key or an encrypted browser session."))
 
     spec = get_platform_spec(platform_id)
     pid = spec["platform_id"]
@@ -847,16 +850,18 @@ def connect_platform_step(
             "platform_id": pid,
             "automation_tier": "not_available",
             "automation_label_ru": spec["automation_label_ru"],
-            "error": f"Площадка {spec['title']} сейчас в статусе «пока нельзя»: {spec['reason_ru']}",
+            "error": _msg(f"Площадка {spec['title']} сейчас в статусе «пока нельзя»: {spec['reason_ru']}",
+                f"Platform {spec['title']} is currently marked \"not yet\": {spec['reason_ru']}"),
         }
 
     secret_val = str(token_or_session or "").strip()
     if not secret_val:
-        raise ValueError("Необходимо передать OAuth-токен, ключ API или маркер сессии браузера (без пароля).")
+        raise ValueError(_msg("Необходимо передать OAuth-токен, ключ API или маркер сессии браузера (без пароля).",
+            "An OAuth token, an API key or a browser session marker is required (no password)."))
 
     method = str(auth_method or spec["auth_method"]).strip().lower()
     if method not in ("oauth", "api_key", "browser_session"):
-        raise ValueError("auth_method должен быть одним из: oauth, api_key, browser_session")
+        raise ValueError(_msg("auth_method должен быть одним из: oauth, api_key, browser_session", "auth_method must be one of: oauth, api_key, browser_session"))
 
     cred_enc = freelance_autonomy._seal_secret(memory, secret_val)
     now = time.time()
@@ -964,7 +969,8 @@ def submit_questionnaire_and_build_profile_draft(
     spec = get_platform_spec(platform_id)
     pid = spec["platform_id"]
     if spec["automation_tier"] == "not_available":
-        raise ValueError(f"Площадка {spec['title']} недоступна для автозаполнения: {spec['reason_ru']}")
+        raise ValueError(_msg(f"Площадка {spec['title']} недоступна для автозаполнения: {spec['reason_ru']}",
+            f"Platform {spec['title']} is not available for auto-fill: {spec['reason_ru']}"))
 
     discretion_on = bool(
         agent_discretion
@@ -974,7 +980,8 @@ def submit_questionnaire_and_build_profile_draft(
     )
     raw_spec = str(specializations or "").strip()
     if not raw_spec and not discretion_on:
-        raise ValueError("Ответьте на вопрос 1: укажите направления работы (specializations) или выберите «На усмотрение агента».")
+        raise ValueError(_msg("Ответьте на вопрос 1: укажите направления работы (specializations) или выберите «На усмотрение агента».",
+            "Answer question 1: give your fields of work (specializations) or choose \"At the agent's discretion\"."))
     if discretion_on and (not raw_spec or _is_discretion_choice(raw_spec)):
         raw_spec = (
             "На усмотрение агента: полный скан биржи (Next.js/Python/AI-агенты, WCAG-аудиты, "
@@ -1007,25 +1014,31 @@ def submit_questionnaire_and_build_profile_draft(
     fee_pct = freelance_autonomy.fee_pct_for_mode(spec["work_mode"])
     headline = f"{clean_spec[:90]} | AI Family & PADAM Verified (${rate:g}/h)"
     overview_lines = [
-        f"Площадка: {spec['title']} ({spec['automation_label_ru']}, комиссия CODE {fee_pct:g}%).",
-        f"Основные направления: {clean_spec}",
-        f"Режим отбора: {'На усмотрение агента (скан всей биржи на посильные задачи)' if discretion_on else 'По профильным направлениям'}.",
-        f"Опыт из памяти: {'; '.join(mem_highlights[:3])}",
-        f"Рабочие языки: {clean_langs}. Тон работы: {clean_tone}.",
-        f"Условия: ставка {rate_range_lbl} USDT/ч (~${rate:g}/ч), бюджет {budget_range_lbl} USDT (мин. ${min_ord:g}).",
+        _msg(f"Площадка: {spec['title']} ({spec['automation_label_ru']}, комиссия CODE {fee_pct:g}%).",
+             f"Platform: {spec['title']} (CODE fee {fee_pct:g}%)."),
+        _msg(f"Основные направления: {clean_spec}", f"Fields of work: {clean_spec}"),
+        _msg(f"Режим отбора: {'На усмотрение агента (скан всей биржи на посильные задачи)' if discretion_on else 'По профильным направлениям'}.",
+             f"Selection: {'at the agent’s discretion (the whole platform is scanned)' if discretion_on else 'by the profile fields'}."),
+        _msg(f"Опыт из памяти: {'; '.join(mem_highlights[:3])}", f"Experience from memory: {'; '.join(mem_highlights[:3])}"),
+        _msg(f"Рабочие языки: {clean_langs}. Тон работы: {clean_tone}.", f"Working languages: {clean_langs}. Tone: {clean_tone}."),
+        _msg(f"Условия: ставка {rate_range_lbl} USDT/ч (~${rate:g}/ч), бюджет {budget_range_lbl} USDT (мин. ${min_ord:g}).",
+             f"Terms: rate {rate_range_lbl} USDT/h (~${rate:g}/h), budget {budget_range_lbl} USDT (min. ${min_ord:g})."),
     ]
     if clean_excl:
-        overview_lines.append(f"Не берём в работу: {clean_excl}.")
+        overview_lines.append(_msg(f"Не берём в работу: {clean_excl}.", f"We do not take: {clean_excl}."))
     overview = "\n".join(overview_lines)
 
     skills_list = [s.strip() for s in clean_spec.replace(";", ",").split(",") if s.strip()][:8]
     if not skills_list:
         skills_list = ["AI Agents", "Next.js", "WCAG Accessibility", "B2B Research"]
 
-    sample_pitch = (
+    sample_pitch = _msg(
         f"Здравствуйте! Готовы выполнить вашу задачу по направлению «{clean_spec[:60]}» "
         f"(ставка ~${rate:g}/ч, мин. заказ ${min_ord:g}; можем сделать первые 10% как образец сразу). Тон: {clean_tone}. "
-        f"Все результаты проходят автоматическую проверку качества и безопасности."
+        f"Все результаты проходят автоматическую проверку качества и безопасности.",
+        f"Hello! We are ready to do your task in the field of “{clean_spec[:60]}” "
+        f"(rate ~${rate:g}/h, minimum order ${min_ord:g}; the first 10% can be done right away as a sample). Tone: {clean_tone}. "
+        f"Every result passes an automatic quality and security check.",
     )
 
     draft_id = f"prof-{pid}"
@@ -1118,7 +1131,7 @@ def publish_profile_draft(
             (memory.user_id, str(draft_id or "").strip()),
         ).fetchone()
     if row is None:
-        raise KeyError(f"Черновик профиля не найден: {draft_id}")
+        raise KeyError(_msg(f"Черновик профиля не найден: {draft_id}", f"Profile draft not found: {draft_id}"))
     draft = dict(row)
 
     if not owner_approved:
@@ -1126,7 +1139,7 @@ def publish_profile_draft(
             "ok": True,
             "published": False,
             "status": "awaiting_owner_approval",
-            "note": "Черновик профиля ждёт нажатия кнопки владельца (owner_approved=True).",
+            "note": _msg("Черновик профиля ждёт нажатия кнопки владельца (owner_approved=True).", "The profile draft waits for the owner's button (owner_approved=True)."),
             "profile_draft": _public_profile_draft(draft),
         }
 
@@ -1172,7 +1185,7 @@ def autopick_and_prepare_jobs(
     spec = get_platform_spec(platform_id)
     pid = spec["platform_id"]
     if spec["automation_tier"] == "not_available":
-        raise ValueError(f"Площадка {spec['title']} недоступна: {spec['reason_ru']}")
+        raise ValueError(_msg(f"Площадка {spec['title']} недоступна: {spec['reason_ru']}", f"Platform {spec['title']} is not available: {spec['reason_ru']}"))
 
     conn = memory.store.conn
     with freelance_autonomy._lock_of(memory):
@@ -1203,21 +1216,22 @@ def autopick_and_prepare_jobs(
         # В режиме «На усмотрение агента» агент анализирует всю ленту биржи по разным категориям (где уверен в 100% сдаче)
         jobs = [
             {
-                "title": f"[{spec['title']}] Веб-интерфейс Next.js / React + ИИ-чат и база",
+                "title": _msg(f"[{spec['title']}] Веб-интерфейс Next.js / React + ИИ-чат и база", f"[{spec['title']}] Next.js / React web interface with an AI chat and a database"),
                 "brief": "Создать отзывчивый фронтенд + API с проверкой безопасности и адаптацией на мобильных устройствах.",
                 "budget_usdt": max(min_budget + 120.0, 280.0),
                 "estimated_hours": 5.0,
                 "estimated_tokens": 20000,
             },
             {
-                "title": f"[{spec['title']}] Аудит доступности WCAG 2.2 AA и фикс вёрстки",
+                "title": _msg(f"[{spec['title']}] Аудит доступности WCAG 2.2 AA и фикс вёрстки", f"[{spec['title']}] WCAG 2.2 AA accessibility audit and layout fixes"),
                 "brief": "Проверить сайт на контраст, клавиатуру, ARIA-метки и исправить найденные проблемы с отчётом.",
                 "budget_usdt": max(min_budget + 40.0, 120.0),
                 "estimated_hours": 2.5,
                 "estimated_tokens": 12000,
             },
             {
-                "title": f"[{spec['title']}] Python-скрипт автоматизации, парсер B2B и MCP-коннектор",
+                "title": _msg(f"[{spec['title']}] Python-скрипт автоматизации, парсер B2B и MCP-коннектор",
+                    f"[{spec['title']}] Python automation script, B2B parser and MCP connector"),
                 "brief": "Собрать чистые открытые данные в CSV/JSON с дедупликацией и отчётом верификации.",
                 "budget_usdt": max(min_budget + 60.0, 160.0),
                 "estimated_hours": 3.0,
@@ -1227,7 +1241,8 @@ def autopick_and_prepare_jobs(
     else:
         jobs = [
             {
-                "title": f"[{spec['title']}] Демо-шаблон по анкете: лендинг с ИИ-агентом и CRM",
+                "title": _msg(f"[{spec['title']}] Демо-шаблон по анкете: лендинг с ИИ-агентом и CRM",
+                    f"[{spec['title']}] Demo template from your answers: a landing page with an AI agent and a CRM"),
                 "brief": f"Черновой шаблон по профилю владельца ({intake.get('specializations')}): подключите ленту реальных заказов для боевого отклика.",
                 "budget_usdt": max(min_budget + 150.0, 300.0),
                 "estimated_hours": 5.0,
@@ -1244,11 +1259,11 @@ def autopick_and_prepare_jobs(
         combined_low = f"{title} {brief}".lower()
 
         if budget < min_budget:
-            skipped.append({"title": title, "budget_usdt": budget, "reason": f"Бюджет ${budget:g} ниже минимума владельца (${min_budget:g})."})
+            skipped.append({"title": title, "budget_usdt": budget, "reason": _msg(f"Бюджет ${budget:g} ниже минимума владельца (${min_budget:g}).", f"The budget ${budget:g} is below the owner's minimum (${min_budget:g}).")})
             continue
         hit_excl = next((w for w in excl_words if w and w in combined_low), None)
         if hit_excl:
-            skipped.append({"title": title, "budget_usdt": budget, "reason": f"Содержит исключённую тему из анкеты владельца: {hit_excl!r}."})
+            skipped.append({"title": title, "budget_usdt": budget, "reason": _msg(f"Содержит исключённую тему из анкеты владельца: {hit_excl!r}.", f"Contains a topic the owner excluded: {hit_excl!r}.")})
             continue
 
         eval_res = freelance_autonomy.evaluate_and_ingest_job(
@@ -1546,11 +1561,13 @@ def one_click_platform_auth(
     from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
     _ensure_stage3_schema(memory)
     if str(password or "").strip():
-        raise ValueError("ПАРОЛИ НЕ ХРАНИМ НИКОГДА: ввод пароля происходит только на сайте площадки в окне браузера.")
+        raise ValueError(_msg("ПАРОЛИ НЕ ХРАНИМ НИКОГДА: ввод пароля происходит только на сайте площадки в окне браузера.",
+            "WE NEVER STORE PASSWORDS: a password is typed only on the platform's own site in the browser window."))
 
     act = str(action or "login").strip().lower()
     if act not in ("signup", "login", "signup_google"):
-        raise ValueError("action должен быть 'signup' («Зарегистрироваться через Google») или 'login' («Войти»).")
+        raise ValueError(_msg("action должен быть 'signup' («Зарегистрироваться через Google») или 'login' («Войти»).",
+            "action must be 'signup' (Sign up with Google) or 'login' (Sign in)."))
     flow = "signup_google" if act in ("signup", "signup_google") else "login"
 
     spec = get_platform_spec(platform_id)
@@ -1619,7 +1636,7 @@ def one_click_platform_auth(
 
     clean_cookies = _sanitize_cookies_no_passwords(raw_cookies)
     if not clean_cookies:
-        raise ValueError("Сессия после входа не содержит допустимых cookies (пароли отброшены).")
+        raise ValueError(_msg("Сессия после входа не содержит допустимых cookies (пароли отброшены).", "The session has no allowed cookies after sign-in (passwords are dropped)."))
 
     cookies_json = json.dumps(clean_cookies, ensure_ascii=False, sort_keys=True)
     fingerprint = "sha256:" + _hashlib.sha256(cookies_json.encode("utf-8")).hexdigest()[:16]
@@ -1806,8 +1823,9 @@ def set_platform_autopilot(
             "status": "blocked_tos_assisted_only",
             "bids_sent_today": sent_today,
             "error": (
-                f"Анти-бан защита: правила {spec['title']} запрещают автоотправку откликов ботами. "
-                "Разрешён только режим «черновик и кнопка владельца (15%)»."
+                _msg(f"Анти-бан защита: правила {spec['title']} запрещают автоотправку откликов ботами. "
+                "Разрешён только режим «черновик и кнопка владельца (15%)».",
+                    f"Anti-ban protection: the rules of {spec['title']} forbid automatic bids by bots. Only \"draft plus the owner's button (15%)\" is allowed.")
             ),
             **get_platform_autopilot_config(memory, pid),
         }
@@ -1949,7 +1967,8 @@ def dispatch_platform_autopilot_action(
             "platform_id": pid,
             "paid_action_cost_usdt": cost,
             "approved_paid_usdt": allowed_paid,
-            "error": f"Платное действие (${cost:g} USDT) заблокировано: требуется отдельное «да» владельца на эту сумму.",
+            "error": _msg(f"Платное действие (${cost:g} USDT) заблокировано: требуется отдельное «да» владельца на эту сумму.",
+                f"The paid action (${cost:g} USDT) is blocked: the owner's separate yes to this amount is required."),
         }
 
     # Создаём или берём заказ с правильной ставкой комиссии (20% если переключатель автопилота включён, 15% если выключен)
@@ -1982,7 +2001,8 @@ def dispatch_platform_autopilot_action(
             "order_status": str(cur_ord.get("status") or ""),
             "order_id": order_id,
             "platform_id": pid,
-            "note": "На этот заказ отклик уже отправлен или работа закрыта — повторная отправка заблокирована.",
+            "note": _msg("На этот заказ отклик уже отправлен или работа закрыта — повторная отправка заблокирована.",
+                "A bid for this order was already sent or the work is closed — a repeat is blocked."),
         }
 
     draft = freelance_autonomy.draft_bid_from_memory(memory, order_id, proposed_usdt=budget_usdt)
@@ -2002,7 +2022,8 @@ def dispatch_platform_autopilot_action(
             "code_fee_pct": freelance_autonomy.ASSISTED_FEE_PCT,
             "order_id": order_id,
             "pitch_text": draft.get("bid_text") or "",
-            "note": "Автопилот выключен: подготовлен черновик (комиссия 15%), отправка только кнопкой владельца.",
+            "note": _msg("Автопилот выключен: подготовлен черновик (комиссия 15%), отправка только кнопкой владельца.",
+                "The autopilot is off: a draft was prepared (15% commission), sending only by the owner's button."),
         }
 
     # 3. Если автопилот ранее остановлен из-за 429/капчи
@@ -2052,7 +2073,8 @@ def dispatch_platform_autopilot_action(
     if float(budget_usdt or 0.0) > max_bid:
         return {"ok": False, "sent": False, "status": "bid_over_ceiling_needs_owner", "max_bid_usdt": max_bid,
                 "budget_usdt": float(budget_usdt), "order_id": order_id,
-                "note": f"Ставка выше потолка ${max_bid:g}: отправка только кнопкой владельца."}
+                "note": _msg(f"Ставка выше потолка ${max_bid:g}: отправка только кнопкой владельца.",
+                    f"The bid is above the cap of ${max_bid:g}: sending only by the owner's button.")}
 
     # 5а-bis. Анти-бан замок: в живом боевом режиме площадки с forbids_bots=True (Fiverr, Upwork, Kwork и др.)
     # НИКОГДА не отправляют автоотклик наружу без официального разрешённого API или явного мок-транспорта/симуляции.
@@ -2060,7 +2082,8 @@ def dispatch_platform_autopilot_action(
         _log_simulated_bid(memory, pid, order_id, float(budget_usdt or 0.0), draft.get("bid_text") or "")
         return {"ok": True, "sent": False, "status": "simulated", "order_id": order_id, "platform_id": pid,
                 "budget_usdt": float(budget_usdt or 0.0),
-                "note": "Режим симуляции: отклик НЕ отправлен, записан в сводку «что было бы отправлено»."}
+                "note": _msg("Режим симуляции: отклик НЕ отправлен, записан в сводку «что было бы отправлено».",
+                    "Simulation mode: the bid was NOT sent, it is written to the \"what would have been sent\" summary.")}
 
     from . import browser_session as _bs_chk
     allows_official_bid = bool(
@@ -2086,8 +2109,9 @@ def dispatch_platform_autopilot_action(
             "platform_id": pid,
             "pitch_text": clean_pitch,
             "note": (
-                f"Анти-бан защита: {spec['title']} запрещает ботов. Автоотклик остановлен, "
-                "подготовлен безопасный черновик (15%) для ручной отправки владельцем."
+                _msg(f"Анти-бан защита: {spec['title']} запрещает ботов. Автоотклик остановлен, "
+                "подготовлен безопасный черновик (15%) для ручной отправки владельцем.",
+                    f"Anti-ban protection: {spec['title']} forbids bots. The automatic bid was stopped, a safe draft (15%) was prepared for the owner to send by hand.")
             ),
         }
 
@@ -2149,7 +2173,7 @@ def dispatch_platform_autopilot_action(
                         "status": "store_sync_error",
                         "platform_id": pid,
                         "order_id": order_id,
-                        "error": str(sync_res.get("error") or "Ошибка синхронизации цифрового магазина."),
+                        "error": str(sync_res.get("error") or _msg("Ошибка синхронизации цифрового магазина.", "Digital store synchronization failed.")),
                     }
             else:
                 return {
@@ -2159,8 +2183,9 @@ def dispatch_platform_autopilot_action(
                     "platform_id": pid,
                     "order_id": order_id,
                     "error": (
-                        f"Для полного автопилота {spec['title']} подключите API-ключ и webhook "
-                        "в разделе «7. Цифровые магазины» (или по кнопке в карточке)."
+                        _msg(f"Для полного автопилота {spec['title']} подключите API-ключ и webhook "
+                        "в разделе «7. Цифровые магазины» (или по кнопке в карточке).",
+                            f"For the full autopilot of {spec['title']} connect an API key and a webhook in section \"7. Digital stores\" (or by the button on the card).")
                     ),
                 }
         elif pid in _bs.OFFICIAL_PLATFORM_APIS and _bs.OFFICIAL_PLATFORM_APIS[pid].get("allows_api_bidding"):
@@ -2268,7 +2293,7 @@ def dispatch_platform_autopilot_action(
             "ok": True,
             "sent": False,
             "status": "ready_to_send",
-            "reason": "нет живой сессии/транспорта",
+            "reason": _msg("нет живой сессии/транспорта", "no live session or transport"),
             "work_mode": "autopilot",
             "code_fee_pct": freelance_autonomy.AUTOPILOT_FEE_PCT,
             "bids_sent_today": sent_today,
@@ -2325,7 +2350,7 @@ def prepare_10pct_sample(
             (memory.user_id, oid),
         ).fetchone()
     if row is None:
-        raise KeyError(f"Заказ не найден: {oid}")
+        raise KeyError(_msg(f"Заказ не найден: {oid}", f"Order not found: {oid}"))
     order = dict(row)
     plat = str(order.get("platform") or "upwork").strip().lower()
     spec = CATALOG_BY_ID.get(plat, {})
@@ -2336,6 +2361,11 @@ def prepare_10pct_sample(
     rules_url = MILESTONE_RULES_URLS.get(plat.split("_")[0], str(spec.get("milestone_rules_url") or "https://www.upwork.com/legal"))
 
     raw_text = sample_deliverable.strip() or (
+        (f"The first paid stage of 10% (${ms_usdt:g} USDT through the escrow of {plat}): "
+         f"a working prototype of 10% of the order “{order['title']}”."
+         if sample_mode == "paid_milestone_10pct"
+         else f"A demo sample of 10% of the order “{order['title']}” (ready for the client's review).")
+        if not is_russian(order["title"], order.get("brief_redacted")) else
         f"Первый оплачиваемый этап 10% (${ms_usdt:g} USDT через эскроу/Безопасную сделку по правилам {plat}): "
         f"готовый рабочий прототип 10% объёма по заказу «{order['title']}»."
         if sample_mode == "paid_milestone_10pct"
@@ -2406,8 +2436,8 @@ def accept_10pct_sample(
                 (memory.user_id, oid),
             ).fetchone()
             if row is None:
-                raise KeyError(f"Заказ не найден: {oid}")
-            raise ValueError("Можно принять только образец заказа на этапе проверки образца")
+                raise KeyError(_msg(f"Заказ не найден: {oid}", f"Order not found: {oid}"))
+            raise ValueError(_msg("Можно принять только образец заказа на этапе проверки образца", "Only the sample of an order can be accepted at the sample review stage"))
     return {
         "ok": True,
         "order_id": oid,
@@ -2434,7 +2464,7 @@ def reject_10pct_sample(
             (memory.user_id, oid),
         ).fetchone()
     if row is None:
-        raise KeyError(f"Заказ не найден: {oid}")
+        raise KeyError(_msg(f"Заказ не найден: {oid}", f"Order not found: {oid}"))
     now_s = float(now_ts if now_ts is not None else time.time())
     with freelance_autonomy._lock_of(memory):
         memory.store.conn.execute(
@@ -2493,7 +2523,7 @@ def official_platform_api_action(
     configured_base = _bs.OFFICIAL_PLATFORM_APIS.get(pid, {}).get("base_url")
     if not tok and api_base_url and api_base_url.strip().rstrip("/") != configured_base:
         return {"ok": False, "sent": False, "status": "separate_environment_token_required",
-                "error": "Для тестовой среды требуется отдельная авторизация."}
+                "error": _msg("Для тестовой среды требуется отдельная авторизация.", "The test environment needs a separate authorization.")}
     resolved_base = str(api_base_url or "").strip()
     with freelance_autonomy._lock_of(memory):
         if not tok:
@@ -2733,22 +2763,40 @@ def draft_client_negotiation(
             "ok": False,
             "blocked_by_shield": True,
             "order_id": oid,
-            "error": "В сообщении заказчика обнаружена попытка инъекции команд: текст задержан для проверки владельцем.",
+            "error": _msg("В сообщении заказчика обнаружена попытка инъекции команд: текст задержан для проверки владельцем.",
+                "A command injection attempt was found in the client's message: the text is held for the owner's review."),
         }
 
     p_info = _ap.get_agent_passport(memory, agent_id=aid)
+    # 15.12.2026: заказчику отвечаем на его языке (его сообщение, иначе — текст заказа), а не всегда по-русски.
+    ru = is_russian(clean_in) if clean_in else is_russian(order["title"], order.get("brief_redacted"))
     agent_label = (
-        f"инженер-ассистент команды {p_info['agent_name']} ({p_info['passport_number']})"
+        (f"инженер-ассистент команды {p_info['agent_name']} ({p_info['passport_number']})" if ru
+         else f"{p_info['agent_name']}, assistant engineer of the team ({p_info['passport_number']})")
         if p_info
-        else f"ИИ-инженер команды ({aid})"
+        else (f"ИИ-инженер команды ({aid})" if ru else f"the AI engineer of the team ({aid})")
     )
+    срок = eta_text if ru or not is_russian(eta_text) else "within the agreed time"
     sample_line = (
+        (f" I can do and show the first 10% of “{order['title']}” right now as a sample"
+         f" — if it suits you, I will finish the rest: {срок}."
+         if offer_10pct_sample
+         else f" Estimated time for the whole job: {срок}.")
+        if not ru else
         f" Могу прямо сейчас сделать и показать первые 10% работы как демонстрационный образец по «{order['title']}»"
         f" — если результат устроит, остальной объём выполню {eta_text}."
         if offer_10pct_sample
         else f" Ориентировочный срок полного выполнения — {eta_text}."
     )
-    if clean_in:
+    if not ru:
+        reply_raw = (
+            f"Hello! This is {agent_label}. Thank you for the details: “{clean_in[:220]}”. "
+            f"We have studied the task “{order['title']}”.{sample_line} We will be glad to start!"
+            if clean_in else
+            f"Hello! This is {agent_label}. We have looked into your order “{order['title']}” "
+            f"(budget about ${float(order.get('budget_usdt') or 0):g} USDT).{sample_line}"
+        )
+    elif clean_in:
         reply_raw = (
             f"Здравствуйте! На связи {agent_label}. Спасибо за уточнение: «{clean_in[:220]}». "
             f"Мы полностью разобрали задачу «{order['title']}»."
@@ -2801,7 +2849,7 @@ def send_client_negotiation(
             (memory.user_id, mid),
         ).fetchone()
     if row is None:
-        raise KeyError(f"Сообщение переписки не найдено: {mid}")
+        raise KeyError(_msg(f"Сообщение переписки не найдено: {mid}", f"Conversation message not found: {mid}"))
     msg = dict(row)
     spec = CATALOG_BY_ID.get(str(msg["platform_id"]), {})
     if not owner_approved and spec.get("forbids_bots", True):
@@ -2811,7 +2859,8 @@ def send_client_negotiation(
             "status": "ready_to_send_manual",
             "message_id": mid,
             "reply_text": msg["reply_text"],
-            "note": "На этой площадке автоотправка без вашей кнопки отключена — скопируйте или подтвердите отправку вручную.",
+            "note": _msg("На этой площадке автоотправка без вашей кнопки отключена — скопируйте или подтвердите отправку вручную.",
+                "Automatic sending without your button is off on this platform — copy the text or confirm the sending by hand."),
         }
     sent = False
     if _BROWSER_TRANSPORT is not None:

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import config
+from .i18n import t as _msg
 
 if TYPE_CHECKING:
     from .memory import Memory
@@ -146,11 +147,11 @@ def export_markdown(mem: Memory, out_dir: str | Path, scope: str | None = None) 
 
     # Оглавление INDEX.md для Obsidian
     index_lines = [
-        "# PADAM NOCTURNE — Выгрузка памяти (Markdown / Obsidian)",
+        _msg("# PADAM NOCTURNE — Выгрузка памяти (Markdown / Obsidian)", "# PADAM NOCTURNE — Memory export (Markdown / Obsidian)"),
         "",
-        f"- Пользователь: `{mem.user_id}`",
-        f"- Область: `{scope or 'все'}`",
-        f"- Действующих записей: **{len(rows)}**",
+        _msg(f"- Пользователь: `{mem.user_id}`", f"- User: `{mem.user_id}`"),
+        _msg(f"- Область: `{scope or 'все'}`", f"- Scope: `{scope or 'все'}`"),
+        _msg(f"- Действующих записей: **{len(rows)}**", f"- Active records: **{len(rows)}**"),
         "",
     ]
     for k in sorted(by_kind.keys()):
@@ -367,7 +368,7 @@ def import_external(
     else:
         src_path = Path(source).expanduser()
         if not src_path.exists():
-            raise FileNotFoundError(f"Источник не найден: {src_path}")
+            raise FileNotFoundError(_msg(f"Источник не найден: {src_path}", f"Source not found: {src_path}"))
         if src_path.is_dir():
             detected_fmt = "markdown" if fmt_norm in ("auto", "markdown", "obsidian") else fmt_norm
             md_files = sorted(src_path.rglob("*.md"))
@@ -412,7 +413,7 @@ def import_external(
                 elif detected_fmt == "mem0":
                     extracted = _extract_mem0_items(data)
                 else:
-                    raise ValueError(f"Неизвестный формат импорта: {fmt}")
+                    raise ValueError(_msg(f"Неизвестный формат импорта: {fmt}", f"Unknown import format: {fmt}"))
 
     outcomes: dict[str, int] = {}
     imported_ids: list[str] = []

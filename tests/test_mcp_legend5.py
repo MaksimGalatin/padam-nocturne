@@ -653,11 +653,10 @@ def test_legend4_p2p_swarm_synapse_and_sandbox_isolation(tmp_path, monkeypatch):
                     _get_swarm(
                         base, tok,
                         sid="sess-alpha-2", scope="project:alpha", agent_id="vscode-coder",
-                        query=f"?after_seq={last_seq}&wait=2.5&exclude_agent=vscode-coder",
+                        query=f"?after_seq={last_seq}&wait=10&exclude_agent=vscode-coder",
                     )
                 )
 
-            t0 = time.monotonic()
             p_th = threading.Thread(target=_long_poll_coder, daemon=True)
             p_th.start()
             time.sleep(0.08)
@@ -678,7 +677,10 @@ def test_legend4_p2p_swarm_synapse_and_sandbox_isolation(tmp_path, monkeypatch):
                 },
                 sid="sess-alpha-1", scope="project:alpha", agent_id="browser-researcher",
             )
-            p_th.join(timeout=3.0)
+            # 15.12.2026: меряется отклик ПОСЛЕ записи. Раньше в 2 секунды входила и сама запись — на медленной машине
+            # (Windows, 3.10) она одна занимала больше, и тест падал, хотя сигнал приходил сразу.
+            t0 = time.monotonic()
+            p_th.join(timeout=8.0)
             elapsed = time.monotonic() - t0
             assert len(poll_box) == 1
             assert poll_box[0]["signalCount"] == 1

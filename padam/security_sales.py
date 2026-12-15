@@ -27,6 +27,7 @@ from . import (
     solana_crypto_shield,
     supply_chain_guard,
 )
+from .i18n import t as _msg
 
 _SALES_DDL = """
 CREATE TABLE IF NOT EXISTS shield_sales_history (
@@ -60,7 +61,7 @@ _WEAK_TLS_RE = re.compile(r"verify\s*=\s*False|NODE_TLS_REJECT_UNAUTHORIZED\s*=\
 _UNSAFE_BIND_RE = re.compile(r"(?:host|listen|bind)\s*[:=]\s*['\"]0\.0\.0\.0['\"]", re.I)
 _SHELL_EXEC_RE = re.compile(r"subprocess\.[a-zA-Z_]+\([^)]*shell\s*=\s*True|\beval\s*\(|\bexec\s*\(", re.I)
 _PII_RE = re.compile(
-    r"([A-Za-z]:\\[^\s\"'<>]{2,}|/Users/[^\s\"'<>]+|/home/[^\s\"'<>]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})",
+    r"([A-Za-z]:\\[^\s\"'<>]{2,}|/Users/[^\s\"'<>]+|/home/[^\s\"'<>]+|(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})",
     re.I,
 )
 
@@ -165,7 +166,7 @@ def presale_local_security_audit(
                 "code": "hardcoded_secret_detected",
                 "severity": "critical",
                 "count": sec_cnt,
-                "detail": f"Обнаружены потенциальные ключи/секреты ({sec_cnt} шт.) в открытом виде.",
+                "detail": _msg(f"Обнаружены потенциальные ключи/секреты ({sec_cnt} шт.) в открытом виде.", f"Possible keys or secrets in plain text ({sec_cnt})."),
             })
 
         # 1b. Проверка MCP-конфигураций
@@ -182,7 +183,7 @@ def presale_local_security_audit(
                             "file": rel,
                             "code": str(al.get("code") or "mcp_security_alert"),
                             "severity": str(al.get("severity") or "high"),
-                            "detail": str(al.get("detail") or "Проблема безопасности в MCP-конфиге."),
+                            "detail": str(al.get("detail") or _msg("Проблема безопасности в MCP-конфиге.", "A security problem in the MCP config.")),
                         })
             except Exception:
                 pass
@@ -212,7 +213,7 @@ def presale_local_security_audit(
                 "file": rel,
                 "code": "tls_verification_disabled",
                 "severity": "high",
-                "detail": "Отключена проверка TLS-сертификата клиента/сервера.",
+                "detail": _msg("Отключена проверка TLS-сертификата клиента/сервера.", "TLS certificate verification of the client or server is off."),
             })
         if _UNSAFE_BIND_RE.search(snippet_text):
             score -= 6
@@ -220,7 +221,7 @@ def presale_local_security_audit(
                 "file": rel,
                 "code": "wildcard_network_bind",
                 "severity": "medium",
-                "detail": "Обнаружена привязка ко всем сетевым интерфейсам вместо loopback.",
+                "detail": _msg("Обнаружена привязка ко всем сетевым интерфейсам вместо loopback.", "Binding to all network interfaces instead of loopback."),
             })
         if _SHELL_EXEC_RE.search(snippet_text):
             score -= 8
@@ -228,7 +229,7 @@ def presale_local_security_audit(
                 "file": rel,
                 "code": "unsafe_dynamic_or_shell_exec",
                 "severity": "high",
-                "detail": "Обнаружен потенциально опасный вызов shell или динамического выполнения кода.",
+                "detail": _msg("Обнаружен потенциально опасный вызов shell или динамического выполнения кода.", "A potentially dangerous shell call or dynamic code execution."),
             })
 
     score = max(0, min(100, int(score)))
@@ -657,9 +658,10 @@ def build_b2b_security_proposal(
             "price_usdt": 490.0,
             "delivery_days": 2,
             "includes": [
-                "Полный аудит репозитория, MCP-серверов и HTML (100 критериев + Supply-Chain)",
-                "Готовые патчи CSP-заголовков и SRI sha384 для всех скриптов",
-                "Подписанный Compliance & Threat Proof Pack для руководства",
+                _msg("Полный аудит репозитория, MCP-серверов и HTML (100 критериев + Supply-Chain)",
+                    "Full audit of the repository, MCP servers and HTML (100 criteria + Supply-Chain)"),
+                _msg("Готовые патчи CSP-заголовков и SRI sha384 для всех скриптов", "Ready patches of CSP headers and SRI sha384 for all scripts"),
+                _msg("Подписанный Compliance & Threat Proof Pack для руководства", "A signed Compliance & Threat Proof Pack for the management"),
             ],
         },
         {
@@ -668,9 +670,9 @@ def build_b2b_security_proposal(
             "price_usdt": round(1500.0 + seat_addon, 2),
             "delivery_days": 5,
             "includes": [
-                f"Защита до {n_seats} агентских рабочих мест + PQC X-Wing шифрование",
+                _msg(f"Защита до {n_seats} агентских рабочих мест + PQC X-Wing шифрование", f"Protection for up to {n_seats} agent seats + PQC X-Wing encryption"),
                 "Zero-Leak DLP Gate + Outbound Payee-Swap Gate + Kill Switch",
-                "Интеграция SIEM / CEF / Slack / PagerDuty вебхуков + Red-Team отчёт",
+                _msg("Интеграция SIEM / CEF / Slack / PagerDuty вебхуков + Red-Team отчёт", "SIEM / CEF / Slack / PagerDuty webhook integration + Red-Team report"),
             ],
         },
         {
@@ -679,9 +681,10 @@ def build_b2b_security_proposal(
             "price_usdt": round(5000.0 + seat_addon * 2, 2),
             "delivery_days": 14,
             "includes": [
-                "Все возможности Team Shield + Vendor Trust Pack под EU AI Act / PCI DSS 4.0.1",
-                "Регулярный MCP Rug-Pull diff-мониторинг + аудит гигиены ключей (SLA)",
-                "Сопровождение инженера CODE + индивидуальные правила карантина",
+                _msg("Все возможности Team Shield + Vendor Trust Pack под EU AI Act / PCI DSS 4.0.1",
+                    "Everything in Team Shield + a Vendor Trust Pack for the EU AI Act / PCI DSS 4.0.1"),
+                _msg("Регулярный MCP Rug-Pull diff-мониторинг + аудит гигиены ключей (SLA)", "Regular MCP Rug-Pull diff monitoring + a key hygiene audit (SLA)"),
+                _msg("Сопровождение инженера CODE + индивидуальные правила карантина", "Support of a CODE engineer + individual quarantine rules"),
             ],
         },
     ]
@@ -689,7 +692,7 @@ def build_b2b_security_proposal(
     mid_price = packages[1]["price_usdt"]
     roi_x = round(avg_breach_avoided / max(1.0, mid_price), 1)
     md_lines = [
-        f"# Коммерческое предложение по кибербезопасности AI/Web — {cname}",
+        _msg(f"# Коммерческое предложение по кибербезопасности AI/Web — {cname}", f"# Commercial offer on AI/Web cybersecurity — {cname}"),
         f"- Обнаружено рисков на пресейле: **{n_find}** | Контур: **{n_seats} мест** | Ориентировочная экономия от предотвращённого инцидента: **${avg_breach_avoided:,.0f}** (ROI **{roi_x}×**).",
         "",
     ]
@@ -797,9 +800,11 @@ def triage_quarantine_incidents(
             risk = str(row.get("risk_level") or "medium").lower()
             prio = "P1" if risk == "critical" else ("P2" if risk == "high" else ("P3" if risk == "medium" else "P4"))
             playbook = (
-                "1. Убедиться, что Kill Switch активен. 2. Проверить адрес получателя/хэш. 3. Отозвать скомпрометированный токен."
+                _msg("1. Убедиться, что Kill Switch активен. 2. Проверить адрес получателя/хэш. 3. Отозвать скомпрометированный токен.",
+                    "1. Make sure the Kill Switch is active. 2. Check the recipient address or hash. 3. Revoke the compromised token.")
                 if prio in ("P1", "P2")
-                else "1. Просмотреть детали в очереди Shield. 2. Подтвердить вручную или добавить доверенный адрес в Allowlist."
+                else _msg("1. Просмотреть детали в очереди Shield. 2. Подтвердить вручную или добавить доверенный адрес в Allowlist.",
+                    "1. Look at the details in the Shield queue. 2. Confirm by hand or add the trusted address to the Allowlist.")
             )
             title = f"Outbound {row.get('action_type', 'action')} ({row.get('status', 'pending')})"
             cef = (

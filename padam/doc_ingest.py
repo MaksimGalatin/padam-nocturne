@@ -196,7 +196,7 @@ def _html(path: Path) -> Extracted:
     return parser.result()
 
 
-_MD_HEAD = re.compile(r"^(#{1,3})\s+(.+?)\s*#*\s*$", re.M)
+_MD_HEAD = re.compile(r"^(#{1,3})\s+(.+?)\s*(?:#+\s*)?$", re.M)
 _MD_COMMENT = re.compile(r"<!--(.*?)-->", re.S)
 
 
@@ -255,7 +255,7 @@ def chunk(pieces: Iterable[Piece], size: int = CHUNK_CHARS, overlap: int = OVERL
     """Куски до `size` знаков по границам абзацев, с перекрытием; адрес куска — адрес его начала."""
     out: list[Piece] = []
     for p in pieces:
-        text = re.sub(r"[ \t]+\n", "\n", p.text).strip()
+        text = re.sub(r"(?<![ \t])[ \t]+\n", "\n", p.text).strip()
         if not text:
             continue
         if len(text) <= size:

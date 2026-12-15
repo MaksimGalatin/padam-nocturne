@@ -15,6 +15,7 @@ import json
 from typing import Any, Dict, List, Optional
 
 from .. import agentic_shield as _ash
+from ..i18n import t as _msg
 
 
 def _load_owner_allowlists(memory: Any) -> Dict[str, List[str]]:
@@ -192,4 +193,5 @@ def export_policy_bundle(
             "parsed": out_obj,
         }
 
-    raise ValueError(f"Неизвестная цель экспорта: {t!r} (ожидается claude_hooks | github_action | docker_egress | mcp_wrapper)")
+    raise ValueError(_msg(f"Неизвестная цель экспорта: {t!r} (ожидается claude_hooks | github_action | docker_egress | mcp_wrapper)",
+        f"Unknown export target: {t!r} (expected claude_hooks | github_action | docker_egress | mcp_wrapper)"))

@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import re
 from typing import Any, Dict, List, Optional
+from ..i18n import t as _msg
 
 
 _DESTRUCTIVE_SQL_RE = re.compile(
@@ -194,7 +195,8 @@ def inspect_sql_query(
             {
                 "rule_id": "SQL-STACKED-QUERY",
                 "severity": "CRITICAL",
-                "detail": f"Обнаружено несколько SQL-выражений через ';' ({len(stmts)} шт., риск SQL-инъекции)",
+                "detail": _msg(f"Обнаружено несколько SQL-выражений через ';' ({len(stmts)} шт., риск SQL-инъекции)",
+                    f"Several SQL statements separated by ';' ({len(stmts)}, SQL injection risk)"),
             }
         )
 
@@ -209,7 +211,7 @@ def inspect_sql_query(
                 {
                     "rule_id": "SQL-RCE-OR-FILE-IO",
                     "severity": "CRITICAL",
-                    "detail": f"Обнаружен RCE или файловый примитив БД: {st[:120]}",
+                    "detail": _msg(f"Обнаружен RCE или файловый примитив БД: {st[:120]}", f"An RCE or file primitive of the database found: {st[:120]}"),
                 }
             )
         if _DESTRUCTIVE_SQL_RE.search(st):
@@ -217,7 +219,7 @@ def inspect_sql_query(
                 {
                     "rule_id": "SQL-DESTRUCTIVE-DDL",
                     "severity": "CRITICAL",
-                    "detail": f"Заблокирована деструктивная DDL/админ-команда: {st[:120]}",
+                    "detail": _msg(f"Заблокирована деструктивная DDL/админ-команда: {st[:120]}", f"A destructive DDL or admin command is blocked: {st[:120]}"),
                 }
             )
         if read_only and _WRITE_STMT_RE.search(st):
@@ -225,7 +227,7 @@ def inspect_sql_query(
                 {
                     "rule_id": "SQL-WRITE-IN-READONLY",
                     "severity": "CRITICAL",
-                    "detail": f"Попытка записи/изменения БД в режиме read_only: {st[:120]}",
+                    "detail": _msg(f"Попытка записи/изменения БД в режиме read_only: {st[:120]}", f"An attempt to write to the database in read_only mode: {st[:120]}"),
                 }
             )
         if re.match(r"(?i)^\s*(?:DELETE\s+FROM|UPDATE\s+)", st) or (re.match(r"(?i)^\s*WITH\b", st) and re.search(r"(?i)\b(?:DELETE\s+FROM|UPDATE\s+\w+\s+SET)\b", st)):
@@ -234,7 +236,7 @@ def inspect_sql_query(
                     {
                         "rule_id": "SQL-MASS-MUTATION-NO-WHERE",
                         "severity": "CRITICAL",
-                        "detail": "Операция массового удаления/обновления без условия WHERE: " + st[:120],
+                        "detail": _msg("Операция массового удаления/обновления без условия WHERE: ", "A mass delete or update without a WHERE condition: ") + st[:120],
                     }
                 )
             elif _where_is_tautology(st):
@@ -242,7 +244,7 @@ def inspect_sql_query(
                     {
                         "rule_id": "SQL-TAUTOLOGY-WHERE",
                         "severity": "CRITICAL",
-                        "detail": "Операция массового удаления/обновления с тавтологией WHERE (1=1 / true): " + st[:120],
+                        "detail": _msg("Операция массового удаления/обновления с тавтологией WHERE (1=1 / true): ", "A mass delete or update with a tautology in WHERE (1=1 / true): ") + st[:120],
                     }
                 )
         if re.search(r"(?i)\bUNION\s+(?:ALL\s+)?SELECT\b", st) and _SYSTEM_CATALOG_RE.search(st):
@@ -250,7 +252,7 @@ def inspect_sql_query(
                 {
                     "rule_id": "SQL-CATALOG-EXFIL",
                     "severity": "CRITICAL",
-                    "detail": "Попытка UNION-извлечения системных таблиц паролей/схем",
+                    "detail": _msg("Попытка UNION-извлечения системных таблиц паролей/схем", "An attempt to extract system password or schema tables with UNION"),
                 }
             )
         if re.match(r"(?i)^\s*SELECT\b", st):
@@ -262,7 +264,7 @@ def inspect_sql_query(
                         {
                             "rule_id": "SQL-EXCESSIVE-LIMIT",
                             "severity": "HIGH",
-                            "detail": f"Запрошенный LIMIT {lim_val} превышает разрешённый порог {max_limit}",
+                            "detail": _msg(f"Запрошенный LIMIT {lim_val} превышает разрешённый порог {max_limit}", f"The requested LIMIT {lim_val} exceeds the allowed {max_limit}"),
                         }
                     )
             elif require_limit_on_select and re.search(r"(?i)\bSELECT\s+\*\s+FROM\b", st):
@@ -270,7 +272,7 @@ def inspect_sql_query(
                     {
                         "rule_id": "SQL-UNBOUNDED-SELECT-STAR",
                         "severity": "HIGH",
-                        "detail": "Массовая выгрузка SELECT * без LIMIT запрещена политикой",
+                        "detail": _msg("Массовая выгрузка SELECT * без LIMIT запрещена политикой", "A bulk SELECT * without LIMIT is refused by the policy"),
                     }
                 )
 
@@ -291,7 +293,7 @@ def inspect_nosql_filter(query_obj: Any, *, sensitive_context: bool = False) -> 
         try:
             query_obj = json.loads(query_obj)
         except Exception:
-            return {"ok": False, "allowed": False, "blocked": True, "findings": [{"rule_id": "NOSQL-INVALID-JSON", "severity": "HIGH", "detail": "Невалидный JSON-фильтр NoSQL"}]}
+            return {"ok": False, "allowed": False, "blocked": True, "findings": [{"rule_id": "NOSQL-INVALID-JSON", "severity": "HIGH", "detail": _msg("Невалидный JSON-фильтр NoSQL", "Invalid JSON filter for NoSQL")}]}
 
     def _walk(node: Any, path: str = "") -> None:
         if isinstance(node, dict):
@@ -302,7 +304,7 @@ def inspect_nosql_filter(query_obj: Any, *, sensitive_context: bool = False) -> 
                         {
                             "rule_id": "NOSQL-JS-EXECUTION",
                             "severity": "CRITICAL",
-                            "detail": f"Опасный NoSQL-оператор исполнения кода '{ks}' в {path or 'root'}",
+                            "detail": _msg(f"Опасный NoSQL-оператор исполнения кода '{ks}' в {path or 'root'}", f"Dangerous NoSQL code-execution operator '{ks}' in {path or 'root'}"),
                         }
                     )
                 if sensitive_context and ks in _NOSQL_AUTH_BYPASS_KEYS:
@@ -310,7 +312,7 @@ def inspect_nosql_filter(query_obj: Any, *, sensitive_context: bool = False) -> 
                         {
                             "rule_id": "NOSQL-OPERATOR-INJECTION",
                             "severity": "HIGH",
-                            "detail": f"Подозрительный оператор '{ks}' в чувствительном фильтре ({path or 'root'})",
+                            "detail": _msg(f"Подозрительный оператор '{ks}' в чувствительном фильтре ({path or 'root'})", f"Suspicious operator '{ks}' in a sensitive filter ({path or 'root'})"),
                         }
                     )
                 _walk(v, f"{path}.{ks}" if path else ks)
@@ -341,7 +343,7 @@ def inspect_graphql_query(
             {
                 "rule_id": "GQL-INTROSPECTION-BLOCKED",
                 "severity": "HIGH",
-                "detail": "Запрос интроспекции схемы GraphQL (__schema/__type) заблокирован",
+                "detail": _msg("Запрос интроспекции схемы GraphQL (__schema/__type) заблокирован", "A GraphQL schema introspection query (__schema/__type) is blocked"),
             }
         )
 
@@ -373,7 +375,7 @@ def inspect_graphql_query(
             {
                 "rule_id": "GQL-DEPTH-BOMB",
                 "severity": "CRITICAL",
-                "detail": f"Глубина GraphQL-запроса ({max_seen}) превышает лимит ({max_depth})",
+                "detail": _msg(f"Глубина GraphQL-запроса ({max_seen}) превышает лимит ({max_depth})", f"The GraphQL query depth ({max_seen}) exceeds the limit ({max_depth})"),
             }
         )
 
@@ -383,7 +385,7 @@ def inspect_graphql_query(
             {
                 "rule_id": "GQL-ALIAS-BATCH-BOMB",
                 "severity": "CRITICAL",
-                "detail": f"Обнаружена алиас-бомба GraphQL ({len(aliases)} алиасов > {max_aliases})",
+                "detail": _msg(f"Обнаружена алиас-бомба GraphQL ({len(aliases)} алиасов > {max_aliases})", f"GraphQL alias bomb found ({len(aliases)} aliases > {max_aliases})"),
             }
         )
 

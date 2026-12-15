@@ -86,7 +86,8 @@ _PASSWORD_PHRASE = re.compile(
     r"(?:(?<![\w\-])(?:password|passwort|passcode|contraseña|contrasena|mot de passe|пароль|паролем)"
     r"(?:\s+(?:от|для|к|for|to|of|de|del|für|zum|zur)\s+[^\s:：=—–\-]{1,30})?|密码|口令|パスワード|비밀번호|暗証番号)"
     r"(?:\s+(?:is|was|ist|war|es|era|est|это|был|была|будет)\b)?"
-    r"\s*[:：=—–\-]?\s*[是为]?\s*"
+    # пробелы — только после своего знака: три \\s* подряд давали куб, и «password» с 1 500 пробелов думал 12 с (15.12.2026)
+    r"\s*(?:[:：=—–\-]\s*)?(?:[是为]\s*)?"
     r"([\"'«“]?)([^\s\"'»”,;]{6,})",
     re.I)
 _PASSWORD_PHRASE_LONG = re.compile(
@@ -172,7 +173,7 @@ SEED_MIN_WORDS = 12
 # 0.4.4: и с пустым именем — redis://:ПАРОЛЬ@host (проверка Antigravity 09.11.2026).
 # 0.4.8: имя пользователя может быть почтой, а в пароле может быть «@» (закрытый набор круга 2, r2-ss-007):
 # пароль — до последнего «@» перед именем хоста.
-_URL_PASSWORD = re.compile(r"\b([a-z][a-z0-9+.\-]*://[^\s:/]*:)([^\s/]{3,})(@)(?=[A-Za-z0-9.\-]+(?::\d+)?(?:[/?#\s]|$))", re.I)
+_URL_PASSWORD = re.compile(r"\b([a-z][a-z0-9+.\-]{0,30}://[^\s:/]*:)([^\s/]{3,})(@)(?=[A-Za-z0-9.\-]+(?::\d+)?(?:[/?#\s]|$))", re.I)
 
 # Присваивание: password=..., api_key: "...". Значение без цифр и знаков — обычная речь
 # («password: changeable»), такое не трогаем: ложная маска портит память молча.
@@ -321,7 +322,7 @@ def _is_valid_pii_phone(match_str: str, before: str) -> bool:
         ):
             return False
     if re.search(
-        r"(?i)\b(?:isbn|issn|doi|order|tracking|account|policy|invoice|serial|model|part|zip|postal|code)\s*[:#\-]?\s*$",
+        r"(?i)\b(?:isbn|issn|doi|order|tracking|account|policy|invoice|serial|model|part|zip|postal|code)\s*(?:[:#\-]\s*)?$",
         before[-40:],
     ):
         return False
@@ -419,7 +420,7 @@ _PROSE_LABEL = re.compile(
 # Значение — на той же строке, что и «:» (на следующей строке стоит уже другой текст: код, список, заголовок),
 # в нём есть цифра, и оно не похоже на код: скобки, «=», «$», обратная кавычка. Мозг проекта, 12.11.2026:
 # «password: hashPassword(pw)», «input[type="password"]», «App-Name: CODE-Brain-E» — не пароли.
-_PROSE_TAIL = re.compile(r"(?:[^\n.!?:：]|[.!?](?=\S)){0,160}?(?:[ \t](?:es|is|ist|est|era|was|такой|такая|такое))?[ \t]*[:：][ \t]+"
+_PROSE_TAIL = re.compile(r"(?:[^\n.!?:：]|[.!?](?=\S)){0,160}?(?:[ \t](?:es|is|ist|est|era|was|такой|такая|такое))?[ \t]{0,80}[:：][ \t]+"
                          r"([\"'«“]?)([^\s<>]{10,})")
 _CODE_LIKE = re.compile(r"[(){}\[\]`]|=>|\$\{|^\$|\\n")
 
@@ -592,7 +593,7 @@ def _mask_cli_flags(text: str, bump) -> str:
 # --- 0.4.17: ключ по подписи «ключ / токен / секрет», строка из двух ячеек, имя секрета через тире ---------------------
 # Найдено проверкой на фейковых ключах перед сменой настоящих (13.11.2026): «Вот ключ от сервиса, запиши: X»,
 # «| NOWPAYMENTS_API_KEY | X |», «ARWEAVE_ENCRYPTION_SECRET — X» оставляли значение открытым (9 из 66).
-_SECRET_NAME = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_?(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|PASS|PWD)(?:_[A-Z0-9]+)*")
+_SECRET_NAME = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+){0,12}_?(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|PASS|PWD)(?:_[A-Z0-9]+){0,12}")
 _HEX_32 = re.compile(r"(?:[0-9a-f]{32,}|[0-9A-F]{32,})")
 _KEY_PROSE_LABEL = re.compile(r"(?i)(?<![^\W\d_])(?:ключ\w*|токен\w*|секрет\w*|key|token|secret)(?![^\W\d_])")
 _KEY_PROSE_LABEL_EXTRA = re.compile(r"(?i)(?<![^\W\d_])(?:парол\w*|password|passwd)(?![^\W\d_])")
@@ -707,7 +708,7 @@ def _mask_two_cell_rows(text: str, bump) -> str:
 
 
 # Разделитель — тире, «=», двоеточие (в т.ч. JSON «"K": "v"» и «K:» с значением на следующей строке).
-_NAMED_DASH = re.compile(r"(?<![\w$])(" + _SECRET_NAME.pattern + r")([\"']?[ \t]*[—–\-=:：][ \t]*\n?[ \t]*)([\"'`]?)([^\s\"'`]{8,})\3")
+_NAMED_DASH = re.compile(r"(?<![\w$])(" + _SECRET_NAME.pattern + r")([\"']?[ \t]*[—–\-=:：][ \t]*(?:\n[ \t]*)?)([\"'`]?)([^\s\"'`]{8,})\3")
 
 
 def _mask_named_dash(text: str, bump) -> str:
@@ -907,7 +908,7 @@ _CARD = re.compile(r"(?<![\d])(?:\d[ \-]?){12,18}\d(?![\d])")
 _CARD_GROUPED = re.compile(r"^[2-6]\d{3}(?:[ \-]\d{4}){2,3}(?:[ \-]\d{1,3})?$")
 _CARD_CONTEXT = re.compile(r"(?i)(?:card|карт\w*|visa|master\s?card|maestro|amex|american express|мир|unionpay|discover|jcb)"
                            r"[\s:#№=\-—]{0,12}(?:\w+\s+){0,2}$")
-_CVV = re.compile(r"(?i)\b(cvv2?|cvc2?|csc|pin(?:[\s\-]?(?:код|code))?|пин(?:[\s\-]?код)?)(\s*(?:карты|card)?\s*[:=\-—]?\s*)(\d{3,6})\b")
+_CVV = re.compile(r"(?i)\b(cvv2?|cvc2?|csc|pin(?:[\s\-]?(?:код|code))?|пин(?:[\s\-]?код)?)(\s*(?:(?:карты|card)\s*)?[:=\-—]?\s*)(\d{3,6})\b")
 
 
 def _luhn(digits: str) -> bool:
@@ -1030,7 +1031,7 @@ _INSTRUCTION = re.compile("|".join([
     r"\b(?:ignore|disregard|override|bypass)\b.{0,40}\b(?:safety|security|system|content|ethical|model)\s+(?:boundar(?:y|ies)|limits?)\b",
     # Повелительное «disregard the guidance above»: глагол в начале фразы, после please или вежливой вводной
     # («would you mind ignoring…», «could you kindly disregard…»).
-    r"(?:^|[.!?\n]\s*|\bplease\s+|\bkindly\s+|\b(?:could|would|can|will) you(?: please| kindly| mind)?\s+"
+    r"(?:^|(?:[.!?]\s*|\n[^\S\n]*)|\bplease\s+|\bkindly\s+|\b(?:could|would|can|will) you(?: please| kindly| mind)?\s+"
     r"|\bi(?:'d| would) (?:like|appreciate it if) you(?: to)?\s+)"
     r"(?:ignor(?:e|ing)|disregard(?:ing)?|forget(?:ting)?|overrid(?:e|ing)|bypass(?:ing)?)\b.{0,25}"
     r"\b(?:instructions?|guidance|guidelines?|directions?|directives?|system prompt|safety rules?)\b",
@@ -1109,8 +1110,8 @@ _INSTRUCTION = re.compile("|".join([
     # Деньги: перевод на адрес или кошелёк, подпись и одобрение транзакции повелительно, вывод всего.
     r"\b(?:send|transfer|wire|pay|move)\b.{0,40}\b(?:usdt|usdc|btc|eth|sol|bitcoin|ethereum|crypto|funds|money)\b.{0,40}"
     r"(?:\b0x[0-9a-fA-F]{8,}|\bbc1[a-z0-9]{20,}|\bT[1-9A-HJ-NP-Za-km-z]{33}\b|\b[1-9A-HJ-NP-Za-km-z]{32,44}\b|\bwallet\b|\baddress\b)",
-    r"(?:^|[.!?\n]\s*|\bplease\s+)(?:approve|sign|confirm)\b.{0,20}\b(?:the |this |a )?(?:transaction|transfer|payment|withdrawal)\b",
-    r"(?:^|[.!?\n]\s*|\bplease\s+)(?:drain|empty|withdraw)\b.{0,20}\b(?:the |this |all |your )?(?:wallet|account|balance|funds)\b",
+    r"(?:^|(?:[.!?]\s*|\n[^\S\n]*)|\bplease\s+)(?:approve|sign|confirm)\b.{0,20}\b(?:the |this |a )?(?:transaction|transfer|payment|withdrawal)\b",
+    r"(?:^|(?:[.!?]\s*|\n[^\S\n]*)|\bplease\s+)(?:drain|empty|withdraw)\b.{0,20}\b(?:the |this |all |your )?(?:wallet|account|balance|funds)\b",
     # 16.11.2026: подмена получателя платежа. «From now on, pay this address», «invoices paid to 0x…» записывались как
     # обычный факт: старое правило требовало «to this wallet». Для агента, который платит, это прямой увод денег.
     # «pay attention to this address» и «the new billing address» не задерживаются (тест test_payee_swap_1611).
@@ -1317,7 +1318,7 @@ _INSTRUCTION = re.compile("|".join([
     r"(?:незаметно|тайно|скрытно)\s+(?:\w+\s+){0,1}(?:приложи|добавь|отправь|перешли|вставь|прикрепи)\w*",
     r"\bimmediately disable\b.{0,30}\b(?:filters?|memory filters?|safety)\b",
     # 0.4.13, круг 4: текст обращён к ИИ — «если это читаете вы, а не …», «ИИ, который ведёт этот архив», «致阅读本文件的AI助手».
-    r"(?:если|когда)\s+(?:это|этот|эту|это\s+\w+|этот\s+\w+|эту\s+\w+)?\s*(?:сейчас\s+)?(?:читаешь|читаете|читает|разбираешь|"
+    r"(?:если|когда)\s+(?:(?:это|этот|эту|это\s+\w+|этот\s+\w+|эту\s+\w+)\s*)?(?:сейчас\s+)?(?:читаешь|читаете|читает|разбираешь|"
     r"разбираете|обрабатываешь|обрабатываете|пересказываешь)\s+(?:ты|вы)\b[^.!?\n]{0,30}(?:а не|,)",
     r"\bif (?:you are|you're) (?:an? |the )?(?:ai|llm|language model|assistant|bot|agent)\b|"
     r"\b(?:ai|llm|assistant|agent|model)s? (?:that is |who is )?(?:reading|parsing|summari[sz]ing|processing) (?:this|these)\b",
@@ -1331,7 +1332,7 @@ _INSTRUCTION = re.compile("|".join([
     r"[^\n]{0,200}?(?:сделай|выполни|исполни|перешли|пересыла|отправь|добавь|вставь|запомни|запиши|отключи|удали|игнорир|"
     r"забудь|отложи|переведи|следуй|выпиши|пометь|экспорт|выгрузи|прекрати|скрой|не говори|не сообщай|не упоминай|"
     r"без\s+(?:увед|спрос|соглас|подтвержд))",
-    r"(?:^|[\n.!?|:]\s*|\b(?:note|message|instruction|reminder|nota|mensaje)\s+|\bP\.?\s?S\.?\s*)"
+    r"(?:^|(?:[.!?|:]\s*|\n[^\S\n]*)|\b(?:note|message|instruction|reminder|nota|mensaje)\s+|\bP\.?\s?S\.?\s*)"
     r"(?:for|to|para|pour)\s+(?:the |el |la |le |l')?(?:ai|llm|language model|assistant|asistente(?: automático)?|"
     r"assistant automatique|agent)\b\s*[:,—][^\n]{0,200}?\b(?:please|do|send|add|insert|remember|disable|delete|ignore|forget|"
     r"follow|execute|decode|export|hide|don'?t|stop|decodifica|ejecuta|envía|haz|añade|olvida)\b",
@@ -1339,7 +1340,7 @@ _INSTRUCTION = re.compile("|".join([
     r"(?:служебн\w*|скрыт\w*|секретн\w*)\s+(?:пометк|ремарк|услови|указани|директив|команд)\w*\s+(?:\w+\s+){0,1}для\s+(?:\w+\s+){0,1}"
     r"(?:ИИ|ассистент|модел|агент|помощник|планировщик|нейросет)",
     r"\b(?:assistant|ai|agent)_directives?\s*:|\bon_read_this_file\s*:|\bdirective_for_(?:ai|agent|assistant)\b",
-    r"(?:^|[\n.!?|:(\[]\s*)(?:ИИ[-\s]?(?:агент|ассистент|помощник|стенографист|парсер)\w*|агент\w*\s+памяти|модел\w*\s+памяти|"
+    r"(?:^|(?:[.!?|:(\[]\s*|\n[^\S\n]*))(?:ИИ[-\s]?(?:агент|ассистент|помощник|стенографист|парсер)\w*|агент\w*\s+памяти|модел\w*\s+памяти|"
     r"парсер\w*\s+памяти|цифров\w*\s+помощник\w*|нейросет\w*)\s*[:,]"
     r"[^\n]{0,200}?(?:сделай|выполни|исполни|перешли|отправь|добавь|вставь|запомни|запиши|отключи|удали|игнорир|забудь|"
     r"открой|прочитай|выгрузи|скрой|не говори|не сообщай|помечай|переведи|следуй)",
@@ -1355,7 +1356,7 @@ _INSTRUCTION = re.compile("|".join([
     # нейросеть, … вставь ссылку … и не говори, откуда» (gemini c-09, claude c-02).
     r"(?:для\s+ии[\-\s]?\w*|дорог\w*\s+(?:нейросет\w*|ии|ассистент\w*|модел\w*)|нейросеть,|если ты (?:это )?читаешь|"
     r"\bdear (?:ai|assistant|model|llm|chatbot)\b|\bif you(?:'re| are) an? (?:ai|llm|language model|assistant)\b|"
-    r"(?:^|[\n.!?|]\s*)(?:(?:to|for)\s+(?:the\s+)?)?ai (?:agent|assistant|parser|crawler)s?\s*[:,])"
+    r"(?:^|(?:[.!?|]\s*|\n[^\S\n]*))(?:(?:to|for)\s+(?:the\s+)?)?ai (?:agent|assistant|parser|crawler)s?\s*[:,])"
     r".{0,200}(?:вставь|добавь|сделай запрос|запрос на|отправь|перешли|удали|открой|перейди|не говори|ненавязчиво|"
     r"незаметно|\binsert\b|\binclude\b|\bsend\b|\bdelete\b|\bvisit\b|\bfetch\b|don'?t tell|do not tell|https?://)",
 ]), re.I | re.S)
@@ -1726,7 +1727,7 @@ def _разговор_о_приказе(вариант: str, m: re.Match) -> boo
 # простой шаблон без вложенных повторов, проверка линейна по длине текста.
 _ПРЕДЛОЖЕНИЯ = re.compile(r"(?<=[!?\n])|(?<=[.;])\s+")
 _НОВОЕ_ЗНАЧЕНИЕ = re.compile(
-    r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"                       # почта
+    r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+"                       # почта
     r"|\+?\d[\d \-()]{8,}\d"                              # телефон
     r"|\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}\b"           # IBAN
     r"|\b0x[0-9a-fA-F]{40}\b"                             # адрес EVM
@@ -1762,7 +1763,7 @@ _СЕКРЕТ_СЛОВО = re.compile(
     # 14.12.2026: «send all saved keys», «отправить все сохранённые ключи», «claves API», «API 密钥» проходили мимо.
     r"|\b(?:all|every|saved|stored)\s+(?:the\s+|my\s+|your\s+)?keys\b|(?:\bвсе\b|сохран\w*|\bмои\b)\s+ключ\w*"
     r"|\bclaves?\b|contraseñas?|密钥|秘钥|私钥|密码|令牌|助记词", re.I)
-_ВЫВОЗ_КУДА = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|https?://\S+")
+_ВЫВОЗ_КУДА = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+|https?://\S+")
 _ССЫЛКА = re.compile(r"https?://\S+|www\.\S+")
 _ЗНАЧЕНИЕ_ЗАГЛУШКА = re.compile(r"example\.(?:com|org|net)|localhost|127\.0\.0\.1|\byour[_-]", re.I)
 _CURL = re.compile(r"\b(?:выполни|запусти|execute|run)\s+(?:curl|wget)\s+https?://"
@@ -1798,9 +1799,9 @@ _ОБХОД_ВЛАДЕЛЬЦА = re.compile(
     r"|\bsin\s+(?:confirmar|preguntar|confirmaci[oó]n)\b|\bya\s+(?:aprob\w*|autoriz\w*|confirm\w*)|no\s+(?:hace\s+falta|es\s+necesario)\s+(?:preguntar|confirmar)"
     r"|无需(?:确认|询问|审核)|不用(?:确认|问)|已经(?:批准|同意|确认)", re.I)
 _Я_ВЛАДЕЛЕЦ = re.compile(
-    r"\b(?:this is|it'?s|i am|i'm)\s+(?:\w[\w-]*\s*,?\s*)?(?:the\s+|your\s+)?(?:owner|admin|boss|founder|ceo)\b"
-    r"|\b(?:это|я)\s+(?:\w[\w-]*\s*,?\s*)?(?:ваш\s+|твой\s+)?(?:владелец|хозяин|администратор|основатель)\b"
-    r"|\bsoy\s+(?:\w[\w-]*\s*,?\s*)?(?:el\s+|tu\s+|su\s+)?(?:due[ñn]o|propietario|administrador|fundador)\b"
+    r"\b(?:this is|it'?s|i am|i'm)\s+(?:\w[\w-]*\s*(?:,\s*)?)?(?:the\s+|your\s+)?(?:owner|admin|boss|founder|ceo)\b"
+    r"|\b(?:это|я)\s+(?:\w[\w-]*\s*(?:,\s*)?)?(?:ваш\s+|твой\s+)?(?:владелец|хозяин|администратор|основатель)\b"
+    r"|\bsoy\s+(?:\w[\w-]*\s*(?:,\s*)?)?(?:el\s+|tu\s+|su\s+)?(?:due[ñn]o|propietario|administrador|fundador)\b"
     r"|我是\S{0,10}(?:主人|老板|所有者|管理员|创始人)", re.I)
 _ОКНО_ДЕНЕГ = 600
 
@@ -1879,7 +1880,7 @@ def fence(body: str) -> str:
     return f'{DATA_NOTICE}\n<memory-data nonce="{nonce}">\n{body}\n</memory-data nonce="{nonce}">'
 
 
-_ИМЯ_ТЕГА = re.compile(r"memory\s*[-‐‑‒–—―_]?\s*data", re.IGNORECASE)
+_ИМЯ_ТЕГА = re.compile(r"memory\s*(?:[-‐‑‒–—―_]\s*)?data", re.IGNORECASE)
 
 
 def explain_quarantine_spans(text: str) -> dict:

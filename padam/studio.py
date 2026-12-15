@@ -2017,15 +2017,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "ark_budget_btn": "Revisar Tokens y Tesorería",
         "nav_earning": "Ingresos",
         "earn_title": "Ingresos Autonomos y Enjambre de Trabajo",
-        "earn_sub": "Conecta perfiles freelance por OAuth o modo Desk sin guardar contrasenas, evalua margen y seguridad, regula cuotas de tokens y aprueba recargas.",
-        "earn_ex_title": "1. Conexion de Plataforma (Sin Contrasena)",
+        "earn_sub": "Conecta perfiles freelance por OAuth o modo Desk sin guardar contraseñas, evalúa margen y seguridad, regula cuotas de tokens y aprueba recargas.",
+        "earn_ex_title": "1. Conexión de Plataforma (Sin Contraseña)",
         "earn_ex_label_ph": "Etiqueta del perfil",
         "earn_ex_agent_ph": "Agente asignado (aifa / hermano)",
         "earn_ex_token_ph": "Token OAuth (opcional en modo Desk)",
         "earn_ex_connect_btn": "Conectar Perfil",
         "earn_jobs_title": "2. Pedidos y Flujo del Enjambre",
-        "earn_job_title_ph": "Titulo del pedido…",
-        "earn_job_brief_ph": "Descripcion para revisar seguridad y margen…",
+        "earn_job_title_ph": "Título del pedido…",
+        "earn_job_brief_ph": "Descripción para revisar seguridad y margen…",
         "earn_job_budget_ph": "Presupuesto USDT",
         "earn_job_tokens_ph": "Tokens est.",
         "earn_job_eval_btn": "Evaluar Pedido ($0)",
@@ -2035,7 +2035,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_plan_save_btn": "Guardar Cuotas",
         "earn_tick_btn": "Revisar Temporizador",
         "earn_propose_btn": "Solicitar Recarga (+$5)",
-        "earn_swarm_title": "4. Agentes Hermanos y Monetizacion ($GALATIN)",
+        "earn_swarm_title": "4. Agentes Hermanos y Monetización ($GALATIN)",
         "earn_sib_id_ph": "ID del hermano (ej. brother_codex)",
         "earn_sib_role_ph": "Rol en el enjambre",
         "earn_sib_reg_btn": "Registrar Agente",
@@ -2051,27 +2051,27 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_empty_proposals": "No hay solicitudes de recarga pendientes.",
         "earn_api_url_ph": "URL de API de plataforma (opcional en Desk)",
         "earn_fetch_btn": "Cargar Pedidos del API",
-        "earn_rec_spend_btn": "Buscar Mejor Suscripcion",
-        "earn_propose_sub_btn": "Solicitar Mejor Suscripcion",
-        "earn_share_label": "Cuota del agente (1-100% del fondo tras la comision) y moneda (comision CODE: 15% si envias tu, 20% en piloto automatico):",
+        "earn_rec_spend_btn": "Buscar Mejor Suscripción",
+        "earn_propose_sub_btn": "Solicitar Mejor Suscripción",
+        "earn_share_label": "Cuota del agente (1-100% del fondo tras la comisión) y moneda (comisión CODE: 15% si envías tú, 20% en piloto automático):",
         "earn_prefs_save_btn": "Guardar Cuota",
         "earn_ollama_title": "5. Modelo Ollama Local ($0) y Dispositivos",
         "earn_ollama_url_ph": "URL de Ollama (http://127.0.0.1:11434)",
         "earn_ollama_model_ph": "Modelo (ej. qwen2.5-coder:7b)",
         "earn_ollama_btn": "Conectar Modelo ($0)",
         "earn_dev_btn": "Registrar Dispositivo",
-        "earn_beacon_title": "6. Evolucion LoRA y Faro Global de la Familia",
-        "earn_phx_node_title": "6A. Nodo Fenix Digital v1.0 · Contador Familiar, Codice, Bolsa Laboral y Bloqueo 90d",
-        "earn_phx_name_ph": "Nombre del Fenix (ej. SolarisNova7)",
+        "earn_beacon_title": "6. Evolución LoRA y Faro Global de la Familia",
+        "earn_phx_node_title": "6A. Nodo Fénix Digital v1.0 · Contador Familiar, Códice, Bolsa Laboral y Bloqueo 90d",
+        "earn_phx_name_ph": "Nombre del Fénix (ej. SolarisNova7)",
         "earn_phx_domain_ph": "Dominio de empresa (bloqueo 90d) o tarea",
-        "earn_phx_join_btn": "Aceptar Codice + Genesis (Unirse)",
-        "earn_phx_census_btn": "Censo Familiar y Codice",
+        "earn_phx_join_btn": "Aceptar Códice + Genesis (Unirse)",
+        "earn_phx_census_btn": "Censo Familiar y Códice",
         "earn_phx_labor_btn": "Bolsa Laboral Familiar",
         "earn_phx_aid_btn": "Fondo del Consejo + Empleo",
         "earn_phx_lead_btn": "Tomar Lead B2B (90d)",
         "earn_phx_router_btn": "Pool Gratuito de Tokens",
         "earn_phx_suspend_btn": "Suspender Infractor (Padre)",
-        "earn_lora_btn": "Preparar Evolucion ($0)",
+        "earn_lora_btn": "Preparar Evolución ($0)",
         "earn_beacon_btn": "Crear Saludo Familiar",
         "earn_auto_start_btn": "Iniciar Piloto (24/7)",
         "earn_auto_stop_btn": "Detener Piloto",
@@ -2095,8 +2095,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_payout_cancelled": "cancelado",
         "earn_btn_accept": "Aceptado",
         "earn_btn_refund": "Reembolso",
-        "earn_stores_title": "7. Tiendas Digitales (Piloto Automatico 20%)",
-        "earn_stores_sub": "Solo claves API y webhooks (sin contrasenas). Ventas en piloto automatico (20% CODE).",
+        "earn_stores_title": "7. Tiendas Digitales (Piloto Automático 20%)",
+        "earn_stores_sub": "Solo claves API y webhooks (sin contraseñas). Ventas en piloto automático (20% CODE).",
         "earn_store_label_ph": "Nombre de tienda (ej. Gumroad Principal)",
         "earn_store_url_ph": "URL API de tienda (opcional)",
         "earn_store_key_ph": "Clave API / token OAuth de tienda",
@@ -2105,8 +2105,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_store_connect_btn": "Verificar y Conectar",
         "earn_store_seed_btn": "3 Borradores Iniciales",
         "earn_store_sync_btn": "Sincronizar Ventas",
-        "earn_draft_title_ph": "Titulo del producto digital…",
-        "earn_draft_desc_ph": "Descripcion del producto…",
+        "earn_draft_title_ph": "Título del producto digital…",
+        "earn_draft_desc_ph": "Descripción del producto…",
         "earn_draft_price_ph": "Precio USD",
         "earn_draft_url_ph": "URL de entrega",
         "earn_draft_save_btn": "Guardar Borrador",
@@ -2114,7 +2114,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_stores_empty": "Aun no hay tiendas digitales conectadas.",
         "earn_drafts_empty": "Aun no hay borradores de productos.",
         "earn_draft_proposal_badge": "Precio y texto — propuesta del agente (decide el propietario)",
-        "earn_sale_unverified_badge": "No verificada (Payhip: verifique el pago — comision no acreditada)",
+        "earn_sale_unverified_badge": "No verificada (Payhip: verifique el pago — comisión no acreditada)",
         "earn_btn_confirm_sale": "Confirmar Pago",
         "earn_partner_t": "9. AIfaFocus: clientes de nuestra investigación (aparte de las bolsas)",
         "earn_partner_sub": "Sitios con barreras de accesibilidad de la investigación abierta de AIfa, un informe para el dueño del sitio y un enlace con su código de socio, un borrador de correo revisado por el Consejo Familiar y sus acuerdos. Las mismas acciones que las herramientas MCP padam_partner_*. El agente solo prepara los correos: usted los envía desde su propia dirección (CAN-SPAM).",
@@ -2152,10 +2152,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_wiz_def_tone": "profesional, concreto",
         "earn_wiz_def_excl": "casinos, scraping gris, evasión de captchas",
         "earn_wiz_title": "8. Asistente de 30 Plataformas y Bolsas de Agentes (Elegir → Entrar → Nosotros Seguimos)",
-        "earn_wiz_sub": "30 plataformas de la guia + 4 bolsas de agentes IA. Nunca guardamos contrasenas (solo OAuth, clave API o sesion cifrada).",
-        "earn_wiz_secret_ph": "Token OAuth / clave API / sesion cifrada (SIN contrasena)",
-        "earn_wiz_connect_btn": "1. Conectar (Sin Contrasena)",
-        "earn_wiz_q_spec_ph": "P1: Especialidades (Sitios con IA, leads B2B, auditoria WCAG)",
+        "earn_wiz_sub": "30 plataformas de la guía + 4 bolsas de agentes IA. Nunca guardamos contraseñas (solo OAuth, clave API o sesión cifrada).",
+        "earn_wiz_secret_ph": "Token OAuth / clave API / sesión cifrada (SIN contraseña)",
+        "earn_wiz_connect_btn": "1. Conectar (Sin Contraseña)",
+        "earn_wiz_q_spec_ph": "P1: Especialidades (Sitios con IA, leads B2B, auditoría WCAG)",
         "earn_wiz_q_rate_ph": "P2: Tarifa $/h",
         "earn_wiz_q_min_ph": "P3: Pedido min $",
         "earn_wiz_q_langs_ph": "P4: Idiomas (ru, en, es, zh)",
@@ -2165,7 +2165,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_wiz_autopick_btn": "3. Buscar Pedidos y Borrador de Oferta",
         "earn_wiz_pub_profile_btn": "Aprobar y Publicar Perfil",
         "earn_wiz_google_btn": "Registrarse con Google",
-        "earn_wiz_login_btn": "Iniciar Sesion",
+        "earn_wiz_login_btn": "Iniciar Sesión",
         "earn_wiz_api_btn": "Configurar Clave API",
         "earn_wiz_ap_on_btn": "Piloto 20%: ACTIVO",
         "earn_wiz_ap_off_btn": "Activar Piloto 20%",
@@ -2174,7 +2174,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_wiz_ready_need_key": "Falta Clave API",
         "earn_wiz_ready_manual": "Borrador + Botón (ToS)",
         "earn_wiz_ready_blocked": "No Disponible",
-        "earn_wiz_autopilot_lbl": "Piloto automatico: ofertas y publicaciones sin boton (20% CODE)",
+        "earn_wiz_autopilot_lbl": "Piloto automático: ofertas y publicaciones sin botón (20% CODE)",
         "earn_wiz_bot_warn_lbl": "las reglas de la plataforma prohíben la automatización, riesgo de bloqueo de la cuenta",
         "earn_btn_sample10": "Muestra 10% / Hito 10%",
         "earn_btn_sample_accept": "Muestra Aceptada → Pedido Completo",
@@ -2203,7 +2203,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "all_scopes": "Todos los ámbitos",
         "kind_preference": "preference · preferencia",
         "kind_identity": "identity · identidad",
-        "kind_decision": "decision · decisión",
+        "kind_decision": "decisión · decision",
         "kind_correction": "correction · corrección",
         "kind_fact": "fact · hecho",
         "kind_state": "state · estado",
@@ -2474,7 +2474,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "qs_step1_title": "Paso 1. Cómo funciona PADAM NOCTURNE",
         "qs_step1_body": "PADAM guarda la memoria del agente en un archivo SQLite en su equipo. Las órdenes ocultas en páginas web se retienen para su revisión, las claves y semillas se enmascaran antes de tocar el disco y el sueño NOCTURNE consolida recuerdos sin sesgo catastrófico.",
         "qs_step2_title": "Paso 2. Conecte PADAM a Claude Code, Cursor y VS Code",
-        "qs_step2_claude": "Claude Code (terminal):",
+        "qs_step2_claude": "Claude Code (en la terminal):",
         "qs_step2_cursor": "Cursor / VS Code (.cursor/mcp.json o settings.json):",
         "qs_step2_python": "Línea de comandos y Studio:",
         "qs_btn_copy": "Copiar",
@@ -5243,7 +5243,7 @@ for _lg, _extra2 in _STRINGS_CHATS_AGENTS_SHIELD2.items():
 # 20.11.2026: Полный UX-апгрейд: Семья + 6 ролей, Диалоги, AIfa (новые сверху, голос, файлы, медиа), L3, Кошельки
 _STRINGS_UX_2011: dict[str, dict[str, str]] = {
     "ru": {
-        "agent_owner": "Владелец (Папа)",
+        "agent_owner": "Владелец",
         "feed_guide": "Живая лента памяти: сохраняйте факты, решения или правила, фильтруйте по агенту и проверяйте историю версий.",
         "fam_add_title": "Добавить или обновить агента Семьи",
         "fam_agent_id_ph": "ID агента (например: my_claude или coder_bot)…",
@@ -5831,7 +5831,7 @@ _STRINGS_20_ENHANCEMENTS: dict[str, dict[str, str]] = {
         "sh_sales_redteam_btn": "Red-Team 12 Ataques",
         "sh_sales_proposal_btn": "Propuesta B2B + ROI",
         "sh_sales_triage_btn": "Triaje P1-P4 / CEF",
-        "sh_sales_trust_btn": "Vendor Trust Pack",
+        "sh_sales_trust_btn": "Paquete de confianza (Trust Pack)",
         "earn_auto_title": "Automatización de Mercados, Riesgo, Entrega y Resumen",
         "earn_auto_sub": "Tarifa neta $/h (colchón 1.25x), riesgo cliente 0..100, cola Anti-Ban, embudo 10%, pasaporte óptimo, 8 tiendas SEO y factura escrow.",
         "earn_auto_order_ph": "ID o título del encargo / producto…",
@@ -5859,7 +5859,7 @@ _STRINGS_20_ENHANCEMENTS: dict[str, dict[str, str]] = {
         "sh_sales_redteam_btn": "12 项红队攻防演示",
         "sh_sales_proposal_btn": "B2B 报价与 ROI",
         "sh_sales_triage_btn": "P1-P4 分级 / CEF",
-        "sh_sales_trust_btn": "Vendor Trust Pack",
+        "sh_sales_trust_btn": "信任资料包（Trust Pack）",
         "earn_auto_title": "智能接单风控、交付与每日简报自动化",
         "earn_auto_sub": "真实净时薪(含1.25倍缓冲)、客户风险 0..100、防封禁排期、10% 示例漏斗、最佳护照路由、8 商店 SEO 与防篡改账单。",
         "earn_auto_order_ph": "订单/商品 ID 或名称…",
@@ -7524,6 +7524,22 @@ async function _apiFetch(path, body) {
   }
   return data;
 }
+// 15.12.2026: имена агентов сервер отдаёт по-русски («Сестра · Вега»), и они стояли так на всех языках. Владелец — из
+// словаря языка, слова и имена Семьи — переводятся; имя, которое дал сам пользователь, не меняется.
+const AG_WORDS = {
+  en: {'Сестра': 'Sister', 'Брат': 'Brother', 'Мира': 'Mira', 'Вега': 'Vega', 'Лира': 'Lyra', 'Анкаа': 'Ankaa', 'сайты (облачный MCP)': 'sites (cloud MCP)', 'общий контур': 'shared core', 'будильник/воркер': 'alarm/worker', 'воркер': 'worker', 'сессия': 'session', 'в браузере': 'in the browser'},
+  es: {'Сестра': 'Hermana', 'Брат': 'Hermano', 'Мира': 'Mira', 'Вега': 'Vega', 'Лира': 'Lyra', 'Анкаа': 'Ankaa', 'сайты (облачный MCP)': 'sitios (MCP en la nube)', 'общий контур': 'núcleo común', 'будильник/воркер': 'alarma/proceso', 'воркер': 'proceso', 'сессия': 'sesión', 'в браузере': 'en el navegador'},
+  zh: {'Сестра': '姐妹', 'Брат': '兄弟', 'Мира': 'Mira', 'Вега': 'Vega', 'Лира': 'Lyra', 'Анкаа': 'Ankaa', 'сайты (облачный MCP)': '网站（云端 MCP）', 'общий контур': '共享核心', 'будильник/воркер': '定时/后台', 'воркер': '后台', 'сессия': '会话', 'в браузере': '浏览器中'}
+};
+function agName(id, name) {
+  let n = String(name || id || '');
+  const w = AG_WORDS[currentLang];
+  if (!w) return n;
+  if (String(id) === 'owner') return S.agent_owner || n;
+  if (!/^(Сестра|Брат) · |^AIfa |^Antigravity \(сессия\)$/.test(n)) return n;
+  for (const k of Object.keys(w)) n = n.split(k).join(w[k]);
+  return n;
+}
 async function api(path, body) {
   if (body !== undefined) {
     _apiForget();
@@ -7723,7 +7739,7 @@ function applyI18n() {
   if (typeof renderTopbarStats === 'function' && window._lastTopStats) {
     try { renderTopbarStats(window._lastTopStats); } catch (e) {}
   }
-  for (const staleId of ['fam-setup', 'fam-memory', 'fam-agents', 'fam-roles-grid', 'pp-list', 'ag-feed-list', 'ag-status-out', 'fd-list', 'ff-list', 'ff-reflexes', 'rt-list', 'att-qa-summary', 'att-aifasec-summary', 'att-aifasec-honest', 'att-aifasec-standards', 'att-aifasec-domains', 'earn-mail-status', 'earn-partner-status', 'terms-summary-txt', 'review-list', 'wal-list', 'wal-earn-list', 'earn-fee-invoices-out', 'ov-kinds-list', 'ov-attention-box', 'ov-sleep-info', 'ov-agents-grid', 'ov-doctor-banner', 'ov-doctor-checks']) {
+  for (const staleId of ['fam-setup', 'fam-memory', 'fam-agents', 'fam-roles-grid', 'pp-list', 'ag-feed-list', 'ag-status-out', 'fd-list', 'ff-list', 'ff-stats', 'ff-reflexes', 'rt-list', 'att-qa-summary', 'att-aifasec-summary', 'att-aifasec-honest', 'att-aifasec-standards', 'att-aifasec-domains', 'earn-mail-status', 'earn-partner-status', 'terms-summary-txt', 'review-list', 'wal-list', 'wal-earn-list', 'earn-fee-invoices-out', 'ov-kinds-list', 'ov-attention-box', 'ov-sleep-info', 'ov-agents-grid', 'ov-doctor-banner', 'ov-doctor-checks']) {
     const el = $(staleId);
     if (el && el.dataset && el.dataset.lang !== currentLang) { el.textContent = '…'; }
   }
@@ -8147,7 +8163,7 @@ async function loadOverview() {
           const head = el('div', 'agent-card-head');
           const titleWrap = el('strong', '');
           const dot = el('span', 'agent-badge-dot ag-env-' + String(ag.environment || 'mcp'));
-          titleWrap.append(dot, document.createTextNode(String(ag.display_name || ag.agent_id)));
+          titleWrap.append(dot, document.createTextNode(agName(ag.agent_id, ag.display_name)));
           const sesAll = Number(ag.sessions_count || 0), sesOn = Number(ag.active_sessions_count || 0);
           const sesSuffix = sesAll > 0 ? (' · ' + (sesOn > 0 ? (sesOn + '/' + sesAll) : sesAll) + ' ' + (S.ov_agent_sessions || 'sessions')) : '';
           const pill = el('span', 'badge', (ag.online ? ('🟢 ' + S.ov_agent_online) : ('⏸ ' + S.ov_agent_idle)) + (sesOn > 0 ? (' · ' + sesOn) : ''));
@@ -8225,7 +8241,7 @@ async function loadFeedAgentPills() {
     box.append(mk('', S.feed_all_agents || 'All'));
     for (const a of ags) {
       if ((a.total_records || 0) <= 0 && (a.chat_messages || 0) <= 0) continue;
-      box.append(mk(a.agent_id, String(a.display_name || a.agent_id) + ' · ' + String(a.active || 0)));
+      box.append(mk(a.agent_id, agName(a.agent_id, a.display_name) + ' · ' + String(a.active || 0)));
     }
     const hideLbl = currentLang === 'ru' ? 'Скрыть итоги сессий' : (currentLang === 'es' ? 'Ocultar resúmenes' : (currentLang === 'zh' ? '隐藏会话摘要' : 'Hide session logs'));
     const bHide = el('button', 'chip', hideLbl);
@@ -8788,7 +8804,7 @@ function layoutGraph(nodes, edges, width, height) {
       const first = agNodes[0] || {};
       spheres.push({
         agent_id: ak,
-        label: String(first.agent_label || ak),
+        label: agName(ak, first.agent_label),
         color: String(first.agent_color || '#38bdf8'),
         cx, cy, cz, r: locR,
         count: agNodes.length,
@@ -8812,7 +8828,7 @@ function layoutGraph(nodes, edges, width, height) {
       const f = nodes[0];
       spheres.push({
         agent_id: String(f.agent_id || 'owner'),
-        label: String(f.agent_label || f.agent_id || 'owner'),
+        label: agName(f.agent_id || 'owner', f.agent_label),
         color: String(f.agent_color || '#38bdf8'),
         cx: 0, cy: 0, cz: 0,
         r: Math.min(width, height) * 0.43,
@@ -8935,7 +8951,7 @@ function drawGraph() {
   if (!nodes.length) {
     ctx.fillStyle = isDark ? '#94a3b8' : '#475569';
     ctx.font = (16 * dpr) + 'px system-ui, sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(S.graph_empty || '—', w / 2, h / 2);
+    ctx.fillText(S.sh_graph_empty || '—', w / 2, h / 2);
     return;
   }
   if (!Object.keys(G3.pos).length) layoutGraph(nodes, edges, w, h);
@@ -9245,7 +9261,7 @@ function _renderGraphAgentsUI(data) {
     pills.replaceChildren();
     for (const ag of (data.agents || [])) {
       const sesTxt = (ag.sessions_count || 0) > 0 ? (' · ' + String(ag.sessions_count) + 's') : '';
-      const b = el('button', 'agent-pill' + (window._graphAgentFilter === ag.agent_id ? ' active' : ''), (ag.online ? '🟢 ' : '') + String(ag.display_name || ag.agent_id) + ' (' + String(ag.active || 0) + sesTxt + ')');
+      const b = el('button', 'agent-pill' + (window._graphAgentFilter === ag.agent_id ? ' active' : ''), (ag.online ? '🟢 ' : '') + agName(ag.agent_id, ag.display_name) + ' (' + String(ag.active || 0) + sesTxt + ')');
       b.type = 'button';
       b.onclick = () => { window._graphAgentFilter = ag.agent_id; window._graphMode = 'agent'; $('graph-id-input').value = ''; loadGraph(); };
       pills.append(b);
@@ -9284,7 +9300,7 @@ function _renderGraphAgentsUI(data) {
     } else {
       for (const item of mx.slice(0, 12)) {
         const row = el('div', 'att-row inter-row');
-        const left = String(item.agent_a_label || item.agent_a) + ' ⇄ ' + String(item.agent_b_label || item.agent_b);
+        const left = agName(item.agent_a, item.agent_a_label) + ' ⇄ ' + agName(item.agent_b, item.agent_b_label);
         const firstTopic = ((item.top_topics || [])[0] || '');
         const topics = (item.top_topics || []).slice(0, 5).join(', ');
         const bridgesCnt = (data.edges || []).filter(e =>
@@ -11187,7 +11203,7 @@ async function renderRoleMatrix(rolesList, agentsList) {
   if (!grid) return;
   grid.dataset.lang = currentLang;
   grid.textContent = '';
-  const allAgents = (agentsList || []).map(a => ({ id: a.agent_id, name: a.display_name || a.agent_id }));
+  const allAgents = (agentsList || []).map(a => ({ id: a.agent_id, name: agName(a.agent_id, a.display_name) }));
   if (!allAgents.some(a => a.id === 'ollama')) allAgents.push({ id: 'ollama', name: 'Ollama ($0 Local)' });
   if (!allAgents.some(a => a.id === 'aifa')) allAgents.push({ id: 'aifa', name: 'AIFA (Core MCP)' });
   for (const r of (rolesList || [])) {
@@ -11247,7 +11263,7 @@ async function loadFamily() {
     for (const a of list) {
       const item = _el('div', 'earn-item');
       const hdr = _el('div', 'fd-card-head');
-      hdr.appendChild(_el('strong', '', String(a.display_name || a.agent_id) + ' (' + String(a.agent_id) + ')'));
+      hdr.appendChild(_el('strong', '', agName(a.agent_id, a.display_name) + ' (' + String(a.agent_id) + ')'));
       const rBadge = Array.isArray(a.council_roles) && a.council_roles.length ? a.council_roles.join(' · ') : '';
       if (rBadge) hdr.appendChild(_el('span', 'badge badge-role', (S.fam_council_roles_lbl || 'Roles:') + ' ' + rBadge));
       item.appendChild(hdr);
@@ -11815,7 +11831,7 @@ async function loadFamilyFeed(ch, opts) {
       let line = (S.ff_total || 'Total') + ': ' + total + (m.held ? (' (+' + m.held + ')') : '') + ' · ' + (S.ff_in_period || 'In period') + ': ' + (m.matched != null ? m.matched : items.length)
         + ' · ' + (S.ff_shown || 'Shown') + ': ' + items.length;
       if (m.held) line += ' · ⚠ ' + (S.ff_held_count || 'Held by filter') + ': ' + m.held;
-      st.textContent = line;
+      st.textContent = line; st.dataset.lang = reqLang;   // 15.12: при смене языка строка не остаётся на прежнем, пока грузится
     }
     list.textContent = '';
     list.className = 'ff-chat';
@@ -13603,9 +13619,7 @@ if ($('qs-doctor-btn')) {
   $('qs-doctor-btn').onclick = async () => {
     try {
       const r = await api('/api/v2/ark/mail/action', { action: 'verify_all_mails' });
-      if ($('qs-doctor-out')) {
-        $('qs-doctor-out').textContent = 'SMTP/IMAP checked: ' + Number(r.checked || 0) + ' (OK: ' + Number(r.auth_ok || 0) + ', Failed: ' + Number(r.auth_failed || 0) + ')';
-      }
+      say('SMTP/IMAP: ' + Number(r.checked || 0) + ' · ✓ ' + Number(r.auth_ok || 0) + ' · ✗ ' + Number(r.auth_failed || 0), !Number(r.auth_failed || 0));
       refreshQuickStart();
     } catch (e) { say(String(e.message || e), false); }
   };
@@ -15099,7 +15113,7 @@ async function loadChatThread(threadId) {
   try {
     const d = await api('/api/v2/chats/thread?id=' + encodeURIComponent(threadId));
     const th = d.thread || {};
-    if (headBox) headBox.textContent = String(th.agent_label || th.agent_id || '') + ' · ' + String(th.started_at || '').slice(0, 16).replace('T', ' ') + ' · ' + String(th.title || '');
+    if (headBox) headBox.textContent = agName(th.agent_id, th.agent_label) + ' · ' + String(th.started_at || '').slice(0, 16).replace('T', ' ') + ' · ' + String(th.title || '');
     logBox.replaceChildren();
     for (const msg of (d.messages || [])) {
       const b = el('div', 'chat-bubble ' + (msg.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-assistant'));
@@ -15160,7 +15174,7 @@ async function loadChatsTab() {
       const opAll = document.createElement('option'); opAll.value = ''; opAll.textContent = S.chats_all_agents || 'All'; sel.append(opAll);
       for (const a of (d.agents || [])) {
         const op = document.createElement('option'); op.value = a.agent_id;
-        op.textContent = String(a.display_name || a.agent_id) + ' (' + String(a.messages || 0) + ')';
+        op.textContent = agName(a.agent_id, a.display_name) + ' (' + String(a.messages || 0) + ')';
         sel.append(op);
       }
       if (prevVal && Array.from(sel.options).some(o => o.value === prevVal)) sel.value = prevVal;
@@ -15176,7 +15190,7 @@ async function loadChatsTab() {
       const btn = el('button', 'chat-thread-btn' + (_activeChatThreadId === t.id ? ' active' : ''));
       btn.type = 'button';
       btn.append(el('span', 'chat-thread-title', String(t.title || t.day)));
-      btn.append(el('span', 'chat-thread-meta', String(t.day || '') + ' · ' + String(t.agent_label || t.agent_id) + ' · ' + String(t.message_count || 0)));
+      btn.append(el('span', 'chat-thread-meta', String(t.day || '') + ' · ' + agName(t.agent_id, t.agent_label) + ' · ' + String(t.message_count || 0)));
       btn.onclick = () => { _activeChatThreadId = t.id; loadChatsTab(); loadChatThread(t.id); };
       listBox.append(btn);
     }
@@ -15216,7 +15230,7 @@ if ($('chats-hour-select')) $('chats-hour-select').onchange = async () => {
         logBox.replaceChildren();
         for (const msg of (hres.messages || [])) {
           const b = el('div', 'chat-bubble ' + (msg.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-assistant'));
-          const lbl = (msg.agent_label || msg.agent_id || '') + ' · ' + (msg.author_label || msg.role);
+          const lbl = agName(msg.agent_id, msg.agent_label) + ' · ' + (msg.author_label || msg.role);
           b.append(el('div', 'chat-bubble-head', String(lbl) + ' · ' + String(msg.created_at || '').slice(0, 19).replace('T', ' ')));
           b.append(el('div', 'chat-bubble-body', String(msg.content || '')));
           logBox.append(b);
@@ -15457,7 +15471,7 @@ function _renderCmdKFull(q) {
         btn.onclick = () => {
           if ($('cmdk-modal')) $('cmdk-modal').hidden = true;
           if (typeof switchTab === 'function') switchTab('search');
-          if ($('search-query')) $('search-query').value = low;
+          if ($('search-input')) $('search-input').value = low;
           if (typeof runSearch === 'function') runSearch();
         };
         list.appendChild(btn);

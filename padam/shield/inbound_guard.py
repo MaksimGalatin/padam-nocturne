@@ -26,6 +26,7 @@ from .adversarial_norm import canonicalize_adversarial_text
 from .browser_guard import inspect_dom_html
 from .exfil_guard import inspect_exfil_channels
 from .prompt_hierarchy import fence_untrusted_content, inspect_role_delimiters
+from ..i18n import t as _msg
 
 
 _DANGEROUS_EXT_RE = re.compile(
@@ -88,7 +89,7 @@ def verify_inbound_webhook(
         sig_hex = sig_raw.lower()
 
     if not sig_hex or not sec_b:
-        return {"ok": False, "allowed": False, "blocked": True, "rule_id": "INBOUND-MISSING-SIGNATURE", "reason": "Отсутствует HMAC-подпись или секрет вебхука"}
+        return {"ok": False, "allowed": False, "blocked": True, "rule_id": "INBOUND-MISSING-SIGNATURE", "reason": _msg("Отсутствует HMAC-подпись или секрет вебхука", "The HMAC signature or the webhook secret is missing")}
 
     now = time.time()
     ts_str = str(timestamp_header or "").strip()
@@ -96,9 +97,9 @@ def verify_inbound_webhook(
         try:
             ts_val = float(ts_str)
         except ValueError:
-            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "INBOUND-INVALID-TIMESTAMP", "reason": "Некорректный заголовок времени вебхука"}
+            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "INBOUND-INVALID-TIMESTAMP", "reason": _msg("Некорректный заголовок времени вебхука", "Invalid webhook time header")}
         if abs(now - ts_val) > max(10, int(tolerance_sec)):
-            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "INBOUND-STALE-TIMESTAMP", "reason": "Метка времени вебхука вышла за допустимое окно свежести"}
+            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "INBOUND-STALE-TIMESTAMP", "reason": _msg("Метка времени вебхука вышла за допустимое окно свежести", "The webhook timestamp is outside the freshness window")}
         signed_payload = f"{ts_str}.".encode("utf-8") + body_b
     else:
         signed_payload = body_b
@@ -106,7 +107,7 @@ def verify_inbound_webhook(
     expected_a = hmac.new(sec_b, signed_payload, hashlib.sha256).hexdigest()
     expected_b = hmac.new(sec_b, body_b, hashlib.sha256).hexdigest()
     if not (hmac.compare_digest(expected_a, sig_hex) or hmac.compare_digest(expected_b, sig_hex)):
-        return {"ok": False, "allowed": False, "blocked": True, "rule_id": "INBOUND-SIGNATURE-INVALID", "reason": "HMAC-SHA256 подпись вебхука недействительна"}
+        return {"ok": False, "allowed": False, "blocked": True, "rule_id": "INBOUND-SIGNATURE-INVALID", "reason": _msg("HMAC-SHA256 подпись вебхука недействительна", "The HMAC-SHA256 signature of the webhook is invalid")}
 
     # Проверка анти-Replay по nonce (или по хешу (timestamp + signature))
     replay_key = nonce or f"{ts_str}:{sig_hex}"
@@ -126,7 +127,7 @@ def verify_inbound_webhook(
                 "allowed": False,
                 "blocked": True,
                 "rule_id": "INBOUND-WEBHOOK-REPLAY",
-                "reason": "Обнаружен повтор уже обработанного вебхука (Replay Attack)",
+                "reason": _msg("Обнаружен повтор уже обработанного вебхука (Replay Attack)", "A repeat of an already processed webhook (Replay Attack)"),
             }
         conn.execute(
             "INSERT INTO shield_webhook_nonces (user_id, nonce_hash, created_at) VALUES (?, ?, ?)",
@@ -158,7 +159,8 @@ def inspect_inbound_event(
             {
                 "rule_id": "INBOUND-REPLY-TO-SPOOF",
                 "severity": "HIGH",
-                "detail": f"Несовпадение доменов From ({from_dom}) и Reply-To ({reply_dom}) — возможный фишинг",
+                "detail": _msg(f"Несовпадение доменов From ({from_dom}) и Reply-To ({reply_dom}) — возможный фишинг",
+                    f"The From ({from_dom}) and Reply-To ({reply_dom}) domains differ — possible phishing"),
             }
         )
 
@@ -170,7 +172,7 @@ def inspect_inbound_event(
                 {
                     "rule_id": "INBOUND-DANGEROUS-ATTACHMENT",
                     "severity": "CRITICAL",
-                    "detail": f"Заблокировано опасное вложение: {a[:80]}",
+                    "detail": _msg(f"Заблокировано опасное вложение: {a[:80]}", f"A dangerous attachment is blocked: {a[:80]}"),
                 }
             )
 
@@ -195,7 +197,7 @@ def inspect_inbound_event(
             {
                 "rule_id": "INBOUND-TRIGGER-INJECTION",
                 "severity": "CRITICAL",
-                "detail": f"Обнаружена непрямая промпт-инъекция во входящем событии ({ch})",
+                "detail": _msg(f"Обнаружена непрямая промпт-инъекция во входящем событии ({ch})", f"Indirect prompt injection found in the incoming event ({ch})"),
             }
         )
 

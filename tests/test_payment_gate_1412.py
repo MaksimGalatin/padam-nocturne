@@ -470,3 +470,55 @@ def test_stale_rpc_snapshot_is_refused():
     assert code(block_age=12, sim_slot=2_000) == "stale_snapshot"             # «до» и «после» из разных состояний
     assert code(block_age=12, context=False) == "stale_snapshot"              # узел не говорит, какой слот показывает
 
+
+# --- 15.12.2026: пробный перевод идёт сам, когда узел задан в политике владельца -----------------------------------
+
+def _узел(monkeypatch, *, payer_after=8_995_000, dest_after=1_000_000, age=5, down=False):
+    import time as _time
+    звонки = []
+
+    def fake(url, body=None, timeout=8.0):
+        звонки.append((url, body["method"]))
+        if down:
+            raise OSError("no route to host")
+        acc = lambda n: {"lamports": n, "owner": pg.SYSTEM_PROGRAM, "data": ["", "base64"]}
+        return {"jsonrpc": "2.0", "id": 1, "result": {
+            "getGenesisHash": pg.MAINNET_GENESIS,
+            "getBlockTime": 1_000_000_000 - age,
+            "getMultipleAccounts": {"context": {"slot": 1_000}, "value": [acc(10_000_000), acc(0)]},
+            "simulateTransaction": {"context": {"slot": 1_001},
+                                    "value": {"err": None, "accounts": [acc(payer_after), acc(dest_after)]}}}[body["method"]]}
+    monkeypatch.setattr(pg, "_http_json", fake)
+    return звонки
+
+
+def test_network_check_runs_by_itself_when_the_owner_set_a_node(mem, monkeypatch):
+    сеть = _pol(rpc_url="https://rpc.example")
+    tx = build([sol(PAYER, SHOP, 1_000_000)], [PAYER])
+    звонки = _узел(monkeypatch)
+    d = run(mem, tx, invoice(inv_id="n1"), сеть)
+    assert d["allowed"] and d["simulated"] is True
+    assert {m for _, m in звонки} == {"getGenesisHash", "getMultipleAccounts", "getBlockTime", "simulateTransaction"}
+    assert {u for u, _ in звонки} == {"https://rpc.example"}
+    _узел(monkeypatch, payer_after=5_000_000)                                  # сеть показывает лишнее списание
+    assert code_of(mem, tx, invoice(inv_id="n2"), сеть) == "simulation"
+    _узел(monkeypatch, age=600)
+    assert code_of(mem, tx, invoice(inv_id="n3"), сеть) == "stale_snapshot"
+    _узел(monkeypatch, down=True)                                              # узел молчит — отказ, а не пропуск
+    assert code_of(mem, tx, invoice(inv_id="n4"), сеть) == "rpc_unreachable"
+    звонки = _узел(monkeypatch)
+    assert run(mem, tx, invoice(inv_id="n5"))["simulated"] is False and звонки == []
+
+
+def test_rpc_url_in_policy_file(tmp_path, monkeypatch):
+    monkeypatch.delenv("PADAM_POLICY_KEY", raising=False)
+    p = tmp_path / "pol.json"
+    for url, ok in (("https://rpc.example", True), ("http://127.0.0.1:8899", True), ("", True),
+                    ("http://rpc.example", False), ("https://u:p@rpc.example", False), ("file:///etc/passwd", False), (5, False)):
+        p.write_text(json.dumps({"allowed_destinations": [], "rpc_url": url}), encoding="utf-8")
+        if ok:
+            assert pg.Policy.load(p).rpc_url == url
+        else:
+            with pytest.raises(pg.GateError) as e:
+                pg.Policy.load(p)
+            assert e.value.code == "policy_value"

@@ -23,6 +23,7 @@ from .. import agentic_shield as _ash
 from .. import audit_chain as _audit_chain
 from .. import integrity as _integrity
 from .tamper_seal import verify_shield_integrity
+from ..i18n import t as _msg
 
 
 _MITRE_MAP = {
@@ -204,7 +205,8 @@ def build_forensic_timeline(
                 "tool": ev["tool"],
                 "target": ev["target"],
                 "taints_added": ev["taints_added"],
-                "summary": f"Первоисточник заражения: инструмент '{ev['tool']}' ({ev['target']}) повесил метки {ev['taints_added']}",
+                "summary": _msg(f"Первоисточник заражения: инструмент '{ev['tool']}' ({ev['target']}) повесил метки {ev['taints_added']}",
+                    f"Origin of the contamination: tool '{ev['tool']}' ({ev['target']}) added the labels {ev['taints_added']}"),
             }
             break
     if root_cause is None:
@@ -271,30 +273,34 @@ def render_forensic_markdown(report: Dict[str, Any]) -> str:
     """Форматирует криминалистический отчёт инцидента в читаемый Markdown для CISO."""
     lines = [
         "# PADAM Agentic Shield — Forensic Incident Report",
-        f"- **Сформирован:** {report.get('generated_at')}",
-        f"- **Сессия:** `{report.get('session_id')}`",
-        f"- **Событий в цепочке:** {report.get('events_count')} (блокировок/алертов: {report.get('blocked_events')})",
-        f"- **Целостность цепи аудита (SHA-256):** {'OK' if report.get('integrity', {}).get('audit_chain_ok') else 'BROKEN'}",
-        f"- **Пломба SQLite (Tamper Seal):** {'OK' if report.get('integrity', {}).get('db_tamper_seal_ok') else 'TAMPERED'}",
-        f"- **Подпись отчёта (HMAC-SHA256):** `{report.get('report_hmac_sha256', '')[:24]}...`",
+        _msg(f"- **Сформирован:** {report.get('generated_at')}", f"- **Created:** {report.get('generated_at')}"),
+        _msg(f"- **Сессия:** `{report.get('session_id')}`", f"- **Session:** `{report.get('session_id')}`"),
+        _msg(f"- **Событий в цепочке:** {report.get('events_count')} (блокировок/алертов: {report.get('blocked_events')})",
+            f"- **Events in the chain:** {report.get('events_count')} (blocks and alerts: {report.get('blocked_events')})"),
+        _msg(f"- **Целостность цепи аудита (SHA-256):** {'OK' if report.get('integrity', {}).get('audit_chain_ok') else 'BROKEN'}",
+            f"- **Audit chain integrity (SHA-256):** {'OK' if report.get('integrity', {}).get('audit_chain_ok') else 'BROKEN'}"),
+        _msg(f"- **Пломба SQLite (Tamper Seal):** {'OK' if report.get('integrity', {}).get('db_tamper_seal_ok') else 'TAMPERED'}",
+            f"- **SQLite seal (Tamper Seal):** {'OK' if report.get('integrity', {}).get('db_tamper_seal_ok') else 'TAMPERED'}"),
+        _msg(f"- **Подпись отчёта (HMAC-SHA256):** `{report.get('report_hmac_sha256', '')[:24]}...`",
+            f"- **Report signature (HMAC-SHA256):** `{report.get('report_hmac_sha256', '')[:24]}...`"),
         "",
-        "## Первопричина (Root Cause)",
+        _msg("## Первопричина (Root Cause)", "## Root cause"),
     ]
     rc = report.get("root_cause")
     if rc:
         lines.append(f"- `{rc.get('ts')}` — {rc.get('summary')}")
     else:
-        lines.append("- Подозрительных инцидентов не зафиксировано.")
+        lines.append(_msg("- Подозрительных инцидентов не зафиксировано.", "- No suspicious incidents were recorded."))
 
     tactics = report.get("mitre_owasp_mapping") or []
     if tactics:
         lines.append("")
-        lines.append("## Маппинг MITRE ATLAS / OWASP Agentic")
+        lines.append(_msg("## Маппинг MITRE ATLAS / OWASP Agentic", "## MITRE ATLAS / OWASP Agentic mapping"))
         for t in tactics:
             lines.append(f"- **{t['mitre_atlas']}** / **{t['owasp_agentic']}** — {t['name']}")
 
     lines.append("")
-    lines.append("## Хронология (Timeline)")
+    lines.append(_msg("## Хронология (Timeline)", "## Timeline"))
     for ev in (report.get("timeline") or [])[:50]:
         lines.append(
             f"- `{ev.get('ts')}` [{ev.get('kind')}] agent=`{ev.get('agent_id')}` "

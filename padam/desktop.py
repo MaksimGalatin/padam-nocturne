@@ -30,6 +30,7 @@ from . import api, config
 from .i18n import t
 from .memory import Memory
 from .store import Store
+from .i18n import t as _msg
 
 _AUTOSTART_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 _AUTOSTART_VALUE_NAME = "PADAMStudio"
@@ -710,7 +711,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--user", default="default")
     p.add_argument("--port", type=int, default=0)
     p.add_argument("--self-test", action="store_true")
-    p.add_argument("--create-shortcut", default=None, help="создать ярлык запуска в указанной папке")
+    p.add_argument("--create-shortcut", default=None, help=_msg("создать ярлык запуска в указанной папке", "create a launch shortcut in the given folder"))
     a = p.parse_args(argv)
 
     if a.create_shortcut:

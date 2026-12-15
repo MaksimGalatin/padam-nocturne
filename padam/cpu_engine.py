@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from . import classify, safety
+from .i18n import t as _msg
 
 _GGUF_LOCK = threading.Lock()
 _GGUF_CACHE: dict[str, Any] = {"path": "", "llm": None}
@@ -187,7 +188,8 @@ def cpu_engine_status() -> dict[str, Any]:
         "last_error": str(_GGUF_CACHE.get("last_error") or ""),
         "recommended_quant_profile": hw,
         "offline_model_packs": OFFLINE_MODEL_PACKS,
-        "models_storage_note": "Модели не вшиты в APK/инсталлятор (чтобы пакет весил ~60 МБ); скачиваются 1 раз по команде ollama pull или как .gguf файл (PADAM_CPU_GGUF_PATH).",
+        "models_storage_note": _msg("Модели не вшиты в APK/инсталлятор (чтобы пакет весил ~60 МБ); скачиваются 1 раз по команде ollama pull или как .gguf файл (PADAM_CPU_GGUF_PATH).",
+            "Models are not built into the APK or installer (so that the package stays about 60 MB); they are downloaded once with ollama pull or as a .gguf file (PADAM_CPU_GGUF_PATH)."),
     }
 
 
@@ -199,13 +201,8 @@ def _classify_for_sleep(text: str) -> str:
         return "correction"
     if any(w in low for w in ("prefer", "предпочитаю", "люблю", "нравится")):
         return "preference"
-    try:
-        kind = classify.classify(text)
-        if kind in ("fact", "preference", "identity", "decision", "correction", "state", "event"):
-            return str(kind)
-    except Exception:
-        pass
-    return "fact"
+    # 15.12.2026: classify.classify не существует; ошибка глоталась, и всё остальное всегда считалось «fact».
+    return classify.infer_kind_rules(text)
 
 
 def _gather_offline_context(memory: Any, clean_q: str, scope: str) -> list[str]:

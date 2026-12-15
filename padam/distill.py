@@ -23,10 +23,11 @@ from pathlib import Path
 from typing import Any
 
 from . import config, integrity, safety
+from .i18n import t as _msg
 
 SCHEMA_VERSION = "padam-persona-distill-v1"
 
-_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")
+_EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")
 _PHONE_RE = re.compile(r"(?<!\d)(?:\+\d{1,3}[\s\-()]*)?(?:\(?\d{3}\)?[\s\-]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}|\+\d[\d\s\-()]{8,16}\d)(?!\d)")
 _EVM_WALLET_RE = re.compile(r"\b0x[a-fA-F0-9]{40}\b")
 _BTC_WALLET_RE = re.compile(r"\b(?:bc1[ac-hj-np-z02-9]{25,59}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})\b")
@@ -372,7 +373,8 @@ def distill_personality_dataset(
         "learning_rate": 2e-4,
         "epochs": 3,
         "canary_required": True,
-        "note": "Датасет очищен Zero-Leak Gate. Перед принятием весов прогоните padam.canary.run_persona_canary.",
+        "note": _msg("Датасет очищен Zero-Leak Gate. Перед принятием весов прогоните padam.canary.run_persona_canary.",
+            "The dataset was cleaned by the Zero-Leak Gate. Run padam.canary.run_persona_canary before accepting the weights."),
     }
     lora_cfg_path = out_path / "lora_config.json"
     _atomic_write_text(lora_cfg_path, json.dumps(lora_spec, ensure_ascii=False, indent=2) + "\n")

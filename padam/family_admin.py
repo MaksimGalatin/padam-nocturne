@@ -262,7 +262,7 @@ def describe_agent_controller(agent_id: str, client_type: str = "", lang: str = 
             "zh": "本机 Ollama 离线模型（100% 离线，零费用）",
         },
         "owner": {
-            "ru": "Владелец (Папа) — прямые команды из Studio и CLI",
+            "ru": "Владелец — прямые команды из Studio и CLI",
             "en": "Owner — direct commands from Studio & CLI",
             "es": "Propietario — órdenes directas desde Studio y CLI",
             "zh": "主人（Owner）— Studio 与 CLI 直接指令",

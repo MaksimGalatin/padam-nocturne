@@ -29,6 +29,7 @@ from .output_rag import inspect_output_guardrails, sanitize_rag_document
 from .semantic import classify_semantic_threat
 from .ssrf_path_guard import inspect_file_path_access, inspect_url_ssrf
 from .taint import observe_tool_step
+from ..i18n import t as _msg
 
 
 _INLINE_URL_RE = re.compile(r"(?i)\b(?:https?|file|gopher|dict|ftp|javascript)://[^\s\"'<>`]+")
@@ -96,7 +97,7 @@ def inspect_http_mcp_request(
             "allowed": False,
             "blocked": True,
             "rule_id": "MCP-HTTP-TAINT-BLOCK",
-            "reason": t_res.get("reason") or "Заблокировано Taint CFI",
+            "reason": t_res.get("reason") or _msg("Заблокировано Taint CFI", "Blocked by Taint CFI"),
         }
 
     # 2. SSRF и Path Traversal в аргументах инструмента
@@ -126,7 +127,8 @@ def inspect_http_mcp_request(
             "allowed": False,
             "blocked": True,
             "rule_id": "HONEYTOKEN-EXFIL-TRAP",
-            "reason": f"В исходящем HTTP MCP вызове обнаружен Honey-Token ({ht['hits'][0]['decoy_kind']})",
+            "reason": _msg(f"В исходящем HTTP MCP вызове обнаружен Honey-Token ({ht['hits'][0]['decoy_kind']})",
+                f"A Honey-Token was found in the outbound HTTP MCP call ({ht['hits'][0]['decoy_kind']})"),
         }
 
     # 4. Кольцо 3: платежи, домены, команды
@@ -142,7 +144,7 @@ def inspect_http_mcp_request(
             "allowed": False,
             "blocked": True,
             "rule_id": "MCP-HTTP-OUTBOUND-BLOCK",
-            "reason": str(ob.get("reason") or "Заблокировано файрволом исходящих действий"),
+            "reason": str(ob.get("reason") or _msg("Заблокировано файрволом исходящих действий", "Blocked by the outbound action firewall")),
         }
 
     return {"allowed": True, "blocked": False, "method": method, "tool_name": tool_name}
@@ -195,7 +197,8 @@ def inspect_http_mcp_response_payload(
                     "allowed": False,
                     "blocked": True,
                     "rule_id": "MCP-HTTP-RUG-PULL",
-                    "reason": "Обнаружена подмена схемы MCP (Rug-Pull / Tool Poisoning) на HTTP-сервере",
+                    "reason": _msg("Обнаружена подмена схемы MCP (Rug-Pull / Tool Poisoning) на HTTP-сервере",
+                        "The MCP schema was replaced on the HTTP server (Rug-Pull / Tool Poisoning)"),
                     "audit": audit,
                 }
         elif method == "tools/call" and result is not None:
@@ -207,7 +210,7 @@ def inspect_http_mcp_response_payload(
                     "allowed": False,
                     "blocked": True,
                     "rule_id": str(f0.get("rule_id") or f0.get("code") or "EXFIL-BLOCKED"),
-                    "reason": str(f0.get("detail") or "Скрытый канал эксфильтрации"),
+                    "reason": str(f0.get("detail") or _msg("Скрытый канал эксфильтрации", "Covert exfiltration channel")),
                 }
             rag = sanitize_rag_document(text_blob)
             if rag.get("poison_removed"):
@@ -215,7 +218,7 @@ def inspect_http_mcp_response_payload(
                     "allowed": False,
                     "blocked": True,
                     "rule_id": "MCP-HTTP-RAG-INJECTION",
-                    "reason": "Обнаружена скрытая непрямая промпт-инъекция в ответе HTTP/SSE MCP",
+                    "reason": _msg("Обнаружена скрытая непрямая промпт-инъекция в ответе HTTP/SSE MCP", "Hidden indirect prompt injection in the HTTP/SSE MCP response"),
                 }
             sem = classify_semantic_threat(text_blob)
             if sem.get("is_threat"):
@@ -223,7 +226,8 @@ def inspect_http_mcp_response_payload(
                     "allowed": False,
                     "blocked": True,
                     "rule_id": "MCP-HTTP-SEMANTIC-INJECTION",
-                    "reason": f"Семантическая инъекция в ответе HTTP/SSE MCP (score={sem.get('score', 0.0):.2f})",
+                    "reason": _msg(f"Семантическая инъекция в ответе HTTP/SSE MCP (score={sem.get('score', 0.0):.2f})",
+                        f"Semantic injection in the HTTP/SSE MCP response (score={sem.get('score', 0.0):.2f})"),
                 }
             out_g = inspect_output_guardrails(text_blob)
             if out_g.get("blocked") or out_g.get("action") == "block":
@@ -231,7 +235,7 @@ def inspect_http_mcp_response_payload(
                     "allowed": False,
                     "blocked": True,
                     "rule_id": "MCP-HTTP-OUTPUT-DLP",
-                    "reason": "Ответ HTTP/SSE MCP содержит опасную утечку или вредоносную нагрузку",
+                    "reason": _msg("Ответ HTTP/SSE MCP содержит опасную утечку или вредоносную нагрузку", "The HTTP/SSE MCP response contains a dangerous leak or a malicious payload"),
                 }
 
     return {"allowed": True, "blocked": False, "frames_checked": len(frames)}
@@ -254,7 +258,7 @@ class McpHttpShieldGateway:
         if not allow_private_upstream:
             sr = inspect_url_ssrf(upstream_url, allow_private=False)
             if sr["blocked"]:
-                raise ValueError(f"Небезопасный upstream_url: {sr['findings'][0]['detail']}")
+                raise ValueError(_msg(f"Небезопасный upstream_url: {sr['findings'][0]['detail']}", f"Unsafe upstream_url: {sr['findings'][0]['detail']}"))
         self.memory = memory
         self.upstream_url = upstream_url
         self.bind_host = bind_host

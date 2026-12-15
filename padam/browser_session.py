@@ -26,6 +26,7 @@ import urllib.request
 from typing import Any
 
 from . import net_guard
+from .i18n import t as _msg
 
 
 INSTALL_BROWSER_HINT_RU = (
@@ -141,8 +142,9 @@ def run_interactive_browser_auth(
             "ok": False,
             "status": "awaiting_login",
             "error": (
-                "Живой браузер отключён в тестовой среде (сеть 0): подключите подменный транспорт "
-                "set_browser_session_transport(...) или запустите вход из рабочего приложения Studio."
+                _msg("Живой браузер отключён в тестовой среде (сеть 0): подключите подменный транспорт "
+                "set_browser_session_transport(...) или запустите вход из рабочего приложения Studio.",
+                    "The live browser is off in the test environment (no network): connect a substitute transport set_browser_session_transport(...) or start the sign-in from the Studio desktop app.")
             ),
         }
 
@@ -223,7 +225,8 @@ def run_interactive_browser_auth(
                 return {
                     "ok": False,
                     "status": "awaiting_login",
-                    "error": "ожидает входа: окно закрыто или истёк таймаут ожидания (10 минут), куки сессии не получены.",
+                    "error": _msg("ожидает входа: окно закрыто или истёк таймаут ожидания (10 минут), куки сессии не получены.",
+                        "waiting for sign-in: the window was closed or the 10-minute wait ran out, no session cookies received."),
                 }
             finally:
                 try:
@@ -270,19 +273,21 @@ def call_official_platform_api(
         return {
             "ok": False,
             "platform_id": pid,
-            "error": f"У площадки {pid} нет прямого публичного REST API в списке OFFICIAL_PLATFORM_APIS — используйте браузерную сессию.",
+            "error": _msg(f"У площадки {pid} нет прямого публичного REST API в списке OFFICIAL_PLATFORM_APIS — используйте браузерную сессию.",
+                f"Platform {pid} has no direct public REST API in OFFICIAL_PLATFORM_APIS — use a browser session."),
         }
 
     clean_tok = str(token or "").strip()
     if not clean_tok:
-        return {"ok": False, "platform_id": pid, "error": "Не передан OAuth-токен или ключ API площадки."}
+        return {"ok": False, "platform_id": pid, "error": _msg("Не передан OAuth-токен или ключ API площадки.", "No OAuth token or platform API key was given.")}
 
     allow_local = bool(allow_localhost or os.environ.get("PADAM_FREELANCE_ALLOW_LOCALHOST") == "1")
     if os.environ.get("PYTEST_CURRENT_TEST") and not allow_local:
         return {
             "ok": False,
             "platform_id": pid,
-            "error": "Внешняя сеть в тестах отключена (сеть 0). Для локального mock-сервера включите allow_localhost=True.",
+            "error": _msg("Внешняя сеть в тестах отключена (сеть 0). Для локального mock-сервера включите allow_localhost=True.",
+                "The outside network is off in tests. For a local mock server set allow_localhost=True."),
         }
 
     base = (api_base_url.strip() or spec["base_url"]).rstrip("/")
@@ -291,7 +296,7 @@ def call_official_platform_api(
         trusted.add("https://www.freelancer-sandbox.com/api")
     local_host = urllib.parse.urlsplit(base).hostname
     if base not in trusted and not (allow_local and local_host in ("127.0.0.1", "localhost")):
-        return {"ok": False, "sent": False, "error": "Адрес API не принадлежит выбранной площадке."}
+        return {"ok": False, "sent": False, "error": _msg("Адрес API не принадлежит выбранной площадке.", "The API address does not belong to the chosen platform.")}
     _validate_official_api_url(base, allow_localhost=allow_local)
 
     headers: dict[str, str] = {
@@ -311,7 +316,7 @@ def call_official_platform_api(
     elif pid == "freelancer" and operation in ("project_details", "project_bids", "project_milestones"):
         ident = str(project_id).strip()
         if not 1 <= len(ident) <= 20 or not ident.isascii() or not ident.isdecimal() or int(ident) < 1:
-            return {"ok": False, "error": "Нужен числовой идентификатор проекта."}
+            return {"ok": False, "error": _msg("Нужен числовой идентификатор проекта.", "A numeric project id is needed.")}
         root = base + "/projects/0.1/"
         if operation == "project_details":
             url = root + "projects/" + ident + "/"
@@ -341,12 +346,13 @@ def call_official_platform_api(
                 "sent": False,
                 "status": "ready_to_send",
                 "platform_id": pid,
-                "error": f"Официальный API {pid} не разрешает автоотправку откликов — отправка возможна только через браузер.",
+                "error": _msg(f"Официальный API {pid} не разрешает автоотправку откликов — отправка возможна только через браузер.",
+                    f"The official {pid} API does not allow automatic bids — sending is possible only through the browser."),
             }
         amount = float(bid_amount_native if bid_amount_native is not None else bid_amount_usdt or 0)
         if not str(project_id).strip() or not math.isfinite(amount) or round(amount, 2) <= 0:
             return {"ok": False, "sent": False, "platform_id": pid,
-                    "error": "Для отклика нужны номер проекта и положительная сумма."}
+                    "error": _msg("Для отклика нужны номер проекта и положительная сумма.", "A bid needs a project number and a positive amount.")}
         url = f"{base}{spec['place_bid_path']}"
         payload = {
             "project_id": int(project_id) if str(project_id).isdigit() else project_id,
@@ -374,13 +380,13 @@ def call_official_platform_api(
             bidder = user.get("id") if isinstance(user, dict) else None
             if not identity.get("ok") or type(bidder) is not int or bidder <= 0:
                 return {"ok": False, "sent": False, "platform_id": pid,
-                        "error": "Площадка не подтвердила идентификатор исполнителя."}
+                        "error": _msg("Площадка не подтвердила идентификатор исполнителя.", "The platform did not confirm the freelancer id.")}
             payload["bidder_id"] = bidder
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         headers["Content-Type"] = "application/json; charset=utf-8"
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     else:
-        return {"ok": False, "platform_id": pid, "error": f"Неизвестная операция API: {operation}"}
+        return {"ok": False, "platform_id": pid, "error": _msg(f"Неизвестная операция API: {operation}", f"Unknown API operation: {operation}")}
 
     try:
         try:
@@ -411,7 +417,7 @@ def call_official_platform_api(
             maximum = 4 * 1024 * 1024
             raw = resp.read(maximum + 1)
             if len(raw) > maximum:
-                return {"ok": False, "status_code": status_code, "error": "Ответ площадки превышает 4 МиБ."}
+                return {"ok": False, "status_code": status_code, "error": _msg("Ответ площадки превышает 4 МиБ.", "The platform response is larger than 4 MiB.")}
             raw_body = raw.decode("utf-8", errors="replace")
             data = json.loads(raw_body) if raw_body.strip() else {}
             return {

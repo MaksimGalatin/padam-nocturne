@@ -34,8 +34,8 @@ android {
         applicationId = "com.codeofdigitaleternity.padam"
         minSdk = 24
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.9.5"
+        versionCode = 17
+        versionName = "0.9.6"
 
         ndk {
             abiFilters += targetAbis

@@ -23,6 +23,7 @@ from . import (
     safety,
     security_sales,
 )
+from .i18n import t as _msg
 
 _AUTO_DDL = """
 CREATE TABLE IF NOT EXISTS ark_order_funnel (
@@ -225,9 +226,11 @@ def score_client_risk_and_red_flags(
     risk = max(0, min(100, risk))
     band = "critical" if risk >= 65 else ("high" if risk >= 40 else ("medium" if risk >= 20 else "low"))
     clarifying_q = (
-        "Подтвердите, пожалуйста, фиксацию этапа через эскроу площадки и уточните критерии приёмки 10% демо-образца."
+        _msg("Подтвердите, пожалуйста, фиксацию этапа через эскроу площадки и уточните критерии приёмки 10% демо-образца.",
+            "Please confirm that the stage is fixed through the platform escrow and name the acceptance criteria of the 10% demo sample.")
         if band in ("low", "medium")
-        else "Заказ требует ручной проверки владельца: обнаружены признаки обхода правил или неясные условия оплаты."
+        else _msg("Заказ требует ручной проверки владельца: обнаружены признаки обхода правил или неясные условия оплаты.",
+            "The order needs a manual review by the owner: signs of bypassing the rules or unclear payment terms were found.")
     )
     res = {
         "ok": True,
@@ -354,15 +357,20 @@ def track_sample_funnel_and_milestones(
         "final_40_delivery": round(gross * 0.40, 2),
     }
     templates = {
-        "bid_sent": "Откликнулись на заказ с оценкой сроков и предложением показать 10% демо-прототип.",
+        "bid_sent": _msg("Откликнулись на заказ с оценкой сроков и предложением показать 10% демо-прототип.",
+            "We replied to the order with an estimate of the time and an offer to show a 10% demo prototype."),
         "sample_10_sent": (
-            f"Здравствуйте, {client_name}! Подготовил 10% демо-образец (превью архитектуры/интерфейса без передачи "
-            "финальных исходников до открытия этапа эскроу). Готов завершить 100% за оговорённый срок."
+            _msg(f"Здравствуйте, {client_name}! Подготовил 10% демо-образец (превью архитектуры/интерфейса без передачи "
+            "финальных исходников до открытия этапа эскроу). Готов завершить 100% за оговорённый срок.",
+                f"Hello, {client_name}! I have prepared a 10% demo sample (a preview of the architecture and interface, without the final sources until the escrow stage is open). I am ready to finish 100% within the agreed time.")
         ),
-        "sample_approved": "Демо 10% согласовано клиентом. Ожидаем активацию этапа эскроу 50%.",
-        "milestone_50": "Этап 50% в работе: собрана основная логика и прогоняются тесты.",
-        "final_90_delivered": "Финальный результат и Zero-Leak квитанция переданы на проверку клиенту.",
-        "paid_100": "Оплата 100% подтверждена владельцем, репутация паспорта агента обновлена.",
+        "sample_approved": _msg("Демо 10% согласовано клиентом. Ожидаем активацию этапа эскроу 50%.",
+            "The client approved the 10% demo. Waiting for the 50% escrow stage to be activated."),
+        "milestone_50": _msg("Этап 50% в работе: собрана основная логика и прогоняются тесты.", "The 50% stage is in progress: the main logic is built and the tests are running."),
+        "final_90_delivered": _msg("Финальный результат и Zero-Leak квитанция переданы на проверку клиенту.",
+            "The final result and the Zero-Leak receipt were handed to the client for review."),
+        "paid_100": _msg("Оплата 100% подтверждена владельцем, репутация паспорта агента обновлена.",
+            "The owner confirmed the full payment; the reputation of the agent passport is updated."),
     }
     if memory is not None and getattr(memory, "store", None) is not None:
         _ensure(memory)

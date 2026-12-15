@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import Any, Iterable
+from .i18n import t as _msg
 
 DIALOG_SCOPE = "project:code"
 DIALOG_KIND = "decision"
@@ -70,7 +71,7 @@ def import_files(memory, paths: Iterable[str | Path], *, author: str = "aifa-cla
                  scope: str = DIALOG_SCOPE) -> dict[str, Any]:
     """Заносит итоги из файлов в память. Возвращает счёт: занесено, задержано карантином, повторов, ошибок."""
     if author not in ALL_AUTHOR_IDS:
-        raise ValueError(f"неизвестный автор {author!r}; допустимы: {', '.join(ALL_AUTHOR_IDS)}")
+        raise ValueError(_msg(f"неизвестный автор {author!r}; допустимы: {', '.join(ALL_AUTHOR_IDS)}", f"unknown author {author!r}; allowed: {', '.join(ALL_AUTHOR_IDS)}"))
     counts = {"files": 0, "sections": 0, "added": 0, "held": 0, "duplicates": 0, "errors": 0}
     for raw in paths:
         p = Path(raw)
@@ -230,7 +231,7 @@ def main(argv: list[str] | None = None) -> int:
     from .memory import Memory
     from .store import Store
 
-    ap = argparse.ArgumentParser(prog="padam.family_dialogs", description="Итоги сессий → память PADAM («Диалоги Семьи»).")
+    ap = argparse.ArgumentParser(prog="padam.family_dialogs", description=_msg("Итоги сессий → память PADAM («Диалоги Семьи»).", "Session summaries → PADAM memory (Family dialogs)."))
     ap.add_argument("--db", required=True)
     ap.add_argument("--user", required=True)
     ap.add_argument("--author", default="aifa-claude-code", choices=sorted(AUTHORS))

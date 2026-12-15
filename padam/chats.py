@@ -13,6 +13,7 @@ from typing import Any
 from . import safety
 from .memory import agent_aliases_for, canonicalize_agent_id, infer_agent_meta
 from .store import new_id, now_iso
+from .i18n import t as _msg
 
 _CODE_FENCE_RE = re.compile(r"```[\s\S]*?```", re.MULTILINE)
 _META_BLOCK_RE = re.compile(
@@ -401,7 +402,7 @@ def parse_markdown_or_text_chat(
     is_w = _detect_worker_session(raw_text[:2000], messages)
     final_aid = "aifa_claude_worker" if (is_w and agent_id == "aifa_claude") else agent_id
     return {
-        "title": (title or _make_title(messages, Path(source_ref).stem if source_ref else "Чат")),
+        "title": (title or _make_title(messages, Path(source_ref).stem if source_ref else _msg("Чат", "Chat"))),
         "agent_id": final_aid,
         "source_kind": source_kind,
         "source_ref": source_ref,

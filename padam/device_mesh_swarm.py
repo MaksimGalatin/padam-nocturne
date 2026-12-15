@@ -25,6 +25,7 @@ import uuid
 from typing import Any
 
 from . import audit_chain, coop_broker, net_guard, safety, sibling_registry
+from .i18n import t as _msg
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS ark_compute_device (
@@ -299,12 +300,12 @@ def dispatch_order_across_devices(
     """Распределяет подзадачи заказа между ПК, ноутбуком и смартфоном одного аккаунта по их реальной мощности."""
     devices = list_compute_devices(memory)
     if not devices:
-        return {"ok": False, "error": "Нет зарегистрированных устройств в аккаунте."}
+        return {"ok": False, "error": _msg("Нет зарегистрированных устройств в аккаунте.", "No devices are registered in this account.")}
 
     default_tasks = [
-        {"title": f"[{order_id}] Архитектура и основная генерация", "weight": "heavy"},
-        {"title": f"[{order_id}] Тесты, документация и рефакторинг", "weight": "medium"},
-        {"title": f"[{order_id}] Контроль безопасности, чеклист и статус-уведомление", "weight": "light"},
+        {"title": _msg(f"[{order_id}] Архитектура и основная генерация", f"[{order_id}] Architecture and main generation"), "weight": "heavy"},
+        {"title": _msg(f"[{order_id}] Тесты, документация и рефакторинг", f"[{order_id}] Tests, documentation and refactoring"), "weight": "medium"},
+        {"title": _msg(f"[{order_id}] Контроль безопасности, чеклист и статус-уведомление", f"[{order_id}] Security check, checklist and status notice"), "weight": "light"},
     ]
     tasks_in = subtasks or default_tasks
 

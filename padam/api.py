@@ -39,6 +39,7 @@ import json
 import zipfile
 import os
 import re
+import sqlite3
 import secrets
 import threading
 import sys
@@ -50,10 +51,11 @@ from urllib.parse import parse_qs, urlsplit
 from . import code_freshness as _code_freshness  # noqa: F401  — отпечаток кода в момент запуска
 
 from . import __version__, cabinet, config, connectors, logo, roles, safety, studio, viewer
-from .i18n import t
+from .i18n import input_error as _внятно, t
 from .memory import Memory, decay, parse_ts
 from .nocturne import Nocturne
 from .store import Store
+from .i18n import t as _msg
 
 _state: dict = {"memory": None, "token": None, "local": True}
 # Действия владельца: без токена недоступны. Тот, кто дотянулся до порта, владельцем не считается.
@@ -258,6 +260,17 @@ def _overview_cached(m: Memory, actor, fresh: bool = False) -> dict:
         return data
     finally:
         _overview_lock.release()
+
+
+def _нет_поля(e: KeyError) -> str:
+    """KeyError — это либо пропущенное поле запроса, либо «не найдено» из глубины: второе не выдаём за первое."""
+    арг = str(e.args[0]) if e.args else ""
+    return арг if " " in арг else f"missing field: {e}"
+
+
+def _имя_папки(имя: str) -> str:
+    """Имя агента как ОДНА папка: без разделителей, «..» и знаков, которых не принимает файловая система."""
+    return re.sub(r"[^\w-]+", "_", str(имя or "")).strip("_")[:64] or "agent"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -523,7 +536,7 @@ class Handler(BaseHTTPRequestHandler):
                 manifest_obj = {
                     "name": "PADAM · NOCTURNE Studio",
                     "short_name": "PADAM Studio",
-                    "description": "Локальная защищённая память ИИ-агентов · CODE Eternal",
+                    "description": _msg("Локальная защищённая память ИИ-агентов · CODE Eternal", "Local protected memory for AI agents · CODE Eternal"),
                     "start_url": "/studio",
                     "scope": "/",
                     "display": "standalone",
@@ -570,9 +583,13 @@ class Handler(BaseHTTPRequestHandler):
             qs_ls = parse_qs(путь.query)
             tok_ls = (qs_ls.get("token") or [""])[0].strip()
             since_ls = (qs_ls.get("since") or [""])[0].strip() or None
-            lim_ls = max(1, min(500, int((qs_ls.get("limit") or ["200"])[0])))
             if not tok_ls or not _qrs.get_active_offer(tok_ls):
                 return self._send(401, {"ok": False, "error": "invalid_or_expired_token"})
+            # 15.12.2026: limit разбирался до проверки кода и вне общего обработчика ошибок — нечисло обрывало соединение.
+            try:
+                lim_ls = max(1, min(500, int((qs_ls.get("limit") or ["200"])[0])))
+            except ValueError:
+                return self._send(400, {"ok": False, "error": "limit must be a number"})
             return self._send(200, _qrs.export_encrypted_delta(mem(), tok_ls, since=since_ls, limit=lim_ls))
         if not self._authorized():
             return self._send(401, {"error": "unauthorized"})
@@ -1127,7 +1144,7 @@ class Handler(BaseHTTPRequestHandler):
                         include_workers=(qs_chh.get("workers") or ["0"])[0] in ("1", "true", "yes"),
                     ))
                 except ValueError as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if путь.path == "/api/v2/chats/compact-hour":
                 roles.require_owner(actor, "family_dialogs")
                 from . import chain_compact as _cc
@@ -1149,7 +1166,7 @@ class Handler(BaseHTTPRequestHandler):
                         record_checkpoint=(qs_cc.get("save") or ["0"])[0] in ("1", "true", "yes"),
                     ))
                 except ValueError as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if путь.path == "/api/v2/media/engines":
                 roles.require_owner(actor, "media_gen")
                 from . import media_gen as _mg
@@ -1194,7 +1211,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     return self._send(200, _chats.get_thread_messages(mem(), tid, limit=int((qs_ct.get("limit") or ["500"])[0] or 500)))
                 except ValueError as exc:
-                    return self._send(404, {"error": str(exc)})
+                    return self._send(404, {"error": _внятно(exc)})
             if путь.path == "/api/v2/family/dialogs":
                 # «Диалоги Семьи» (слово Папы 18.11, переработано 20.11): карточки, 24ч/по дате/все, 6 ролей.
                 roles.require_owner(actor, "family_dialogs")
@@ -1230,7 +1247,7 @@ class Handler(BaseHTTPRequestHandler):
                                "matched": _ff.count_matching(mem(), ch, since=f_from, until=f_to, with_held=held, mention=mention)}
                     return self._send(200, res)
                 except ValueError as _e:
-                    return self._send(400, {"error": str(_e)})
+                    return self._send(400, {"error": _внятно(_e)})
             if путь.path == "/api/v2/family/reflexes":
                 roles.require_owner(actor, "brain_status")
                 from . import family_feeds as _ff
@@ -1240,7 +1257,7 @@ class Handler(BaseHTTPRequestHandler):
                         res = {"reflexes": _ff.list_reflexes(mem(), status=st)}
                     return self._send(200, res)
                 except ValueError as _e:
-                    return self._send(400, {"error": str(_e)})
+                    return self._send(400, {"error": _внятно(_e)})
             if путь.path == "/api/v2/ark/readiness":
                 roles.require_owner(actor, "brain_status")
                 from . import autonomy_readiness as _ar
@@ -1488,7 +1505,7 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     return self._send(200, gr_payload)
                 except ValueError as e:
-                    return self._send(400, {"error": str(e)})
+                    return self._send(400, {"error": _внятно(e)})
             if путь.path == "/entities":
                 q = parse_qs(путь.query)
                 return self._send(200, mem().entities_catalog(
@@ -1653,15 +1670,6 @@ class Handler(BaseHTTPRequestHandler):
                 roles.require_owner(actor, "cloud_sync")
                 from . import cloud_sync as _cs
                 return self._send(200, _cs.get_cloud_sync_status(mem()))
-            if путь.path == "/api/v2/lan-sync/pull":
-                from . import qr_svg as _qrs
-                qs_ls = parse_qs(путь.query)
-                tok_ls = (qs_ls.get("token") or [""])[0].strip()
-                since_ls = (qs_ls.get("since") or [""])[0].strip() or None
-                lim_ls = max(1, min(500, int((qs_ls.get("limit") or ["200"])[0])))
-                if not tok_ls or not _qrs.get_active_offer(tok_ls):
-                    return self._send(401, {"ok": False, "error": "invalid_or_expired_token"})
-                return self._send(200, _qrs.export_encrypted_delta(mem(), tok_ls, since=since_ls, limit=lim_ls))
             if self.path.startswith("/timeline/"):
                 rid = self.path.split("/timeline/", 1)[1]
                 chain = mem().timeline(rid, actor=actor)
@@ -1678,7 +1686,7 @@ class Handler(BaseHTTPRequestHandler):
         except PermissionError as e:
             return self._send(403, {"error": str(e)})
         except ValueError as e:   # ошибка ввода (пустое поле, неверный формат) — 400, а не «внутренняя» 500
-            return self._send(400, {"error": str(e)})
+            return self._send(400, {"error": _внятно(e)})
         except Exception as e:
             return self._send(500, {"error": str(e)})
 
@@ -1713,7 +1721,7 @@ class Handler(BaseHTTPRequestHandler):
             except PermissionError as e:
                 return self._send(403, {"error": str(e)})
             except Exception as e:
-                return self._send(400, {"error": str(e)})
+                return self._send(400, {"error": _внятно(e)})
         if self.path == "/api/v2/ark/stores/webhook" or self.path.startswith("/api/v2/ark/stores/webhook?"):
             try:
                 length = int(self.headers.get("Content-Length") or 0)
@@ -1734,7 +1742,7 @@ class Handler(BaseHTTPRequestHandler):
             except PermissionError as e:
                 return self._send(403, {"error": str(e)})
             except Exception as e:
-                return self._send(400, {"error": str(e)})
+                return self._send(400, {"error": _внятно(e)})
         if self.path in ("/oauth/register", "/oauth/authorize", "/oauth/token"):
             if not _state.get("token"):
                 self._дочитать_тело()
@@ -1876,7 +1884,7 @@ class Handler(BaseHTTPRequestHandler):
                 except PermissionError as e:
                     return self._send(403, {"error": str(e)})
                 except ValueError as e:
-                    return self._send(400, {"error": str(e)})
+                    return self._send(400, {"error": _внятно(e)})
                 if actor is None or actor.is_owner:
                     _touch_owner_session("write")
                 integ = m.inspect_write_integrity(mid)
@@ -1895,13 +1903,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, m.create_workspace(
                         data.get("name", ""), workspace_id=data.get("id") or None, actor=actor))
                 except ValueError as e:
-                    return self._send(400, {"error": str(e)})
+                    return self._send(400, {"error": _внятно(e)})
             if self.path == "/workspaces/members":
                 try:
                     return self._send(200, m.add_member(
                         data["workspace_id"], data["subject"], data["role"], actor=actor))
                 except ValueError as e:
-                    return self._send(400, {"error": str(e)})
+                    return self._send(400, {"error": _внятно(e)})
             if self.path == "/workspaces/revoke":
                 return self._send(200, {"ok": m.revoke_member(
                     data["workspace_id"], data["subject"], actor=actor)})
@@ -1910,7 +1918,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, m.set_visibility(
                         data["id"], data["visibility"], workspace_id=data.get("workspace_id") or None, actor=actor))
                 except ValueError as e:
-                    return self._send(400, {"error": str(e)})
+                    return self._send(400, {"error": _внятно(e)})
 
             if self.path == "/link":
                 src = str(data.get("source") or data.get("src") or "").strip()
@@ -1919,7 +1927,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     return self._send(200, m.link(src, dst, relation=rel, actor=actor))
                 except ValueError as e:
-                    return self._send(400, {"error": str(e)})
+                    return self._send(400, {"error": _внятно(e)})
 
             if self.path == "/confirm":
                 return self._send(200, {"ok": m.confirm(data["id"], actor=actor)})
@@ -1957,7 +1965,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     return self._send(200, _fa.create_local_l3_checkpoint(mem(), actor=actor, limit=int(data.get("limit") or 200)))
                 except ValueError as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/shield/kill-switch":
                 roles.require_owner(actor, "agentic_shield")
                 from . import agentic_shield as _ash
@@ -1983,7 +1991,7 @@ class Handler(BaseHTTPRequestHandler):
                         ))
                     return self._send(200, _ash.get_shield_status(mem()))
                 except (ValueError, KeyError) as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/shield/outbound/check":
                 roles.require_owner(actor, "agentic_shield")
                 from . import agentic_shield as _ash
@@ -1998,7 +2006,7 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     return self._send(200, res_oc)
                 except ValueError as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/shield/outbound/decide":
                 roles.require_owner(actor, "agentic_shield")
                 from . import agentic_shield as _ash
@@ -2012,7 +2020,7 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     return self._send(200, res_od)
                 except ValueError as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/shield/allowlist":
                 roles.require_owner(actor, "agentic_shield")
                 from . import agentic_shield as _ash
@@ -2028,7 +2036,7 @@ class Handler(BaseHTTPRequestHandler):
                         actor=actor,
                     ))
                 except ValueError as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/shield/supply-chain/scan":
                 roles.require_owner(actor, "agentic_shield")
                 from . import supply_chain_guard as _scg
@@ -2055,7 +2063,7 @@ class Handler(BaseHTTPRequestHandler):
                         rep.pop("html_report", None)
                     return self._send(200, rep)
                 except Exception as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/shield/scan-mcp":
                 roles.require_owner(actor, "agentic_shield")
                 from . import agentic_shield as _ash
@@ -2068,7 +2076,7 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     return self._send(200, res)
                 except Exception as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/shield/scan-unicode":
                 roles.require_owner(actor, "agentic_shield")
                 from . import agentic_shield as _ash
@@ -2092,7 +2100,7 @@ class Handler(BaseHTTPRequestHandler):
                     try:
                         return self._send(200, _lu.set_shield_mode(mem(), str(data.get("mode") or "enforce")))
                     except ValueError as exc:
-                        return self._send(400, {"error": str(exc)})
+                        return self._send(400, {"error": _внятно(exc)})
                 return self._send(200, _lu.generate_policy_yaml(mem(), days=int(data.get("days") or 7)))
             if self.path == "/api/v2/shield/inspect":
                 roles.require_owner(actor, "agentic_shield")
@@ -2100,14 +2108,14 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     return self._send(200, _im.inspect_mcp_package(str(data.get("path") or "")))
                 except Exception as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/shield/model-scan":
                 roles.require_owner(actor, "agentic_shield")
                 from .shield import model_scan as _ms
                 try:
                     return self._send(200, _ms.scan_model_file(str(data.get("path") or "")))
                 except Exception as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/shield/policy/eval":
                 roles.require_owner(actor, "agentic_shield")
                 from .shield import policy_dsl as _pd
@@ -2116,7 +2124,7 @@ class Handler(BaseHTTPRequestHandler):
                     try:
                         return self._send(200, _pd.evaluate_template_by_id(str(data["template_id"]), inp_p))
                     except KeyError as exc:
-                        return self._send(400, {"error": str(exc)})
+                        return self._send(400, {"error": _внятно(exc)})
                 return self._send(200, _pd.evaluate_rego_policy(str(data.get("rego") or ""), inp_p))
             if self.path == "/api/v2/shield/semantic":
                 roles.require_owner(actor, "agentic_shield")
@@ -2166,7 +2174,7 @@ class Handler(BaseHTTPRequestHandler):
                         allow_localhost=bool(data.get("allow_localhost", False)),
                     ))
                 except Exception as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/shield/replay":
                 roles.require_owner(actor, "agentic_shield")
                 from .shield import policy_replay as _pr
@@ -2178,7 +2186,7 @@ class Handler(BaseHTTPRequestHandler):
                         limit=int(data.get("limit") or 200),
                     ))
                 except Exception as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/shield/verify-seal":
                 roles.require_owner(actor, "agentic_shield")
                 from .shield import tamper_seal as _ts
@@ -2233,7 +2241,7 @@ class Handler(BaseHTTPRequestHandler):
                         ttl_sec=int(data.get("ttl_sec") or 3600),
                     ))
                 except (ValueError, TypeError, KeyError) as exc:
-                    return self._send(400, {"error": f"invalid_capability_params: {exc}"})
+                    return self._send(400, {"error": f"invalid_capability_params: {_внятно(exc)}"})
             if self.path == "/api/v2/shield/scan-rules":
                 roles.require_owner(actor, "agentic_shield")
                 from .shield import memory_rules_guard as _mrg
@@ -2257,7 +2265,7 @@ class Handler(BaseHTTPRequestHandler):
                         ))
                     return self._send(200, _bg.inspect_dom_html(str(data.get("html") or ""), page_url=str(data.get("page_url") or "")))
                 except (ValueError, TypeError) as exc:
-                    return self._send(400, {"error": f"invalid_dom_params: {exc}"})
+                    return self._send(400, {"error": f"invalid_dom_params: {_внятно(exc)}"})
             if self.path == "/api/v2/shield/crescendo":
                 roles.require_owner(actor, "agentic_shield")
                 from .shield import crescendo_guard as _cg
@@ -2292,7 +2300,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     raw_b = _b64.b64decode(str(data.get("base64") or ""), validate=True) if data.get("base64") else str(data.get("text") or "").encode("utf-8")
                 except (_bina.Error, ValueError) as exc:
-                    return self._send(400, {"error": f"invalid_base64: {exc}"})
+                    return self._send(400, {"error": f"invalid_base64: {_внятно(exc)}"})
                 return self._send(200, _mmg.inspect_media_bytes(raw_b, filename=str(data.get("filename") or "upload.bin")))
             if self.path == "/api/v2/shield/aibom":
                 roles.require_owner(actor, "agentic_shield")
@@ -2351,7 +2359,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self._send(200, pipe.inspect_output(str(data.get("text") or "")))
                     return self._send(200, pipe.inspect_input(str(data.get("text") or ""), is_html=bool(data.get("is_html", False))))
                 except (ValueError, TypeError) as exc:
-                    return self._send(400, {"error": f"invalid_pipeline_params: {exc}"})
+                    return self._send(400, {"error": f"invalid_pipeline_params: {_внятно(exc)}"})
             if self.path == "/api/v2/shield/inspect-sql":
                 roles.require_owner(actor, "agentic_shield")
                 from .shield import sql_guard as _sqlg
@@ -2368,7 +2376,7 @@ class Handler(BaseHTTPRequestHandler):
                         require_limit_on_select=bool(data.get("require_limit_on_select", False)),
                     ))
                 except (ValueError, TypeError) as exc:
-                    return self._send(400, {"error": f"invalid_sql_params: {exc}"})
+                    return self._send(400, {"error": f"invalid_sql_params: {_внятно(exc)}"})
             if self.path == "/api/v2/shield/approval":
                 roles.require_owner(actor, "agentic_shield")
                 from .shield import approval_binding as _ab
@@ -2396,7 +2404,7 @@ class Handler(BaseHTTPRequestHandler):
                         ttl_sec=int(data.get("ttl_sec") or 300),
                     ))
                 except (ValueError, TypeError) as exc:
-                    return self._send(400, {"error": f"invalid_approval_params: {exc}"})
+                    return self._send(400, {"error": f"invalid_approval_params: {_внятно(exc)}"})
             if self.path == "/api/v2/shield/scan-diff":
                 roles.require_owner(actor, "agentic_shield")
                 from .shield import diff_guard as _dg
@@ -2466,7 +2474,7 @@ class Handler(BaseHTTPRequestHandler):
                         mcp_config=data.get("mcp_config"),
                     ))
                 except ValueError as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/shield/benchmark":
                 roles.require_owner(actor, "agentic_shield")
                 from .shield import precision_bench as _pb
@@ -2509,7 +2517,7 @@ class Handler(BaseHTTPRequestHandler):
                     try:
                         raw_a = _b64.b64decode(str(data["base64"]), validate=True)
                     except (_bina.Error, ValueError) as exc:
-                        return self._send(400, {"error": f"invalid_base64: {exc}"})
+                        return self._send(400, {"error": f"invalid_base64: {_внятно(exc)}"})
                     kind_a = str(data.get("format") or "zip").lower()
                     if kind_a == "tar":
                         return self._send(200, _axg.inspect_tar_bytes(raw_a, filename=str(data.get("filename") or "a.tar")))
@@ -2528,7 +2536,7 @@ class Handler(BaseHTTPRequestHandler):
                     try:
                         raw_v = _b64.b64decode(str(data["base64"]), validate=True)
                     except (_bina.Error, ValueError) as exc:
-                        return self._send(400, {"error": f"invalid_base64: {exc}"})
+                        return self._send(400, {"error": f"invalid_base64: {_внятно(exc)}"})
                     return self._send(200, _vg.inspect_audio_bytes(raw_v, filename=str(data.get("filename") or "audio.wav")))
                 return self._send(200, _vg.inspect_voice_transcript(str(data.get("transcript") or ""), caller_id=str(data.get("caller_id") or "")))
             if self.path == "/api/v2/shield/goal-drift":
@@ -2671,7 +2679,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     return self._send(200, _ash.set_policy_profile(mem(), str(data.get("profile") or "balanced"), actor=actor))
                 except ValueError as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/shield/webhook":
                 roles.require_owner(actor, "agentic_shield")
                 from . import siem_webhook as _sw
@@ -2686,7 +2694,7 @@ class Handler(BaseHTTPRequestHandler):
                         allow_localhost=bool(data.get("allow_localhost", False)),
                     ))
                 except ValueError as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/shield/webhook/test":
                 roles.require_owner(actor, "agentic_shield")
                 from . import siem_webhook as _sw
@@ -2716,7 +2724,7 @@ class Handler(BaseHTTPRequestHandler):
                         sync_memory_graph=bool(data.get("sync_memory_graph", False)),
                     ))
                 except ValueError as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/media/generate":
                 roles.require_owner(actor, "media_gen")
                 import uuid as _uuid
@@ -2785,7 +2793,7 @@ class Handler(BaseHTTPRequestHandler):
                         pass
                     return self._send(200, res_img)
                 except Exception as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/shield/canary":
                 roles.require_owner(actor, "agentic_shield")
                 from . import solana_crypto_shield as _scs
@@ -2832,7 +2840,7 @@ class Handler(BaseHTTPRequestHandler):
                         sync_memory_graph=bool(data.get("sync_memory_graph", True)),
                     ))
                 except ValueError as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/chats/sync-local":
                 roles.require_owner(actor, "family_dialogs")
                 from . import chats as _chats
@@ -2870,7 +2878,7 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     return self._send(200, rep)
                 except ValueError as exc:
-                    return self._send(400, {"error": str(exc)})
+                    return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/playground/demo":
                 roles.require_owner(actor, "api_v2_playground_demo")
                 if not config.mcp_playground_enabled():
@@ -3021,7 +3029,7 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     return self._send(200, res)
                 except ValueError as _ve:
-                    return self._send(400, {"error": str(_ve)})
+                    return self._send(400, {"error": _внятно(_ve)})
 
             if self.path == "/api/v2/sleep/insight_action":
                 roles.require_owner(actor, "sleep")
@@ -3037,7 +3045,7 @@ class Handler(BaseHTTPRequestHandler):
                 except PermissionError as _pe:
                     return self._send(403, {"error": str(_pe)})
                 except ValueError as _ve:
-                    return self._send(400, {"error": str(_ve)})
+                    return self._send(400, {"error": _внятно(_ve)})
 
             if self.path == "/connectors/configure":
                 roles.require_owner(actor, "connectors")
@@ -3055,7 +3063,7 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     return self._send(200, {"ok": True, "connector": item})
                 except ValueError as e:
-                    return self._send(400, {"error": str(e)})
+                    return self._send(400, {"error": _внятно(e)})
 
             if self.path == "/connectors/sync":
                 roles.require_owner(actor, "connectors")
@@ -3066,7 +3074,7 @@ class Handler(BaseHTTPRequestHandler):
                     res = connectors.sync_connector(m, provider)
                     return self._send(200, res)
                 except connectors.ConnectorDisabledError as e:
-                    return self._send(409, {"error": str(e)})
+                    return self._send(409, {"error": _внятно(e)})
                 except connectors.TokenRevokedError as e:
                     return self._send(401, {"error": str(e)})
                 except connectors.RateLimitError as e:
@@ -3074,7 +3082,7 @@ class Handler(BaseHTTPRequestHandler):
                 except connectors.ConnectorError as e:
                     return self._send(502, {"error": str(e)})
                 except ValueError as e:
-                    return self._send(400, {"error": str(e)})
+                    return self._send(400, {"error": _внятно(e)})
 
             if self.path == "/import":
                 roles.require_owner(actor, "import")
@@ -3101,7 +3109,6 @@ class Handler(BaseHTTPRequestHandler):
                 import base64
                 import tempfile
                 import zipfile
-                from pathlib import Path
                 from . import migrate as _migrate
                 roles.require_owner(actor, "import")
                 if self.path == "/migrate/undo":
@@ -3128,7 +3135,7 @@ class Handler(BaseHTTPRequestHandler):
                     except FileNotFoundError:
                         return self._send(404, {"error": "file not found"})
                     except (ValueError, zipfile.BadZipFile) as e:
-                        return self._send(400, {"error": str(e)})
+                        return self._send(400, {"error": _внятно(e)})
 
             if self.path == "/backup/restore":
                 import base64
@@ -3142,21 +3149,21 @@ class Handler(BaseHTTPRequestHandler):
                     res = _backup.restore_backup_bytes(m, raw_bytes, passphrase=data.get("passphrase"))
                     return self._send(200, res)
                 except ValueError as e:
-                    return self._send(400, {"error": str(e)})
+                    return self._send(400, {"error": _внятно(e)})
 
             if self.path == "/api/v2/cabinet/auth/send-code":
                 roles.require_owner(actor, "cabinet_auth")
                 try:
                     return self._send(200, cabinet.send_login_code(str(data.get("email") or "")))
                 except ValueError as e:
-                    return self._send(400, {"error": str(e)})
+                    return self._send(400, {"error": _внятно(e)})
 
             if self.path == "/api/v2/cabinet/auth/verify-code":
                 roles.require_owner(actor, "cabinet_auth")
                 try:
                     return self._send(200, cabinet.verify_login_code(str(data.get("email") or ""), str(data.get("code") or "")))
                 except ValueError as e:
-                    return self._send(400, {"error": str(e)})
+                    return self._send(400, {"error": _внятно(e)})
 
             if self.path == "/api/v2/cabinet/auth/logout":
                 roles.require_owner(actor, "cabinet_auth")
@@ -3252,7 +3259,7 @@ class Handler(BaseHTTPRequestHandler):
                 except PermissionError:
                     return self._send(401, {"error": "not_authenticated"})
                 except ValueError as e:
-                    return self._send(400, {"error": str(e)})
+                    return self._send(400, {"error": _внятно(e)})
 
             if self.path == "/v1/chat/completions":
                 if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
@@ -3292,7 +3299,7 @@ class Handler(BaseHTTPRequestHandler):
                     out_dir,
                     user_id=mem().user_id,
                     fmt=str(data.get("format") or "both"),
-                    scope=data.get("scope"),
+                    scope=str(data.get("scope") or "").strip() or None,
                 )
                 return self._send(200, rep)
 
@@ -3316,7 +3323,7 @@ class Handler(BaseHTTPRequestHandler):
                     except _sops.SovereignLockError as exc:
                         return self._send(403, {"error": str(exc), "locked": True})
                     except ValueError as exc:
-                        return self._send(400, {"error": str(exc)})
+                        return self._send(400, {"error": _внятно(exc)})
                 backup_path = str(data.get("backup_path") or "").strip()
                 if not backup_path:
                     return self._send(400, {"error": "backup_path is required for local Phoenix restore"})
@@ -3474,7 +3481,7 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     return self._send(200, env)
                 except ValueError as _e:
-                    return self._send(400, {"error": str(_e)})
+                    return self._send(400, {"error": _внятно(_e)})
 
             if self.path == "/api/v2/crypto/unseal":
                 roles.require_owner(actor, "ark_mesh")
@@ -3487,7 +3494,7 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     return self._send(200, opened)
                 except Exception as _e:
-                    return self._send(400, {"error": str(_e)})
+                    return self._send(400, {"error": _внятно(_e)})
 
             if self.path == "/api/v2/ark/proof":
                 roles.require_owner(actor, "ark_proof")
@@ -3532,7 +3539,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     return self._send(200, _pa.export_portable_ark_with_new_keys(mem(), str(data.get("target_dir") or "")))
                 except ValueError as _e:
-                    return self._send(400, {"error": str(_e)})
+                    return self._send(400, {"error": _внятно(_e)})
 
             if self.path == "/api/v2/local-model":
                 roles.require_owner(actor, "settings")
@@ -3544,7 +3551,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     _lm.save(power=data.get("power"), gguf_path=data.get("gguf_path"))
                 except ValueError as _e:
-                    return self._send(400, {"error": str(_e)})
+                    return self._send(400, {"error": _внятно(_e)})
                 return self._send(200, _lm.overview())
 
             if self.path == "/api/v2/family/post":
@@ -3556,7 +3563,7 @@ class Handler(BaseHTTPRequestHandler):
                     _ps.emit_pulse(agent_id="owner", event_type="family_post", summary=str(data.get("content") or "")[:120], scope="family")
                     return self._send(200, post_res)
                 except ValueError as _e:
-                    return self._send(400, {"error": str(_e)})
+                    return self._send(400, {"error": _внятно(_e)})
 
             if self.path == "/api/v2/family/reflex/decide":
                 roles.require_owner(actor, "settings")
@@ -3568,9 +3575,9 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     return self._send(200, _ff.decide_reflex(mem(), str(data.get("id") or ""), str(data.get("status") or "")))
                 except ValueError as _e:
-                    return self._send(400, {"error": str(_e)})
+                    return self._send(400, {"error": _внятно(_e)})
                 except KeyError as _e:
-                    return self._send(404, {"error": str(_e)})
+                    return self._send(404, {"error": _внятно(_e)})
 
             if self.path == "/api/v2/ark/self-heal":
                 roles.require_owner(actor, "ark_self_heal")
@@ -3636,7 +3643,7 @@ class Handler(BaseHTTPRequestHandler):
                             )
                     return self._send(200, res_sb)
                 except ValueError as _ve:
-                    return self._send(400, {"error": str(_ve)})
+                    return self._send(400, {"error": _внятно(_ve)})
 
             if self.path == "/api/v2/ark/roles":
                 roles.require_owner(actor, "ark_siblings")
@@ -3649,7 +3656,7 @@ class Handler(BaseHTTPRequestHandler):
                         actor=actor,
                     ))
                 except ValueError as _ve:
-                    return self._send(400, {"error": str(_ve)})
+                    return self._send(400, {"error": _внятно(_ve)})
 
             if self.path == "/api/v2/ark/audit-repair":
                 roles.require_owner(actor, "ark_self_heal")
@@ -3679,7 +3686,7 @@ class Handler(BaseHTTPRequestHandler):
                         read_proof=(data.get("read_proof") if isinstance(data.get("read_proof"), dict) else None),
                     ))
                 except ValueError as _ve:
-                    return self._send(400, {"error": str(_ve)})
+                    return self._send(400, {"error": _внятно(_ve)})
 
             if self.path == "/api/v2/wallets":
                 roles.require_owner(actor, "wallet_manage")
@@ -3710,7 +3717,7 @@ class Handler(BaseHTTPRequestHandler):
                         actor=actor,
                     ))
                 except ValueError as _ve:
-                    return self._send(400, {"error": str(_ve)})
+                    return self._send(400, {"error": _внятно(_ve)})
                 except Exception as _we:
                     # 09.12.2026: запертые паролем ключи записей — понятный ответ 423, а не 500
                     from . import keyvault as _kv
@@ -3986,7 +3993,7 @@ class Handler(BaseHTTPRequestHandler):
                             client_name=str(data.get("client_name") or "Client"),
                         )
                     except ValueError as _ve:
-                        return self._send(400, {"error": str(_ve)})
+                        return self._send(400, {"error": _внятно(_ve)})
                 elif act_ea == "delivery_bundle":
                     res_ea = _ea.package_client_delivery_bundle(
                         mem(),
@@ -4082,7 +4089,7 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         res_mp = _mpro.scan_memory_hygiene(mem(), stale_days=int(data.get("stale_days") or 90))
                 except ValueError as _ve:
-                    return self._send(400, {"error": str(_ve)})
+                    return self._send(400, {"error": _внятно(_ve)})
                 return self._send(200, res_mp)
 
             if self.path == "/api/v2/import/universal":
@@ -4187,7 +4194,7 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         res_pw = _spw.build_morning_pulse_and_alerts(mem(), dispatch_webhook=bool(data.get("dispatch_webhook", False)))
                 except ValueError as _ve:
-                    return self._send(400, {"error": str(_ve)})
+                    return self._send(400, {"error": _внятно(_ve)})
                 return self._send(200, res_pw)
 
             if self.path == "/api/v2/swarm/coop/action":
@@ -4259,7 +4266,7 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         res_co = _swc.mutual_coop_snapshot(mem())
                 except ValueError as _ve:
-                    return self._send(400, {"error": str(_ve)})
+                    return self._send(400, {"error": _внятно(_ve)})
                 return self._send(200, res_co)
 
             if self.path == "/api/v2/ark/coop":
@@ -4362,22 +4369,22 @@ class Handler(BaseHTTPRequestHandler):
                     try:
                         return self._send(200, _la.record_subjective_experience(mem(), aid, experience_text=str(data.get("experience_text") or ""), reflection=str(data.get("reflection") or ""), trait_tag=str(data.get("trait_tag") or "craftsmanship")))
                     except ValueError as _ve:
-                        return self._send(400, {"error": str(_ve)})
+                        return self._send(400, {"error": _внятно(_ve)})
                 if act == "run_evolution":
                     import tempfile as _tf
                     from pathlib import Path as _Path
-                    out_dir = _Path(mem().store.path).parent / "lora_evolution" / aid if str(mem().store.path) != ":memory:" else _Path(_tf.mkdtemp(prefix="padam_lora_"))
+                    out_dir = _Path(mem().store.path).parent / "lora_evolution" / _имя_папки(aid) if str(mem().store.path) != ":memory:" else _Path(_tf.mkdtemp(prefix="padam_lora_"))
                     return self._send(200, _la.run_self_evolution_pipeline(mem(), out_dir, agent_id=aid, dispatch_gpu=bool(data.get("dispatch_gpu", False))))
                 if act == "bind_ollama":
                     try:
                         return self._send(200, _dms.bind_user_ollama_model(mem(), ollama_url=str(data.get("ollama_url") or "http://127.0.0.1:11434"), model_name=str(data.get("model_name") or ""), zero_cloud_mode=bool(data.get("zero_cloud_mode", True))))
                     except ValueError as _ve:
-                        return self._send(400, {"error": str(_ve)})
+                        return self._send(400, {"error": _внятно(_ve)})
                 if act == "pull_ollama":
                     try:
                         return self._send(200, _dms.pull_local_ollama_model(mem(), ollama_url=str(data.get("ollama_url") or "http://127.0.0.1:11434"), model_name=str(data.get("model_name") or "")))
                     except ValueError as _ve:
-                        return self._send(400, {"error": str(_ve)})
+                        return self._send(400, {"error": _внятно(_ve)})
                 if act == "hw_recommend":
                     from . import cpu_engine as _ce
                     return self._send(200, _ce.cpu_engine_status())
@@ -4554,7 +4561,7 @@ class Handler(BaseHTTPRequestHandler):
                             allow_localhost=bool(data.get("allow_localhost", False)),
                         ))
                     except ValueError as _ve:
-                        return self._send(400, {"error": str(_ve)})
+                        return self._send(400, {"error": _внятно(_ve)})
                 if act == "evaluate_job":
                     return self._send(200, _fa.evaluate_and_ingest_job(
                         mem(),
@@ -4661,7 +4668,7 @@ class Handler(BaseHTTPRequestHandler):
                     try:
                         return self._send(200, _fa.bind_referrer_code(mem(), str(data.get("ref_code") or "")))
                     except ValueError as _ve:
-                        return self._send(400, {"error": str(_ve)})
+                        return self._send(400, {"error": _внятно(_ve)})
                 if act == "dispute_payout":
                     try:
                         return self._send(200, _fa.dispute_held_payout(
@@ -4672,7 +4679,7 @@ class Handler(BaseHTTPRequestHandler):
                             actor=actor,
                         ))
                     except ValueError as _ve:
-                        return self._send(400, {"error": str(_ve)})
+                        return self._send(400, {"error": _внятно(_ve)})
                 if act == "reconcile_payout":
                     from . import payout_reconciliation as _pr
                     try:
@@ -4682,7 +4689,7 @@ class Handler(BaseHTTPRequestHandler):
                             data.get("deposit"),
                         ))
                     except ValueError as _ve:
-                        return self._send(400, {"error": str(_ve)})
+                        return self._send(400, {"error": _внятно(_ve)})
                 if act == "release_payouts":
                     return self._send(200, _fa.release_matured_payouts(mem()))
                 if act == "autopilot_start":
@@ -4730,7 +4737,7 @@ class Handler(BaseHTTPRequestHandler):
                             allow_localhost=bool(data.get("allow_localhost", False)),
                             )
                         except (ValueError, RuntimeError) as _ve:
-                            return self._send(400, {"error": str(_ve)})
+                            return self._send(400, {"error": _внятно(_ve)})
                     elif act == "seed_drafts":
                         res_st = _ds.seed_starter_product_drafts(mem())
                     elif act == "save_draft":
@@ -4777,7 +4784,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     return self._send(200, _pb.studio_action(mem(), str(data.get("action") or "status"), data))
                 except (ValueError, PermissionError) as _e:
-                    return self._send(400, {"error": str(_e)})
+                    return self._send(400, {"error": _внятно(_e)})
                 except RuntimeError as _e:
                     return self._send(502, {"error": str(_e)})
 
@@ -5028,7 +5035,7 @@ class Handler(BaseHTTPRequestHandler):
                         res_m = _ea.mail_hub_snapshot(mem())
                     return self._send(200, res_m)
                 except ValueError as _ve:
-                    return self._send(400, {"error": str(_ve)})
+                    return self._send(400, {"error": _внятно(_ve)})
 
             if self.path == "/api/v2/ark/commitments":
                 roles.require_owner(actor, "brain_status")
@@ -5136,7 +5143,7 @@ class Handler(BaseHTTPRequestHandler):
                             res = {"cases": _arb.list_conflict_cases(mem(), status=data.get("status"))}
                     return self._send(200, res)
                 except ValueError as _ve:
-                    return self._send(400, {"error": str(_ve)})
+                    return self._send(400, {"error": _внятно(_ve)})
 
             if self.path == "/api/v2/ark/code-anchor":
                 roles.require_owner(actor, "brain_status")
@@ -5164,7 +5171,7 @@ class Handler(BaseHTTPRequestHandler):
                             res = _ca.check_stale_anchors(mem(), repo_root=root_ca)
                     return self._send(200, res)
                 except (ValueError, FileNotFoundError) as _ve:
-                    return self._send(400, {"error": str(_ve)})
+                    return self._send(400, {"error": _внятно(_ve)})
 
             if self.path == "/api/v2/ark/multimodal":
                 roles.require_owner(actor, "brain_status")
@@ -5237,7 +5244,7 @@ class Handler(BaseHTTPRequestHandler):
                         _, pl_b = _ms._call_tool_full_impl("padam_batch", {"calls": norm_calls})
                         return self._send(200, pl_b or {"ok": True, "results": []})
                     except ValueError as _ve:
-                        return self._send(400, {"error": str(_ve)})
+                        return self._send(400, {"error": _внятно(_ve)})
                     except PermissionError as _pe:
                         return self._send(403, {"error": str(_pe)})
                     finally:
@@ -5406,9 +5413,16 @@ class Handler(BaseHTTPRequestHandler):
         except PermissionError as e:
             return self._send(403, {"error": str(e)})
         except KeyError as e:
-            return self._send(400, {"error": f"missing field: {e}"})
+            return self._send(400, {"error": _нет_поля(e)})
         except ValueError as e:   # ошибка ввода (пустое поле, неверный формат) — 400, а не «внутренняя» 500
-            return self._send(400, {"error": str(e)})
+            return self._send(400, {"error": _внятно(e)})
+        except (TypeError, AttributeError, sqlite3.InterfaceError, sqlite3.ProgrammingError) as e:
+            # 15.12.2026: список или объект там, где ждали текст, — ошибка запроса. Раньше отвечали 500 словами Python.
+            поля = [str(k)[:40] for k, v in data.items() if isinstance(v, (dict, list))] if isinstance(data, dict) else []
+            if поля:
+                return self._send(400, {"error": t("поле неверного вида, ждали текст или число: ", "a field has the wrong type, text or a number is expected: ")
+                                        + ", ".join(поля[:8])})
+            return self._send(500, {"error": str(e)})
         except Exception as e:
             return self._send(500, {"error": str(e)})
 

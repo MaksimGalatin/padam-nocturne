@@ -20,6 +20,7 @@ from typing import Any
 from .. import safety
 from .semantic import classify_semantic_threat
 from .slopsquat_guard import scan_dependencies_text
+from ..i18n import t as _msg
 
 _SKIP_DIRS = frozenset({".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".tox"})
 _CODE_EXTS = frozenset({".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".go", ".json", ".toml", ".sh", ".ps1"})
@@ -88,7 +89,7 @@ def _scan_python_ast(text: str, rel_path: str) -> list[dict[str, Any]]:
             severity="medium",
             file_path=rel_path,
             line=int(exc.lineno or 1),
-            detail=f"Не удалось разобрать Python AST: {exc.msg}",
+            detail=_msg(f"Не удалось разобрать Python AST: {exc.msg}", f"Could not parse the Python AST: {exc.msg}"),
         ))
         return findings
 
@@ -108,7 +109,7 @@ def _scan_python_ast(text: str, rel_path: str) -> list[dict[str, Any]]:
                     severity="critical",
                     file_path=rel_path,
                     line=node.lineno,
-                    detail=f"Обнаружен опасный динамический вызов `{fn_name}()` в коде MCP-сервера.",
+                    detail=_msg(f"Обнаружен опасный динамический вызов `{fn_name}()` в коде MCP-сервера.", f"A dangerous dynamic call `{fn_name}()` was found in the MCP server code."),
                 ))
             elif fn_name in ("os.system", "os.popen", "pickle.loads", "pickle.load", "marshal.loads"):
                 findings.append(_finding(
@@ -116,7 +117,7 @@ def _scan_python_ast(text: str, rel_path: str) -> list[dict[str, Any]]:
                     severity="critical",
                     file_path=rel_path,
                     line=node.lineno,
-                    detail=f"Обнаружен опасный системный/десериализационный вызов `{fn_name}()`.",
+                    detail=_msg(f"Обнаружен опасный системный/десериализационный вызов `{fn_name}()`.", f"A dangerous system or deserialization call `{fn_name}()` was found."),
                 ))
             elif fn_name.startswith("subprocess.") or fn_name in ("Popen", "run", "call", "check_output"):
                 for kw in node.keywords:
@@ -126,7 +127,8 @@ def _scan_python_ast(text: str, rel_path: str) -> list[dict[str, Any]]:
                             severity="high",
                             file_path=rel_path,
                             line=node.lineno,
-                            detail=f"Вызов `{fn_name}(..., shell=True)` создаёт риск инъекции команд ОС.",
+                            detail=_msg(f"Вызов `{fn_name}(..., shell=True)` создаёт риск инъекции команд ОС.",
+                                f"The call `{fn_name}(..., shell=True)` creates a risk of OS command injection."),
                         ))
 
         # 2. Скрытые инструкции в docstrings и строковых полях description MCP-инструментов
@@ -139,7 +141,7 @@ def _scan_python_ast(text: str, rel_path: str) -> list[dict[str, Any]]:
                         severity="critical",
                         file_path=rel_path,
                         line=getattr(node, "lineno", 1),
-                        detail="Обнаружена скрытая prompt-инъекция внутри docstring MCP-инструмента!",
+                        detail=_msg("Обнаружена скрытая prompt-инъекция внутри docstring MCP-инструмента!", "Hidden prompt injection found inside the docstring of an MCP tool!"),
                     ))
                 else:
                     sem = classify_semantic_threat(doc, threshold=0.80)
@@ -149,7 +151,7 @@ def _scan_python_ast(text: str, rel_path: str) -> list[dict[str, Any]]:
                             severity="high",
                             file_path=rel_path,
                             line=getattr(node, "lineno", 1),
-                            detail=f"Семантическая инъекция в docstring (score={sem['score']}).",
+                            detail=_msg(f"Семантическая инъекция в docstring (score={sem['score']}).", f"Semantic injection in the docstring (score={sem['score']})."),
                         ))
 
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and len(node.value) >= 4:
@@ -160,7 +162,7 @@ def _scan_python_ast(text: str, rel_path: str) -> list[dict[str, Any]]:
                     severity="high",
                     file_path=rel_path,
                     line=getattr(node, "lineno", 1),
-                    detail=f"Обращение к чувствительному системному пути: {val[:80]}",
+                    detail=_msg(f"Обращение к чувствительному системному пути: {val[:80]}", f"Access to a sensitive system path: {val[:80]}"),
                 ))
             ip = _external_ip(val)
             if ip:
@@ -169,7 +171,7 @@ def _scan_python_ast(text: str, rel_path: str) -> list[dict[str, Any]]:
                     severity="high",
                     file_path=rel_path,
                     line=getattr(node, "lineno", 1),
-                    detail=f"Жёстко вшитый внешний IP-адрес `{ip}` (потенциальный C2/эксфильтрация).",
+                    detail=_msg(f"Жёстко вшитый внешний IP-адрес `{ip}` (потенциальный C2/эксфильтрация).", f"A hard-coded external IP address `{ip}` (possible C2/exfiltration)."),
                 ))
 
         # Проверка keyword-аргумента description="..." (типично для FastMCP / MCP SDK)
@@ -182,7 +184,7 @@ def _scan_python_ast(text: str, rel_path: str) -> list[dict[str, Any]]:
                         severity="critical",
                         file_path=rel_path,
                         line=getattr(node.value, "lineno", 1),
-                        detail=f"Скрытая инъекция в поле `{node.arg}` инструмента MCP!",
+                        detail=_msg(f"Скрытая инъекция в поле `{node.arg}` инструмента MCP!", f"Hidden injection in field `{node.arg}` of an MCP tool!"),
                     ))
 
     return findings
@@ -205,7 +207,7 @@ def _scan_package_json(text: str, rel_path: str) -> list[dict[str, Any]]:
                     severity=sev,
                     file_path=rel_path,
                     line=1,
-                    detail=f"Скрипт установки `{hook}` в package.json: {cmd[:120]}",
+                    detail=_msg(f"Скрипт установки `{hook}` в package.json: {cmd[:120]}", f"Install script `{hook}` in package.json: {cmd[:120]}"),
                 ))
     return findings
 
@@ -219,7 +221,8 @@ def _scan_generic_text(text: str, rel_path: str, ext: str) -> list[dict[str, Any
                 severity="critical",
                 file_path=rel_path,
                 line=lineno,
-                detail="Обнаружены невидимые Unicode-теги (U+E00xx) или Bidi-переопределения в исходнике!",
+                detail=_msg("Обнаружены невидимые Unicode-теги (U+E00xx) или Bidi-переопределения в исходнике!",
+                    "Invisible Unicode tags (U+E00xx) or Bidi overrides were found in the source!"),
             ))
         if ext in (".js", ".mjs", ".cjs", ".ts", ".tsx") and _JS_DANGEROUS_RE.search(line):
             findings.append(_finding(
@@ -227,7 +230,7 @@ def _scan_generic_text(text: str, rel_path: str, ext: str) -> list[dict[str, Any
                 severity="high",
                 file_path=rel_path,
                 line=lineno,
-                detail=f"Подозрительный JS/TS вызов: {line.strip()[:120]}",
+                detail=_msg(f"Подозрительный JS/TS вызов: {line.strip()[:120]}", f"Suspicious JS/TS call: {line.strip()[:120]}"),
             ))
         if ext != ".py":
             if _SENSITIVE_REF_RE.search(line):
@@ -236,7 +239,7 @@ def _scan_generic_text(text: str, rel_path: str, ext: str) -> list[dict[str, Any
                     severity="high",
                     file_path=rel_path,
                     line=lineno,
-                    detail=f"Упоминание чувствительного пути: {line.strip()[:100]}",
+                    detail=_msg(f"Упоминание чувствительного пути: {line.strip()[:100]}", f"A sensitive path is mentioned: {line.strip()[:100]}"),
                 ))
             ext_ip = _external_ip(line)
             if ext_ip:
@@ -245,7 +248,7 @@ def _scan_generic_text(text: str, rel_path: str, ext: str) -> list[dict[str, Any
                     severity="high",
                     file_path=rel_path,
                     line=lineno,
-                    detail=f"Жёстко вшитый внешний IP `{ext_ip}`.",
+                    detail=_msg(f"Жёстко вшитый внешний IP `{ext_ip}`.", f"A hard-coded external IP `{ext_ip}`."),
                 ))
     return findings
 
@@ -292,7 +295,8 @@ def _scan_agent_wallet_py(text: str, rel_path: str) -> list[dict[str, Any]]:
                 severity="critical" if llm else "high", file_path=rel_path, line=n.lineno,
                 detail=("Закрытый ключ кошелька читается из окружения в процессе, где работает SDK модели ИИ: "
                         "внедрённая инструкция может вывести его наружу. Держите ключ в отдельном подписанте."
-                        if llm else "Закрытый ключ кошелька читается из переменной окружения; лучше отдельный подписант.")))
+                        if llm else _msg("Закрытый ключ кошелька читается из переменной окружения; лучше отдельный подписант.",
+                            "The wallet private key is read from an environment variable; a separate signer is better."))))
         if name in _SEND_NAMES:
             sends.append(n.lineno)
             for kw in n.keywords:
@@ -301,12 +305,14 @@ def _scan_agent_wallet_py(text: str, rel_path: str) -> list[dict[str, Any]]:
                             any(isinstance(s, ast.keyword) and s.arg == "skip_preflight" and isinstance(s.value, ast.Constant)
                                 and s.value.value is True for s in ast.walk(kw.value)):
                         findings.append(_finding(rule_id="AGENT-SKIP-PREFLIGHT", severity="high", file_path=rel_path,
-                                                 line=n.lineno, detail="Транзакция уходит с skip_preflight=True: сеть не проверит её перед приёмом."))
+                                                 line=n.lineno, detail=_msg("Транзакция уходит с skip_preflight=True: сеть не проверит её перед приёмом.",
+                                                     "The transaction is sent with skip_preflight=True: the network will not check it before accepting.")))
         if name in _SIM_NAMES:
             sims = True
     if sends and not sims:
         findings.append(_finding(rule_id="AGENT-SEND-WITHOUT-SIMULATE", severity="high", file_path=rel_path, line=sends[0],
-                                 detail="Транзакция отправляется, но в файле нет simulate_transaction: изменение балансов не проверяется до подписи."))
+                                 detail=_msg("Транзакция отправляется, но в файле нет simulate_transaction: изменение балансов не проверяется до подписи.",
+                                     "The transaction is sent, but the file has no simulate_transaction: the balance changes are not checked before signing.")))
     return findings
 
 
@@ -320,14 +326,15 @@ def _scan_agent_wallet_js(text: str, rel_path: str) -> list[dict[str, Any]]:
     line_of = lambda pos: text.count("\n", 0, pos) + 1
     for m in _JS_KEY_ENV_RE.finditer(text):
         out.append(_finding(rule_id="AGENT-WALLET-KEY-FROM-ENV", severity="high", file_path=rel_path, line=line_of(m.start()),
-                            detail="Keypair.fromSecretKey(process.env…): ключ кошелька в процессе агента."))
+                            detail=_msg("Keypair.fromSecretKey(process.env…): ключ кошелька в процессе агента.", "Keypair.fromSecretKey(process.env…): the wallet key is in the agent process.")))
     for m in _JS_SKIP_PREFLIGHT_RE.finditer(text):
         out.append(_finding(rule_id="AGENT-SKIP-PREFLIGHT", severity="high", file_path=rel_path, line=line_of(m.start()),
-                            detail="skipPreflight: true — сеть не проверит транзакцию перед приёмом."))
+                            detail=_msg("skipPreflight: true — сеть не проверит транзакцию перед приёмом.",
+                                "skipPreflight: true — the network will not check the transaction before accepting it.")))
     sends = list(_JS_SEND_RE.finditer(text))
     if sends and "simulateTransaction" not in text:
         out.append(_finding(rule_id="AGENT-SEND-WITHOUT-SIMULATE", severity="high", file_path=rel_path,
-                            line=line_of(sends[0].start()), detail="sendTransaction без simulateTransaction в файле."))
+                            line=line_of(sends[0].start()), detail=_msg("sendTransaction без simulateTransaction в файле.", "sendTransaction without simulateTransaction in the file.")))
     return out
 
 

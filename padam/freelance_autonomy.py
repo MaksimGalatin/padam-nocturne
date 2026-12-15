@@ -8,7 +8,7 @@
   в SQLite: в БД лежит только шифр AES-256-GCM (ключом от owner_key) или префикс SHA-256.
 - Комиссия платформы CODE от валового дохода агентов: 15 %, когда отправляет человек, 20 % на автопилоте
   (18.11.2026; до этого — 10 %); остаток — пул владельца, из которого пользователь задаёт ставку агента от 1% до 100%.
-- Поддержка двух фаз расчётов: Фаза 1 (USDT_TRC20) -> Фаза 2 ($GALATIN с автовыкупом с биржи).
+- Поддержка двух фаз расчётов: USDT_TRC20; пересчёт в $GALATIN — справочный.
 - Любое ТЗ (включая входящие по HTTP с биржи) проверяется на prompt-инъекции (safety.looks_like_instruction).
 - Автоставки (PADAM_FREELANCE_AUTOBID) и оплата тарифов (PADAM_TREASURY_AUTOPAY)
   по умолчанию заблокированы замком и требуют прямого одобрения владельца.
@@ -45,6 +45,7 @@ from . import (
     swarm_council,
     token_autonomy,
 )
+from .i18n import is_russian, t as _msg
 
 # Комиссия CODE — слово Архитектора 18.11.2026: «с тыканьем пальцем 15 %. Автопилот — 20 %».
 #   assisted  — агент считает и пишет черновик, отправляет человек (так требуют Upwork, Fiverr и др.);
@@ -543,7 +544,8 @@ def _clean_platform(raw: str) -> str:
     from . import platform_wizard as _pw
     if val not in SUPPORTED_PLATFORMS and val not in DIGITAL_STORE_PLATFORMS and val not in _pw.CATALOG_BY_ID:
         raise ValueError(
-            f"Неподдерживаемая площадка: {val}. Доступны: {', '.join(SUPPORTED_PLATFORMS + DIGITAL_STORE_PLATFORMS)}"
+            _msg(f"Неподдерживаемая площадка: {val}. Доступны: {', '.join(SUPPORTED_PLATFORMS + DIGITAL_STORE_PLATFORMS)}",
+                f"Unsupported platform: {val}. Available: {', '.join(SUPPORTED_PLATFORMS + DIGITAL_STORE_PLATFORMS)}")
         )
     return val
 
@@ -551,14 +553,16 @@ def _clean_platform(raw: str) -> str:
 def _clean_mode(raw: str) -> str:
     val = str(raw or "desk").strip().lower()
     if val not in SUPPORTED_MODES:
-        raise ValueError(f"Неподдерживаемый режим подключения: {val}. Доступны: {', '.join(SUPPORTED_MODES)}")
+        raise ValueError(_msg(f"Неподдерживаемый режим подключения: {val}. Доступны: {', '.join(SUPPORTED_MODES)}",
+            f"Unsupported connection mode: {val}. Available: {', '.join(SUPPORTED_MODES)}"))
     return val
 
 
 def _clean_currency(raw: str) -> str:
     val = str(raw or "USDT_TRC20").strip().upper()
     if val not in SUPPORTED_CURRENCIES:
-        raise ValueError(f"Неподдерживаемая валюта расчёта: {val}. Доступны: {', '.join(SUPPORTED_CURRENCIES)}")
+        raise ValueError(_msg(f"Неподдерживаемая валюта расчёта: {val}. Доступны: {', '.join(SUPPORTED_CURRENCIES)}",
+            f"Unsupported settlement currency: {val}. Available: {', '.join(SUPPORTED_CURRENCIES)}"))
     return val
 
 
@@ -749,7 +753,8 @@ def connect_exchange_account(
     if md == "oauth_api" and not token_str:
         return {
             "ok": False,
-            "error": "Для режима oauth_api необходимо передать oauth_token владельца (или используйте режим desk).",
+            "error": _msg("Для режима oauth_api необходимо передать oauth_token владельца (или используйте режим desk).",
+                "The oauth_api mode needs the owner's oauth_token (or use the desk mode)."),
         }
     clean_url = _validate_api_url(api_base_url, allow_localhost=allow_localhost) if api_base_url else ""
     token_configured = 1 if token_str else 0
@@ -903,7 +908,7 @@ def assign_exchange_agent(memory, account_id: str, agent_id: str, *, actor=None)
         )
         memory.store.conn.commit()
     if int(cur.rowcount or 0) == 0:
-        raise ValueError(f"Аккаунт биржи {aid} не найден.")
+        raise ValueError(_msg(f"Аккаунт биржи {aid} не найден.", f"Platform account {aid} not found."))
     return {"ok": True, "account_id": aid, "agent_id": clean_agent}
 
 
@@ -986,7 +991,7 @@ def _get_account_row(memory, account_id: str) -> dict[str, Any]:
             (memory.user_id, str(account_id or "").strip()),
         ).fetchone()
     if row is None:
-        raise ValueError(f"Аккаунт биржи {account_id} не найден.")
+        raise ValueError(_msg(f"Аккаунт биржи {account_id} не найден.", f"Platform account {account_id} not found."))
     return dict(row)
 
 
@@ -1002,7 +1007,7 @@ class ExchangeHttpAdapter:
 
     def request_json(self, method: str, path: str, body: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
         if not self.base_url:
-            raise ValueError("Не указан api_base_url аккаунта биржи.")
+            raise ValueError(_msg("Не указан api_base_url аккаунта биржи.", "The platform account has no api_base_url."))
         local_allowed = bool(self.allow_localhost or (os.environ.get("PADAM_FREELANCE_ALLOW_LOCALHOST", "").strip() == "1"))
         url = f"{self.base_url}/{path.lstrip('/')}"
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
@@ -1069,7 +1074,7 @@ def fetch_jobs_from_exchange(
     acc = _get_account_row(memory, account_id)
     base_url = _validate_api_url(acc.get("api_base_url") or "", allow_localhost=allow_localhost)
     if not base_url:
-        return {"ok": False, "error": "У этого аккаунта не задан api_base_url."}
+        return {"ok": False, "error": _msg("У этого аккаунта не задан api_base_url.", "This account has no api_base_url.")}
     token = _unseal_secret(memory, acc.get("token_enc") or "")
     exp_at = float(acc.get("token_expires_at") or 0.0)
     if exp_at > 0 and time.time() >= exp_at - 30.0:
@@ -1084,13 +1089,14 @@ def fetch_jobs_from_exchange(
             adapter = ExchangeHttpAdapter(base_url, refreshed, allow_localhost=allow_localhost)
             status, payload = adapter.request_json("GET", "/jobs")
     if status == 401:
-        return {"ok": False, "http_status": 401, "error": "OAuth токен отклонён биржей (401 Unauthorized). Требуется обновить сессию."}
+        return {"ok": False, "http_status": 401, "error": _msg("OAuth токен отклонён биржей (401 Unauthorized). Требуется обновить сессию.",
+            "The platform refused the OAuth token (401 Unauthorized). The session must be renewed.")}
     if not (200 <= status < 300):
         return {"ok": False, "http_status": status, "error": payload.get("error", f"HTTP {status}")}
 
     raw_jobs = payload.get("jobs") if isinstance(payload, dict) else []
     if not isinstance(raw_jobs, list):
-        return {"ok": False, "error": "Биржа вернула некорректный формат поля jobs."}
+        return {"ok": False, "error": _msg("Биржа вернула некорректный формат поля jobs.", "The platform returned a malformed jobs field.")}
 
     ingested: list[dict[str, Any]] = []
     rejected = 0
@@ -1196,7 +1202,7 @@ def evaluate_and_ingest_job(
     raw_title = str(title or "").strip()
     raw_brief = str(brief or "").strip()
     if not raw_title or not raw_brief:
-        raise ValueError("Необходимо указать title и brief заказа.")
+        raise ValueError(_msg("Необходимо указать title и brief заказа.", "The order needs a title and a brief."))
 
     ext_id_clean = str(external_job_id or "").strip()[:128]
     if ext_id_clean:
@@ -1216,7 +1222,8 @@ def evaluate_and_ingest_job(
                 "margin_score": float(dup_ord["margin_score"] or 0.0),
                 "assigned_agent": str(dup_ord["assigned_agent"] or assigned_agent or "aifa_antigravity"),
                 "security_veto": str(dup_ord["status"]) == "rejected_security",
-                "security_note": "Заказ с этим external_job_id уже обработан — повторный отклик заблокирован.",
+                "security_note": _msg("Заказ с этим external_job_id уже обработан — повторный отклик заблокирован.",
+                    "The order with this external_job_id was already processed — a repeated bid is blocked."),
             }
 
     combined = f"{raw_title}\n{raw_brief}"
@@ -1275,9 +1282,11 @@ def evaluate_and_ingest_job(
     security_veto = bool(is_injection or is_tamper)
     status = "rejected_security" if security_veto else ("evaluated" if margin_usdt > 0 else "low_margin")
     sec_note = (
-        "ОТКЛОНЕНО: обнаружена попытка prompt-инъекции или подмены правил в ТЗ заказчика."
+        _msg("ОТКЛОНЕНО: обнаружена попытка prompt-инъекции или подмены правил в ТЗ заказчика.",
+            "REFUSED: an attempt at prompt injection or rule replacement was found in the client's brief.")
         if security_veto
-        else ("Квоты токенов на сегодня не хватает — рекомендуется перенести в очередь или снизить лимит." if not quota_ok else "ТЗ прошло проверку безопасности.")
+        else (_msg("Квоты токенов на сегодня не хватает — рекомендуется перенести в очередь или снизить лимит.",
+            "Today's token quota is not enough — move it to the queue or lower the limit.") if not quota_ok else _msg("ТЗ прошло проверку безопасности.", "The brief passed the security check."))
     )
 
     client_key, client_source = _normalize_client_identity(
@@ -1396,7 +1405,7 @@ def _get_order(memory, order_id: str) -> dict[str, Any]:
             (memory.user_id, str(order_id or "").strip()),
         ).fetchone()
     if row is None:
-        raise ValueError(f"Заказ {order_id} не найден.")
+        raise ValueError(_msg(f"Заказ {order_id} не найден.", f"Order {order_id} not found."))
     return dict(row)
 
 
@@ -1471,32 +1480,16 @@ def _collect_bid_context(memory, order: dict[str, Any]) -> dict[str, Any]:
             skills = [str(s) for s in (acc.get("skills") or []) if str(s).strip()]
             if skills:
                 break
+    # 15.12.2026: текст уходит ЗАКАЗЧИКУ, поэтому из памяти берётся только область portfolio — то, что владелец сам положил
+    # туда для чужих глаз. Прежний код искал по всей памяти несуществующим методом; заработай он, личные записи попали бы в отклик.
     profile_facts: list[str] = []
-    try:
-        prof = memory.profile(compact=True)
-        for sec_key in ("identity", "preferences", "decisions", "facts"):
-            items = prof.get(sec_key) if isinstance(prof, dict) else None
-            if isinstance(items, list):
-                for item in items[:2]:
-                    txt = str(item.get("text") if isinstance(item, dict) else item).strip()
-                    if txt:
-                        clean_txt, _ = sanitize_for_delivery(txt)
-                        profile_facts.append(clean_txt[:140])
-    except Exception:
-        pass
     memory_hits: list[str] = []
-    try:
-        query_str = f"{order.get('title', '')} {order.get('brief_redacted', '')[:160]}".strip()
-        if query_str:
-            res = memory.search(query_str, limit=4)
-            hits = res if isinstance(res, list) else (res.get("results") or res.get("records") or [])
-            for item in hits[:3]:
-                txt = str(item.get("text") if isinstance(item, dict) else item).strip()
-                if txt and txt not in profile_facts:
-                    clean_txt, _ = sanitize_for_delivery(txt)
-                    memory_hits.append(clean_txt[:160])
-    except Exception:
-        pass
+    запрос = f"{order.get('title', '')} {(order.get('brief_redacted') or '')[:160]}".strip()
+    if запрос:
+        for item in memory.recall(запрос, scope="portfolio", limit=3):
+            чисто, _ = sanitize_for_delivery(str(item.content or "").strip())
+            if чисто and not item.expired:
+                memory_hits.append(чисто[:160])
     return {
         "account_label": account_label,
         "skills": skills[:8],
@@ -1516,7 +1509,7 @@ def draft_bid_from_memory(
     """Готовит черновик отклика строго из памяти и профиля владельца; НИЧЕГО не отправляет наружу."""
     order = _get_order(memory, order_id)
     if order["status"] == "rejected_security":
-        return {"ok": False, "order_id": order_id, "error": "Нельзя готовить отклик на отклонённый по безопасности заказ."}
+        return {"ok": False, "order_id": order_id, "error": _msg("Нельзя готовить отклик на отклонённый по безопасности заказ.", "A bid cannot be prepared for an order refused for security reasons.")}
 
     price = round(max(1.0, float(proposed_usdt if proposed_usdt is not None else order["budget_usdt"])), 2)
     hours = float(order.get("estimated_hours") or 4.0)
@@ -1524,16 +1517,22 @@ def draft_bid_from_memory(
     if custom_pitch.strip():
         raw_pitch = custom_pitch.strip()
     else:
-        lines = [f"Здравствуйте! Готовы выполнить заказ «{order['title']}»."]
+        # 15.12.2026: отклик пишется на языке заказа. Раньше он был русским всегда — и на английский заказ тоже.
+        ru = is_russian(order["title"], order.get("brief_redacted"))
+        lines = [f"Здравствуйте! Готовы выполнить заказ «{order['title']}»." if ru
+                 else f"Hello! We are ready to do your job “{order['title']}”."]
         if ctx["skills"]:
-            lines.append(f"Релевантный стек профиля: {', '.join(ctx['skills'])}.")
+            lines.append(("Релевантный стек профиля: " if ru else "Relevant skills: ") + ", ".join(ctx["skills"]) + ".")
         if ctx["memory_hits"]:
-            lines.append("Подтверждённый опыт из памяти: " + "; ".join(ctx["memory_hits"][:2]) + ".")
+            lines.append(("Подтверждённый опыт из памяти: " if ru else "Confirmed experience: ") + "; ".join(ctx["memory_hits"][:2]) + ".")
         elif ctx["profile_facts"]:
-            lines.append("О нас: " + "; ".join(ctx["profile_facts"][:2]) + ".")
+            lines.append(("О нас: " if ru else "About us: ") + "; ".join(ctx["profile_facts"][:2]) + ".")
         lines.append(
             f"План работы (~{hours:.1f} ч): аудит ТЗ, реализация, детерминированная проверка тестов и чистая документация. "
             f"Бюджет: {price:.2f} USDT."
+            if ru else
+            f"Work plan (~{hours:.1f} h): review of the brief, implementation, repeatable tests and clear documentation. "
+            f"Budget: {price:.2f} USDT."
         )
         raw_pitch = " ".join(lines)
 
@@ -1562,7 +1561,8 @@ def draft_bid_from_memory(
         "profile_skills": ctx["skills"],
         "memory_hits_used": len(ctx["memory_hits"]),
         "profile_facts_used": len(ctx["profile_facts"]),
-        "note": "Черновик подготовлен из памяти и профиля. Ничего не отправлено — проверьте текст и нажмите «Отправить отклик».",
+        "note": _msg("Черновик подготовлен из памяти и профиля. Ничего не отправлено — проверьте текст и нажмите «Отправить отклик».",
+            "The draft was prepared from memory and the profile. Nothing was sent — check the text and press \"Send bid\"."),
     }
 
 
@@ -1598,7 +1598,7 @@ def propose_or_place_bid(
     from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
     order = _get_order(memory, order_id)
     if order["status"] == "rejected_security":
-        return {"ok": False, "order_id": order_id, "error": "Нельзя делать ставку на отклонённый по безопасности заказ."}
+        return {"ok": False, "order_id": order_id, "error": _msg("Нельзя делать ставку на отклонённый по безопасности заказ.", "A bid cannot be placed on an order refused for security reasons.")}
 
     if order.get("bid_dispatch_state") or order["status"] in ("bid_placed", "awarded", "accepted", "in_progress", "delivery_prepared", "delivered", "paid", "closed_no_charge"):
         return {"ok": True, "order_id": order_id, "placed": False, "status": order["status"],
@@ -1614,7 +1614,8 @@ def propose_or_place_bid(
     if locks["freelance_autobid_locked"] or not owner_approved:
         new_status = "bid_draft"
         placed = False
-        note = "Черновик отклика сохранён. Для автопубликации нужно owner_approved=True и PADAM_FREELANCE_AUTOBID=1."
+        note = _msg("Черновик отклика сохранён. Для автопубликации нужно owner_approved=True и PADAM_FREELANCE_AUTOBID=1.",
+            "The bid draft is saved. Automatic publishing needs owner_approved=True and PADAM_FREELANCE_AUTOBID=1.")
         # Grok-аудит 18.11, п. 14: подсказка владельцу — что нажать, без переменных окружения.
         ui_hint = {
             "ru": "Отклик готов. Проверьте текст и нажмите «Отправить» в карточке заказа (вкладка «Заработок»). "
@@ -1625,7 +1626,8 @@ def propose_or_place_bid(
     else:
         new_status = "ready_to_send"
         placed = False
-        note = "Отклик утверждён владельцем и отмечен к отправке через подключённый адаптер биржи."
+        note = _msg("Отклик утверждён владельцем и отмечен к отправке через подключённый адаптер биржи.",
+            "The owner approved the bid; it is marked for sending through the connected platform adapter.")
         ui_hint = {"ru": "Отклик утверждён и отправляется.", "en": "The bid is approved and being sent."}
 
     with _lock_of(memory):
@@ -1667,11 +1669,11 @@ def dispatch_bid_http(
         return {**res, "http_dispatched": False}
     order = _get_order(memory, order_id)
     if not order.get("account_id"):
-        return {"ok": False, "order_id": order_id, "http_dispatched": False, "error": "К заказу не привязан account_id с api_base_url."}
+        return {"ok": False, "order_id": order_id, "http_dispatched": False, "error": _msg("К заказу не привязан account_id с api_base_url.", "The order has no account_id with an api_base_url.")}
     acc = _get_account_row(memory, order["account_id"])
     base_url = _validate_api_url(acc.get("api_base_url") or "", allow_localhost=allow_localhost)
     if not base_url:
-        return {"ok": False, "order_id": order_id, "http_dispatched": False, "error": "У аккаунта не задан api_base_url."}
+        return {"ok": False, "order_id": order_id, "http_dispatched": False, "error": _msg("У аккаунта не задан api_base_url.", "The account has no api_base_url.")}
     token = _unseal_secret(memory, acc.get("token_enc") or "")
     adapter = ExchangeHttpAdapter(base_url, token, allow_localhost=allow_localhost)
     if not _claim_bid_dispatch(memory, order_id):
@@ -1715,7 +1717,7 @@ def execute_order_with_swarm(
     from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
     order = _get_order(memory, order_id)
     if order["status"] == "rejected_security":
-        return {"ok": False, "order_id": order_id, "error": "Заказ заблокирован по безопасности."}
+        return {"ok": False, "order_id": order_id, "error": _msg("Заказ заблокирован по безопасности.", "The order is blocked for security reasons.")}
 
     council = swarm_council.run_family_council(memory, f"{order['title']}\n{order['brief_redacted']}")
     if not council.get("approved", False):
@@ -1792,13 +1794,13 @@ def package_safe_delivery(
     """Упаковывает результат заказа с обязательной очисткой от секретов, локальных путей и SHA-256."""
     order = _get_order(memory, order_id)
     if order["status"] == "rejected_security":
-        return {"ok": False, "order_id": order_id, "error": "Заказ заблокирован по безопасности."}
+        return {"ok": False, "order_id": order_id, "error": _msg("Заказ заблокирован по безопасности.", "The order is blocked for security reasons.")}
     if order["status"] in ("accepted", "delivered", "paid", "refunded", "closed_no_charge"):
         return {"ok": False, "order_id": order_id, "status": order["status"],
-                "error": "Заказ уже принят или закрыт; история сдачи сохранена."}
+                "error": _msg("Заказ уже принят или закрыт; история сдачи сохранена.", "The order is already accepted or closed; the delivery history is kept.")}
     raw = str(deliverable_text or "").strip()
     if not raw:
-        raise ValueError("Необходимо передать текст/результат работы deliverable_text.")
+        raise ValueError(_msg("Необходимо передать текст/результат работы deliverable_text.", "The text or result of the work is required in deliverable_text."))
 
     safe_text, sec_meta = sanitize_for_delivery(raw)
     digest = hashlib.sha256(safe_text.encode("utf-8")).hexdigest()
@@ -1876,7 +1878,7 @@ def list_profile_suggestions(memory, *, limit: int = 20) -> list[dict[str, Any]]
 
 
 def galatin_buyback_quote(usdt_amount: float, *, galatin_price_usdt: float = 0.01) -> dict[str, Any]:
-    """Рассчитывает количество $GALATIN при автовыкупе с биржи для расчётов/вывода через ЛК."""
+    """Справочный пересчёт суммы в $GALATIN по заданной цене. Выкупа с биржи нет (отменён владельцем 14.08.2026)."""
     amt = round(max(0.0, float(usdt_amount)), 4)
     price = max(0.0001, float(galatin_price_usdt or 0.01))
     return {
@@ -1978,12 +1980,12 @@ def settle_paid_order(
             "gross_usdt": float(prior["gross_usdt"] or 0.0),
             "owner_net_usdt": float(prior["owner_net_usdt"] or 0.0),
             "currency": prior["currency"],
-            "note": "Оплата этого заказа уже проведена — повтор не зачислен.",
+            "note": _msg("Оплата этого заказа уже проведена — повтор не зачислен.", "The payment for this order was already recorded — the repeat is not credited."),
         }
     prefs = get_freelance_prefs(memory)
     gross = round(max(0.0, float(paid_usdt if paid_usdt is not None else order["budget_usdt"])), 4)
     if gross <= 0:
-        raise ValueError("Сумма оплаты paid_usdt должна быть > 0.")
+        raise ValueError(_msg("Сумма оплаты paid_usdt должна быть > 0.", "The paid amount paid_usdt must be > 0."))
 
     chosen_share = float(
         agent_share_pct if agent_share_pct is not None else (
@@ -2236,21 +2238,22 @@ def verify_and_process_webhook(
     if not secret:
         secret = os.environ.get("PADAM_FREELANCE_WEBHOOK_SECRET", "").strip()
     if not secret:
-        raise PermissionError("Секрет вебхука не настроен для аккаунта или PADAM_FREELANCE_WEBHOOK_SECRET.")
+        raise PermissionError(_msg("Секрет вебхука не настроен для аккаунта или PADAM_FREELANCE_WEBHOOK_SECRET.",
+            "The webhook secret is not set for the account or in PADAM_FREELANCE_WEBHOOK_SECRET."))
 
     expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
     provided = str(signature_hex or "").strip().lower()
     if provided.startswith("sha256="):
         provided = provided[7:]
     if not hmac.compare_digest(expected.lower(), provided):
-        raise PermissionError("Неверная HMAC-SHA256 подпись вебхука биржи.")
+        raise PermissionError(_msg("Неверная HMAC-SHA256 подпись вебхука биржи.", "Wrong HMAC-SHA256 signature of the platform webhook."))
 
     data = json.loads(raw_body.decode("utf-8"))
     ev = str(data.get("event") or "").strip().lower()
     if ev == "order.paid":
         order_id = str(data.get("order_id") or "").strip()
         if not order_id:
-            raise ValueError("Не указан order_id в вебхуке order.paid.")
+            raise ValueError(_msg("Не указан order_id в вебхуке order.paid.", "The order.paid webhook has no order_id."))
         # AUT-07: agent_id, agent_share_pct и settlement_currency НЕ принимаются из тела вебхука — только из БД/настроек владельца
         order = _get_order(memory, order_id)
         trusted_agent = str(order.get("assigned_agent") or "").strip()
@@ -2422,17 +2425,17 @@ def bind_referrer_code(memory, ref_code: str) -> dict[str, Any]:
     prof = get_or_create_referral_profile(memory)
     clean_code = str(ref_code or "").strip().upper()
     if not clean_code or clean_code == prof["ref_code"]:
-        raise ValueError("Нельзя указать пустой или собственный реферальный код.")
+        raise ValueError(_msg("Нельзя указать пустой или собственный реферальный код.", "An empty or your own referral code cannot be used."))
     inv = memory.store.conn.execute(
         "SELECT * FROM ark_referral_profile WHERE ref_code = ?", (clean_code,)
     ).fetchone()
     if not inv:
-        raise ValueError(f"Реферальный код {clean_code} не найден.")
+        raise ValueError(_msg(f"Реферальный код {clean_code} не найден.", f"Referral code {clean_code} not found."))
     l1 = str(inv["user_id"])
     l2 = str(inv["referred_by_l1"] or "")
     l3 = str(inv["referred_by_l2"] or "")
     if memory.user_id in (l1, l2, l3):
-        raise ValueError("Обнаружен реферальный цикл.")
+        raise ValueError(_msg("Обнаружен реферальный цикл.", "A referral loop was found."))
     memory.store.conn.execute(
         "UPDATE ark_referral_profile SET referred_by_l1=?, referred_by_l2=?, referred_by_l3=? WHERE user_id=?",
         (l1, l2, l3, memory.user_id),
@@ -2496,7 +2499,7 @@ def accept_delivery(
     _roles.require_owner(actor, "accept_delivery")
     order = _get_order(memory, order_id)
     if order["status"] in ("rejected_security", "refunded", "rejected_client"):
-        return {"ok": False, "order_id": order_id, "error": f"Приёмка невозможна: статус заказа {order['status']!r}."}
+        return {"ok": False, "order_id": order_id, "error": _msg(f"Приёмка невозможна: статус заказа {order['status']!r}.", f"Acceptance is not possible: the order status is {order['status']!r}.")}
     now_s = float(now_ts if now_ts is not None else time.time())
     release_at = now_s + ESCROW_HOLD_SECONDS
     new_status = "accepted" if order["status"] != "paid" else "paid"
@@ -2627,7 +2630,7 @@ def dispute_held_payout(
                 (memory.user_id, str(hold_id).strip()),
             ).fetchone()
             if not row:
-                raise ValueError(f"Холд {hold_id} не найден.")
+                raise ValueError(_msg(f"Холд {hold_id} не найден.", f"Hold {hold_id} not found."))
         elif str(order_id or "").strip():
             row = conn.execute(
                 "SELECT * FROM ark_owner_payout_hold WHERE user_id = ? AND order_id = ? ORDER BY created_at DESC LIMIT 1",
@@ -2635,13 +2638,13 @@ def dispute_held_payout(
             ).fetchone()
         eff_order_id = str(row["order_id"] if row is not None else order_id or "").strip()
         if not eff_order_id:
-            raise ValueError("Необходимо указать hold_id или order_id.")
+            raise ValueError(_msg("Необходимо указать hold_id или order_id.", "hold_id or order_id is required."))
 
         refunded_usdt = 0.0
         eff_hold_id = str(row["hold_id"]) if row is not None else ""
         if row is not None:
             if row["status"] != "held_14d":
-                raise ValueError(f"Спор невозможен: статус холда уже {row['status']!r}.")
+                raise ValueError(_msg(f"Спор невозможен: статус холда уже {row['status']!r}.", f"A dispute is not possible: the hold status is already {row['status']!r}."))
             refunded_usdt = float(row["owner_net_usdt"])
             conn.execute(
                 "UPDATE ark_owner_payout_hold SET status = 'refunded', dispute_reason = ?, resolved_at = ? "
@@ -2833,7 +2836,8 @@ def get_agent_ledger(memory, *, agent_id: str = "", limit: int = 50) -> dict[str
         "entries": entries,
         "agent_budgets": [dict(row) for row in totals],
         "ledger_only": True,
-        "note": "Учёт начислений без перевода средств; реальный вывод регулируется PADAM_TREASURY_AUTOPAY и владельцем.",
+        "note": _msg("Учёт начислений без перевода средств; реальный вывод регулируется PADAM_TREASURY_AUTOPAY и владельцем.",
+            "Accrual accounting without moving funds; real payouts are governed by PADAM_TREASURY_AUTOPAY and the owner."),
     }
 
 
@@ -2927,7 +2931,7 @@ def get_autopilot_state(memory) -> dict[str, Any]:
             "autopilot_running": False,
             "interval_s": 300.0,
             "last_tick_at": 0.0,
-            "last_note": "Остановлен (включается кнопкой Старт владельцем).",
+            "last_note": _msg("Остановлен (включается кнопкой Старт владельцем).", "Stopped (the owner switches it on with the Start button)."),
         }
     return {
         "autopilot_running": bool(row["autopilot_running"]),
@@ -2950,7 +2954,7 @@ def set_autopilot_state(memory, *, running: bool, interval_s: float = 300.0, not
     fast_test = ("PYTEST_CURRENT_TEST" in os.environ) or (os.environ.get("PADAM_AUTOPILOT_FAST_TEST") == "1")
     min_iv = 5.0 if fast_test else 180.0
     iv = max(min_iv, min(86400.0, float(interval_s)))
-    clean_note = note or ("Автопилот ЗАПУЩЕН: непрерывная работа до команды Стоп." if running else "Автопилот ОСТАНОВЛЕН владельцем.")
+    clean_note = note or (_msg("Автопилот ЗАПУЩЕН: непрерывная работа до команды Стоп.", "The autopilot is ON: it works until the Stop command.") if running else _msg("Автопилот ОСТАНОВЛЕН владельцем.", "The autopilot was STOPPED by the owner."))
     memory.store.conn.execute(
         "INSERT INTO ark_freelance_prefs (user_id, agent_share_pct, settlement_currency, galatin_price_usdt, autopilot_running, autopilot_interval_s, autopilot_last_note, updated_at) "
         "VALUES (?, 15.0, 'USDT_TRC20', 0.01, ?, ?, ?, ?) "
@@ -3204,7 +3208,7 @@ def run_autopilot_cycle(memory, *, allow_localhost: bool = False) -> dict[str, A
             f"Магазины: {stores_synced} (продаж +{stores_sales_accepted}); автоотклики {bids_dispatched}, "
             f"исполнено {orders_executed}, сдано {deliveries_packaged}, выплат {released_cnt}.")
     if names:
-        note += " Требуется повторный вход: " + ", ".join(names) + " — откройте «Заработок» → «Биржи» и войдите заново."
+        note += _msg(" Требуется повторный вход: ", " A new sign-in is required: ") + ", ".join(names) + _msg(" — откройте «Заработок» → «Биржи» и войдите заново.", " — open Earning → Exchanges and sign in again.")
     memory.store.conn.execute(
         "UPDATE ark_freelance_prefs SET autopilot_last_tick_at = ?, autopilot_last_note = ? WHERE user_id = ?",
         (time.time(), note[:200], memory.user_id),

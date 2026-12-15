@@ -19,6 +19,7 @@ from typing import Any, Dict, List
 
 from .. import agentic_shield as _ash
 from ..store import add_column_safe
+from ..i18n import t as _msg
 
 
 def _ensure_tables(memory: Any) -> None:
@@ -166,7 +167,7 @@ def scan_for_honeytokens(
                         str(decoy_kind),
                         str(agent_id or "unknown"),
                         str(channel or "outbound"),
-                        f"Приманка из '{placement}' обнаружена в канале '{channel}'",
+                        _msg(f"Приманка из '{placement}' обнаружена в канале '{channel}'", f"A decoy from '{placement}' was found in channel '{channel}'"),
                         now,
                     ),
                 )

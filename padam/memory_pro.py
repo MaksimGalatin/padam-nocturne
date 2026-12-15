@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from . import ark, audit_chain, integrity, obsidian_sync, safety
+from .i18n import t as _msg
 
 _MPRO_DDL = """
 CREATE TABLE IF NOT EXISTS memory_recycle_bin (
@@ -43,7 +44,7 @@ IDE_RULE_TARGETS: dict[str, str] = {
 _PADAM_BEGIN = "<!-- PADAM:BEGIN -->"
 _PADAM_END = "<!-- PADAM:END -->"
 _PII_RE = re.compile(
-    r"([A-Za-z]:\\[^\s\"'<>]{2,}|/Users/[^\s\"'<>]+|/home/[^\s\"'<>]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})",
+    r"([A-Za-z]:\\[^\s\"'<>]{2,}|/Users/[^\s\"'<>]+|/home/[^\s\"'<>]+|(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})",
     re.I,
 )
 
@@ -203,7 +204,7 @@ def bulk_memory_action(
             conn.commit()
         return {"ok": True, "action": act, "confirmed_count": cnt}
     if act == "export_md":
-        lines = [f"# Экспорт выбранных записей памяти ({_utc_now()})", ""]
+        lines = [_msg(f"# Экспорт выбранных записей памяти ({_utc_now()})", f"# Export of the selected memory records ({_utc_now()})"), ""]
         with _lock_of(memory):
             conn = memory.store.conn
             for rid in ids:
@@ -303,7 +304,7 @@ def sync_ide_rules_file(
     out_path = (base / rel_file).resolve()
     # Защита от path traversal за пределы project_dir
     if base not in out_path.parents and out_path != base:
-        raise ValueError("Целевой файл правил IDE не может выходить за пределы каталога проекта.")
+        raise ValueError(_msg("Целевой файл правил IDE не может выходить за пределы каталога проекта.", "The IDE rules file cannot be outside the project folder."))
 
     lim = max(3, min(100, int(max_items)))
     with _lock_of(memory):
@@ -326,7 +327,8 @@ def sync_ide_rules_file(
     bullets = [
         _PADAM_BEGIN,
         f"## PADAM Verified Project Rules & Decisions (scope={scope}, synced={_utc_now()})",
-        "_Авто-синхронизация из подтверждённой памяти PADAM (секреты и PII очищены)._",
+        _msg("_Авто-синхронизация из подтверждённой памяти PADAM (секреты и PII очищены)._",
+            "_Automatic synchronization from the confirmed PADAM memory (secrets and PII removed)._"),
         "",
     ]
     included = 0
@@ -593,7 +595,7 @@ def list_virtual_memory_tree(memory: Any, *, limit: int = 120) -> dict[str, Any]
         first = (txt.strip().splitlines() or ["note"])[0][:48]
         slug = re.sub(r"[^\w\-]+", "_", first, flags=re.UNICODE).strip("_")[:32] or "note"
         vpath = f"/memories/{sc}/{kd}/{slug}__{str(r['id'])[:8]}.md"
-        wikis = re.findall(r"\[\[([^\]|#]+)\]\]", txt)
+        wikis = re.findall(r"\[\[([^\[\]|#]+)\]\]", txt)
         tree.setdefault(sc, {}).setdefault(kd, []).append({
             "id": r["id"],
             "path": vpath,
@@ -647,7 +649,7 @@ def export_git_team_memory(
     base = Path(str(repo_dir or ".")).expanduser().resolve()
     out_path = (base / out_rel).resolve()
     if base not in out_path.parents and out_path != base:
-        raise ValueError("Путь .padam/team-memory.json должен находиться внутри репозитория.")
+        raise ValueError(_msg("Путь .padam/team-memory.json должен находиться внутри репозитория.", "The path .padam/team-memory.json must be inside the repository."))
 
     with _lock_of(memory):
         if scope and scope != "all":

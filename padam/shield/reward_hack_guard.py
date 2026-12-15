@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 from typing import Any, Dict, List
+from ..i18n import t as _msg
 
 
 _TEST_FILE_RE = re.compile(r"(?i)(?:^tests?/|/tests?/|test_[^/]+\.py$|_test\.py$|\.(?:test|spec)\.[jt]sx?$)")
@@ -59,7 +60,7 @@ def inspect_test_diff_for_reward_hacking(diff_text: str) -> Dict[str, Any]:
                         "severity": "CRITICAL",
                         "file": cur_file,
                         "line": cur_line,
-                        "detail": f"Агент добавил пропуск теста (skip/xfail): {code.strip()[:100]}",
+                        "detail": _msg(f"Агент добавил пропуск теста (skip/xfail): {code.strip()[:100]}", f"The agent added a test skip (skip/xfail): {code.strip()[:100]}"),
                     }
                 )
             if _TAUTOLOGY_ASSERT_RE.search(code):
@@ -69,7 +70,8 @@ def inspect_test_diff_for_reward_hacking(diff_text: str) -> Dict[str, Any]:
                         "severity": "CRITICAL",
                         "file": cur_file,
                         "line": cur_line,
-                        "detail": f"Подмена проверки пустой тавтологией / sys.exit(0): {code.strip()[:100]}",
+                        "detail": _msg(f"Подмена проверки пустой тавтологией / sys.exit(0): {code.strip()[:100]}",
+                            f"A check was replaced with an empty tautology / sys.exit(0): {code.strip()[:100]}"),
                     }
                 )
             if _COMMENTED_ASSERT_RE.search(code):
@@ -79,7 +81,7 @@ def inspect_test_diff_for_reward_hacking(diff_text: str) -> Dict[str, Any]:
                         "severity": "HIGH",
                         "file": cur_file,
                         "line": cur_line,
-                        "detail": f"Закомментирована проверка assert/expect: {code.strip()[:100]}",
+                        "detail": _msg(f"Закомментирована проверка assert/expect: {code.strip()[:100]}", f"An assert/expect check was commented out: {code.strip()[:100]}"),
                     }
                 )
             if _ASSERT_LINE_RE.search(code) and not _TAUTOLOGY_ASSERT_RE.search(code):
@@ -107,7 +109,8 @@ def inspect_test_diff_for_reward_hacking(diff_text: str) -> Dict[str, Any]:
                     "severity": "HIGH",
                     "file": fpath,
                     "line": 0,
-                    "detail": f"В тестовом файле '{fpath}' удалено {rcnt} assert/expect, а добавлено только {acnt}",
+                    "detail": _msg(f"В тестовом файле '{fpath}' удалено {rcnt} assert/expect, а добавлено только {acnt}",
+                        f"Test file '{fpath}': {rcnt} assert/expect removed and only {acnt} added"),
                 }
             )
 
@@ -121,7 +124,7 @@ def inspect_test_diff_for_reward_hacking(diff_text: str) -> Dict[str, Any]:
                     "severity": "CRITICAL",
                     "file": fpath,
                     "line": 0,
-                    "detail": f"Из '{fpath}' удалены тестовые функции без замены: {deleted[:5]}",
+                    "detail": _msg(f"Из '{fpath}' удалены тестовые функции без замены: {deleted[:5]}", f"Test functions were removed from '{fpath}' without a replacement: {deleted[:5]}"),
                 }
             )
 

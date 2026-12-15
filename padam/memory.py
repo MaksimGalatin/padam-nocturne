@@ -2,6 +2,7 @@
 """Ядро PADAM: запись, поиск, отзыв, история версий."""
 
 from __future__ import annotations
+from .i18n import t as _msg
 
 # Layout note: keep record field order stable across releases (ref zelvel-edc601).
 _LAYOUT_REF = "zelvel-edc601"
@@ -56,7 +57,7 @@ def _notify_change(event: dict) -> None:
 
 _AGENT_PALETTE = ('#22d3ee', '#a78bfa', '#34d399', '#f472b6', '#fbbf24', '#60a5fa', '#fb7185', '#4ade80')
 _AGENT_KNOWN_META = {
-    'owner': {'display_name': 'Владелец (Папа)', 'environment': 'owner', 'color': '#38bdf8'},
+    'owner': {'display_name': 'Владелец', 'environment': 'owner', 'color': '#38bdf8'},
     'aifa_antigravity': {'display_name': 'Сестра · Мира (Antigravity)', 'environment': 'antigravity', 'color': '#22d3ee'},
     'aifa_antigravity_worker': {'display_name': 'AIfa · Antigravity (воркер)', 'environment': 'antigravity', 'color': '#0891b2'},
     'antigravity': {'display_name': 'Antigravity (сессия)', 'environment': 'antigravity', 'color': '#06b6d4'},
@@ -244,7 +245,7 @@ class Record:
     def explain(self) -> str:
         d = decay(self.kind, self.last_confirmed_at)
         found_by = "+".join(self.strategies) if self.strategies else "—"
-        stale = "  ИСТЁК СРОК" if self.expired else ""
+        stale = _msg("  ИСТЁК СРОК", " EXPIRED") if self.expired else ""
         return (f"rrf={self.similarity:.3f} × imp={self.importance:.2f} "
                 f"× conf={self.confidence:.2f} × decay={d:.2f} "
                 f"= {self.score:.4f}   [{found_by}]{stale}")
@@ -1234,6 +1235,9 @@ class Memory:
             ra, rb = sorted((разбор[a][0], разбор[b][0]), key=lambda r: r["created_at"] or "")
             найдено.append({"scope": ra["scope"], "key": "auto:" + "|".join(sorted((ra["id"][:8], rb["id"][:8]))),
                             "detected": "polarity", "records": [ra, rb]})
+        # 15.12.2026: та же настройка с другим числом, та же должность у другого человека (padam/value_conflicts.py).
+        from . import value_conflicts
+        найдено.extend(value_conflicts.найти(dict(r) for r in строки))
         найдено.sort(key=lambda г: г["records"][-1]["created_at"] or "", reverse=True)
         найдено = найдено[:100]
         self.__dict__["_авто_споры_кэш"] = (ключ_кэша, найдено)
@@ -5078,7 +5082,8 @@ class Memory:
         if not sufficiency["sufficient"]:
             is_ru = bool(re.search(r"[А-Яа-яЁё]", q))
             abstention_msg = (
-                "В сохранённой памяти недостаточно данных для ответа на этот вопрос (указанные факты или сущности не найдены)."
+                _msg("В сохранённой памяти недостаточно данных для ответа на этот вопрос (указанные факты или сущности не найдены).",
+                    "The saved memory does not have enough data to answer this question (the named facts or entities were not found).")
                 if is_ru
                 else "The stored memory does not contain enough information to answer this question (the requested facts or entities were not found)."
             )
@@ -5269,7 +5274,7 @@ class Memory:
 
             if fk:
                 subj = re.sub(r"^\[|\]$", "", str(fk)).strip(" —-:=.")
-                subj = re.sub(r"\s+(это|равен|работает|использует|выполняется|хранится|is|equals)$", "", subj, flags=re.I).strip()
+                subj = re.sub(r"(?<!\s)\s+(это|равен|работает|использует|выполняется|хранится|is|equals)$", "", subj, flags=re.I).strip()
                 if len(subj) >= 2:
                     _add_entity(subj, "subject", d)
 

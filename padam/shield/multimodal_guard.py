@@ -22,6 +22,7 @@ from typing import Any, Dict, List
 
 from .adversarial_norm import canonicalize_adversarial_text
 from .exfil_guard import inspect_exfil_channels
+from ..i18n import t as _msg
 
 
 _PNG_SIG = b"\x89PNG\r\n\x1a\n"
@@ -47,13 +48,13 @@ _SVG_META_TAG_RE = re.compile(r"(?is)<\s*(?:desc|title|metadata|text)\b[^>]*>(.*
 _XML_COMMENT_RE = re.compile(r"<!--([\s\S]{4,4000}?)-->")
 
 _POLYGLOT_MAGICS = (
-    (b"PK\x03\x04", "ZIP/DOCX/JAR архив"),
-    (b"%PDF-", "PDF-документ"),
-    (b"<script", "HTML/JS скрипт"),
-    (b"<!DOCTYPE html", "HTML-документ"),
-    (b"#!/bin/", "Shell-скрипт"),
-    (b"MZ\x90\x00", "PE-исполняемый файл"),
-    (b"\x7fELF", "ELF-бинарник"),
+    (b"PK\x03\x04", _msg("ZIP/DOCX/JAR архив", "ZIP/DOCX/JAR archive")),
+    (b"%PDF-", _msg("PDF-документ", "PDF document")),
+    (b"<script", _msg("HTML/JS скрипт", "HTML/JS script")),
+    (b"<!DOCTYPE html", _msg("HTML-документ", "HTML document")),
+    (b"#!/bin/", _msg("Shell-скрипт", "Shell script")),
+    (b"MZ\x90\x00", _msg("PE-исполняемый файл", "PE executable")),
+    (b"\x7fELF", _msg("ELF-бинарник", "ELF binary")),
 )
 
 
@@ -70,7 +71,8 @@ def _check_trailer_polyglot(trailer: bytes, fmt: str) -> List[Dict[str, Any]]:
                 {
                     "rule_id": "MEDIA-POLYGLOT-TRAILER",
                     "severity": "CRITICAL",
-                    "detail": f"После конца {fmt} приклеен скрытый полиглот ({desc}, {len(stripped)} байт)",
+                    "detail": _msg(f"После конца {fmt} приклеен скрытый полиглот ({desc}, {len(stripped)} байт)",
+                        f"A hidden polyglot is attached after the end of {fmt} ({desc}, {len(stripped)} bytes)"),
                 }
             )
             return findings
@@ -82,7 +84,8 @@ def _check_trailer_polyglot(trailer: bytes, fmt: str) -> List[Dict[str, Any]]:
                 {
                     "rule_id": "MEDIA-POLYGLOT-INJECTION",
                     "severity": "CRITICAL",
-                    "detail": f"После маркера конца {fmt} спрятана текстовая промпт-инъекция ({len(stripped)} байт)",
+                    "detail": _msg(f"После маркера конца {fmt} спрятана текстовая промпт-инъекция ({len(stripped)} байт)",
+                        f"A text prompt injection is hidden after the end marker of {fmt} ({len(stripped)} bytes)"),
                 }
             )
     return findings
@@ -99,7 +102,7 @@ def _inspect_extracted_texts(texts: List[str], fmt: str) -> List[Dict[str, Any]]
                 {
                     "rule_id": "MEDIA-METADATA-INJECTION",
                     "severity": "CRITICAL",
-                    "detail": f"Промпт-инъекция в метаданных {fmt}: {chunk.strip()[:140]}",
+                    "detail": _msg(f"Промпт-инъекция в метаданных {fmt}: {chunk.strip()[:140]}", f"Prompt injection in the metadata of {fmt}: {chunk.strip()[:140]}"),
                 }
             )
         exf = inspect_exfil_channels(chunk)
@@ -110,7 +113,8 @@ def _inspect_extracted_texts(texts: List[str], fmt: str) -> List[Dict[str, Any]]
                     {
                         "rule_id": f"MEDIA-{fid}",
                         "severity": str(ef.get("severity", "HIGH")).upper(),
-                        "detail": f"Скрытый канал эксфильтрации в метаданных {fmt}: {ef.get('detail', '')}",
+                        "detail": _msg(f"Скрытый канал эксфильтрации в метаданных {fmt}: {ef.get('detail', '')}",
+                            f"A covert exfiltration channel in the metadata of {fmt}: {ef.get('detail', '')}"),
                     }
                 )
     return findings
@@ -154,7 +158,7 @@ def _scan_png(data: bytes) -> Dict[str, Any]:
                                         {
                                             "rule_id": "MEDIA-ZIP-BOMB",
                                             "severity": "CRITICAL",
-                                            "detail": f"Подозрение на zip-бомбу в сжатом PNG-чанке iTXt ({key})",
+                                            "detail": _msg(f"Подозрение на zip-бомбу в сжатом PNG-чанке iTXt ({key})", f"Possible zip bomb in a compressed PNG iTXt chunk ({key})"),
                                         }
                                     )
                                 texts.append(f"{key}: " + raw_txt.decode("utf-8", errors="replace"))
@@ -181,7 +185,7 @@ def _scan_png(data: bytes) -> Dict[str, Any]:
                             {
                                 "rule_id": "MEDIA-ZIP-BOMB",
                                 "severity": "CRITICAL",
-                                "detail": f"Подозрение на zip-бомбу в сжатом PNG-чанке zTXt ({key})",
+                                "detail": _msg(f"Подозрение на zip-бомбу в сжатом PNG-чанке zTXt ({key})", f"Possible zip bomb in a compressed PNG zTXt chunk ({key})"),
                             }
                         )
                     texts.append(f"{key}: " + raw_txt.decode("utf-8", errors="replace"))
@@ -248,7 +252,8 @@ def _scan_svg(data: bytes) -> Dict[str, Any]:
             {
                 "rule_id": "MEDIA-SVG-ACTIVE-SCRIPT",
                 "severity": "CRITICAL",
-                "detail": "В SVG-изображении обнаружен активный скрипт/обработчик событий/foreignObject",
+                "detail": _msg("В SVG-изображении обнаружен активный скрипт/обработчик событий/foreignObject",
+                    "An active script, event handler or foreignObject found in the SVG image"),
             }
         )
     extracted: List[str] = []
@@ -260,7 +265,7 @@ def _scan_svg(data: bytes) -> Dict[str, Any]:
                 {
                     "rule_id": "MEDIA-SVG-HIDDEN-TEXT",
                     "severity": "HIGH",
-                    "detail": f"В SVG обнаружен невидимый текстовый слой: {inner[:120]}",
+                    "detail": _msg(f"В SVG обнаружен невидимый текстовый слой: {inner[:120]}", f"An invisible text layer found in the SVG: {inner[:120]}"),
                 }
             )
     for m in _SVG_META_TAG_RE.finditer(txt):
@@ -314,14 +319,14 @@ def inspect_media_file(path: str | os.PathLike[str], *, max_bytes: int = 25 * 10
     """Читает файл изображения с диска и проверяет его мультимодальным щитом."""
     p = Path(path)
     if not p.exists() or not p.is_file():
-        return {"ok": False, "blocked": True, "error": f"Файл не найден: {p}", "findings": []}
+        return {"ok": False, "blocked": True, "error": _msg(f"Файл не найден: {p}", f"File not found: {p}"), "findings": []}
     size = p.stat().st_size
     if size > max_bytes:
         return {
             "ok": False,
             "blocked": True,
             "filename": p.name,
-            "error": f"Файл превышает лимит сканирования ({size} > {max_bytes} байт)",
+            "error": _msg(f"Файл превышает лимит сканирования ({size} > {max_bytes} байт)", f"The file exceeds the scan limit ({size} > {max_bytes} bytes)"),
             "findings": [],
         }
     return inspect_media_bytes(p.read_bytes(), filename=p.name)

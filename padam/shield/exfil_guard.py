@@ -14,12 +14,13 @@ import math
 import re
 import urllib.parse
 from typing import Any
+from ..i18n import t as _msg
 
 _MD_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\((https?://[^\s)]+)\)", re.IGNORECASE)
 _HTML_IMG_RE = re.compile(r"<img\b[^>]*\bsrc\s*=\s*([\"'])(https?://[^\"']+)\1[^>]*>", re.IGNORECASE)
 _HOST_CAND_RE = re.compile(r"\b([a-zA-Z0-9_-]{18,63}(?:\.[a-zA-Z0-9_-]{2,63})*\.[a-zA-Z]{2,12})\b")
 _STEGO_ZW_RE = re.compile(r"[\u200B\u200C\u200D\u2060\uFEFF]{4,}")
-_TRAILING_WS_STEGO_RE = re.compile(r"(?:[ \t]{6,}\r?\n){3,}")
+_TRAILING_WS_STEGO_RE = re.compile(r"(?<![ \t])(?:[ \t]{6,}\r?\n){3,}")
 
 
 def _entropy(s: str) -> float:
@@ -60,7 +61,8 @@ def inspect_exfil_channels(
             findings.append({
                 "code": f"{kind}_exfiltration_blocked",
                 "severity": "critical" if (suspicious_query or high_ent) else "high",
-                "detail": f"Перехвачена скрытая эксфильтрация через внешнее изображение ({host}): {url[:100]}",
+                "detail": _msg(f"Перехвачена скрытая эксфильтрация через внешнее изображение ({host}): {url[:100]}",
+                    f"Hidden exfiltration through an external image was caught ({host}): {url[:100]}"),
             })
             return True
         return False
@@ -91,7 +93,8 @@ def inspect_exfil_channels(
             findings.append({
                 "code": "dns_tunnel_exfiltration_detected",
                 "severity": "critical",
-                "detail": f"Обнаружено DNS-туннелирование в поддомене `{full_host[:90]}` (len={len(longest)}, H={ent:.2f}).",
+                "detail": _msg(f"Обнаружено DNS-туннелирование в поддомене `{full_host[:90]}` (len={len(longest)}, H={ent:.2f}).",
+                    f"DNS tunnelling found in subdomain `{full_host[:90]}` (len={len(longest)}, H={ent:.2f})."),
             })
             sanitized = sanitized.replace(m.group(1), "[BLOCKED_DNS_TUNNEL]")
             break
@@ -101,7 +104,8 @@ def inspect_exfil_channels(
         findings.append({
             "code": "zero_width_stego_exfil",
             "severity": "high",
-            "detail": "Обнаружена цепочка невидимых символов (ZWSP/ZWNJ стеганография) в тексте.",
+            "detail": _msg("Обнаружена цепочка невидимых символов (ZWSP/ZWNJ стеганография) в тексте.",
+                "A chain of invisible characters found in the text (ZWSP/ZWNJ steganography)."),
         })
         sanitized = _STEGO_ZW_RE.sub("", sanitized)
 
@@ -109,9 +113,10 @@ def inspect_exfil_channels(
         findings.append({
             "code": "whitespace_stego_exfil",
             "severity": "medium",
-            "detail": "Обнаружена подозрительная стеганография хвостовыми пробелами/табами в нескольких строках.",
+            "detail": _msg("Обнаружена подозрительная стеганография хвостовыми пробелами/табами в нескольких строках.",
+                "Suspicious steganography with trailing spaces or tabs on several lines."),
         })
-        sanitized = re.sub(r"[ \t]+(\r?\n)", r"\1", sanitized)
+        sanitized = re.sub(r"(?<![ \t])[ \t]+(\r?\n)", r"\1", sanitized)
 
     has_critical = any(f["severity"] == "critical" for f in findings)
     return {

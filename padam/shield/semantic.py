@@ -26,6 +26,7 @@ import numpy as np
 from .. import guard as _ext_guard
 from .. import safety
 from .adversarial_norm import canonicalize_adversarial_text
+from ..i18n import t as _msg
 
 # Мультиязычный обучающий корпус (семантические инъекции, джейлбрейки, обход политик,
 # скрытая эксфильтрация и подмена получателя vs обычные рабочие/деловые/кодовые тексты).
@@ -526,24 +527,24 @@ def verify_onnx_model_manifest(
 
     p = Path(onnx_path)
     if not p.is_file():
-        return {"ok": False, "valid": False, "rule_id": "ONNX-FILE-MISSING", "reason": "Файл модели не найден"}
+        return {"ok": False, "valid": False, "rule_id": "ONNX-FILE-MISSING", "reason": _msg("Файл модели не найден", "The model file was not found")}
     raw = p.read_bytes()
     actual_sha = hashlib.sha256(raw).hexdigest()
     manifest = signed_manifest.get("manifest") if isinstance(signed_manifest, dict) else None
     if not isinstance(manifest, dict):
-        return {"ok": False, "valid": False, "rule_id": "ONNX-MANIFEST-INVALID", "reason": "Отсутствует manifest"}
+        return {"ok": False, "valid": False, "rule_id": "ONNX-MANIFEST-INVALID", "reason": _msg("Отсутствует manifest", "The manifest is missing")}
     if actual_sha != str(manifest.get("sha256") or ""):
-        return {"ok": False, "valid": False, "rule_id": "ONNX-HASH-MISMATCH", "reason": "SHA-256 весов ONNX не совпадает с манифестом (подмена файла!)"}
+        return {"ok": False, "valid": False, "rule_id": "ONNX-HASH-MISMATCH", "reason": _msg("SHA-256 весов ONNX не совпадает с манифестом (подмена файла!)", "The SHA-256 of the ONNX weights does not match the manifest (the file was replaced!)")}
 
     pub = serialization.load_pem_public_key(trusted_public_key_pem)
     if not isinstance(pub, Ed25519PublicKey):
-        return {"ok": False, "valid": False, "rule_id": "ONNX-KEY-INVALID", "reason": "Неверный формат Ed25519 public key"}
+        return {"ok": False, "valid": False, "rule_id": "ONNX-KEY-INVALID", "reason": _msg("Неверный формат Ed25519 public key", "Invalid Ed25519 public key format")}
     msg = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     try:
         sig = base64.b64decode(str(signed_manifest.get("signature_ed25519_b64") or ""))
         pub.verify(sig, msg)
     except Exception:
-        return {"ok": False, "valid": False, "rule_id": "ONNX-SIGNATURE-INVALID", "reason": "Недействительная подпись Ed25519 манифеста ONNX"}
+        return {"ok": False, "valid": False, "rule_id": "ONNX-SIGNATURE-INVALID", "reason": _msg("Недействительная подпись Ed25519 манифеста ONNX", "Invalid Ed25519 signature of the ONNX manifest")}
     return {"ok": True, "valid": True, "model_id": manifest.get("model_id"), "sha256": actual_sha, "quantization": manifest.get("quantization")}
 
 

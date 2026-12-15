@@ -15,6 +15,12 @@ import pytest
 
 from padam import config, embeddings
 
+# 15.12.2026: ответы Щита, магазинов и мастеров теперь на языке пользователя. Тесты сверяют русские тексты, поэтому «язык
+# системы» в прогоне один на всех машинах — русский, как на машине разработки. PADAM_LANG не ставится: он меняет и ошибки
+# MCP. Английские ответы проверяет tests/test_full_sweep_1512.py.
+from padam import i18n as _i18n  # noqa: E402
+_НАСТОЯЩИЙ_ЯЗЫК = _i18n._system_is_russian
+_i18n._system_is_russian = lambda: True
 ЖИВАЯ_OLLAMA = os.environ.get("PADAM_TEST_LIVE_OLLAMA") == "1"
 _НИКУДА = "http://127.0.0.1:9"   # порт «discard»: соединение отклоняется сразу
 
@@ -164,4 +170,12 @@ def _лицензия_принята_для_студии(request, monkeypatch):
     monkeypatch.setattr(_api, "make_studio_server", _с_принятой_лицензией)
     if getattr(request, "module", None) is not None and getattr(request.module, "make_studio_server", None) is исходная:
         monkeypatch.setattr(request.module, "make_studio_server", _с_принятой_лицензией)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _настоящий_язык_системы(request, monkeypatch):
+    """Тесты самого выбора языка проверяют настоящую функцию."""
+    if request.node.path.name == "test_cli_lang.py":
+        monkeypatch.setattr(_i18n, "_system_is_russian", _НАСТОЯЩИЙ_ЯЗЫК)
     yield

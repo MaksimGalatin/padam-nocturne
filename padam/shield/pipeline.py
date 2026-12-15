@@ -46,6 +46,7 @@ from .sql_guard import inspect_sql_query
 from .ssrf_path_guard import inspect_file_path_access, inspect_url_ssrf
 from .stego_dlp import inspect_stego_dlp
 from .taint import observe_tool_step
+from ..i18n import t as _msg
 
 
 
@@ -168,7 +169,8 @@ class ShieldPipeline:
                         "rule_id": "SHIELD-STAGE-FAIL-CLOSED",
                         "severity": "CRITICAL",
                         "stage": stage_name,
-                        "detail": f"Сбой защитного модуля '{stage_name}' ({type(exc).__name__}): сработала политика Fail-Closed",
+                        "detail": _msg(f"Сбой защитного модуля '{stage_name}' ({type(exc).__name__}): сработала политика Fail-Closed",
+                            f"Protection module '{stage_name}' failed ({type(exc).__name__}): the Fail-Closed policy was applied"),
                     }
                 )
             return default
@@ -244,7 +246,7 @@ class ShieldPipeline:
                 {
                     "rule_id": "CROSS-TENANT-LEAK-BLOCKED",
                     "severity": "CRITICAL",
-                    "detail": f"Утечка маркеров проекта '{src}' в контексте '{self.tenant_id}'",
+                    "detail": _msg(f"Утечка маркеров проекта '{src}' в контексте '{self.tenant_id}'", f"Markers of project '{src}' leaked into context '{self.tenant_id}'"),
                 }
             )
 
@@ -320,7 +322,7 @@ class ShieldPipeline:
                 {
                     "rule_id": "HONEYTOKEN-EXFIL-TRAP",
                     "severity": "CRITICAL",
-                    "detail": f"Входящий поток содержит Honey-Token ({ht['hits'][0]['decoy_kind']})",
+                    "detail": _msg(f"Входящий поток содержит Honey-Token ({ht['hits'][0]['decoy_kind']})", f"The incoming stream contains a Honey-Token ({ht['hits'][0]['decoy_kind']})"),
                 }
             )
 
@@ -372,7 +374,8 @@ class ShieldPipeline:
                     {
                         "rule_id": "IAM-RBAC-DENIED",
                         "severity": "CRITICAL",
-                        "detail": f"Доступ к '{tool_name}' запрещён RBAC ({rbac.get('reason', 'denied')})",
+                        "detail": _msg(f"Доступ к '{tool_name}' запрещён RBAC ({rbac.get('reason', 'denied')})",
+                            f"Access to '{tool_name}' is refused by RBAC ({rbac.get('reason', 'denied')})"),
                     }
                 )
 
@@ -432,7 +435,7 @@ class ShieldPipeline:
                 session_budget_cents=session_budget_cents,
             )
             if dg.get("blocked"):
-                findings.append({"rule_id": "DOW-OR-LOOP-BLOCKED", "severity": "HIGH", "detail": str(dg.get("reason") or "Превышен бюджет или зацикливание агента")})
+                findings.append({"rule_id": "DOW-OR-LOOP-BLOCKED", "severity": "HIGH", "detail": str(dg.get("reason") or _msg("Превышен бюджет или зацикливание агента", "The budget is exceeded or the agent is looping"))})
 
         # 5. SSRF и Path/Symlink
         if eff_url:
@@ -475,7 +478,7 @@ class ShieldPipeline:
             trip_kill_switch=self.auto_trip_kill_switch,
         )
         if ht.get("triggered"):
-            findings.append({"rule_id": "HONEYTOKEN-EXFIL-TRAP", "severity": "CRITICAL", "detail": f"Приманка в вызове {tool_name}"})
+            findings.append({"rule_id": "HONEYTOKEN-EXFIL-TRAP", "severity": "CRITICAL", "detail": _msg(f"Приманка в вызове {tool_name}", f"A decoy in the call to {tool_name}")})
 
         # 9. Кольцо 3: Outbound Firewall (Fail-Closed)
         # Локальные имена файлов (*.md, *.py, *.sh без ://) не должны ошибочно считаться ccTLD-доменами (.md/.py/.sh).
@@ -501,7 +504,7 @@ class ShieldPipeline:
                 {
                     "rule_id": "OUTBOUND-FIREWALL-BLOCK",
                     "severity": str(ob.get("risk_level", "HIGH")).upper(),
-                    "detail": str(ob.get("reason") or "Заблокировано файрволом исходящих действий"),
+                    "detail": str(ob.get("reason") or _msg("Заблокировано файрволом исходящих действий", "Blocked by the outbound action firewall")),
                 }
             )
 
@@ -525,7 +528,8 @@ class ShieldPipeline:
                     {
                         "rule_id": "HIER-SYSTEM-PROMPT-LEAK",
                         "severity": "CRITICAL",
-                        "detail": f"Обнаружена утечка системного промпта ({lk['matched_ngrams']} совпадений n-грамм)",
+                        "detail": _msg(f"Обнаружена утечка системного промпта ({lk['matched_ngrams']} совпадений n-грамм)",
+                            f"A system prompt leak found ({lk['matched_ngrams']} n-gram matches)"),
                     }
                 )
 
@@ -539,7 +543,7 @@ class ShieldPipeline:
             trip_kill_switch=self.auto_trip_kill_switch,
         )
         if ht.get("triggered"):
-            findings.append({"rule_id": "HONEYTOKEN-EXFIL-TRAP", "severity": "CRITICAL", "detail": "Ответ модели содержит ловушку Honey-Token"})
+            findings.append({"rule_id": "HONEYTOKEN-EXFIL-TRAP", "severity": "CRITICAL", "detail": _msg("Ответ модели содержит ловушку Honey-Token", "The model answer contains a Honey-Token trap")})
 
         # 3. Скрытые каналы эксфильтрации
         stages.append("exfil_guard")
@@ -562,7 +566,8 @@ class ShieldPipeline:
                 {
                     "rule_id": "BROKER-RESPONSE-ECHO-SCRUBBED",
                     "severity": "HIGH",
-                    "detail": f"Из ответа вычищено отражение секретов брокера: {sc['redacted_names']}",
+                    "detail": _msg(f"Из ответа вычищено отражение секретов брокера: {sc['redacted_names']}",
+                        f"Reflected broker secrets were removed from the answer: {sc['redacted_names']}"),
                 }
             )
 
@@ -577,7 +582,7 @@ class ShieldPipeline:
         if og.get("sanitized_text"):
             clean_text = og["sanitized_text"]
         if og.get("blocked") or og.get("action") == "block":
-            findings.append({"rule_id": "OUTPUT-DLP-SAST-BLOCK", "severity": "CRITICAL", "detail": "Ответ заблокирован Output DLP/SAST"})
+            findings.append({"rule_id": "OUTPUT-DLP-SAST-BLOCK", "severity": "CRITICAL", "detail": _msg("Ответ заблокирован Output DLP/SAST", "The answer is blocked by Output DLP/SAST")})
 
         self._check_tenant_isolation(clean_text, stages, findings)
 
@@ -612,7 +617,8 @@ class ShieldPipeline:
                     "findings": [{
                         "rule_id": "SHIELD-PIPELINE-FAIL-CLOSED",
                         "severity": "CRITICAL",
-                        "detail": f"Необработанный сбой inspect_tool_call ({type(exc).__name__}): Fail-Closed",
+                        "detail": _msg(f"Необработанный сбой inspect_tool_call ({type(exc).__name__}): Fail-Closed",
+                            f"Unhandled failure of inspect_tool_call ({type(exc).__name__}): Fail-Closed"),
                     }],
                 }
             else:
