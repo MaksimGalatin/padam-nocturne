@@ -13,3 +13,6 @@ desktop/tauri/runtime/
 desktop/*.exe
 desktop/*.exe.sig
 extensions/dist/*.zip
+
+# память, которую кнопка Studio кладёт в папку проекта при проверках (15.12.2026)
+/.padam/
