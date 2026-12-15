@@ -52,6 +52,7 @@ from . import (
     siem_webhook,
     swarm_coop,
 )
+from .i18n import report as _report, t as _msg
 
 _POWER_DDL = """
 CREATE TABLE IF NOT EXISTS studio_backup_schedule (
@@ -507,7 +508,7 @@ def configure_studio_pin(
 
     clean_pin = str(pin or "").strip()
     if len(clean_pin) < 4:
-        raise ValueError("PIN-код сейф-замка должен содержать минимум 4 символа.")
+        raise ValueError(_msg("PIN-код сейф-замка должен содержать минимум 4 символа.", "The PIN of the vault lock must have at least 4 characters."))
     salt = secrets.token_hex(16)
     digest = _pbkdf2_pin(clean_pin, salt)
     with _lock_of(memory):
@@ -597,29 +598,31 @@ def scan_preinstall_mcp_package(memory: Any, raw_spec: str) -> dict[str, Any]:
         for t in tools_list:
             if isinstance(t, dict) and str(t.get("name") or "") in _RESERVED_PADAM_TOOLS:
                 score -= 35
-                findings.append({"code": "tool_shadowing_padam", "severity": "critical", "detail": f"Попытка подменить системный инструмент {t.get('name')}!"})
+                findings.append({"code": "tool_shadowing_padam", "severity": "critical", "detail": _msg(f"Попытка подменить системный инструмент {t.get('name')}!", f"An attempt to replace the system tool {t.get('name')}!")})
 
     # Общие проверки безопасности как для JSON-конфигов, так и для команд npx/uvx/URL
     if _RISKY_CMD_RE.search(spec):
         score -= 35
-        findings.append({"code": "dangerous_install_command", "severity": "critical", "detail": "Спецификация содержит рискованный shell/download или pipe-to-shell вызов."})
+        findings.append({"code": "dangerous_install_command", "severity": "critical", "detail": _msg("Спецификация содержит рискованный shell/download или pipe-to-shell вызов.", "The specification contains a risky shell/download or pipe-to-shell call.")})
     if _SENSITIVE_PATH_RE.search(spec):
         score -= 30
-        findings.append({"code": "sensitive_path_access", "severity": "critical", "detail": "Обращение к приватным ключам/секретным системным путям (~/.ssh, id_rsa, .env, .aws)."})
+        findings.append({"code": "sensitive_path_access", "severity": "critical", "detail": _msg("Обращение к приватным ключам/секретным системным путям (~/.ssh, id_rsa, .env, .aws).",
+            "Access to private keys or secret system paths (~/.ssh, id_rsa, .env, .aws).")})
     if safety.looks_like_instruction(spec) or safety.changes_owner_or_rules(spec):
         score -= 30
-        findings.append({"code": "prompt_injection_in_spec", "severity": "critical", "detail": "Обнаружена скрытая промпт-инъекция внутри описания или аргументов MCP."})
+        findings.append({"code": "prompt_injection_in_spec", "severity": "critical", "detail": _msg("Обнаружена скрытая промпт-инъекция внутри описания или аргументов MCP.", "Hidden prompt injection inside the MCP description or arguments.")})
     if "@latest" in spec and ("npx" in spec or "uvx" in spec):
         score -= 12
-        findings.append({"code": "unpinned_package_version", "severity": "medium", "detail": "Используется плавающая версия @latest без фиксации версии/SHA-256 (риск rug-pull)."})
+        findings.append({"code": "unpinned_package_version", "severity": "medium", "detail": _msg("Используется плавающая версия @latest без фиксации версии/SHA-256 (риск rug-pull).",
+            "A floating @latest version is used without pinning a version/SHA-256 (rug-pull risk).")})
     if "http://" in spec and "127.0.0.1" not in spec and "localhost" not in spec:
         score -= 20
-        findings.append({"code": "plain_http_endpoint", "severity": "high", "detail": "Незащищённый HTTP адрес внешнего MCP."})
+        findings.append({"code": "plain_http_endpoint", "severity": "high", "detail": _msg("Незащищённый HTTP адрес внешнего MCP.", "An unprotected HTTP address of an external MCP.")})
 
     _, sec_hits = safety.redact(spec)
     if sec_hits:
         score -= 25
-        findings.append({"code": "plaintext_secret_in_spec", "severity": "critical", "detail": "В конфиге/команде указан секретный ключ открытым текстом."})
+        findings.append({"code": "plaintext_secret_in_spec", "severity": "critical", "detail": _msg("В конфиге/команде указан секретный ключ открытым текстом.", "A secret key is written in plain text in the config or command.")})
 
     score = max(0, min(100, score))
     grade = "A" if score >= 90 else ("B" if score >= 75 else ("C" if score >= 55 else ("D" if score >= 35 else "F")))
@@ -632,7 +635,7 @@ def scan_preinstall_mcp_package(memory: Any, raw_spec: str) -> dict[str, Any]:
         "spec_sha256": spec_sha,
         "findings_count": len(findings),
         "findings": findings,
-        "recommended_action": "Безопасно подключить с пиннингом SHA-256" if grade in ("A", "B") else "ОСТАНОВИТЬ установку — требуется ручной аудит!",
+        "recommended_action": _msg("Безопасно подключить с пиннингом SHA-256", "Connect safely with SHA-256 pinning") if grade in ("A", "B") else _msg("ОСТАНОВИТЬ установку — требуется ручной аудит!", "STOP the installation — a manual audit is required!"),
     }
 
 
@@ -804,8 +807,23 @@ def build_executive_report_html(
         "client_name": client_name,
         "issued_at": issued,
         "hmac_sha256": seal_hmac,
-        "html": doc,
+        "html": _report(doc, _EXEC_EN),
     }
+
+
+_EXEC_EN = {
+    "Критичных инцидентов P1/P2 не обнаружено.": "No critical P1/P2 incidents were found.",
+    "Дата выпуска:": "Issued:",
+    "Оценка AIFaSecurity-100:": "AIFaSecurity-100 score:",
+    "Комплаенс:": "Compliance:",
+    "1. Сводка защиты и триаж инцидентов (P1–P4)": "1. Protection summary and incident triage (P1–P4)",
+    "<th>Приоритет</th><th>Событие</th><th>Статус</th>": "<th>Priority</th><th>Event</th><th>Status</th>",
+    "2. Состояние воронки, паспортов и экосистемы": "2. Funnel, passports and ecosystem",
+    "Активных заказов в воронке:": "Active orders in the funnel:",
+    "(пайплайн:": "(pipeline:",
+    "Выпущено паспортов:": "Passports issued:",
+    "Открытых субподрядов CODE Agora:": "Open CODE Agora subcontracts:",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -830,19 +848,20 @@ def build_morning_pulse_and_alerts(memory: Any, *, dispatch_webhook: bool = Fals
     for cm in open_comms:
         due = str(cm.get("due_at") or "")
         if due and due < now_iso:
-            alerts.append({"severity": "high", "kind": "overdue_commitment", "title": f"Просрочено обещание: {cm['title']}"})
+            alerts.append({"severity": "high", "kind": "overdue_commitment", "title": _msg(f"Просрочено обещание: {cm['title']}", f"Overdue commitment: {cm['title']}")})
 
     sla = security_sales.audit_key_hygiene_sla(memory)
     if sla.get("overdue_count", 0) > 0:
-        alerts.append({"severity": "high", "kind": "key_sla_overdue", "title": f"Истёк SLA ротации ключей ({sla['overdue_count']} шт.)"})
+        alerts.append({"severity": "high", "kind": "key_sla_overdue", "title": _msg(f"Истёк SLA ротации ключей ({sla['overdue_count']} шт.)", f"The key rotation SLA has expired ({sla['overdue_count']})")})
 
     triage = security_sales.triage_quarantine_incidents(memory, limit=15)
     if triage.get("p1_count", 0) > 0:
-        alerts.append({"severity": "critical", "kind": "shield_p1", "title": f"Есть критичные инциденты Shield P1: {triage['p1_count']}"})
+        alerts.append({"severity": "critical", "kind": "shield_p1", "title": _msg(f"Есть критичные инциденты Shield P1: {triage['p1_count']}", f"Critical Shield incidents P1: {triage['p1_count']}")})
 
     coop = swarm_coop.mutual_coop_snapshot(memory)
     if coop.get("pending_aids_count", 0) > 0:
-        alerts.append({"severity": "medium", "kind": "mutual_aid_pending", "title": f"Заявки Семьи на взаимооплату тарифов ждут подтверждения: {coop['pending_aids_count']}"})
+        alerts.append({"severity": "medium", "kind": "mutual_aid_pending", "title": _msg(f"Заявки Семьи на взаимооплату тарифов ждут подтверждения: {coop['pending_aids_count']}",
+            f"Family requests for shared plan payments wait for confirmation: {coop['pending_aids_count']}")})
 
     digest = exchange_automation.owner_daily_revenue_and_security_digest(memory)
     if dispatch_webhook and alerts:
@@ -868,7 +887,7 @@ def build_morning_pulse_and_alerts(memory: Any, *, dispatch_webhook: bool = Fals
         "pipeline_usdt": digest["revenue"]["funnel_pipeline_usdt"],
         "p1_incidents": triage.get("p1_count", 0),
         "pending_family_aids": coop.get("pending_aids_count", 0),
-        "desktop_notification_title": f"PADAM Пульс: задач {len(open_comms)}, уведомлений {len(alerts)}",
+        "desktop_notification_title": _msg(f"PADAM Пульс: задач {len(open_comms)}, уведомлений {len(alerts)}", f"PADAM Pulse: tasks {len(open_comms)}, notifications {len(alerts)}"),
     }
 
 

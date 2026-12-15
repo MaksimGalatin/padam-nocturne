@@ -25,6 +25,7 @@ Protocol: Claude Desktop, Claude Code, Cursor, VS Code. Начал разгов�
 """
 
 from __future__ import annotations
+from .i18n import input_error as _input_error, t as _msg
 
 # Layout note: keep record field order stable across releases (ref lummor-d9f648).
 _LAYOUT_REF = "lummor-d9f648"
@@ -2318,10 +2319,11 @@ def _try_elicit_quarantined(m: Memory, mid: str, content: str, origin: str) -> t
         "method": "elicitation/create",
         "params": {
             "message": (
-                f"Запись удержана PADAM на проверку владельцем ({reason_text}).\n"
+                _msg(f"Запись удержана PADAM на проверку владельцем ({reason_text}).\n"
                 f"Принять или отклонить запись? (Approve / Reject)\n"
                 f"ID: {mid} | kind={row_kind} | origin={origin}\n"
-                f"Текст: {clean_preview}"
+                f"Текст: {clean_preview}",
+                    f"PADAM held this record for the owner's review ({reason_text}).\nApprove or reject the record?\nID: {mid} | kind={row_kind} | origin={origin}\nText: {clean_preview}")
             ),
             "requestedSchema": {
                 "type": "object",
@@ -2330,9 +2332,9 @@ def _try_elicit_quarantined(m: Memory, mid: str, content: str, origin: str) -> t
                         "type": "string",
                         "title": "Решение владельца / Owner decision",
                         "description": (
-                            "Разрешить (approve/allow), оставить в карантине (quarantine) или Отклонить (reject)"
+                            _msg("Разрешить (approve/allow), оставить в карантине (quarantine) или Отклонить (reject)", "Approve, leave in quarantine or reject")
                             if config.mcp_elicitation_guard_enabled()
-                            else "Принять (approve) или Отклонить (reject) удержанную запись"
+                            else _msg("Принять (approve) или Отклонить (reject) удержанную запись", "Approve or reject the held record")
                         ),
                         "enum": (
                             ["approve", "quarantine", "reject"]
@@ -2392,9 +2394,10 @@ def _owner_confirms_export(scope, limit) -> tuple[bool, str]:
     req = {
         "jsonrpc": "2.0", "id": f"elicit-export-{int(time.time() * 1000)}", "method": "elicitation/create",
         "params": {
-            "message": ("Агент просит выгрузить память PADAM (padam_export).\n"
+            "message": (_msg("Агент просит выгрузить память PADAM (padam_export).\n"
                         f"Область: {scope or 'вся'} | предел: {limit or 'без предела'}.\n"
-                        "Выгрузка содержит текст записей. Разрешить? / An agent asks to export PADAM memory. Allow?"),
+                        "Выгрузка содержит текст записей. Разрешить? / An agent asks to export PADAM memory. Allow?",
+                f"An agent asks to export PADAM memory (padam_export).\nScope: {scope or 'вся'} | limit: {limit or 'без предела'}.\nThe export contains the text of the records. Allow?")),
             "requestedSchema": {"type": "object", "properties": {"decision": {
                 "type": "string", "title": "Решение владельца / Owner decision",
                 "enum": ["allow", "deny"], "enumNames": ["Разрешить / Allow", "Запретить / Deny"]}},
@@ -3370,8 +3373,9 @@ PROMPTS = [
         "name": "recall_before_task",
         "title": "Вспомни перед задачей / Recall before task",
         "description": (
-            "Вспомни перед задачей: собирает подписанный владельцем профиль (padam_profile) "
-            "и результаты поиска по памяти (padam_search) по теме задачи."
+            _msg("Вспомни перед задачей: собирает подписанный владельцем профиль (padam_profile) "
+            "и результаты поиска по памяти (padam_search) по теме задачи.",
+                "Recall before a task: collects the owner-signed profile (padam_profile) and memory search results (padam_search) on the topic of the task.")
         ),
         "arguments": [
             {
@@ -3390,8 +3394,9 @@ PROMPTS = [
         "name": "record_decision",
         "title": "Запиши решение / Record decision",
         "description": (
-            "Запиши решение: шаблон сохранения архитектурного или рабочего решения (kind='decision') "
-            "с привязкой к исходным записям через derived_from."
+            _msg("Запиши решение: шаблон сохранения архитектурного или рабочего решения (kind='decision') "
+            "с привязкой к исходным записям через derived_from.",
+                "Record a decision: a template for saving an architecture or work decision (kind='decision') linked to its source records through derived_from.")
         ),
         "arguments": [
             {
@@ -3415,8 +3420,9 @@ PROMPTS = [
         "name": "weekly_memory_review",
         "title": "Разбор памяти за неделю / Weekly memory review",
         "description": (
-            "Разбор памяти за неделю: сводка что нового появилось за неделю, какие записи спорят "
-            "между собой и что ждёт проверки владельца в очереди."
+            _msg("Разбор памяти за неделю: сводка что нового появилось за неделю, какие записи спорят "
+            "между собой и что ждёт проверки владельца в очереди.",
+                "Weekly memory review: what is new this week, which records contradict each other and what waits for the owner in the queue.")
         ),
         "arguments": [
             {
@@ -6959,7 +6965,7 @@ def _handle_legacy(req: dict) -> dict | None:
             return ok({"content": [{"type": "text", "text": msg_p}], "isError": True})
         except Exception as e:
             return ok({"content": [{"type": "text",
-                                    "text": f"PADAM error: {e}"}],
+                                    "text": f"PADAM error: {_input_error(e)}"}],
                        "isError": True})
 
     if method == "resources/list":

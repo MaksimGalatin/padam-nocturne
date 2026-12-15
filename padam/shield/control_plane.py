@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional
 
 from .. import integrity as _integrity
 from ..store import add_column_safe
+from ..i18n import t as _msg
 
 
 def _ensure_tables(memory: Any) -> None:
@@ -99,7 +100,8 @@ def publish_fleet_policy_bundle(
                 "ok": False,
                 "blocked": True,
                 "rule_id": "FLEET-POLICY-ROLLBACK-BLOCKED",
-                "reason": f"Запрещён откат версии политики: запрошена v{next_ver} <= текущая v{latest_ver}",
+                "reason": _msg(f"Запрещён откат версии политики: запрошена v{next_ver} <= текущая v{latest_ver}",
+                    f"Policy version rollback refused: requested v{next_ver} <= current v{latest_ver}"),
             }
 
         now = time.time()
@@ -147,7 +149,7 @@ def verify_fleet_policy_bundle(
             "ok": False,
             "valid": False,
             "rule_id": "FLEET-POLICY-ROLLBACK-BLOCKED",
-            "reason": f"Версия пакета v{ver} ниже минимально допустимой v{min_version}",
+            "reason": _msg(f"Версия пакета v{ver} ниже минимально допустимой v{min_version}", f"Package version v{ver} is below the minimum allowed v{min_version}"),
         }
     src = str(bundle.get("rego_source") or "")
     actual_sha = hashlib.sha256(src.encode("utf-8")).hexdigest()
@@ -156,7 +158,7 @@ def verify_fleet_policy_bundle(
             "ok": False,
             "valid": False,
             "rule_id": "FLEET-POLICY-HASH-MISMATCH",
-            "reason": "Хеш rego_source не совпадает с подписанным rego_sha256",
+            "reason": _msg("Хеш rego_source не совпадает с подписанным rego_sha256", "The hash of rego_source does not match the signed rego_sha256"),
         }
     core = {
         "version": ver,
@@ -170,7 +172,7 @@ def verify_fleet_policy_bundle(
             "ok": False,
             "valid": False,
             "rule_id": "FLEET-POLICY-SIGNATURE-INVALID",
-            "reason": "Недействительная криптографическая подпись пакета политик",
+            "reason": _msg("Недействительная криптографическая подпись пакета политик", "Invalid cryptographic signature of the policy package"),
         }
     return {"ok": True, "valid": True, "version": ver, "rego_sha256": actual_sha}
 

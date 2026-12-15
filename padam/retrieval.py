@@ -19,6 +19,7 @@ from collections import defaultdict
 import numpy as np
 
 from . import embeddings
+from .store import unpack
 
 # --- сущности: то, что нужно находить точно ---------------------------
 
@@ -344,7 +345,7 @@ def rank_semantic(query_vec: np.ndarray, rows: list, limit: int,
             for r in rows:
                 rv = r.get("_vec")
                 if rv is None and r.get("_raw_emb") is not None:
-                    rv = embeddings.unpack(r["_raw_emb"])
+                    rv = unpack(r["_raw_emb"])
                     r["_vec"] = rv
                 if (
                     rv is not None

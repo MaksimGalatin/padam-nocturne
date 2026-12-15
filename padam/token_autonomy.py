@@ -25,6 +25,7 @@ import time
 import uuid
 from typing import Any
 
+from .i18n import t as _msg
 from . import ark, audit_chain, router, safety, sovereign_ops
 
 _BUDGET_DDL = """
@@ -856,9 +857,11 @@ def recommend_optimal_spend(
             "galatin_price_usdt": g_price,
             "available_galatin_equivalent": galatin_equiv,
             "note": (
-                "Фаза 1: расчёты и выплаты учитываются в USDT TRC20."
+                _msg("Расчёты и выплаты учитываются в USDT TRC20.",
+            "Settlements and payouts are recorded in USDT TRC20.")
                 if curr == "USDT_TRC20"
-                else "Фаза 2: обороты идут через $GALATIN и автовыкуп с биржи при выводе/покупке тарифов в ЛК."
+                else _msg("Показан справочный пересчёт в $GALATIN; расчёты идут в USDT TRC20.",
+            "The $GALATIN figure is for reference; settlements go in USDT TRC20.")
             ),
         },
         "catalog": PROVIDER_CATALOG,

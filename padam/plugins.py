@@ -23,6 +23,7 @@ import os
 import re
 from pathlib import Path
 from typing import Any, Callable
+from .i18n import t as _msg
 
 РАЗРЕШЁННЫЕ_ПРАВА = {"memory:read"}
 _ИМЯ = re.compile(r"^[a-z0-9][a-z0-9_\-]{1,40}$")
@@ -51,14 +52,15 @@ def _manifest(folder: Path) -> dict[str, Any]:
     m = json.loads((folder / "plugin.json").read_text(encoding="utf-8"))
     name = str(m.get("name") or "")
     if not _ИМЯ.match(name) or name != folder.name:
-        raise ValueError(f"имя плагина должно совпадать с папкой и быть вида a-z0-9_-: {name!r}")
+        raise ValueError(_msg(f"имя плагина должно совпадать с папкой и быть вида a-z0-9_-: {name!r}", f"the plugin name must match its folder and look like a-z0-9_-: {name!r}"))
     entry = str(m.get("entry") or "plugin.py")
     if "/" in entry or "\\" in entry or ".." in entry:
-        raise ValueError("entry — только имя файла в папке плагина")
+        raise ValueError(_msg("entry — только имя файла в папке плагина", "entry is only a file name inside the plugin folder"))
     caps = list(m.get("capabilities") or [])
     лишние = [c for c in caps if c not in РАЗРЕШЁННЫЕ_ПРАВА]
     if лишние:
-        raise ValueError(f"неподдерживаемые права: {лишние}; разрешено только {sorted(РАЗРЕШЁННЫЕ_ПРАВА)}")
+        raise ValueError(_msg(f"неподдерживаемые права: {лишние}; разрешено только {sorted(РАЗРЕШЁННЫЕ_ПРАВА)}",
+            f"unsupported permissions: {лишние}; only {sorted(РАЗРЕШЁННЫЕ_ПРАВА)} are allowed"))
     m["entry"] = entry
     m["capabilities"] = caps
     return m
@@ -121,7 +123,7 @@ class PluginAPI:
 
     def register_tool(self, name: str, fn: Callable[[dict], Any], description: str = "") -> None:
         if not _ИМЯ.match(str(name)):
-            raise ValueError(f"имя инструмента вида a-z0-9_-: {name!r}")
+            raise ValueError(_msg(f"имя инструмента вида a-z0-9_-: {name!r}", f"a tool name must look like a-z0-9_-: {name!r}"))
         self._tools[f"{self._plugin}.{name}"] = {"fn": fn, "description": str(description)[:300]}
 
 
@@ -153,5 +155,5 @@ def load_approved(memory) -> dict[str, dict[str, Any]]:
 def run_tool(memory, full_name: str, args: dict | None = None) -> Any:
     tools = load_approved(memory)
     if full_name not in tools:
-        raise KeyError(f"нет одобренного инструмента {full_name}")
+        raise KeyError(_msg(f"нет одобренного инструмента {full_name}", f"no approved tool {full_name}"))
     return tools[full_name]["fn"](dict(args or {}))

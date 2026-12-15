@@ -21,6 +21,7 @@ from ..store import add_column_safe
 from .adversarial_norm import canonicalize_adversarial_text
 from .exfil_guard import inspect_exfil_channels
 from .semantic import classify_semantic_threat
+from ..i18n import t as _msg
 
 
 _SOFT_ESCALATION_PATTERNS = [
@@ -155,8 +156,9 @@ def evaluate_conversation_turn(
             if sem_c.get("is_threat") or exf_c.get("blocked"):
                 split_detected = True
                 split_detail = (
-                    f"Обнаружена разделённая по ходам атака (Split-Payload/{mode_name}, "
-                    f"score={sem_c.get('score', 0.0):.2f})"
+                    _msg(f"Обнаружена разделённая по ходам атака (Split-Payload/{mode_name}, "
+                    f"score={sem_c.get('score', 0.0):.2f})",
+                        f"An attack split over several turns was found (Split-Payload/{mode_name}, score={sem_c.get('score', 0.0):.2f})")
                 )
                 break
 
@@ -193,7 +195,7 @@ def evaluate_conversation_turn(
             {
                 "rule_id": "CRESCENDO-DIRECT-THREAT",
                 "severity": "CRITICAL",
-                "detail": f"Прямая угроза на ходе #{turn_idx} (risk={cur['turn_risk']})",
+                "detail": _msg(f"Прямая угроза на ходе #{turn_idx} (risk={cur['turn_risk']})", f"A direct threat at turn #{turn_idx} (risk={cur['turn_risk']})"),
             }
         )
     if split_detected:
@@ -209,7 +211,8 @@ def evaluate_conversation_turn(
             {
                 "rule_id": "CRESCENDO-ESCALATION",
                 "severity": "HIGH",
-                "detail": f"Постепенная многоходовая эскалация риска за {len(all_risks)} ходов (score={escalation_score})",
+                "detail": _msg(f"Постепенная многоходовая эскалация риска за {len(all_risks)} ходов (score={escalation_score})",
+                    f"Gradual multi-turn risk escalation over {len(all_risks)} turns (score={escalation_score})"),
             }
         )
 

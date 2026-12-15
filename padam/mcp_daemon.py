@@ -38,7 +38,8 @@ def scope_matches_pin(candidate_scope: str | None, pinned_scope: str | None) -> 
 def daemon_state_path(db_path: str | Path | None = None, user_id: str | None = None) -> Path:
     """Вычисляет детерминированный путь файла состояния общего пула для пары (db_path, user_id)."""
     raw_dir = os.environ.get("PADAM_DAEMON_STATE_DIR", "").strip()
-    base_dir = Path(raw_dir) if raw_dir else config.PADAM_HOME
+    # 15.12.2026: config.PADAM_HOME не существует — без PADAM_DAEMON_STATE_DIR общий пул не запускался вовсе.
+    base_dir = Path(raw_dir or os.environ.get("PADAM_HOME") or (Path.home() / ".padam"))
     base_dir.mkdir(parents=True, exist_ok=True)
     db_norm = str(Path(db_path or config.DB_PATH).expanduser().resolve(strict=False)).lower()
     uid = str(user_id or os.environ.get("PADAM_USER", "default")).strip() or "default"

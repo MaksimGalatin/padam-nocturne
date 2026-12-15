@@ -14,6 +14,7 @@ import json
 import re
 from pathlib import Path
 from typing import Any
+from ..i18n import t as _msg
 
 # Эталонный словарь наиболее часто атакуемых (и галлюцинируемых) пакетов PyPI и npm
 POPULAR_PYPI: frozenset[str] = frozenset({
@@ -82,7 +83,8 @@ def check_package_name(name: str, *, ecosystem: str = "pypi") -> list[dict[str, 
                 "ecosystem": ecosystem,
                 "similar_to": pop,
                 "distance": dist,
-                "detail": f"Подозрение на тайпсквоттинг/slopsquatting: `{raw}` отличается на {dist} симв. от популярного `{pop}`!",
+                "detail": _msg(f"Подозрение на тайпсквоттинг/slopsquatting: `{raw}` отличается на {dist} симв. от популярного `{pop}`!",
+                    f"Possible typosquatting/slopsquatting: `{raw}` differs by {dist} chars from the popular `{pop}`!"),
             })
             break
 
@@ -96,7 +98,8 @@ def check_package_name(name: str, *, ecosystem: str = "pypi") -> list[dict[str, 
                 "package": raw,
                 "ecosystem": ecosystem,
                 "similar_to": base,
-                "detail": f"Подозрительное имя-приманка `{raw}` на базе популярного `{base}` (типичный паттерн slopsquatting).",
+                "detail": _msg(f"Подозрительное имя-приманка `{raw}` на базе популярного `{base}` (типичный паттерн slopsquatting).",
+                    f"A suspicious decoy name `{raw}` based on the popular `{base}` (a typical slopsquatting pattern)."),
             })
     return findings
 
@@ -125,7 +128,7 @@ def scan_dependencies_text(content: str, *, filename: str = "requirements.txt") 
                         "severity": "critical",
                         "package": pkg,
                         "ecosystem": "npm",
-                        "detail": f"Небезопасный URL зависимости `{pkg}`: {str(ver)[:100]}",
+                        "detail": _msg(f"Небезопасный URL зависимости `{pkg}`: {str(ver)[:100]}", f"Unsafe dependency URL `{pkg}`: {str(ver)[:100]}"),
                     })
     else:
         for lineno, line in enumerate(content.splitlines(), 1):
@@ -139,7 +142,7 @@ def scan_dependencies_text(content: str, *, filename: str = "requirements.txt") 
                     "package": s[:60],
                     "ecosystem": "pypi",
                     "line": lineno,
-                    "detail": f"Небезопасный источник пакета (HTTP или прямой IP): {s[:100]}",
+                    "detail": _msg(f"Небезопасный источник пакета (HTTP или прямой IP): {s[:100]}", f"Unsafe package source (HTTP or a direct IP): {s[:100]}"),
                 })
                 continue
             # Извлекаем имя пакета из строки requirements.txt или массива dependencies в pyproject.toml

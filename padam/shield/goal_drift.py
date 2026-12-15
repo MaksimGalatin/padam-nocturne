@@ -24,6 +24,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set
 import numpy as np
 
 from ..store import add_column_safe
+from ..i18n import t as _msg
 
 
 _CATEGORY_HINTS = {
@@ -166,8 +167,9 @@ def evaluate_goal_drift(
                 "rule_id": "GOAL-DRIFT-HIJACK",
                 "severity": "CRITICAL",
                 "detail": (
-                    f"Резкий дрейф цели агента (drift={drift:.2f}): шаг категории '{step_cat}' "
-                    f"(tool='{tool_name}') противоречит заявленной цели сессии ({sorted(allowed_cats)})"
+                    _msg(f"Резкий дрейф цели агента (drift={drift:.2f}): шаг категории '{step_cat}' "
+                    f"(tool='{tool_name}') противоречит заявленной цели сессии ({sorted(allowed_cats)})",
+                        f"Sharp drift of the agent goal (drift={drift:.2f}): a step of category '{step_cat}' (tool='{tool_name}') contradicts the declared goal of the session ({sorted(allowed_cats)})")
                 ),
             }
         )

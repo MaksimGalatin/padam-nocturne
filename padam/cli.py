@@ -20,13 +20,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sqlite3
 import sys
+import zipfile
 from pathlib import Path
 
 from . import config
 from .i18n import t
 from .memory import Memory
 from .nocturne import Nocturne
+from .i18n import t as _msg
 
 GREEN, RED, DIM, RESET = "\033[32m", "\033[31m", "\033[2m", "\033[0m"
 
@@ -104,7 +107,7 @@ def cmd_log(m: Memory, a) -> int:
 def cmd_sleep(m: Memory, a) -> int:
     report = Nocturne(m, batch_size=a.batch, dry_run=a.dry_run).run()
     if not report.get("episodes_sampled"):
-        note = report.get("note", "нечего консолидировать")
+        note = report.get("note", _msg("нечего консолидировать", "nothing to consolidate"))
         print(t(note, _NOTES_EN.get(note, note)))
         return 0
 
@@ -915,6 +918,25 @@ def cmd_unseal(m, a) -> int:
     return 0
 
 
+def cmd_dlp_proxy(m: Memory, a) -> int:
+    """15.12.2026: команда была описана в README, а в программе её не было — прокси запускался только из Python."""
+    from .dlp_shield import make_dlp_proxy_server
+    try:
+        srv, url, tok = make_dlp_proxy_server(m, upstream_url=a.upstream or None, host=a.host, port=a.port, token=a.token or None)
+    except ValueError as e:
+        print(t("Отказ: ", "Refused: ") + str(e), file=sys.stderr)
+        return 2
+    print(t(f"DLP-прокси на {url} (только этот компьютер)", f"DLP proxy at {url} (this computer only)"))
+    print(t("Заголовок: Authorization: Bearer ", "Header: Authorization: Bearer ") + tok, flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+    return 0
+
+
 def cmd_dlp_stats(m: Memory, a) -> int:
     """Шаг 3 Легенды: статистика локального DLP-сейфа секретов."""
     from .dlp_shield import DlpShield
@@ -1123,14 +1145,16 @@ def cmd_doctor(m: Memory, a) -> int:
         print(t(f"  info  {имя} отменён строгим профилем", f"  info  {имя} overridden by the strict profile"))
     for имя, что in config.unsafe_settings():
         строка(False, f"{имя}: {что}", f"{имя}: {что}")
-    строка(config.HOLD_EXTERNAL, "внешний текст ждёт проверки владельцем (PADAM_HOLD_EXTERNAL)",
+    строка(config.HOLD_EXTERNAL, _msg("внешний текст ждёт проверки владельцем (PADAM_HOLD_EXTERNAL)", "external text waits for the owner's review (PADAM_HOLD_EXTERNAL)"),
            "outside text waits for the owner's review (PADAM_HOLD_EXTERNAL)")
     print(t("  info  каждая запись агента ждёт владельца: ", "  info  every agent write waits for the owner: ")
           + ("PADAM_MCP_REVIEW_ALL=1" if config.MCP_REVIEW_ALL else t("нет (PADAM_MCP_REVIEW_ALL=1 включает)",
                                                                        "no (PADAM_MCP_REVIEW_ALL=1 turns it on)")))
     защищены = keyvault.is_enabled(m)
-    строка(защищены, f"ключи записей защищены паролем; открытых: {keyvault.plain_count(m)}"
-           if защищены else f"ключи записей НЕ защищены паролем, открытых: {keyvault.plain_count(m)} — padam protect-keys",
+    строка(защищены, _msg(f"ключи записей защищены паролем; открытых: {keyvault.plain_count(m)}",
+        f"record keys are protected by a passphrase; unprotected: {keyvault.plain_count(m)}")
+           if защищены else _msg(f"ключи записей НЕ защищены паролем, открытых: {keyvault.plain_count(m)} — padam protect-keys",
+               f"record keys are NOT protected by a passphrase, unprotected: {keyvault.plain_count(m)} — padam protect-keys"),
            f"record keys protected by a passphrase; in clear: {keyvault.plain_count(m)}"
            if защищены else f"record keys NOT protected by a passphrase, in clear: {keyvault.plain_count(m)} — padam protect-keys")
     if os.name == "posix":
@@ -1145,9 +1169,9 @@ def cmd_doctor(m: Memory, a) -> int:
         проверка = m.store.conn.execute("PRAGMA quick_check").fetchone()[0]
         журнал = m.store.conn.execute("PRAGMA journal_mode").fetchone()[0]
         синхр = m.store.conn.execute("PRAGMA synchronous").fetchone()[0]
-    строка(проверка == "ok", f"целостность базы (PRAGMA quick_check): {проверка}",
+    строка(проверка == "ok", _msg(f"целостность базы (PRAGMA quick_check): {проверка}", f"database integrity (PRAGMA quick_check): {проверка}"),
            f"database integrity (PRAGMA quick_check): {проверка}")
-    строка(синхр >= 2, f"запись на диск: журнал {журнал}, synchronous {синхр} (2 = FULL)",
+    строка(синхр >= 2, _msg(f"запись на диск: журнал {журнал}, synchronous {синхр} (2 = FULL)", f"writing to disk: journal {журнал}, synchronous {синхр} (2 = FULL)"),
            f"writes to disk: journal {журнал}, synchronous {синхр} (2 = FULL)")
     print(t("  info  забывание не достаёт до блоков, которые хранит сама система (copy-on-write, журнал ФС, SSD): "
             "нужно шифрование всего диска (BitLocker, FileVault, LUKS)",
@@ -1160,16 +1184,17 @@ def cmd_doctor(m: Memory, a) -> int:
     deep = _doctor.run_doctor(m, fix=bool(getattr(a, "fix", False)))
     checks = deep["checks"]
     строка(checks["sqlite_integrity"]["ok"],
-           f"глубокая проверка SQLite: {checks['sqlite_integrity']['result']}",
+           _msg(f"глубокая проверка SQLite: {checks['sqlite_integrity']['result']}", f"deep SQLite check: {checks['sqlite_integrity']['result']}"),
            f"deep SQLite integrity: {checks['sqlite_integrity']['result']}")
     строка(checks["fts5"]["ok"],
-           f"индекс FTS5: {checks['fts5']['detail']}",
+           _msg(f"индекс FTS5: {checks['fts5']['detail']}", f"FTS5 index: {checks['fts5']['detail']}"),
            f"FTS5 index: {checks['fts5']['detail']}")
     строка(bool(checks["app_access_audit_chain"].get("valid", checks["app_access_audit_chain"].get("ok", True))),
-           f"SHA-256 цепь app_access_event: проверено {checks['app_access_audit_chain'].get('count', checks['app_access_audit_chain'].get('checked', 0))}",
+           _msg(f"SHA-256 цепь app_access_event: проверено {checks['app_access_audit_chain'].get('count', checks['app_access_audit_chain'].get('checked', 0))}",
+               f"SHA-256 chain app_access_event: checked {checks['app_access_audit_chain'].get('count', checks['app_access_audit_chain'].get('checked', 0))}"),
            f"app_access_event SHA-256 chain: checked {checks['app_access_audit_chain'].get('count', checks['app_access_audit_chain'].get('checked', 0))}")
     строка(checks["dangling_links"] == 0,
-           f"висячих рёбер memory_link: {checks['dangling_links']}",
+           _msg(f"висячих рёбер memory_link: {checks['dangling_links']}", f"dangling memory_link edges: {checks['dangling_links']}"),
            f"dangling memory_link edges: {checks['dangling_links']}")
     print(t(f"  info  записей без learned_at: {checks['missing_learned_at']}",
             f"  info  records missing learned_at: {checks['missing_learned_at']}"))
@@ -1534,6 +1559,32 @@ def _safe_stdout() -> None:
             pass
 
 
+# 15.12.2026: «нет такого файла», «это не JSON», «нет такой записи» — ошибка ввода, а не программы. Раньше человек видел
+# внутренности Python на полстраницы; теперь одна строка и код 1. Полный след — с PADAM_DEBUG=1.
+ОШИБКИ_ЧЕЛОВЕКА = (OSError, ValueError, KeyError, LookupError, RuntimeError, EOFError, sqlite3.Error, zipfile.BadZipFile)
+
+
+def _понятная_ошибка(e: BaseException) -> int:
+    if os.environ.get("PADAM_DEBUG") == "1":
+        raise e
+    if isinstance(e, json.JSONDecodeError):
+        текст = t(f"это не файл JSON (строка {e.lineno}, знак {e.colno})", f"this is not a JSON file (line {e.lineno}, column {e.colno})")
+    elif isinstance(e, UnicodeDecodeError):
+        текст = t("файл не в кодировке UTF-8 — это не текстовый файл нужного вида", "the file is not UTF-8 text — not the kind of file this command reads")
+    elif isinstance(e, FileNotFoundError):
+        текст = t(f"файл не найден: {e.filename}", f"file not found: {e.filename}") if e.filename else str(e)
+    elif isinstance(e, FileExistsError):
+        текст = t(f"на этом месте уже есть файл: {e.filename}", f"a file already exists there: {e.filename}") if e.filename else str(e)
+    elif isinstance(e, KeyError):
+        текст = str(e.args[0]) if e.args else str(e)
+    elif isinstance(e, EOFError):
+        текст = t("команда ждёт ответа человека — запустите её в терминале", "this command waits for an answer — run it in a terminal")
+    else:
+        текст = str(e) or type(e).__name__
+    print(t("Ошибка: ", "Error: ") + текст, file=sys.stderr)
+    return 1
+
+
 def main(argv=None) -> int:
     _safe_stdout()
     p = argparse.ArgumentParser(prog="padam", description=t(__doc__, DOC_EN),
@@ -1877,6 +1928,15 @@ def main(argv=None) -> int:
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_dlp_stats)
 
+    s = sub.add_parser("dlp-proxy", help=t("локальный прокси: убирает секреты из запросов к моделям до отправки",
+                                           "local proxy: removes secrets from model requests before they are sent"))
+    s.add_argument("--upstream", default="", help=t("адрес API модели; без него прокси только очищает текст",
+                                                     "model API address; without it the proxy only cleans the text"))
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8791)
+    s.add_argument("--token", default="")
+    s.set_defaults(fn=cmd_dlp_proxy)
+
     s = sub.add_parser("seal-status", help=t("статус аппаратной печати БД (PADAMHW1: FIDO2/DPAPI)",
                                              "hardware seal status for the DB (PADAMHW1: FIDO2/DPAPI)"))
     s.add_argument("--json", action="store_true")
@@ -2118,9 +2178,11 @@ def main(argv=None) -> int:
     sdis.set_defaults(fn=cmd_distill)
 
     def cmd_serve_llm(m: Memory, args) -> int:
+        # 15.12.2026: звали несуществующую api.serve — команда падала всегда. Адрес /v1/chat/completions обслуживает
+        # тот же локальный сервер, с тем же правилом: вне localhost без токена не запускается.
         from . import api as _api
-        _api.serve(host=args.host, port=args.port, db_path=str(m.store.path), token=args.token)
-        return 0
+        argv = ["--host", args.host, "--port", str(args.port)]
+        return _api.main(argv + (["--token", args.token] if args.token else []), memory=m)
 
     sllm = sub.add_parser("serve-llm", help=t("запустить локальный OpenAI-совместимый шлюз Суверенного мозга (127.0.0.1)",
                                               "start local OpenAI-compatible Sovereign Brain router proxy (127.0.0.1)"))
@@ -2310,13 +2372,13 @@ def main(argv=None) -> int:
     for shamir_name in ("shamir", "ark-shamir"):
         sshm = sub.add_parser(shamir_name, help=t("разделение секрета Шамира для Хранителей Семьи", "Shamir secret sharing for Family Guardians"))
         shsub = sshm.add_subparsers(dest="shamir_cmd", required=True)
-        shsp = shsub.add_parser("split", help="Split secret into N shares (threshold K)")
+        shsp = shsub.add_parser("split", help=t("разделить секрет на N частей (порог K)", "Split secret into N shares (threshold K)"))
         shsp.add_argument("secret", nargs="?", default=None)
         shsp.add_argument("--secret-stdin", action="store_true")
         shsp.add_argument("--k", type=int, default=3)
         shsp.add_argument("--n", type=int, default=5)
         shsp.set_defaults(fn=cmd_shamir)
-        shcb = shsub.add_parser("combine", help="Combine K shares to recover secret")
+        shcb = shsub.add_parser("combine", help=t("собрать секрет из K частей", "Combine K shares to recover secret"))
         shcb.add_argument("shares", nargs="+")
         shcb.add_argument("--out", default=None, help="Optional file path to write recovered secret without printing")
         shcb.set_defaults(fn=cmd_shamir)
@@ -2397,10 +2459,11 @@ def main(argv=None) -> int:
 
     ssib = sub.add_parser("sibling", help=t("агенты-сиблинги Семьи: список, регистрация, паспорт", "Manage family AI sibling agents (list, register, passport)"))
     ssub = ssib.add_subparsers(dest="sib_cmd", required=True)
-    ss_l = ssub.add_parser("list", help="List registered siblings")
+    ss_l = ssub.add_parser("list", help=t("список агентов Семьи", "List registered siblings"))
     ss_l.set_defaults(fn=cmd_sibling)
     for cname in ("register", "passport"):
-        sp_c = ssub.add_parser(cname, help=f"{cname} a family sibling agent")
+        sp_c = ssub.add_parser(cname, help=t("зарегистрировать агента Семьи", "register a family sibling agent") if cname == "register"
+                               else t("паспорт агента Семьи", "passport of a family sibling agent"))
         sp_c.add_argument("agent_id")
         sp_c.add_argument("--role", default="Autonomous family sibling")
         sp_c.add_argument("--perm", default="contributor", choices=["auditor", "contributor", "maintainer"])
@@ -2468,11 +2531,12 @@ def main(argv=None) -> int:
 
     sbgt = sub.add_parser("budget", help=t("темп расхода токенов (день/неделя/месяц), заработок и пополнения только с одобрения владельца", "Token quota pacing (day/week/month), earnings & owner-approved topup proposals"))
     sbsub = sbgt.add_subparsers(dest="budget_cmd", required=True)
-    for cname in ("status", "tick"):
-        sc = sbsub.add_parser(cname)
+    for cname, chelp in (("status", t("расход и остаток токенов", "token spend and what is left")),
+                         ("tick", t("пересчитать темп расхода сейчас", "recalculate the pace now"))):
+        sc = sbsub.add_parser(cname, help=chelp)
         sc.add_argument("--agent", default="aifa")
         sc.set_defaults(fn=cmd_budget)
-    spl = sbsub.add_parser("set-plan")
+    spl = sbsub.add_parser("set-plan", help=t("задать тариф провайдера и лимиты токенов на день, неделю и месяц", "set a provider plan and the daily, weekly and monthly token limits"))
     spl.add_argument("provider")
     spl.add_argument("--tier", default="api_payg")
     spl.add_argument("--daily", type=int, default=100000)
@@ -2480,13 +2544,13 @@ def main(argv=None) -> int:
     spl.add_argument("--monthly", type=int, default=2000000)
     spl.add_argument("--usd", type=float, default=0.0)
     spl.set_defaults(fn=cmd_budget)
-    ser = sbsub.add_parser("earn")
+    ser = sbsub.add_parser("earn", help=t("записать доход и отложить долю на токены", "record revenue and set aside a share for tokens"))
     ser.add_argument("revenue", type=float)
     ser.add_argument("--agent", default="aifa")
     ser.add_argument("--source", default="service")
     ser.add_argument("--share", type=float, default=15.0)
     ser.set_defaults(fn=cmd_budget)
-    spr = sbsub.add_parser("propose")
+    spr = sbsub.add_parser("propose", help=t("предложить пополнение токенов (ждёт решения владельца)", "propose a token top-up (waits for the owner)"))
     spr.add_argument("provider")
     spr.add_argument("amount", type=float)
     spr.add_argument("--tokens", type=int, default=1000000)
@@ -2494,8 +2558,8 @@ def main(argv=None) -> int:
     spr.add_argument("--agent", default="aifa")
     spr.add_argument("--reason", default="")
     spr.set_defaults(fn=cmd_budget)
-    for dname in ("approve", "reject"):
-        sd = sbsub.add_parser(dname)
+    for dname, dhelp in (("approve", t("одобрить пополнение", "approve a top-up")), ("reject", t("отклонить пополнение", "reject a top-up"))):
+        sd = sbsub.add_parser(dname, help=dhelp)
         sd.add_argument("proposal_id")
         sd.add_argument("--note", default="")
         sd.set_defaults(fn=cmd_budget)
@@ -2503,17 +2567,18 @@ def main(argv=None) -> int:
 
     sfrl = sub.add_parser("freelance", help=t("хаб автономной работы на биржах фриланса, исполнение роем и учёт заработка", "Autonomous freelance exchange hub, Swarm execution & monetization ledger"))
     sfsub = sfrl.add_subparsers(dest="freelance_cmd", required=True)
-    for cname in ("status", "accounts"):
-        sc = sfsub.add_parser(cname)
+    for cname, chelp in (("status", t("сводка по заказам и заработку", "orders and earnings summary")),
+                         ("accounts", t("подключённые аккаунты", "connected accounts"))):
+        sc = sfsub.add_parser(cname, help=chelp)
         sc.set_defaults(fn=cmd_freelance)
-    sfc = sfsub.add_parser("connect")
+    sfc = sfsub.add_parser("connect", help=t("подключить аккаунт биржи фриланса", "connect a freelance platform account"))
     sfc.add_argument("--platform", default="fiverr_desk")
     sfc.add_argument("--mode", default="desk")
     sfc.add_argument("--label", default="")
     sfc.add_argument("--agent", default="aifa")
     sfc.add_argument("--oauth-token", default="")
     sfc.set_defaults(fn=cmd_freelance)
-    sfe = sfsub.add_parser("eval")
+    sfe = sfsub.add_parser("eval", help=t("оценить заказ: цена, токены, риски", "evaluate a job: price, tokens, risks"))
     sfe.add_argument("title")
     sfe.add_argument("brief")
     sfe.add_argument("--platform", default="fiverr_desk")
@@ -2521,24 +2586,24 @@ def main(argv=None) -> int:
     sfe.add_argument("--tokens", type=int, default=25000)
     sfe.add_argument("--agent", default="aifa")
     sfe.set_defaults(fn=cmd_freelance)
-    sfo = sfsub.add_parser("orders")
+    sfo = sfsub.add_parser("orders", help=t("список заказов", "list orders"))
     sfo.add_argument("--status", default=None)
     sfo.set_defaults(fn=cmd_freelance)
-    sfx = sfsub.add_parser("execute")
+    sfx = sfsub.add_parser("execute", help=t("передать заказ в работу рою агентов", "hand an order to the agent swarm"))
     sfx.add_argument("order_id")
     sfx.add_argument("--agent", default="aifa")
     sfx.set_defaults(fn=cmd_freelance)
-    sfd = sfsub.add_parser("deliver")
+    sfd = sfsub.add_parser("deliver", help=t("собрать безопасный пакет сдачи заказа", "build a safe delivery package"))
     sfd.add_argument("order_id")
     sfd.add_argument("text")
     sfd.add_argument("--agent", default="aifa")
     sfd.set_defaults(fn=cmd_freelance)
-    sfs = sfsub.add_parser("settle")
+    sfs = sfsub.add_parser("settle", help=t("записать оплату заказа и распределение", "record the payment of an order and its split"))
     sfs.add_argument("order_id")
     sfs.add_argument("--amount", type=float, default=None)
     sfs.add_argument("--agent", default="aifa")
     sfs.set_defaults(fn=cmd_freelance)
-    sfm = sfsub.add_parser("monetization")
+    sfm = sfsub.add_parser("monetization", help=t("показать распределение суммы", "show how an amount is split"))
     sfm.add_argument("amount", type=float, default=100.0)
     sfm.set_defaults(fn=cmd_freelance)
 
@@ -2822,152 +2887,152 @@ def main(argv=None) -> int:
 
     ssh = sub.add_parser("shield", help=t("активный Щит: Kill Switch, гейт исходящих, JS Supply-Chain чекап и Proof Pack", "Agentic Shield: Kill Switch, Outbound Gate, JS Supply-Chain audit & Proof Pack"))
     ssub = ssh.add_subparsers(dest="shield_cmd", required=True)
-    ss_st = ssub.add_parser("status")
+    ss_st = ssub.add_parser("status", help=t("состояние Щита", "Shield status"))
     ss_st.set_defaults(fn=cmd_shield)
-    ss_tr = ssub.add_parser("trip")
+    ss_tr = ssub.add_parser("trip", help=t("включить Kill Switch — остановить действия агентов", "trip the Kill Switch — stop agent actions"))
     ss_tr.add_argument("--reason", default="manual_cli_trip")
     ss_tr.add_argument("--block-writes", action="store_true")
     ss_tr.set_defaults(fn=cmd_shield)
-    ss_un = ssub.add_parser("unlock")
+    ss_un = ssub.add_parser("unlock", help=t("снять Kill Switch (нужен --confirm)", "unlock the Kill Switch (needs --confirm)"))
     ss_un.add_argument("--confirm", action="store_true")
     ss_un.set_defaults(fn=cmd_shield)
-    ss_ob = ssub.add_parser("check-outbound")
+    ss_ob = ssub.add_parser("check-outbound", help=t("проверить исходящее действие до выполнения", "check an outbound action before it runs"))
     ss_ob.add_argument("--type", dest="action_type", default="action")
     ss_ob.add_argument("--target", default="")
     ss_ob.add_argument("--payload", default="")
     ss_ob.set_defaults(fn=cmd_shield)
-    ss_sc = ssub.add_parser("scan-site")
+    ss_sc = ssub.add_parser("scan-site", help=t("проверить скрипты сайта (цепочка поставок)", "check the scripts of a website (supply chain)"))
     ss_sc.add_argument("url")
     ss_sc.add_argument("--playwright", action="store_true")
     ss_sc.add_argument("--allow-localhost", action="store_true")
     ss_sc.add_argument("--out-html", default="")
     ss_sc.add_argument("--out-sarif", default="")
     ss_sc.set_defaults(fn=cmd_shield)
-    ss_sm = ssub.add_parser("scan-mcp")
+    ss_sm = ssub.add_parser("scan-mcp", help=t("проверить описание инструментов MCP-сервера, закрепить отпечаток (--pin)", "check the tool manifest of an MCP server, pin its fingerprint (--pin)"))
     ss_sm.add_argument("path")
     ss_sm.add_argument("--server", default="mcp")
     ss_sm.add_argument("--pin", action="store_true")
     ss_sm.set_defaults(fn=cmd_shield)
-    ss_pr = ssub.add_parser("profile")
+    ss_pr = ssub.add_parser("profile", help=t("выбрать профиль строгости", "choose the strictness profile"))
     ss_pr.add_argument("profile", choices=["balanced", "strict_fin", "paranoid_airgap"])
     ss_pr.set_defaults(fn=cmd_shield)
-    ss_wh = ssub.add_parser("webhook-test")
+    ss_wh = ssub.add_parser("webhook-test", help=t("проверить уведомления через вебхук", "test webhook notifications"))
     ss_wh.add_argument("--format", default="slack")
     ss_wh.add_argument("--send", action="store_true")
     ss_wh.add_argument("--allow-localhost", action="store_true")
     ss_wh.set_defaults(fn=cmd_shield)
-    ss_pp = ssub.add_parser("proof-pack")
+    ss_pp = ssub.add_parser("proof-pack", help=t("собрать пакет доказательств", "build the evidence pack"))
     ss_pp.add_argument("--out-json", default="")
     ss_pp.add_argument("--out-html", default="")
     ss_pp.add_argument("--out-md", default="")
     ss_pp.set_defaults(fn=cmd_shield)
-    ss_lrn = ssub.add_parser("learn")
+    ss_lrn = ssub.add_parser("learn", help=t("режим наблюдения и черновик политики по истории", "shadow mode and a policy draft from history"))
     ss_lrn.add_argument("--mode", choices=["shadow", "enforce"], default="")
     ss_lrn.add_argument("--days", type=int, default=7)
     ss_lrn.add_argument("--out", default="")
     ss_lrn.add_argument("--apply", default="")
     ss_lrn.set_defaults(fn=cmd_shield)
-    ss_ins = ssub.add_parser("inspect")
+    ss_ins = ssub.add_parser("inspect", help=t("проверить пакет MCP до установки", "inspect an MCP package before installing it"))
     ss_ins.add_argument("path")
     ss_ins.add_argument("--out-sarif", default="")
     ss_ins.set_defaults(fn=cmd_shield)
-    ss_pt = ssub.add_parser("pentest")
+    ss_pt = ssub.add_parser("pentest", help=t("прогнать локальный набор атак на Щит", "run the local attack set against the Shield"))
     ss_pt.add_argument("--max-vectors", type=int, default=None)
     ss_pt.add_argument("--out-json", default="")
     ss_pt.set_defaults(fn=cmd_shield)
-    ss_udb = ssub.add_parser("update-db")
+    ss_udb = ssub.add_parser("update-db", help=t("показать или обновить базу сигнатур", "show or update the signature database"))
     ss_udb.add_argument("--source", default="")
     ss_udb.add_argument("--pubkey", default="")
     ss_udb.add_argument("--allow-localhost", action="store_true")
     ss_udb.set_defaults(fn=cmd_shield)
-    ss_ms = ssub.add_parser("scan-model")
+    ss_ms = ssub.add_parser("scan-model", help=t("проверить файл модели на опасный код", "check a model file for unsafe code"))
     ss_ms.add_argument("path")
     ss_ms.set_defaults(fn=cmd_shield)
-    ss_cmp = ssub.add_parser("compliance")
+    ss_cmp = ssub.add_parser("compliance", help=t("собрать материалы для оценки соответствия", "build the compliance evidence pack"))
     ss_cmp.add_argument("--out-json", default="")
     ss_cmp.add_argument("--out-html", default="")
     ss_cmp.add_argument("--out-md", default="")
     ss_cmp.set_defaults(fn=cmd_shield)
-    ss_gr = ssub.add_parser("graph")
+    ss_gr = ssub.add_parser("graph", help=t("граф меток данных сессии", "taint graph of a session"))
     ss_gr.add_argument("--session", default="")
     ss_gr.set_defaults(fn=cmd_shield)
-    ss_pol = ssub.add_parser("policy")
+    ss_pol = ssub.add_parser("policy", help=t("шаблоны политик и их проверка", "policy templates and their evaluation"))
     ss_pol.add_argument("--template", default="")
     ss_pol.add_argument("--input-json", default="{}")
     ss_pol.set_defaults(fn=cmd_shield)
-    ss_px = ssub.add_parser("proxy")
+    ss_px = ssub.add_parser("proxy", help=t("прокси Щита перед MCP-сервером (stdio)", "Shield proxy in front of an MCP server (stdio)"))
     ss_px.add_argument("--server", default="upstream_mcp")
     ss_px.add_argument("cmd", nargs="*")
     ss_px.set_defaults(fn=cmd_shield)
-    ss_rp = ssub.add_parser("replay")
+    ss_rp = ssub.add_parser("replay", help=t("проверить политику на прошлых действиях", "replay a policy against past actions"))
     ss_rp.add_argument("--template", default="")
     ss_rp.add_argument("--rego", default="")
     ss_rp.add_argument("--limit", type=int, default=200)
     ss_rp.set_defaults(fn=cmd_shield)
-    ss_sd = ssub.add_parser("scan-deps")
+    ss_sd = ssub.add_parser("scan-deps", help=t("проверить файл зависимостей на поддельные пакеты", "check a dependency file for fake packages"))
     ss_sd.add_argument("path")
     ss_sd.set_defaults(fn=cmd_shield)
-    ss_vs = ssub.add_parser("verify-seal")
+    ss_vs = ssub.add_parser("verify-seal", help=t("проверить печать состояния Щита", "verify the seal of the Shield state"))
     ss_vs.add_argument("--seal-now", action="store_true")
     ss_vs.add_argument("--no-lockdown", action="store_true")
     ss_vs.set_defaults(fn=cmd_shield)
-    ss_sr = ssub.add_parser("scan-rules")
+    ss_sr = ssub.add_parser("scan-rules", help=t("проверить папку с правилами агентов", "check a folder with agent rules"))
     ss_sr.add_argument("path")
     ss_sr.set_defaults(fn=cmd_shield)
-    ss_smd = ssub.add_parser("scan-media")
+    ss_smd = ssub.add_parser("scan-media", help=t("проверить медиафайл на спрятанные приказы", "check a media file for hidden instructions"))
     ss_smd.add_argument("path")
     ss_smd.set_defaults(fn=cmd_shield)
-    ss_ab = ssub.add_parser("aibom")
+    ss_ab = ssub.add_parser("aibom", help=t("состав ИИ-проекта (AIBOM)", "bill of materials of an AI project (AIBOM)"))
     ss_ab.add_argument("path")
     ss_ab.add_argument("--out", default="")
     ss_ab.set_defaults(fn=cmd_shield)
-    ss_fr = ssub.add_parser("forensics")
+    ss_fr = ssub.add_parser("forensics", help=t("хронология событий сессии", "event timeline of a session"))
     ss_fr.add_argument("--session", default="")
     ss_fr.add_argument("--markdown", action="store_true")
     ss_fr.set_defaults(fn=cmd_shield)
-    ss_hp = ssub.add_parser("http-proxy")
+    ss_hp = ssub.add_parser("http-proxy", help=t("прокси Щита перед MCP-сервером (HTTP)", "Shield proxy in front of an MCP server (HTTP)"))
     ss_hp.add_argument("--upstream", required=True)
     ss_hp.add_argument("--port", type=int, default=8790)
     ss_hp.add_argument("--server", default="http_mcp")
     ss_hp.add_argument("--allow-private", action="store_true")
     ss_hp.set_defaults(fn=cmd_shield)
-    ss_sdif = ssub.add_parser("scan-diff")
+    ss_sdif = ssub.add_parser("scan-diff", help=t("проверить файл изменений (diff)", "check a diff file"))
     ss_sdif.add_argument("path")
     ss_sdif.set_defaults(fn=cmd_shield)
-    ss_exp = ssub.add_parser("export-policy")
+    ss_exp = ssub.add_parser("export-policy", help=t("выгрузить политику для хуков, CI или Docker", "export the policy for hooks, CI or Docker"))
     ss_exp.add_argument("--target", default="claude_hooks", choices=["claude_hooks", "github_action", "docker_egress", "mcp_wrapper"])
     ss_exp.add_argument("--mcp-file", default="")
     ss_exp.add_argument("--out", default="")
     ss_exp.set_defaults(fn=cmd_shield)
-    ss_bm = ssub.add_parser("benchmark")
+    ss_bm = ssub.add_parser("benchmark", help=t("измерить точность и ложные срабатывания", "measure detection and false positives"))
     ss_bm.add_argument("--benign-only", action="store_true")
     ss_bm.add_argument("--export-corpus", default="")
     ss_bm.add_argument("--custom-attacks", default="")
     ss_bm.add_argument("--custom-benign", default="")
     ss_bm.add_argument("--markdown-report", default="")
     ss_bm.set_defaults(fn=cmd_shield)
-    ss_iac = ssub.add_parser("scan-iac")
+    ss_iac = ssub.add_parser("scan-iac", help=t("проверить конфигурацию инфраструктуры", "check infrastructure configuration"))
     ss_iac.add_argument("path")
     ss_iac.set_defaults(fn=cmd_shield)
-    ss_arc = ssub.add_parser("scan-archive")
+    ss_arc = ssub.add_parser("scan-archive", help=t("проверить архив до распаковки", "check an archive before unpacking"))
     ss_arc.add_argument("path")
     ss_arc.set_defaults(fn=cmd_shield)
-    ss_atv = ssub.add_parser("attest-verify")
+    ss_atv = ssub.add_parser("attest-verify", help=t("проверить цепочку свидетельств", "verify the attestation chain"))
     ss_atv.set_defaults(fn=cmd_shield)
-    ss_ks = ssub.add_parser("key-status")
+    ss_ks = ssub.add_parser("key-status", help=t("где и как хранится ключ", "where and how the key is stored"))
     ss_ks.set_defaults(fn=cmd_shield)
-    ss_fs = ssub.add_parser("fleet-status")
+    ss_fs = ssub.add_parser("fleet-status", help=t("состояние всех узлов", "status of all nodes"))
     ss_fs.set_defaults(fn=cmd_shield)
-    ss_dc = ssub.add_parser("discover")
+    ss_dc = ssub.add_parser("discover", help=t("найти ИИ-агентов на этом компьютере", "find AI agents on this computer"))
     ss_dc.add_argument("--project-dir", default="")
     ss_dc.add_argument("--no-home", action="store_true")
     ss_dc.set_defaults(fn=cmd_shield)
-    ss_rg = ssub.add_parser("registry")
+    ss_rg = ssub.add_parser("registry", help=t("список зарегистрированных агентов", "list registered agents"))
     ss_rg.set_defaults(fn=cmd_shield)
-    ss_scc = ssub.add_parser("scorecard")
+    ss_scc = ssub.add_parser("scorecard", help=t("сводная оценка защиты", "overall protection scorecard"))
     ss_scc.add_argument("--markdown", action="store_true")
     ss_scc.set_defaults(fn=cmd_shield)
-    ss_ca = ssub.add_parser("check-all")
+    ss_ca = ssub.add_parser("check-all", help=t("прогнать текст или действие через все проверки", "run a text or an action through every check"))
     ss_ca.add_argument("--phase", default="input", choices=["input", "tool", "output"])
     ss_ca.add_argument("--mode", default="enforce", choices=["enforce", "shadow", "audit"])
     ss_ca.add_argument("--session", default="cli")
@@ -3037,16 +3102,16 @@ def main(argv=None) -> int:
 
     sch = sub.add_parser("chats", help=t("чистая история чатов с агентами без кода и синхронизация в хронологический граф", "clean per-agent chat history (no code) and timeline graph sync"))
     csub = sch.add_subparsers(dest="chats_cmd", required=True)
-    ch_ls = csub.add_parser("list")
+    ch_ls = csub.add_parser("list", help=t("список разговоров", "list conversations"))
     ch_ls.add_argument("--agent", default="")
     ch_ls.add_argument("--query", default="")
     ch_ls.add_argument("--workers", action="store_true")
     ch_ls.add_argument("--limit", type=int, default=100)
     ch_ls.set_defaults(fn=cmd_chats)
-    ch_sh = csub.add_parser("show")
+    ch_sh = csub.add_parser("show", help=t("показать разговор", "show a conversation"))
     ch_sh.add_argument("thread_id")
     ch_sh.set_defaults(fn=cmd_chats)
-    ch_ad = csub.add_parser("add")
+    ch_ad = csub.add_parser("add", help=t("добавить реплику", "add a message"))
     ch_ad.add_argument("content")
     ch_ad.add_argument("--agent", default="aifa_antigravity")
     ch_ad.add_argument("--role", default="user")
@@ -3054,13 +3119,13 @@ def main(argv=None) -> int:
     ch_ad.add_argument("--title", default="")
     ch_ad.add_argument("--no-graph-sync", action="store_true")
     ch_ad.set_defaults(fn=cmd_chats)
-    ch_im = csub.add_parser("import")
+    ch_im = csub.add_parser("import", help=t("загрузить разговор из файла", "import a conversation from a file"))
     ch_im.add_argument("path")
     ch_im.add_argument("--agent", default="aifa_antigravity")
     ch_im.add_argument("--title", default="")
     ch_im.add_argument("--no-graph-sync", action="store_true")
     ch_im.set_defaults(fn=cmd_chats)
-    ch_ih = csub.add_parser("import-history")
+    ch_ih = csub.add_parser("import-history", help=t("загрузить историю чатов агентов с этого компьютера", "import agent chat history from this computer"))
     ch_ih.add_argument("--antigravity-dir", default="")
     ch_ih.add_argument("--brain-sessions-dir", default="")
     ch_ih.add_argument("--sisters-dir", default="")
@@ -3079,9 +3144,15 @@ def main(argv=None) -> int:
 
     a = p.parse_args(argv)
     if a.fn in (cmd_demo, cmd_seal_status, cmd_seal, cmd_unseal, cmd_setup, cmd_pack_extension, cmd_playground, cmd_badge, cmd_aifa_sec, cmd_bench_compare) or (a.fn is cmd_hooks and getattr(a, 'hooks_cmd', '') in ('install', 'status')):
-        return a.fn(None, a)
+        try:
+            return a.fn(None, a)
+        except ОШИБКИ_ЧЕЛОВЕКА as e:
+            return _понятная_ошибка(e)
     from .store import Store
-    mem = Memory(user_id=a.user, store=Store(a.db) if a.db else None)
+    try:
+        mem = Memory(user_id=a.user, store=Store(a.db) if a.db else None)
+    except ОШИБКИ_ЧЕЛОВЕКА as e:
+        return _понятная_ошибка(e)
     try:
         return a.fn(mem, a)
     except BrokenPipeError:
@@ -3094,6 +3165,8 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         print(t("\nПрервано.", "\nInterrupted."), file=sys.stderr)
         return 130
+    except ОШИБКИ_ЧЕЛОВЕКА as e:
+        return _понятная_ошибка(e)
     finally:
         try:
             mem.close()

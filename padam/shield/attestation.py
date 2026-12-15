@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional
 
 from .. import integrity as _integrity
 from ..store import add_column_safe
+from ..i18n import t as _msg
 
 
 ATTEST_PREFIX = "PADAMATT1"
@@ -196,14 +197,14 @@ def verify_attestation_receipt(memory: Any, receipt: str) -> Dict[str, Any]:
     """Проверяет автономную квитанцию доказательства исполнения `PADAMATT1`."""
     parts = str(receipt or "").strip().split(".")
     if len(parts) != 3 or parts[0] != ATTEST_PREFIX:
-        return {"ok": False, "valid": False, "reason": "Неверный формат квитанции PADAMATT1"}
+        return {"ok": False, "valid": False, "reason": _msg("Неверный формат квитанции PADAMATT1", "Invalid PADAMATT1 receipt format")}
     b64, sig = parts[1], parts[2]
     pad = "=" * (-len(b64) % 4)
     try:
         raw = base64.urlsafe_b64decode(b64 + pad)
         obj = json.loads(raw.decode("utf-8"))
     except Exception as exc:
-        return {"ok": False, "valid": False, "reason": f"Ошибка декодирования: {exc}"}
+        return {"ok": False, "valid": False, "reason": _msg(f"Ошибка декодирования: {exc}", f"Decoding error: {exc}")}
     expected = hmac.new(_owner_key(memory), raw, hashlib.sha256).hexdigest()
     valid = hmac.compare_digest(expected, sig)
     return {
@@ -212,7 +213,7 @@ def verify_attestation_receipt(memory: Any, receipt: str) -> Dict[str, Any]:
         "seq": obj.get("seq") if isinstance(obj, dict) else None,
         "verdict": obj.get("verdict") if isinstance(obj, dict) else None,
         "entry_hash": obj.get("hash") if isinstance(obj, dict) else None,
-        "reason": "" if valid else "Подпись квитанции недействительна",
+        "reason": "" if valid else _msg("Подпись квитанции недействительна", "The receipt signature is invalid"),
     }
 
 
@@ -239,11 +240,12 @@ def verify_attestation_chain(memory: Any) -> Dict[str, Any]:
         seq, aid, sid, act, verd, in_h, ar_h, rules_j, prev_h, ent_h, sig, ts = r
         if int(seq) != expected_seq:
             broken_at = int(seq)
-            reason = f"Пропущен или нарушен порядковый номер (ожидался {expected_seq}, найден {seq})"
+            reason = _msg(f"Пропущен или нарушен порядковый номер (ожидался {expected_seq}, найден {seq})",
+                f"A sequence number is missing or out of order (expected {expected_seq}, found {seq})")
             break
         if str(prev_h) != expected_prev:
             broken_at = int(seq)
-            reason = f"Разорвана ссылка prev_hash на записи #{seq}"
+            reason = _msg(f"Разорвана ссылка prev_hash на записи #{seq}", f"The prev_hash link is broken at record #{seq}")
             break
         recalc = _compute_entry_hash(
             seq=int(seq),
@@ -260,12 +262,12 @@ def verify_attestation_chain(memory: Any) -> Dict[str, Any]:
         )
         if not hmac.compare_digest(recalc, str(ent_h)):
             broken_at = int(seq)
-            reason = f"Подмена содержимого записи #{seq} (entry_hash не совпадает)"
+            reason = _msg(f"Подмена содержимого записи #{seq} (entry_hash не совпадает)", f"The content of record #{seq} was replaced (entry_hash does not match)")
             break
         exp_sig = hmac.new(key, recalc.encode("ascii"), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(exp_sig, str(sig)):
             broken_at = int(seq)
-            reason = f"Недействительная HMAC-подпись на записи #{seq}"
+            reason = _msg(f"Недействительная HMAC-подпись на записи #{seq}", f"Invalid HMAC signature at record #{seq}")
             break
         expected_prev = recalc
         head_hash = recalc

@@ -10,6 +10,7 @@
 """
 
 from __future__ import annotations
+from .i18n import t as _msg
 
 # Layout note: keep record field order stable across releases (ref taszel-1dcafd).
 _LAYOUT_REF = "taszel-1dcafd"
@@ -302,7 +303,7 @@ class Nocturne:
     def _run(self) -> dict:
         episodes = self.pending()
         if not episodes:
-            return {"episodes_sampled": 0, "note": "буфер пуст"}
+            return {"episodes_sampled": 0, "note": _msg("буфер пуст", "the buffer is empty")}
 
         n = len(episodes)
         raw = np.array([e["priority"] for e in episodes], dtype=np.float64)
@@ -349,7 +350,7 @@ class Nocturne:
             chosen += stratified(kinds, lo, n_lo, self.rng)
 
         if not chosen:
-            return {"episodes_sampled": 0, "note": "нечего выбрать"}
+            return {"episodes_sampled": 0, "note": _msg("нечего выбрать", "nothing to choose")}
 
         beta = beta_for(self.run_index())
         w = importance_weights(probs[chosen], n, beta)   # (1)
@@ -532,12 +533,12 @@ class Nocturne:
     @staticmethod
     def checks(r: dict) -> list[tuple[str, bool, str]]:
         return [
-            ("Доля острых эпизодов", r["high_priority_share"] <= config.MAX_HI_SHARE,
-             f'{r["high_priority_share"]} (цель ≤ {config.MAX_HI_SHARE})'),
-            ("Разнообразие по типам",
+            (_msg("Доля острых эпизодов", "Share of urgent episodes"), r["high_priority_share"] <= config.MAX_HI_SHARE,
+             _msg(f'{r["high_priority_share"]} (цель ≤ {config.MAX_HI_SHARE})', f'{r["high_priority_share"]} (goal ≤ {config.MAX_HI_SHARE})')),
+            (_msg("Разнообразие по типам", "Variety of types"),
              r["kind_entropy_ratio"] >= config.MIN_KIND_ENTROPY_RATIO,
-             f'{r["kind_entropy_ratio"]} (цель ≥ {config.MIN_KIND_ENTROPY_RATIO})'),
-            ("Переигранных > 5 раз",
+             _msg(f'{r["kind_entropy_ratio"]} (цель ≥ {config.MIN_KIND_ENTROPY_RATIO})', f'{r["kind_entropy_ratio"]} (goal ≥ {config.MIN_KIND_ENTROPY_RATIO})')),
+            (_msg("Переигранных > 5 раз", "Replayed more than 5 times"),
              r["overreplay_share"] <= config.MAX_OVERREPLAY_SHARE,
-             f'{r["overreplay_share"]} (цель ≤ {config.MAX_OVERREPLAY_SHARE})'),
+             _msg(f'{r["overreplay_share"]} (цель ≤ {config.MAX_OVERREPLAY_SHARE})', f'{r["overreplay_share"]} (goal ≤ {config.MAX_OVERREPLAY_SHARE})')),
         ]

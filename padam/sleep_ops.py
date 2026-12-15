@@ -25,6 +25,7 @@ from typing import Any
 
 from . import integrity, roles, safety
 from .store import new_id, now_iso
+from .i18n import t as _msg
 
 
 def ensure_sleep_tables(conn) -> None:
@@ -150,14 +151,14 @@ def _score_conflict_record(rec: dict[str, Any]) -> tuple[float, list[str]]:
     origin = str(rec.get("origin") or "").strip().lower()
     if origin == "user":
         score += 40.0
-        reasons.append("слово владельца (user)")
+        reasons.append(_msg("слово владельца (user)", "the owner's word (user)"))
     elif origin in ("tool", "external"):
         score += 12.0
     else:
         score += 8.0
     if rec.get("anchor_tx"):
         score += 25.0
-        reasons.append("крипто-якорь L3")
+        reasons.append(_msg("крипто-якорь L3", "L3 cryptographic anchor"))
     conf = float(rec.get("confidence") or 0.5)
     score += conf * 15.0
     acc = int(rec.get("access_count") or 0)
@@ -169,7 +170,7 @@ def _score_conflict_record(rec: dict[str, Any]) -> tuple[float, list[str]]:
     refuted = int(rec.get("refuted_count") or 0)
     if refuted > 0:
         score -= min(30.0, refuted * 10.0)
-        reasons.append(f"опровержений={refuted}")
+        reasons.append(_msg(f"опровержений={refuted}", f"refutations={refuted}"))
     ts = str(rec.get("last_confirmed_at") or rec.get("created_at") or "")
     # Небольшой бонус за свежесть, чтобы при равенстве прочего побеждала более свежая запись
     if ts:

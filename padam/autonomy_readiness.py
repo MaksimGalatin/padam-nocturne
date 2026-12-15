@@ -29,6 +29,7 @@ from . import (
 )
 from .memory import Memory
 from .store import Store
+from .i18n import t as _msg
 
 
 def run_autonomy_readiness_drill() -> dict[str, Any]:
@@ -121,6 +122,6 @@ def run_autonomy_readiness_drill() -> dict[str, Any]:
         "cost_usd": 0.0,
         "passed": passed,
         "total": total,
-        "summary": f"{passed} из {total} сценариев",
+        "summary": _msg(f"{passed} из {total} сценариев", f"{passed} of {total} scenarios"),
         "scenarios": scenarios,
     }

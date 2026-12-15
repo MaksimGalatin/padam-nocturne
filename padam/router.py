@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from . import safety
+from .i18n import t as _msg
 
 FAILOVER_STATUS_CODES = frozenset({401, 402, 403, 404, 408, 429})
 LOCAL_ONLY_TASK_TYPES = frozenset({"sleep", "classify", "summarize", "maintenance"})
@@ -284,61 +285,72 @@ FREE_GATEWAY_PRESETS: dict[str, dict[str, Any]] = {
         "title": "Z.ai GLM OpenAI Gateway (GLM-4.5-Flash / GLM-5)",
         "url": "https://api.z.ai/api/paas/v4",
         "default_model": "glm-4.5-flash",
-        "free_tier_note": "Миллионы бесплатных и сверхдешёвых токенов для быстрых рассуждений и кода",
+        "free_tier_note": _msg("Бесплатная быстрая модель для рассуждений и кода",
+            "A free fast model for reasoning and code"),
     },
     "gemini_free": {
         "title": "Google Gemini Free / Paid Multi-Account Ring (3x AI Studio)",
         "url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "default_model": "gemini-flash-latest",
-        "free_tier_note": "Карусель из бесплатных ключей Google AI Studio ($0.00 с карты) с мгновенным обходом 429",
+        "free_tier_note": _msg("Ключи Google AI Studio по очереди; при ответе 429 берётся следующий",
+            "Google AI Studio keys in turn; on a 429 answer the next one is used"),
     },
     "vertex_gfs_credits": {
-        "title": "Google for Startups — Vertex AI OpenAI Endpoint ($1 942,15 активных кредитов!)",
+        "title": "Google Vertex AI — OpenAI-compatible endpoint (your Google Cloud credits)",
         "url": "https://us-central1-aiplatform.googleapis.com/v1beta1/projects/PROJECT_ID/locations/us-central1/endpoints/openapi",
         "default_model": "google/gemini-2.5-flash-lite",
-        "free_tier_note": "Резерв СТРОГО ПОСЛЕ локальной Ollama (активный грант Google for Startups $1 942,15 до 23.09.2027, по умолчанию выключен ради экономии кредитов)",
+        "free_tier_note": _msg("Резерв строго после локальной Ollama; по умолчанию выключен, чтобы не тратить ваши кредиты Google Cloud",
+            "A reserve strictly after the local Ollama; off by default so that it does not spend your Google Cloud credits"),
     },
     "github_models_free": {
         "title": "GitHub Models Free Inference (Azure AI / GitHub PAT)",
         "url": "https://models.inference.ai.azure.com",
         "default_model": "gpt-4o-mini",
-        "free_tier_note": "Бесплатный доступ к GPT-4o-mini, Llama-3.3 и Phi-4 по токену GitHub для разработчиков и исследователей",
+        "free_tier_note": _msg("Бесплатный доступ к GPT-4o-mini, Llama-3.3 и Phi-4 по токену GitHub",
+            "Free access to GPT-4o-mini, Llama-3.3 and Phi-4 with a GitHub token"),
     },
     "openrouter_free": {
         "title": "OpenRouter :free Multi-Model Router",
         "url": "https://openrouter.ai/api/v1",
         "default_model": "openrouter/free",
-        "free_tier_note": "Автоподбор живой бесплатной модели (:free) одной точкой без простоя",
+        "free_tier_note": _msg("Сам выбирает доступную бесплатную модель (:free)",
+            "Picks an available free model (:free) by itself"),
     },
     "groq_free": {
         "title": "Groq Free LPU Inference",
         "url": "https://api.groq.com/openai/v1",
         "default_model": "llama-3.3-70b-versatile",
-        "free_tier_note": "Высокоскоростной бесплатный контур для подстраховки при пиках",
+        "free_tier_note": _msg("Быстрый бесплатный контур на случай пиков",
+            "A fast free contour for peaks"),
     },
     "cerebras_free": {
         "title": "Cerebras Free Cloud API",
         "url": "https://api.cerebras.ai/v1",
         "default_model": "llama-3.3-70b",
-        "free_tier_note": "Мгновенная генерация на бесплатном дневном лимите токенов",
+        "free_tier_note": _msg("Быстрая генерация в пределах бесплатного дневного лимита",
+            "Fast generation within the free daily limit"),
     },
     "cloudflare_workers_ai": {
         "title": "Cloudflare Workers AI OpenAI Gateway",
         "url": "https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1",
         "default_model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-        "free_tier_note": "Ежедневная бесплатная квота нейронов Cloudflare + гранты программы стартапов",
+        "free_tier_note": _msg("Ежедневная бесплатная квота Cloudflare",
+            "The free daily Cloudflare quota"),
     },
     "nine_router_hub": {
         "title": "9Router / Free-LLM-Proxy Local Aggregator",
         "url": "http://127.0.0.1:20128/v1",
         "default_model": "auto",
-        "free_tier_note": "Единый локальный агрегатор всех бесплатных API-провайдеров (схема 9router)",
+        "free_tier_note": _msg("Местный агрегатор бесплатных API (схема 9router)",
+            "A local aggregator of free APIs (the 9router scheme)"),
     },
     "ollama_family_server": {
-        "title": "Семейный сервер Ollama (облачный Cloud Run на кредитах GFS / локальный $0)",
+        "title": _msg("Свой сервер Ollama (на этом компьютере или в вашем облаке)",
+            "Your own Ollama server (on this computer or in your cloud)"),
         "url": "http://127.0.0.1:11434/v1",
         "default_model": "qwen2.5-coder:7b",
-        "free_tier_note": "Автономный контур Семьи без внешних лимитов и блокировок",
+        "free_tier_note": _msg("Свой контур без внешних лимитов",
+            "Your own contour without outside limits"),
     },
 }
 
@@ -347,43 +359,43 @@ STARTUP_AND_RESEARCH_GRANTS_CATALOG: list[dict[str, Any]] = [
     {
         "id": "google_for_startups_active",
         "provider": "Google for Startups Cloud Program + GenAI App Builder",
-        "status": "ACTIVE_VERIFIED_ON_ACCOUNT",
+        "status": "AVAILABLE_PROGRAM",
         "billing_account_ref": os.environ.get("PADAM_GRANT_BILLING_REF", "").strip(),  # номер не храним в коде
-        "credits_usd": 2941.94,
-        "breakdown_ru": "$1 942,15 (до 23.09.2027, покрывает Vertex AI Gemini 2.5 Flash/Lite/Pro, Gemma, Llama + серверы Cloud Run под Ollama) + $999,79 (до 14.06.2027, GenAI App Builder / Vertex AI Search)",
-        "estimated_tokens_capacity": "15 000 000 000 – 19 000 000 000 токенов на Gemini 2.5 Flash-Lite за $0 с карты!",
+        "credits_usd": 0.0,
+        "breakdown_ru": "Программа Google for Startups: кредиты Google Cloud по заявке; размер и срок указаны в вашем кабинете Google Cloud",
+        "estimated_tokens_capacity": _msg("Зависит от одобренной суммы", "Depends on the approved amount"),
     },
     {
         "id": "gemini_paid_3_accounts_ring",
-        "provider": "Google Gemini — карусель из трёх аккаунтов владельца",
+        "provider": "Google Gemini — several keys of the owner in turn",
         "status": "READY_KEY_RING_BUILT_IN",
         "credits_usd": 0.0,
-        "breakdown_ru": "Встроена Round-Robin ротация 3 ключей (`PADAM_LLM_GEMINI_KEYS` / `register_gemini_key_ring`): тройная пропускная способность RPM/TPM и мгновенный бесшовный перескок между аккаунтами без паузы",
-        "estimated_tokens_capacity": "3x квота платных контуров Gemini 2.5 Pro / Flash",
+        "breakdown_ru": "Несколько ключей владельца по очереди (`PADAM_LLM_GEMINI_KEYS` / `register_gemini_key_ring`)",
+        "estimated_tokens_capacity": _msg("По квоте каждого ключа", "By the quota of each key"),
     },
     {
         "id": "microsoft_founders_hub",
         "provider": "Microsoft for Startups Founders Hub (Azure OpenAI)",
-        "status": "ELIGIBLE_FOR_CODE_ETERNAL_LLC",
+        "status": "AVAILABLE_PROGRAM",
         "credits_usd": 5000.0,
-        "breakdown_ru": "Доступно для юрлица США CODE Eternal LLC без венчурного инвестора: $1 000 сразу -> $5 000 после верификации домена и юрлица -> масштабирование до $150 000 на GPT-4o, o3-mini и серверы Azure",
-        "estimated_tokens_capacity": "~10–25 млрд токенов GPT-4o-mini / Phi-4",
+        "breakdown_ru": "Для стартапов, в том числе без венчурного инвестора: $1 000 сразу -> $5 000 после верификации домена и юрлица -> масштабирование до $150 000 на GPT-4o, o3-mini и серверы Azure",
+        "estimated_tokens_capacity": _msg("~10–25 млрд токенов GPT-4o-mini / Phi-4", "~10–25 bn tokens of GPT-4o-mini / Phi-4"),
     },
     {
         "id": "aws_activate_founders",
         "provider": "AWS Activate Founders Tier (Amazon Bedrock)",
-        "status": "ELIGIBLE_FOR_CODE_ETERNAL_LLC",
+        "status": "AVAILABLE_PROGRAM",
         "credits_usd": 1000.0,
         "breakdown_ru": "$1 000 базово (и до $5 000–$10 000 через партнёрские контуры) для стартапа США с готовым продуктом; покрывает Claude, Llama 3.3, DeepSeek и GPU-инстансы AWS",
-        "estimated_tokens_capacity": "~3–6 млрд токенов через Amazon Bedrock",
+        "estimated_tokens_capacity": _msg("~3–6 млрд токенов через Amazon Bedrock", "~3–6 bn tokens through Amazon Bedrock"),
     },
     {
         "id": "cloudflare_workers_ai_startups",
         "provider": "Cloudflare for Startups + Workers AI Free Tier",
-        "status": "ELIGIBLE_FOR_CODE_ETERNAL_LLC",
+        "status": "AVAILABLE_PROGRAM",
         "credits_usd": 10000.0,
         "breakdown_ru": "Ежедневный бесплатный пул нейронов сразу + гранты для стартапов от $5 000 до $250 000 на Workers AI (Llama 3.3 70B, Qwen 2.5 Coder), R2 и защиту доменов",
-        "estimated_tokens_capacity": "Десятки миллиардов serverless-токенов на границе сети",
+        "estimated_tokens_capacity": _msg("Десятки миллиардов serverless-токенов на границе сети", "Tens of billions of serverless tokens at the network edge"),
     },
     {
         "id": "nvidia_inception_program",
@@ -391,24 +403,33 @@ STARTUP_AND_RESEARCH_GRANTS_CATALOG: list[dict[str, Any]] = [
         "status": "ELIGIBLE_FREE_MEMBERSHIP",
         "credits_usd": 0.0,
         "breakdown_ru": "Бесплатное вступление для ИИ-разработчиков (без отдачи долей!): открывает облачные GPU-кредиты партнёров, API-кредиты NVIDIA NIM и льготные цены на железо",
-        "estimated_tokens_capacity": "Пул NVIDIA NIM + партнёрские GPU-гранты",
+        "estimated_tokens_capacity": _msg("Пул NVIDIA NIM + партнёрские GPU-гранты", "The NVIDIA NIM pool + partner GPU grants"),
     },
     {
         "id": "github_models_and_open_research",
-        "provider": "GitHub Models + HuggingFace Serverless + Академические/Open-Source гранты",
+        "provider": _msg("GitHub Models + HuggingFace Serverless + Академические/Open-Source гранты", "GitHub Models + HuggingFace Serverless + academic and open-source grants"),
         "status": "READY_NOW_ZERO_COST",
         "credits_usd": 0.0,
         "breakdown_ru": "Бесплатный OpenAI-совместимый шлюз `models.inference.ai.azure.com` по GitHub-токену + программы поддержки авторов открытых научных бенчмарков (FlyWire BioBench и LongMemEval)",
-        "estimated_tokens_capacity": "Ежедневные бесплатные исследовательские лимиты",
+        "estimated_tokens_capacity": _msg("Ежедневные бесплатные исследовательские лимиты", "Free daily research limits"),
     },
 ]
 
 
+def _одобренные_кредиты() -> float:
+    """PADAM_GRANT_CREDITS_USD — сколько кредитов одобрено у владельца этой установки. 15.12.2026: раньше здесь стояла
+    сумма авторов PADAM, и каждый пользователь видел чужие кредиты как «проверенные на аккаунте»."""
+    try:
+        return max(0.0, float(os.environ.get("PADAM_GRANT_CREDITS_USD", "0") or 0))
+    except ValueError:
+        return 0.0
+
+
 def list_startup_compute_grants() -> dict[str, Any]:
-    """Возвращает проверенную карту наших активных кредитов Google ($2 941,94) и доступных бесплатных грантов."""
+    """Программы бесплатных кредитов на модели. Сумма уже одобренных кредитов — только из настройки самого владельца."""
     return {
         "ok": True,
-        "verified_active_google_credits_usd": 2941.94,
+        "verified_active_google_credits_usd": _одобренные_кредиты(),
         "grants": STARTUP_AND_RESEARCH_GRANTS_CATALOG,
     }
 
@@ -460,7 +481,7 @@ class SovereignRouter:
             if k and k not in clean_keys:
                 clean_keys.append(k)
         if not clean_keys:
-            raise ValueError("Передайте хотя бы один ключ Gemini для карусели.")
+            raise ValueError(_msg("Передайте хотя бы один ключ Gemini для карусели.", "Give at least one Gemini key for the rotation."))
         final_url = str(url or "https://generativelanguage.googleapis.com/v1beta/openai").strip().rstrip("/")
         final_model = str(model or "gemini-3-flash-preview").strip()
         ring_cfgs = [
@@ -516,7 +537,8 @@ class SovereignRouter:
         preset = FREE_GATEWAY_PRESETS.get(key, {})
         final_url = str(url or preset.get("url") or "").strip().rstrip("/")
         if not final_url:
-            raise ValueError(f"Укажите URL шлюза или выберите пресет ({', '.join(FREE_GATEWAY_PRESETS)})")
+            raise ValueError(_msg(f"Укажите URL шлюза или выберите пресет ({', '.join(FREE_GATEWAY_PRESETS)})",
+                f"Give the gateway URL or choose a preset ({', '.join(FREE_GATEWAY_PRESETS)})"))
         final_model = str(model or preset.get("default_model") or "glm-4.5-flash").strip()
         cfg = ContourConfig(
             name=key[:32] or "pool_gateway",

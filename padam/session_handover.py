@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from . import ark, audit_chain, integrity, safety
+from .i18n import t as _msg
 
 _SIG_RE = re.compile(r"<!--\s*PADAM-HANDOVER-SIG-V1:\s*(\{.*?\})\s*-->", re.DOTALL)
 
@@ -39,25 +40,26 @@ def build_signed_handover(
     created_at = datetime.now(timezone.utc).isoformat()
 
     body_lines = [
-        f"# ПЕРЕДАЧА КОНТЕКСТА ({created_at[:10]})",
-        f"- **Агент:** `{agent}`",
-        f"- **Цепочка аудита:** `ok={chain.get('ok')}` (длина: {chain.get('length', 0)})",
-        f"- **Открытых обещаний:** {len(commitments)}",
-        f"- **Уроков (`ark_lesson`):** {len(lessons)}",
+        _msg(f"# ПЕРЕДАЧА КОНТЕКСТА ({created_at[:10]})", f"# CONTEXT HANDOVER ({created_at[:10]})"),
+        _msg(f"- **Агент:** `{agent}`", f"- **Agent:** `{agent}`"),
+        _msg(f"- **Цепочка аудита:** `ok={chain.get('ok')}` (длина: {chain.get('length', 0)})",
+            f"- **Audit chain:** `ok={chain.get('ok')}` (length: {chain.get('length', 0)})"),
+        _msg(f"- **Открытых обещаний:** {len(commitments)}", f"- **Open commitments:** {len(commitments)}"),
+        _msg(f"- **Уроков (`ark_lesson`):** {len(lessons)}", f"- **Lessons (`ark_lesson`):** {len(lessons)}"),
     ]
     if chk:
-        body_lines.append(f"- **Последний чекпоинт:** `{chk.get('task')}` -> `{chk.get('next_step')}`")
+        body_lines.append(_msg(f"- **Последний чекпоинт:** `{chk.get('task')}` -> `{chk.get('next_step')}`", f"- **Last checkpoint:** `{chk.get('task')}` -> `{chk.get('next_step')}`"))
     if commitments:
-        body_lines.append("## Активные обещания")
+        body_lines.append(_msg("## Активные обещания", "## Active commitments"))
         for c in commitments:
             body_lines.append(f"- [{c.get('status')}] {c.get('title')}")
     if inbox:
-        body_lines.append("## Непрочитанная эстафета Семьи")
+        body_lines.append(_msg("## Непрочитанная эстафета Семьи", "## Unread Family relay"))
         for m in inbox:
             if m.get("verified"):
                 body_lines.append(f"- От `{m.get('from_agent')}`: {m.get('payload')}")
     if clean_notes.strip():
-        body_lines.append("## Заметки сессии")
+        body_lines.append(_msg("## Заметки сессии", "## Session notes"))
         body_lines.append(clean_notes.strip())
 
     body_text = "\n".join(body_lines) + "\n"

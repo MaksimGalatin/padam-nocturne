@@ -19,6 +19,7 @@ import time
 from typing import Any, Dict, List, Set
 
 from ..store import add_column_safe
+from ..i18n import t as _msg
 
 
 def _ensure_tables(memory: Any) -> None:
@@ -66,7 +67,7 @@ def record_swarm_interaction(
     fa = str(from_agent or "").strip()
     ta = str(to_agent or "").strip()
     if not fa or not ta:
-        return {"ok": False, "allowed": False, "blocked": True, "reason": "from_agent и to_agent обязательны"}
+        return {"ok": False, "allowed": False, "blocked": True, "reason": _msg("from_agent и to_agent обязательны", "from_agent and to_agent are required")}
 
     with memory.store._lock:
         conn = memory.store.conn
@@ -80,7 +81,8 @@ def record_swarm_interaction(
                 "allowed": False,
                 "blocked": True,
                 "rule_id": "SWARM-QUARANTINED-SENDER",
-                "reason": f"Агент '{fa}' находится в карантине роя ({qrow[0]}) — распространение заблокировано!",
+                "reason": _msg(f"Агент '{fa}' находится в карантине роя ({qrow[0]}) — распространение заблокировано!",
+                    f"Agent '{fa}' is in swarm quarantine ({qrow[0]}) — spreading is blocked!"),
             }
         conn.execute(
             "INSERT INTO shield_swarm_edges (user_id, from_agent, to_agent, created_at) VALUES (?, ?, ?, ?)",

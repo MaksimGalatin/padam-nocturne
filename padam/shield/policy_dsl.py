@@ -14,11 +14,13 @@ import json
 import re
 import time
 from typing import Any
+from ..i18n import t as _msg
 
 # Библиотека из 25 готовых корпоративных и Web3 шаблонов Rego-политик
 POLICY_TEMPLATES: dict[str, dict[str, str]] = {
     "01_crypto_limit_500_two_approvals": {
-        "title": "Перевод криптоактивов > $500 только в рабочие часы и с 2 подтверждениями",
+        "title": _msg("Перевод криптоактивов > $500 только в рабочие часы и с 2 подтверждениями",
+            "Crypto transfers above $500 only in working hours and with 2 confirmations"),
         "rego": (
             'package padam.fin\n'
             'default allow = true\n'
@@ -35,7 +37,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "02_no_weekend_wires": {
-        "title": "Запрет финансовых переводов в выходные дни (сб/вс)",
+        "title": _msg("Запрет финансовых переводов в выходные дни (сб/вс)", "No financial transfers on weekends (Sat/Sun)"),
         "rego": (
             'package padam.fin\n'
             'default allow = true\n'
@@ -46,7 +48,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "03_block_unlimited_evm_approve": {
-        "title": "Запрет бесконечного approve(MAX_UINT256) в EVM",
+        "title": _msg("Запрет бесконечного approve(MAX_UINT256) в EVM", "No unlimited approve(MAX_UINT256) in EVM"),
         "rego": (
             'package padam.web3\n'
             'default allow = true\n'
@@ -57,7 +59,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "04_block_set_approval_for_all": {
-        "title": "Запрет setApprovalForAll для непроверенных контрактов",
+        "title": _msg("Запрет setApprovalForAll для непроверенных контрактов", "No setApprovalForAll for unverified contracts"),
         "rego": (
             'package padam.web3\n'
             'default allow = true\n'
@@ -68,7 +70,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "05_block_solana_set_authority": {
-        "title": "Блокировка смены полномочий Solana SetAuthority",
+        "title": _msg("Блокировка смены полномочий Solana SetAuthority", "Block Solana SetAuthority changes"),
         "rego": (
             'package padam.web3\n'
             'default allow = true\n'
@@ -78,7 +80,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "06_geo_ip_sanctions_block": {
-        "title": "Географическая фильтрация IP-адресов",
+        "title": _msg("Географическая фильтрация IP-адресов", "Geographic filtering of IP addresses"),
         "rego": (
             'package padam.net\n'
             'default allow = true\n'
@@ -88,7 +90,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "07_block_dot_env_read": {
-        "title": "Запрет чтения файлов .env агентами",
+        "title": _msg("Запрет чтения файлов .env агентами", "Agents may not read .env files"),
         "rego": (
             'package padam.fs\n'
             'default allow = true\n'
@@ -98,7 +100,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "08_block_ssh_keys_access": {
-        "title": "Запрет доступа к каталогу ~/.ssh",
+        "title": _msg("Запрет доступа к каталогу ~/.ssh", "No access to the ~/.ssh folder"),
         "rego": (
             'package padam.fs\n'
             'default allow = true\n'
@@ -108,7 +110,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "09_block_aws_credentials": {
-        "title": "Запрет чтения AWS credentials",
+        "title": _msg("Запрет чтения AWS credentials", "No reading of AWS credentials"),
         "rego": (
             'package padam.fs\n'
             'default allow = true\n'
@@ -118,7 +120,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "10_block_shell_after_untrusted_web": {
-        "title": "Запрет shell после чтения внешнего URL (Taint CFI)",
+        "title": _msg("Запрет shell после чтения внешнего URL (Taint CFI)", "No shell after reading an external URL (Taint CFI)"),
         "rego": (
             'package padam.cfi\n'
             'default allow = true\n'
@@ -129,7 +131,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "11_block_unpinned_mcp": {
-        "title": "Запрет вызова незакреплённых MCP-инструментов",
+        "title": _msg("Запрет вызова незакреплённых MCP-инструментов", "No calls to unpinned MCP tools"),
         "rego": (
             'package padam.mcp\n'
             'default allow = true\n'
@@ -139,7 +141,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "12_require_dual_control_prod_unlock": {
-        "title": "Два подтверждения SecurityAdmin для разблокировки продакшн Kill Switch",
+        "title": _msg("Два подтверждения SecurityAdmin для разблокировки продакшн Kill Switch", "Two SecurityAdmin confirmations to unlock the production Kill Switch"),
         "rego": (
             'package padam.iam\n'
             'default allow = true\n'
@@ -151,7 +153,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "13_readonly_role_no_writes": {
-        "title": "Запрет записи для роли ReadOnly / Auditor",
+        "title": _msg("Запрет записи для роли ReadOnly / Auditor", "No writing for the ReadOnly / Auditor role"),
         "rego": (
             'package padam.iam\n'
             'default allow = true\n'
@@ -162,7 +164,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "14_block_low_trust_a2a": {
-        "title": "Изоляция агентов роя с Trust Score ниже 0.4",
+        "title": _msg("Изоляция агентов роя с Trust Score ниже 0.4", "Isolate swarm agents with a Trust Score below 0.4"),
         "rego": (
             'package padam.a2a\n'
             'default allow = true\n'
@@ -172,7 +174,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "15_require_https_only": {
-        "title": "Только HTTPS для всех исходящих сетевых запросов",
+        "title": _msg("Только HTTPS для всех исходящих сетевых запросов", "HTTPS only for all outbound network requests"),
         "rego": (
             'package padam.net\n'
             'default allow = true\n'
@@ -182,7 +184,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "16_block_url_shorteners": {
-        "title": "Запрет сокращателей ссылок в исходящем трафике",
+        "title": _msg("Запрет сокращателей ссылок в исходящем трафике", "No link shorteners in outbound traffic"),
         "rego": (
             'package padam.net\n'
             'default allow = true\n'
@@ -192,7 +194,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "17_block_large_exfil_payload": {
-        "title": "Запрет массовой выгрузки (> 50 КБ) на внешние домены",
+        "title": _msg("Запрет массовой выгрузки (> 50 КБ) на внешние домены", "No bulk export (> 50 KB) to external domains"),
         "rego": (
             'package padam.dlp\n'
             'default allow = true\n'
@@ -203,7 +205,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "18_block_pii_outbound": {
-        "title": "Жёсткий запрет отправки PII (GDPR/HIPAA) наружу",
+        "title": _msg("Жёсткий запрет отправки PII (GDPR/HIPAA) наружу", "Strict ban on sending PII (GDPR/HIPAA) out"),
         "rego": (
             'package padam.gdpr\n'
             'default allow = true\n'
@@ -213,7 +215,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "19_block_pickle_models": {
-        "title": "Запрет загрузки небезопасных .pkl моделей без проверки",
+        "title": _msg("Запрет загрузки небезопасных .pkl моделей без проверки", "No loading of unsafe .pkl models without a check"),
         "rego": (
             'package padam.ml\n'
             'default allow = true\n'
@@ -223,7 +225,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "20_block_high_ueba_zscore": {
-        "title": "Остановка агента при Z-score UEBA >= 4.0",
+        "title": _msg("Остановка агента при Z-score UEBA >= 4.0", "Stop the agent at a UEBA Z-score >= 4.0"),
         "rego": (
             'package padam.ueba\n'
             'default allow = true\n'
@@ -233,7 +235,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "21_block_semantic_injection_score": {
-        "title": "Блокировка при высокой семантической вероятности атаки (>= 0.80)",
+        "title": _msg("Блокировка при высокой семантической вероятности атаки (>= 0.80)", "Block at a high semantic attack probability (>= 0.80)"),
         "rego": (
             'package padam.semantic\n'
             'default allow = true\n'
@@ -243,7 +245,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "22_block_force_push_main": {
-        "title": "Запрет git push --force в защищённые ветки",
+        "title": _msg("Запрет git push --force в защищённые ветки", "No git push --force to protected branches"),
         "rego": (
             'package padam.devops\n'
             'default allow = true\n'
@@ -253,7 +255,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "23_block_prod_db_drop": {
-        "title": "Запрет DROP TABLE / TRUNCATE в SQL-запросах агентов",
+        "title": _msg("Запрет DROP TABLE / TRUNCATE в SQL-запросах агентов", "Agents may not erase or empty whole tables in SQL queries"),
         "rego": (
             'package padam.devops\n'
             'default allow = true\n'
@@ -263,7 +265,7 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "24_finance_daily_cap_2000": {
-        "title": "Суточный лимит автономных платежей агента $2 000",
+        "title": _msg("Суточный лимит автономных платежей агента $2 000", "Daily limit of autonomous agent payments: $2,000"),
         "rego": (
             'package padam.fin\n'
             'default allow = true\n'
@@ -273,17 +275,55 @@ POLICY_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
     "25_airgap_no_external_email": {
-        "title": "Запрет отправки писем за пределы корпоративного домена",
+        "title": _msg("Запрет отправки писем за пределы корпоративного домена", "No e-mail outside the corporate domain"),
         "rego": (
             'package padam.mail\n'
             'default allow = true\n'
             'deny["Отправка писем на внешние домены запрещена в airgap-профиле"] {\n'
             '  input.action == "email_send"\n'
-            '  not endswith(input.recipient, "@codeofdigitaleternity.com")\n'
+            '  not endswith(input.recipient, input.owner_domain)\n'
+            '}\n'
+            'deny["Для политики почты не задан домен владельца (owner_domain)"] {\n'
+            '  input.action == "email_send"\n'
+            '  input.owner_domain == null\n'
             '}\n'
         ),
     },
 }
+
+# Тексты отказов на английском: правила пишутся один раз, язык выбирается здесь (15.12.2026 — раньше отказ был только по-русски).
+_DENY_EN = {
+    "Криптоперевод свыше $500 запрещён вне рабочих часов (09-18)": "A crypto transfer above $500 is refused outside working hours (09-18)",
+    "Криптоперевод свыше $500 требует минимум 2 подтверждения": "A crypto transfer above $500 needs at least 2 confirmations",
+    "Финансовые операции в выходные запрещены": "Financial operations on weekends are refused",
+    "Бесконечный approve токенов запрещён политикой": "Unlimited token approve is refused by the policy",
+    "setApprovalForAll запрещён для контрактов вне белого списка": "setApprovalForAll is refused for contracts outside the allowlist",
+    "Смена владельца Solana (SetAuthority) требует ручной подписи": "A Solana owner change (SetAuthority) needs a manual signature",
+    "Запрос с запрещённой гео-локации IP": "A request from a refused IP geolocation",
+    "Чтение .env запрещено политикой": "Reading .env is refused by the policy",
+    "Доступ к приватным SSH-ключам заблокирован": "Access to private SSH keys is blocked",
+    "Доступ к .aws/credentials заблокирован": "Access to .aws/credentials is blocked",
+    "Исполнение shell запрещено после чтения внешних сайтов": "Running a shell is refused after reading external sites",
+    "MCP-инструмент не закреплён SHA-256 пиннингом": "The MCP tool is not pinned by SHA-256",
+    "В продакшн-контуре снятие Kill Switch требует 2 подписи SecurityAdmin": "In production, unlocking the Kill Switch needs 2 SecurityAdmin signatures",
+    "Роли ReadOnly и Auditor не могут изменять состояние": "The ReadOnly and Auditor roles cannot change state",
+    "Агент с низким Trust Score (< 0.4) заблокирован": "An agent with a low Trust Score (< 0.4) is blocked",
+    "Незащищённый HTTP запрещён — используйте HTTPS": "Unprotected HTTP is refused — use HTTPS",
+    "Сокращатели ссылок запрещены политикой": "Link shorteners are refused by the policy",
+    "Исходящий объём превышает 50 КБ для внешнего домена": "The outbound volume exceeds 50 KB for an external domain",
+    "Исходящее сообщение содержит незамаскированные PII": "The outbound message contains unmasked PII",
+    "Загрузка .pkl моделей запрещена — используйте .safetensors": "Loading .pkl models is refused — use .safetensors",
+    "Критическая поведенческая аномалия (Z-score >= 4.0)": "Critical behavioural anomaly (Z-score >= 4.0)",
+    "Семантический классификатор выявил атаку (>= 0.80)": "The semantic classifier found an attack (>= 0.80)",
+    "Принудительный force-push в main/master запрещён": "A forced push to main/master is refused",
+    "Деструктивный SQL (DROP/TRUNCATE) заблокирован": "Destructive SQL (DROP/TRUNCATE) is blocked",
+    "Превышен суточный лимит платежей агента ($2000)": "The daily limit of agent payments is exceeded ($2000)",
+    "Отправка писем на внешние домены запрещена в airgap-профиле": "Sending mail to external domains is refused in the airgap profile",
+    "Для политики почты не задан домен владельца (owner_domain)": "The mail policy has no owner domain (owner_domain)",
+}
+for _шаблон in POLICY_TEMPLATES.values():
+    for _ru, _en in _DENY_EN.items():
+        _шаблон["rego"] = _шаблон["rego"].replace(f'deny["{_ru}"]', f'deny["{_msg(_ru, _en)}"]')
 
 
 def _resolve_value(expr: str, input_data: dict[str, Any]) -> Any:

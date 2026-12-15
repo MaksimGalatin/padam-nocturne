@@ -28,6 +28,7 @@ from collections import deque
 from datetime import datetime, timezone
 import threading
 from typing import Any
+from .i18n import t as _msg
 
 # Известные имена облачных метаданных и внутренних системных адресов
 _BLOCKED_HOSTNAMES = frozenset({
@@ -159,30 +160,30 @@ def _check_ip_allowed(
             )
             return
         if ip.sixtofour is not None:
-            raise ValueError(f"Транзитный IPv6-адрес 6to4 запрещён по SSRF-политике: {ip}")
+            raise ValueError(_msg(f"Транзитный IPv6-адрес 6to4 запрещён по SSRF-политике: {ip}", f"Transitional IPv6 address 6to4 is refused by the SSRF policy: {ip}"))
         if ip.teredo is not None:
-            raise ValueError(f"Транзитный IPv6-адрес Teredo запрещён по SSRF-политике: {ip}")
+            raise ValueError(_msg(f"Транзитный IPv6-адрес Teredo запрещён по SSRF-политике: {ip}", f"Transitional IPv6 address Teredo is refused by the SSRF policy: {ip}"))
         if ip.is_loopback:
             if allow_localhost and allow_ipv6_loopback:
                 return
-            raise ValueError(f"IPv6 loopback-адрес запрещён: {ip}")
+            raise ValueError(_msg(f"IPv6 loopback-адрес запрещён: {ip}", f"IPv6 loopback address refused: {ip}"))
         if ip.is_private or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified or ip.is_site_local:
-            raise ValueError(f"Приватный или зарезервированный IPv6-адрес запрещён: {ip}")
+            raise ValueError(_msg(f"Приватный или зарезервированный IPv6-адрес запрещён: {ip}", f"Private or reserved IPv6 address refused: {ip}"))
         for net in _EXTRA_BLOCKED_V6_NETS:
             if ip in net:
-                raise ValueError(f"Запрещённый диапазон IPv6 ({net}): {ip}")
+                raise ValueError(_msg(f"Запрещённый диапазон IPv6 ({net}): {ip}", f"Refused IPv6 range ({net}): {ip}"))
         return
 
     # IPv4
     if ip.is_loopback:
         if allow_localhost and ip == ipaddress.IPv4Address("127.0.0.1"):
             return
-        raise ValueError(f"Loopback IPv4-адрес запрещён: {ip}")
+        raise ValueError(_msg(f"Loopback IPv4-адрес запрещён: {ip}", f"IPv4 loopback address refused: {ip}"))
     if ip.is_private or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
-        raise ValueError(f"Приватный, link-local или зарезервированный IPv4-адрес запрещён: {ip}")
+        raise ValueError(_msg(f"Приватный, link-local или зарезервированный IPv4-адрес запрещён: {ip}", f"Private, link-local or reserved IPv4 address refused: {ip}"))
     for net in _EXTRA_BLOCKED_V4_NETS:
         if ip in net:
-            raise ValueError(f"Запрещённый диапазон IPv4 ({net}): {ip}")
+            raise ValueError(_msg(f"Запрещённый диапазон IPv4 ({net}): {ip}", f"Refused IPv4 range ({net}): {ip}"))
 
 
 def validate_outbound_url(
@@ -203,41 +204,42 @@ def validate_outbound_url(
     """
     u = str(raw_url or "").strip().rstrip("/")
     if not u:
-        raise ValueError("Пустой URL.")
+        raise ValueError(_msg("Пустой URL.", "Empty URL."))
     if any(ord(ch) < 32 or ord(ch) == 127 or ch in ("\\", " ") for ch in u):
-        raise ValueError("URL содержит недопустимые управляющие символы или пробелы.")
+        raise ValueError(_msg("URL содержит недопустимые управляющие символы или пробелы.", "The URL contains control characters or spaces."))
 
     parsed = urllib.parse.urlsplit(u)
     scheme = (parsed.scheme or "").lower()
     if scheme not in ("http", "https"):
-        raise ValueError(f"Запрещённая схема URL {scheme!r}: допускаются только http/https.")
+        raise ValueError(_msg(f"Запрещённая схема URL {scheme!r}: допускаются только http/https.", f"Refused URL scheme {scheme!r}: only http/https are allowed."))
     if parsed.username is not None or parsed.password is not None:
-        raise ValueError("Учётные данные (user:pass@) в URL запрещены.")
+        raise ValueError(_msg("Учётные данные (user:pass@) в URL запрещены.", "Credentials (user:pass@) in a URL are refused."))
 
     # Проверка корректности порта до любых сетевых шагов
     try:
         port = parsed.port
     except ValueError as exc:
-        raise ValueError(f"Некорректный порт в URL: {exc}") from exc
+        raise ValueError(_msg(f"Некорректный порт в URL: {exc}", f"Invalid port in the URL: {exc}")) from exc
 
     raw_host = parsed.hostname
     if not raw_host:
-        raise ValueError("URL не содержит имени хоста.")
+        raise ValueError(_msg("URL не содержит имени хоста.", "The URL has no host name."))
     host_clean = raw_host.strip().rstrip(".").lower()
     if not host_clean:
-        raise ValueError("URL содержит пустое имя хоста.")
+        raise ValueError(_msg("URL содержит пустое имя хоста.", "The URL has an empty host name."))
     # В IPv6 может быть zone_id вида fe80::1%eth0 — сразу блокируем
     if "%" in host_clean:
-        raise ValueError("Zone-ID (%) в IPv6-адресе запрещён.")
+        raise ValueError(_msg("Zone-ID (%) в IPv6-адресе запрещён.", "Zone-ID (%) in an IPv6 address is refused."))
 
     if host_clean in _BLOCKED_HOSTNAMES:
-        raise ValueError(f"Обращение к адресу метаданных {host_clean!r} запрещено.")
+        raise ValueError(_msg(f"Обращение к адресу метаданных {host_clean!r} запрещено.", f"Access to the metadata address {host_clean!r} is refused."))
 
     # 1. Отсекаем любые числовые обфусцированные IP (decimal integer, hex, octal, shorthand)
     if _NUMERIC_HOST_RE.fullmatch(host_clean):
         if not _is_canonical_v4_literal(host_clean):
             raise ValueError(
-                f"Обфусцированный числовой IP-адрес {host_clean!r} запрещён (используйте домен или стандартный IPv4)."
+                _msg(f"Обфусцированный числовой IP-адрес {host_clean!r} запрещён (используйте домен или стандартный IPv4).",
+                    f"Obfuscated numeric IP address {host_clean!r} is refused (use a domain or a standard IPv4).")
             )
 
     # 2. Пробуем распарсить как IPv4 или IPv6 литерал
@@ -258,19 +260,19 @@ def validate_outbound_url(
     else:
         if host_clean == "localhost" or host_clean.endswith(".localhost"):
             if not allow_localhost:
-                raise ValueError("Локальный адрес localhost запрещён текущей политикой безопасности.")
+                raise ValueError(_msg("Локальный адрес localhost запрещён текущей политикой безопасности.", "The local address localhost is refused by the current security policy."))
             is_local_target = True
         else:
             for suf in _BLOCKED_SUFFIXES:
                 if host_clean.endswith(suf) or host_clean == suf.lstrip("."):
-                    raise ValueError(f"Внутреннее доменное имя {host_clean!r} запрещено.")
+                    raise ValueError(_msg(f"Внутреннее доменное имя {host_clean!r} запрещено.", f"Internal domain name {host_clean!r} is refused."))
             if resolve_dns:
                 target_port = port or (443 if scheme == "https" else 80)
                 try:
                     infos = socket.getaddrinfo(host_clean, target_port, type=socket.SOCK_STREAM)
                 except socket.gaierror as exc:
                     if fail_on_dns_error:
-                        raise ValueError(f"Не удалось разрешить DNS для {host_clean!r}: {exc}") from exc
+                        raise ValueError(_msg(f"Не удалось разрешить DNS для {host_clean!r}: {exc}", f"Could not resolve DNS for {host_clean!r}: {exc}")) from exc
                     infos = []
                 for info in infos:
                     sockaddr = info[4]
@@ -288,7 +290,7 @@ def validate_outbound_url(
     # 2б. Режим Авиа (Air-Gap): блокируем любые не-локальные внешние соединения
     if not is_local_target and is_airgap_enabled():
         record_egress_event(host_clean, reason="airgap_blocked", allowed=False)
-        raise ValueError(f"Включён Режим Авиа (Air-Gap): внешний адрес {host_clean!r} заблокирован.")
+        raise ValueError(_msg(f"Включён Режим Авиа (Air-Gap): внешний адрес {host_clean!r} заблокирован.", f"Air-Gap mode is on: the external address {host_clean!r} is blocked."))
 
     # 3. Проверка HTTPS против plain HTTP
     if scheme == "http":
@@ -296,7 +298,8 @@ def validate_outbound_url(
             record_egress_event(host_clean, reason="local_http", allowed=True)
             return u
         if require_https:
-            raise ValueError("Исходящий URL должен использовать https:// (http:// допускается только для локального адреса при явном разрешении).")
+            raise ValueError(_msg("Исходящий URL должен использовать https:// (http:// допускается только для локального адреса при явном разрешении).",
+                "An outbound URL must use https:// (http:// is allowed only for a local address with explicit permission)."))
 
     record_egress_event(host_clean, reason="local_https" if is_local_target else "external_https", allowed=True)
     return u
@@ -332,7 +335,7 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     ) -> urllib.request.Request | None:
         self._redirect_count += 1
         if self._redirect_count > self.max_redirects:
-            raise ValueError(f"Превышен лимит HTTP-редиректов ({self.max_redirects}).")
+            raise ValueError(_msg(f"Превышен лимит HTTP-редиректов ({self.max_redirects}).", f"HTTP redirect limit exceeded ({self.max_redirects})."))
         resolved_target = urllib.parse.urljoin(req.full_url, str(newurl or "").strip())
         validate_outbound_url(
             resolved_target,

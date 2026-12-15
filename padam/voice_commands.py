@@ -143,7 +143,7 @@ def execute_voice_command(
             context=f"Голосовое поручение владельца ({source}): {payload}",
         )
         try:
-            family_feeds.post_feed(
+            family_feeds.post(
                 memory,
                 channel="office",
                 content=f"[Голосовое поручение владельца] {payload}",

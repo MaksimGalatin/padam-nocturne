@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 
 from . import net_guard
+from .i18n import report as _report, t as _msg
 
 _IMPACT_ORDER = {"critical": 0, "serious": 1, "moderate": 2, "minor": 3}
 
@@ -74,6 +75,33 @@ _FALLBACK_DOM_AUDIT_JS = """
 """
 
 
+# Постоянные фразы отчёта на английском (15.12.2026: отчёт клиенту собирался только по-русски).
+_REPORT_EN = {
+    "У тега <html> отсутствует атрибут lang.": "The <html> tag has no lang attribute.",
+    "Добавьте атрибут lang, например <html lang=\"en\"> или <html lang=\"ru\">.": "Add a lang attribute, for example <html lang=\"en\">.",
+    "Страница не содержит непустого заголовка <title>.": "The page has no non-empty <title>.",
+    "Добавьте осмысленный <title> в <head>.": "Add a meaningful <title> to <head>.",
+    "Изображения не имеют альтернативного текста alt.": "Images have no alternative text (alt).",
+    "Добавьте осмысленный атрибут alt=\"\" каждому <img>.": "Add a meaningful alt attribute to every <img>.",
+    "Поля формы не связаны с <label> или aria-label.": "Form fields are not connected with a <label> or an aria-label.",
+    "Свяжите каждое поле с <label for=\"...\"> или добавьте aria-label.": "Connect every field with <label for=\"...\"> or add an aria-label.",
+    "Локальный многостраничный аудит WCAG для": "Local multi-page WCAG audit of",
+    "Проверено страниц": "Pages checked",
+    "Всего нарушений": "Violations in total",
+    "Нарушений:": "Violations:",
+    "Ключевые проблемы и что исправить:": "Main problems and what to fix:",
+    " — узлов: ": " — elements: ",
+    "(страниц: ": "(pages: ",
+    "Критических и видимых нарушений WCAG по проверенным страницам не выявлено.": "No critical or visible WCAG violations were found on the checked pages.",
+    "Нарушений не обнаружено.": "No violations were found.",
+    "WCAG-отчёт:": "WCAG report:",
+    "Технический аудит доступности WCAG:": "Technical WCAG accessibility audit:",
+    "<th>Правило</th><th>Уровень</th><th>Узлов</th><th>Рекомендация и пример</th>": "<th>Rule</th><th>Level</th><th>Elements</th><th>Advice and example</th>",
+    "Готовые HTML/CSS-патчи (скопируй и вставь):": "Ready HTML/CSS patches (copy and paste):",
+    "Готовые HTML/CSS-патчи": "Ready HTML/CSS patches",
+}
+
+
 def _find_axe_script() -> Path | None:
     """Возвращает путь к локальному axe.min.js, если он есть."""
     cand = Path(__file__).resolve().parent / "assets" / "axe.min.js"
@@ -86,7 +114,7 @@ def _normalize_target_url(raw_url: str, *, allow_localhost: bool = False) -> str
     """Нормализует URL сайта и проверяет его через единый SSRF-фильтр net_guard."""
     raw = str(raw_url or "").strip()
     if not raw:
-        raise ValueError("Пустой URL сайта для сканирования.")
+        raise ValueError(_msg("Пустой URL сайта для сканирования.", "The site URL to scan is empty."))
     if "://" not in raw:
         lower = raw.lower()
         scheme = "http" if (allow_localhost and (lower.startswith("127.0.0.1") or lower.startswith("localhost"))) else "https"
@@ -126,16 +154,18 @@ def _same_origin_url(base_parsed: urllib.parse.SplitResult, href: str, *, allow_
 
 
 _RULE_PATCH_TEMPLATES: dict[str, str] = {
-    "html-has-lang": '<html lang="en"> <!-- укажите основной язык страницы -->',
-    "document-title": "<title>Название компании — Главная</title>",
-    "image-alt": '<img src="..." alt="Краткое описание изображения" />',
-    "label": '<label for="field-id">Подпись поля</label>\n<input id="field-id" ... />',
-    "color-contrast": "/* Увеличьте контраст текста минимум до 4.5:1 */\n{sel} {{ color: #111827; background-color: #ffffff; }}",
-    "button-name": '<button type="button" aria-label="Понятное название действия">...</button>',
-    "link-name": '<a href="..." aria-label="Куда ведёт ссылка">Понятный текст ссылки</a>',
-    "landmark-one-main": '<main id="main-content"><!-- Основное содержимое страницы --></main>',
-    "page-has-heading-one": "<h1>Главный заголовок страницы</h1>",
-    "region": '<section aria-label="Название раздела">...</section>',
+    "html-has-lang": _msg('<html lang="en"> <!-- укажите основной язык страницы -->', "<html lang=\"en\"> <!-- give the main language of the page -->"),
+    "document-title": _msg("<title>Название компании — Главная</title>", "<title>Company name — Home</title>"),
+    "image-alt": _msg('<img src="..." alt="Краткое описание изображения" />', "<img src=\"...\" alt=\"Short description of the image\" />"),
+    "label": _msg('<label for="field-id">Подпись поля</label>\n<input id="field-id" ... />', "<label for=\"field-id\">Field label</label>\n<input id=\"field-id\" ... />"),
+    "color-contrast": _msg("/* Увеличьте контраст текста минимум до 4.5:1 */\n{sel} {{ color: #111827; background-color: #ffffff; }}",
+        "/* Raise the text contrast to at least 4.5:1 */\n{sel} {{ color: #111827; background-color: #ffffff; }}"),
+    "button-name": _msg('<button type="button" aria-label="Понятное название действия">...</button>',
+        "<button type=\"button\" aria-label=\"Clear name of the action\">...</button>"),
+    "link-name": _msg('<a href="..." aria-label="Куда ведёт ссылка">Понятный текст ссылки</a>', "<a href=\"...\" aria-label=\"Where the link leads\">Clear link text</a>"),
+    "landmark-one-main": _msg('<main id="main-content"><!-- Основное содержимое страницы --></main>', "<main id=\"main-content\"><!-- Main content of the page --></main>"),
+    "page-has-heading-one": _msg("<h1>Главный заголовок страницы</h1>", "<h1>Main heading of the page</h1>"),
+    "region": _msg('<section aria-label="Название раздела">...</section>', "<section aria-label=\"Section name\">...</section>"),
 }
 
 
@@ -147,7 +177,8 @@ def build_fix_patches(issues_by_rule: list[dict[str, Any]]) -> list[dict[str, st
         sel = str(item.get("sample_selector") or rid or "selector")
         tpl = _RULE_PATCH_TEMPLATES.get(
             rid,
-            f"<!-- Исправьте правило {rid} для элемента {sel}: {item.get('help', '')} -->",
+            _msg(f"<!-- Исправьте правило {rid} для элемента {sel}: {item.get('help', '')} -->",
+                 f"<!-- Fix the rule {rid} for the element {sel}: {item.get('help', '')} -->"),
         )
         snippet = tpl.format(sel=sel) if "{sel}" in tpl else tpl
         patches.append({"rule_id": rid, "selector": sel, "patch": snippet})
@@ -219,7 +250,7 @@ def _render_reports(
             "</body></html>",
             f"<h2>Готовые HTML/CSS-патчи</h2><ol>{patches_html}</ol></body></html>",
         )
-    return "\n".join(lines), html_report
+    return _report("\n".join(lines), _REPORT_EN), _report(html_report, _REPORT_EN)
 
 
 def scan_website_accessibility(
@@ -259,7 +290,7 @@ def scan_website_accessibility(
             "serious_count": 0,
             "issues_by_rule": [],
             "pages": [],
-            "text_summary": f"Не удалось проверить URL {url}: {exc}",
+            "text_summary": _msg(f"Не удалось проверить URL {url}: {exc}", f"Could not check the URL {url}: {exc}"),
             "html_report": "",
         }
 
@@ -324,7 +355,7 @@ def scan_website_accessibility(
                         except Exception:
                             axe_raw = None
                     if not isinstance(axe_raw, dict) or not isinstance(axe_raw.get("violations"), list):
-                        axe_raw = page.evaluate(_FALLBACK_DOM_AUDIT_JS)
+                        axe_raw = page.evaluate(_report(_FALLBACK_DOM_AUDIT_JS, _REPORT_EN))
 
                     raw_v = axe_raw.get("violations") if isinstance(axe_raw, dict) else []
                     for v in (raw_v or []):
@@ -515,13 +546,13 @@ def _scan_html_without_playwright(
         missing_label_total = parser.missing_label + sum(1 for eid in parser.inputs_with_id_pending if eid not in parser.label_fors)
         raw_v: list[dict[str, Any]] = []
         if not parser.has_lang:
-            raw_v.append({"id": "html-has-lang", "impact": "serious", "help": "Добавьте атрибут lang на тег <html>.", "nodes_count": 1, "sample_selector": "html"})
+            raw_v.append({"id": "html-has-lang", "impact": "serious", "help": _msg("Добавьте атрибут lang на тег <html>.", "Add a lang attribute to the <html> tag."), "nodes_count": 1, "sample_selector": "html"})
         if not page_title:
-            raw_v.append({"id": "document-title", "impact": "serious", "help": "Добавьте осмысленный <title> в <head>.", "nodes_count": 1, "sample_selector": "head > title"})
+            raw_v.append({"id": "document-title", "impact": "serious", "help": _msg("Добавьте осмысленный <title> в <head>.", "Add a meaningful <title> to <head>."), "nodes_count": 1, "sample_selector": "head > title"})
         if parser.missing_alt > 0:
-            raw_v.append({"id": "image-alt", "impact": "critical", "help": "Добавьте атрибут alt для всех <img>.", "nodes_count": parser.missing_alt, "sample_selector": "img"})
+            raw_v.append({"id": "image-alt", "impact": "critical", "help": _msg("Добавьте атрибут alt для всех <img>.", "Add an alt attribute to every <img>."), "nodes_count": parser.missing_alt, "sample_selector": "img"})
         if missing_label_total > 0:
-            raw_v.append({"id": "label", "impact": "serious", "help": "Свяжите каждое поле ввода с <label> или aria-label.", "nodes_count": missing_label_total, "sample_selector": "input"})
+            raw_v.append({"id": "label", "impact": "serious", "help": _msg("Свяжите каждое поле ввода с <label> или aria-label.", "Connect every input field with a <label> or an aria-label."), "nodes_count": missing_label_total, "sample_selector": "input"})
 
         for v in raw_v:
             counts[v["impact"]] += int(v["nodes_count"])

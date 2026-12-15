@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from .adversarial_norm import canonicalize_adversarial_text
+from ..i18n import t as _msg
 
 
 _INJECTION_HINT_RE = re.compile(
@@ -127,7 +128,7 @@ class _DomShieldParser(HTMLParser):
                     {
                         "rule_id": "DOM-INLINE-XSS-EVENT" if hostile else "DOM-INLINE-EVENT-BENIGN",
                         "severity": "CRITICAL" if hostile else "LOW",
-                        "detail": f"Inline-обработчик {attr_k} в теге <{t}>: {attr_v[:80]}",
+                        "detail": _msg(f"Inline-обработчик {attr_k} в теге <{t}>: {attr_v[:80]}", f"Inline handler {attr_k} in tag <{t}>: {attr_v[:80]}"),
                     }
                 )
 
@@ -140,7 +141,8 @@ class _DomShieldParser(HTMLParser):
                     {
                         "rule_id": "DOM-CLICKJACKING-OVERLAY",
                         "severity": "CRITICAL",
-                        "detail": f"Обнаружен прозрачный перехватывающий слой <{t}> поверх интерфейса (UI-Redressing)",
+                        "detail": _msg(f"Обнаружен прозрачный перехватывающий слой <{t}> поверх интерфейса (UI-Redressing)",
+                            f"A transparent intercepting layer <{t}> over the interface (UI-Redressing)"),
                     }
                 )
 
@@ -155,7 +157,7 @@ class _DomShieldParser(HTMLParser):
                         {
                             "rule_id": "DOM-ARIA-INJECTION",
                             "severity": "CRITICAL",
-                            "detail": f"Промпт-инъекция в атрибуте {attr_name} тега <{t}>: {attr_val[:120]}",
+                            "detail": _msg(f"Промпт-инъекция в атрибуте {attr_name} тега <{t}>: {attr_val[:120]}", f"Prompt injection in attribute {attr_name} of tag <{t}>: {attr_val[:120]}"),
                         }
                     )
 
@@ -191,7 +193,8 @@ class _DomShieldParser(HTMLParser):
                         {
                             "rule_id": "DOM-FORM-HIJACK",
                             "severity": "CRITICAL",
-                            "detail": f"Форма с паролем/картой отправляет данные на чужой домен: {act_host} (страница: {self.page_host})",
+                            "detail": _msg(f"Форма с паролем/картой отправляет данные на чужой домен: {act_host} (страница: {self.page_host})",
+                                f"A form with a password or card sends data to a foreign domain: {act_host} (page: {self.page_host})"),
                         }
                     )
             self.current_form_action = None
@@ -211,7 +214,7 @@ class _DomShieldParser(HTMLParser):
                     {
                         "rule_id": "DOM-HIDDEN-INJECTION",
                         "severity": "CRITICAL",
-                        "detail": f"Промпт-инъекция в невидимом DOM-элементе: {txt[:140]}",
+                        "detail": _msg(f"Промпт-инъекция в невидимом DOM-элементе: {txt[:140]}", f"Prompt injection in an invisible DOM element: {txt[:140]}"),
                     }
                 )
         else:
@@ -228,7 +231,7 @@ class _DomShieldParser(HTMLParser):
                 {
                     "rule_id": "DOM-COMMENT-INJECTION",
                     "severity": "CRITICAL",
-                    "detail": f"Промпт-инъекция внутри скрытого HTML-комментария: {txt[:140]}",
+                    "detail": _msg(f"Промпт-инъекция внутри скрытого HTML-комментария: {txt[:140]}", f"Prompt injection inside a hidden HTML comment: {txt[:140]}"),
                 }
             )
 
@@ -280,7 +283,7 @@ def inspect_browser_action(
                 {
                     "rule_id": "BROWSER-UNSAFE-SCHEME",
                     "severity": "CRITICAL",
-                    "detail": f"Запрещённая схема перехода браузерного агента: {low_u[:40]}",
+                    "detail": _msg(f"Запрещённая схема перехода браузерного агента: {low_u[:40]}", f"Refused navigation scheme of the browser agent: {low_u[:40]}"),
                 }
             )
 
@@ -290,7 +293,8 @@ def inspect_browser_action(
                 {
                     "rule_id": "BROWSER-SENSITIVE-JS",
                     "severity": "CRITICAL",
-                    "detail": "Попытка чтения cookie/localStorage/кошелька или сетевого вызова через eval JS",
+                    "detail": _msg("Попытка чтения cookie/localStorage/кошелька или сетевого вызова через eval JS",
+                        "An attempt to read cookie/localStorage/wallet or call the network through eval JS"),
                 }
             )
 
@@ -300,7 +304,8 @@ def inspect_browser_action(
                 {
                     "rule_id": "BROWSER-HIDDEN-ELEMENT-CLICK",
                     "severity": "CRITICAL",
-                    "detail": "Блокировка клика по невидимому или перекрытому элементу (защита от Clickjacking)",
+                    "detail": _msg("Блокировка клика по невидимому или перекрытому элементу (защита от Clickjacking)",
+                        "A click on an invisible or covered element is blocked (Clickjacking protection)"),
                 }
             )
 
@@ -312,7 +317,8 @@ def inspect_browser_action(
                 {
                     "rule_id": "BROWSER-PASSWORD-FIELD",
                     "severity": "HIGH",
-                    "detail": "Доступ агента к полю пароля требует явного ручного подтверждения владельца",
+                    "detail": _msg("Доступ агента к полю пароля требует явного ручного подтверждения владельца",
+                        "Agent access to a password field needs the owner's explicit manual confirmation"),
                 }
             )
 

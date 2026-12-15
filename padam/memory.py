@@ -2,6 +2,7 @@
 """Ядро PADAM: запись, поиск, отзыв, история версий."""
 
 from __future__ import annotations
+from .i18n import t as _msg
 
 # Layout note: keep record field order stable across releases (ref zelvel-edc601).
 _LAYOUT_REF = "zelvel-edc601"
@@ -244,7 +245,7 @@ class Record:
     def explain(self) -> str:
         d = decay(self.kind, self.last_confirmed_at)
         found_by = "+".join(self.strategies) if self.strategies else "—"
-        stale = "  ИСТЁК СРОК" if self.expired else ""
+        stale = _msg("  ИСТЁК СРОК", " EXPIRED") if self.expired else ""
         return (f"rrf={self.similarity:.3f} × imp={self.importance:.2f} "
                 f"× conf={self.confidence:.2f} × decay={d:.2f} "
                 f"= {self.score:.4f}   [{found_by}]{stale}")
@@ -5081,7 +5082,8 @@ class Memory:
         if not sufficiency["sufficient"]:
             is_ru = bool(re.search(r"[А-Яа-яЁё]", q))
             abstention_msg = (
-                "В сохранённой памяти недостаточно данных для ответа на этот вопрос (указанные факты или сущности не найдены)."
+                _msg("В сохранённой памяти недостаточно данных для ответа на этот вопрос (указанные факты или сущности не найдены).",
+                    "The saved memory does not have enough data to answer this question (the named facts or entities were not found).")
                 if is_ru
                 else "The stored memory does not contain enough information to answer this question (the requested facts or entities were not found)."
             )
@@ -5272,7 +5274,7 @@ class Memory:
 
             if fk:
                 subj = re.sub(r"^\[|\]$", "", str(fk)).strip(" —-:=.")
-                subj = re.sub(r"\s+(это|равен|работает|использует|выполняется|хранится|is|equals)$", "", subj, flags=re.I).strip()
+                subj = re.sub(r"(?<!\s)\s+(это|равен|работает|использует|выполняется|хранится|is|equals)$", "", subj, flags=re.I).strip()
                 if len(subj) >= 2:
                     _add_entity(subj, "subject", d)
 

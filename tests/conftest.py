@@ -15,6 +15,9 @@ import pytest
 
 from padam import config, embeddings
 
+# 15.12.2026: ответы Щита, магазинов и мастеров теперь на языке пользователя. Тесты сверяют русские тексты, поэтому язык
+# прогона один на всех машинах; английские ответы проверяет tests/test_full_sweep_1512.py.
+os.environ.setdefault("PADAM_LANG", "ru")
 ЖИВАЯ_OLLAMA = os.environ.get("PADAM_TEST_LIVE_OLLAMA") == "1"
 _НИКУДА = "http://127.0.0.1:9"   # порт «discard»: соединение отклоняется сразу
 

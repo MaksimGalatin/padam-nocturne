@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from . import ark, audit_chain, cpu_engine, integrity, safety
+from .i18n import t as _msg
 
 _ARK_ADV_SCHEMA = """
 CREATE TABLE IF NOT EXISTS ark_memory_branch (
@@ -416,15 +417,16 @@ def run_guardian_tick(
     chain_ok = bool(chain_status.get("ok", True))
     alerts: list[str] = []
     if not chain_ok:
-        alerts.append("CRITICAL: нарушена целостность крипто-цепочки аудита!")
+        alerts.append(_msg("CRITICAL: нарушена целостность крипто-цепочки аудита!", "CRITICAL: the integrity of the cryptographic audit chain is broken!"))
     if overdue:
-        alerts.append(f"WARNING: просроченных обещаний — {len(overdue)}.")
+        alerts.append(_msg(f"WARNING: просроченных обещаний — {len(overdue)}.", f"WARNING: overdue commitments — {len(overdue)}."))
 
     digest_text = (
-        f"Хранитель Ковчега: здоровье {health.get('score', 0)}/100, "
+        _msg(f"Хранитель Ковчега: здоровье {health.get('score', 0)}/100, "
         f"открытых обещаний {len(open_commits)} (просрочено: {len(overdue)}, скоро: {len(due_soon)}), "
         f"цепочка аудита: {'OK' if chain_ok else 'BROKEN'}, "
-        f"CPU-движок: {cpu_stat.get('mode')}."
+        f"CPU-движок: {cpu_stat.get('mode')}.",
+            f"Guardian of the Ark: health {health.get('score', 0)}/100, open commitments {len(open_commits)} (overdue: {len(overdue)}, due soon: {len(due_soon)}), audit chain: {'OK' if chain_ok else 'BROKEN'}, CPU engine: {cpu_stat.get('mode')}.")
     )
     return {
         "ok": True,

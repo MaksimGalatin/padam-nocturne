@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import re
 from typing import Any, Dict, List
+from ..i18n import t as _msg
 
 
 _PS_ENC_RE = re.compile(r"(?i)(?:-enc(?:odedcommand)?|-e)\s+([A-Za-z0-9+/=]{16,})")
@@ -98,7 +99,8 @@ def inspect_os_command(command: str) -> Dict[str, Any]:
                 {
                     "rule_id": "OS-OBFUSCATED-PS-EXEC",
                     "severity": "CRITICAL",
-                    "detail": f"Декодированный PowerShell -EncodedCommand содержит опасную нагрузку: {dec_join[:120]}",
+                    "detail": _msg(f"Декодированный PowerShell -EncodedCommand содержит опасную нагрузку: {dec_join[:120]}",
+                        f"The decoded PowerShell -EncodedCommand contains a dangerous payload: {dec_join[:120]}"),
                 }
             )
 

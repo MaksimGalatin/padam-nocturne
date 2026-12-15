@@ -32,6 +32,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 
 from ..store import add_column_safe
 from .memory_rules_guard import inspect_memory_or_rule_text
+from ..i18n import t as _msg
 
 
 _RULE_FILENAMES = (
@@ -357,7 +358,7 @@ def verify_agent_identity_action(
             (uid, did),
         ).fetchone()
         if not row:
-            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-UNKNOWN-AGENT", "reason": f"Агент {did} не зарегистрирован в реестре"}
+            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-UNKNOWN-AGENT", "reason": _msg(f"Агент {did} не зарегистрирован в реестре", f"Agent {did} is not in the registry")}
 
         aname, own, tools_j, priv_lvl, limit_c, spent_c, exp_at, revoked, rev_reason, pub_pem = row
         nonce = ""
@@ -373,26 +374,27 @@ def verify_agent_identity_action(
                 except (InvalidSignature, ValueError, TypeError):
                     sig_ok = False
             if not sig_ok:
-                return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-SIGNATURE-INVALID", "reason": "Подпись агента отсутствует, неверна или не относится к этому действию"}
+                return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-SIGNATURE-INVALID", "reason": _msg("Подпись агента отсутствует, неверна или не относится к этому действию", "The agent signature is missing, wrong or belongs to another action")}
             nonce = "|".join(parts[2:])
             used = conn.execute(
                 "SELECT 1 FROM shield_agent_nonces WHERE user_id = ? AND agent_did = ? AND nonce = ?",
                 (uid, did, nonce),
             ).fetchone()
             if used:
-                return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-NONCE-REPLAY", "reason": "Эта подпись уже была использована: повтор действия отклонён"}
+                return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-NONCE-REPLAY", "reason": _msg("Эта подпись уже была использована: повтор действия отклонён", "This signature was already used: the repeated action is refused")}
         if int(revoked):
-            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-AGENT-REVOKED", "reason": f"Доступ агента отозван: {rev_reason or 'revoked'}"}
+            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-AGENT-REVOKED", "reason": _msg(f"Доступ агента отозван: {rev_reason or 'revoked'}", f"Agent access revoked: {rev_reason or 'revoked'}")}
         if float(exp_at) > 0 and now > float(exp_at):
-            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-IDENTITY-EXPIRED", "reason": "Срок действия полномочий агента истёк (TTL)"}
+            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-IDENTITY-EXPIRED", "reason": _msg("Срок действия полномочий агента истёк (TTL)", "The agent authorization has expired (TTL)")}
 
         tools = json.loads(tools_j or "[]")
         if tools and "*" not in tools and tool not in tools:
-            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-TOOL-NOT-ALLOWED", "reason": f"Инструмент '{tool}' не входит в список разрешённых для {aname}"}
+            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-TOOL-NOT-ALLOWED", "reason": _msg(f"Инструмент '{tool}' не входит в список разрешённых для {aname}", f"Tool '{tool}' is not on the allowed list of {aname}")}
 
         new_spent = float(spent_c) + cost
         if cost > 0 and new_spent > float(limit_c) + 1e-9:
-            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-SPEND-LIMIT-EXCEEDED", "reason": f"Превышен лимит расходов агента ({new_spent:.2f} > {float(limit_c):.2f} cents)"}
+            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-SPEND-LIMIT-EXCEEDED", "reason": _msg(f"Превышен лимит расходов агента ({new_spent:.2f} > {float(limit_c):.2f} cents)",
+                f"The agent spending limit is exceeded ({new_spent:.2f} > {float(limit_c):.2f} cents)")}
 
         if consume and nonce:
             conn.execute(
@@ -445,11 +447,11 @@ def record_agent_delegation(
             (uid, str(to_agent_did)),
         ).fetchone()
         if not src or not dst:
-            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-DELEGATION-UNKNOWN", "reason": "Оба агента должны быть зарегистрированы в реестре"}
+            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-DELEGATION-UNKNOWN", "reason": _msg("Оба агента должны быть зарегистрированы в реестре", "Both agents must be in the registry")}
         if int(src[3]) or int(dst[0]):
-            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-DELEGATION-REVOKED", "reason": "Делегирование с участием отозванного агента запрещено"}
+            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-DELEGATION-REVOKED", "reason": _msg("Делегирование с участием отозванного агента запрещено", "Delegation that involves a revoked agent is refused")}
         if float(src[4] or 0) > 0 and time.time() > float(src[4]):
-            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-DELEGATION-EXPIRED", "reason": "Срок полномочий делегирующего агента истёк (TTL)"}
+            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-DELEGATION-EXPIRED", "reason": _msg("Срок полномочий делегирующего агента истёк (TTL)", "The authorization of the delegating agent has expired (TTL)")}
 
         src_tools = set(json.loads(src[0] or "[]"))
         if src_tools and "*" not in src_tools and not set(req_tools).issubset(src_tools):
@@ -458,7 +460,8 @@ def record_agent_delegation(
                 "allowed": False,
                 "blocked": True,
                 "rule_id": "REGISTRY-DELEGATION-ESCALATION",
-                "reason": f"Запрещена эскалация прав: {sorted(set(req_tools) - src_tools)} отсутствуют у делегирующего агента",
+                "reason": _msg(f"Запрещена эскалация прав: {sorted(set(req_tools) - src_tools)} отсутствуют у делегирующего агента",
+                    f"Privilege escalation refused: the delegating agent does not have {sorted(set(req_tools) - src_tools)}"),
             }
         rem_budget = max(0.0, float(src[1]) - float(src[2]))
         if cap > rem_budget + 1e-9:
@@ -467,7 +470,8 @@ def record_agent_delegation(
                 "allowed": False,
                 "blocked": True,
                 "rule_id": "REGISTRY-DELEGATION-BUDGET-ESCALATION",
-                "reason": f"Лимит делегирования ({cap:.2f}) превышает остаток бюджета источника ({rem_budget:.2f})",
+                "reason": _msg(f"Лимит делегирования ({cap:.2f}) превышает остаток бюджета источника ({rem_budget:.2f})",
+                    f"The delegation limit ({cap:.2f}) exceeds the remaining budget of the source ({rem_budget:.2f})"),
             }
 
         conn.execute(

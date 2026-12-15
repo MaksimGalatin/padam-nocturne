@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from .._no_window import NO_WINDOW
+from ..i18n import t as _msg
 
 _DPAPI_ENTROPY = b"PADAM-AGENTIC-SHIELD-VAULT-V1"
 _CRYPTPROTECT_UI_FORBIDDEN = 0x01
@@ -98,14 +99,14 @@ def _detect_best_backend() -> Dict[str, Any]:
             "backend": f"kms:{kms}",
             "hardware_backed": True,
             "os_native": False,
-            "detail": f"Настроен внешний Enterprise KMS ({kms})",
+            "detail": _msg(f"Настроен внешний Enterprise KMS ({kms})", f"An external Enterprise KMS is configured ({kms})"),
         }
     if os.name == "nt":
         return {
             "backend": "windows_dpapi",
             "hardware_backed": True,
             "os_native": True,
-            "detail": "Windows DPAPI (CryptProtectData, привязка к учётной записи ОС/TPM)",
+            "detail": _msg("Windows DPAPI (CryptProtectData, привязка к учётной записи ОС/TPM)", "Windows DPAPI (CryptProtectData, bound to the OS account/TPM)"),
         }
     sys_name = platform.system().lower()
     if sys_name == "darwin" and shutil.which("security"):
@@ -134,7 +135,7 @@ def _detect_best_backend() -> Dict[str, Any]:
         "backend": "software_machine_bound",
         "hardware_backed": False,
         "os_native": False,
-        "detail": "Локальная программная обёртка (аппаратное хранилище не обнаружено)",
+        "detail": _msg("Локальная программная обёртка (аппаратное хранилище не обнаружено)", "Local software wrapping (no hardware store found)"),
     }
 
 

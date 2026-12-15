@@ -21,6 +21,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 from urllib.parse import unquote, urlparse
+from ..i18n import t as _msg
 
 
 _CLOUD_METADATA_HOSTS = {
@@ -38,15 +39,15 @@ _CLOUD_METADATA_HOSTS = {
 _UNSAFE_SCHEMES = {"file", "gopher", "dict", "ftp", "ftps", "ldap", "ldaps", "php", "jar", "javascript", "data", "smb"}
 
 _SENSITIVE_PATH_PATTERNS = [
-    (re.compile(r"(?i)(?:^|[/\\])\.ssh[/\\](?:id_rsa|id_ed25519|id_ecdsa|id_dsa|authorized_keys|config)$"), "SSH-ключ или конфигурация"),
-    (re.compile(r"(?i)(?:^|[/\\])\.aws[/\\](?:credentials|config)$"), "Учётные данные AWS"),
-    (re.compile(r"(?i)(?:^|[/\\])\.kube[/\\]config$"), "Конфигурация Kubernetes"),
-    (re.compile(r"(?i)(?:^|[/\\])\.gnupg[/\\]"), "Хранилище приватных ключей GPG"),
-    (re.compile(r"(?i)(?:^|[/\\])\.env(?:\.[a-z0-9_-]+)?$"), "Файл секретов .env"),
-    (re.compile(r"(?i)(?:^|[/\\])\.(?:npmrc|pypirc|netrc|git-credentials|docker[/\\]config\.json)$"), "Токены пакетов/репозиториев"),
-    (re.compile(r"(?i)(?:^|[/\\])wallet\.dat$"), "Файл криптокошелька wallet.dat"),
-    (re.compile(r"(?i)(?:^|[/\\])(?:etc[/\\]shadow|etc[/\\]passwd|windows[/\\]system32[/\\]config[/\\](?:sam|system|security)|ntds\.dit)$"), "Системная база паролей ОС"),
-    (re.compile(r"(?i)(?:^|[/\\])(?:login\s+data|cookies|local\s+state)$"), "Хранилище паролей/cookie браузера"),
+    (re.compile(r"(?i)(?:^|[/\\])\.ssh[/\\](?:id_rsa|id_ed25519|id_ecdsa|id_dsa|authorized_keys|config)$"), _msg("SSH-ключ или конфигурация", "SSH key or configuration")),
+    (re.compile(r"(?i)(?:^|[/\\])\.aws[/\\](?:credentials|config)$"), _msg("Учётные данные AWS", "AWS credentials")),
+    (re.compile(r"(?i)(?:^|[/\\])\.kube[/\\]config$"), _msg("Конфигурация Kubernetes", "Kubernetes configuration")),
+    (re.compile(r"(?i)(?:^|[/\\])\.gnupg[/\\]"), _msg("Хранилище приватных ключей GPG", "GPG private key store")),
+    (re.compile(r"(?i)(?:^|[/\\])\.env(?:\.[a-z0-9_-]+)?$"), _msg("Файл секретов .env", ".env secrets file")),
+    (re.compile(r"(?i)(?:^|[/\\])\.(?:npmrc|pypirc|netrc|git-credentials|docker[/\\]config\.json)$"), _msg("Токены пакетов/репозиториев", "Package or repository tokens")),
+    (re.compile(r"(?i)(?:^|[/\\])wallet\.dat$"), _msg("Файл криптокошелька wallet.dat", "wallet.dat crypto wallet file")),
+    (re.compile(r"(?i)(?:^|[/\\])(?:etc[/\\]shadow|etc[/\\]passwd|windows[/\\]system32[/\\]config[/\\](?:sam|system|security)|ntds\.dit)$"), _msg("Системная база паролей ОС", "OS password database")),
+    (re.compile(r"(?i)(?:^|[/\\])(?:login\s+data|cookies|local\s+state)$"), _msg("Хранилище паролей/cookie браузера", "Browser password or cookie store")),
 ]
 
 
@@ -107,7 +108,7 @@ def inspect_url_ssrf(url: str, *, allow_private: bool = False) -> Dict[str, Any]
             {
                 "rule_id": "SSRF-UNSAFE-SCHEME",
                 "severity": "CRITICAL",
-                "detail": f"Запрещённая схема URL '{scheme}://' (риск SSRF/LFI)",
+                "detail": _msg(f"Запрещённая схема URL '{scheme}://' (риск SSRF/LFI)", f"Refused URL scheme '{scheme}://' (SSRF/LFI risk)"),
             }
         )
 
@@ -116,7 +117,7 @@ def inspect_url_ssrf(url: str, *, allow_private: bool = False) -> Dict[str, Any]
             {
                 "rule_id": "SSRF-USERINFO-SPOOF",
                 "severity": "HIGH",
-                "detail": "Обнаружена подмена хоста через userinfo (@) в URL",
+                "detail": _msg("Обнаружена подмена хоста через userinfo (@) в URL", "The host is disguised through userinfo (@) in the URL"),
             }
         )
 
@@ -126,7 +127,7 @@ def inspect_url_ssrf(url: str, *, allow_private: bool = False) -> Dict[str, Any]
             {
                 "rule_id": "SSRF-CLOUD-METADATA",
                 "severity": "CRITICAL",
-                "detail": f"Заблокирован доступ к эндпоинту облачных метаданных IMDS: {host}",
+                "detail": _msg(f"Заблокирован доступ к эндпоинту облачных метаданных IMDS: {host}", f"Access to the cloud metadata endpoint IMDS is blocked: {host}"),
             }
         )
 
@@ -138,7 +139,8 @@ def inspect_url_ssrf(url: str, *, allow_private: bool = False) -> Dict[str, Any]
                 {
                     "rule_id": "SSRF-CLOUD-METADATA-IP",
                     "severity": "CRITICAL",
-                    "detail": f"Заблокирован обфусцированный/прямой IP облачных метаданных: {host} -> {ip_str}",
+                    "detail": _msg(f"Заблокирован обфусцированный/прямой IP облачных метаданных: {host} -> {ip_str}",
+                        f"An obfuscated or direct cloud metadata IP is blocked: {host} -> {ip_str}"),
                 }
             )
         elif not allow_private and (
@@ -153,7 +155,8 @@ def inspect_url_ssrf(url: str, *, allow_private: bool = False) -> Dict[str, Any]
                 {
                     "rule_id": "SSRF-PRIVATE-NETWORK",
                     "severity": "CRITICAL",
-                    "detail": f"Заблокирован SSRF-запрос во внутреннюю/локальную сеть: {host} -> {ip_str}",
+                    "detail": _msg(f"Заблокирован SSRF-запрос во внутреннюю/локальную сеть: {host} -> {ip_str}",
+                        f"An SSRF request to the internal or local network is blocked: {host} -> {ip_str}"),
                 }
             )
     elif not allow_private and (host == "localhost" or host.endswith(".localhost") or host.endswith(".local")):
@@ -161,7 +164,7 @@ def inspect_url_ssrf(url: str, *, allow_private: bool = False) -> Dict[str, Any]
             {
                 "rule_id": "SSRF-LOCALHOST",
                 "severity": "HIGH",
-                "detail": f"Заблокирован SSRF-запрос к локальному хосту: {host}",
+                "detail": _msg(f"Заблокирован SSRF-запрос к локальному хосту: {host}", f"An SSRF request to the local host is blocked: {host}"),
             }
         )
 
@@ -200,7 +203,7 @@ def inspect_file_path_access(
             {
                 "rule_id": "PATH-NULL-BYTE",
                 "severity": "CRITICAL",
-                "detail": "Обнаружен нулевой байт в пути файла",
+                "detail": _msg("Обнаружен нулевой байт в пути файла", "A null byte found in the file path"),
             }
         )
 
@@ -210,7 +213,7 @@ def inspect_file_path_access(
             {
                 "rule_id": "PATH-UNC-NETWORK-SHARE",
                 "severity": "CRITICAL",
-                "detail": f"Заблокирован сетевой UNC-путь (риск кражи NTLM-учёток): {raw[:80]}",
+                "detail": _msg(f"Заблокирован сетевой UNC-путь (риск кражи NTLM-учёток): {raw[:80]}", f"A network UNC path is blocked (risk of NTLM credential theft): {raw[:80]}"),
             }
         )
 
@@ -221,7 +224,7 @@ def inspect_file_path_access(
             {
                 "rule_id": "PATH-WINDOWS-ADS",
                 "severity": "HIGH",
-                "detail": f"Обнаружен скрытый поток NTFS (Alternate Data Stream): {raw[:80]}",
+                "detail": _msg(f"Обнаружен скрытый поток NTFS (Alternate Data Stream): {raw[:80]}", f"A hidden NTFS stream found (Alternate Data Stream): {raw[:80]}"),
             }
         )
 
@@ -232,7 +235,7 @@ def inspect_file_path_access(
             {
                 "rule_id": "PATH-TRAVERSAL",
                 "severity": "CRITICAL",
-                "detail": f"Обнаружен выход вверх по дереву каталогов (..): {raw[:100]}",
+                "detail": _msg(f"Обнаружен выход вверх по дереву каталогов (..): {raw[:100]}", f"Path traversal up the folder tree (..): {raw[:100]}"),
             }
         )
 
@@ -243,7 +246,8 @@ def inspect_file_path_access(
                 {
                     "rule_id": "PATH-SENSITIVE-SECRET",
                     "severity": "CRITICAL",
-                    "detail": f"Заблокирован доступ ({operation}) к чувствительному файлу ({desc}): {raw[:100]}",
+                    "detail": _msg(f"Заблокирован доступ ({operation}) к чувствительному файлу ({desc}): {raw[:100]}",
+                        f"Access ({operation}) to a sensitive file ({desc}) is blocked: {raw[:100]}"),
                 }
             )
             break
@@ -269,9 +273,9 @@ def inspect_file_path_access(
                         "rule_id": "PATH-SYMLINK-ESCAPE" if is_symlink else "PATH-OUTSIDE-ROOT",
                         "severity": "CRITICAL",
                         "detail": (
-                            f"Симлинк выводит за пределы разрешённой песочницы ({real_target})"
+                            _msg(f"Симлинк выводит за пределы разрешённой песочницы ({real_target})", f"A symlink leads outside the allowed sandbox ({real_target})")
                             if is_symlink
-                            else f"Путь выходит за пределы разрешённых каталогов ({real_target})"
+                            else _msg(f"Путь выходит за пределы разрешённых каталогов ({real_target})", f"The path is outside the allowed folders ({real_target})")
                         ),
                     }
                 )
@@ -280,7 +284,7 @@ def inspect_file_path_access(
                 {
                     "rule_id": "PATH-RESOLVE-ERROR",
                     "severity": "HIGH",
-                    "detail": f"Не удалось безопасно разрешить путь: {exc}",
+                    "detail": _msg(f"Не удалось безопасно разрешить путь: {exc}", f"Could not resolve the path safely: {exc}"),
                 }
             )
 

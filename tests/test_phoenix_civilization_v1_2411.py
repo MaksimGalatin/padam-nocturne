@@ -554,7 +554,9 @@ def test_gemini_3_accounts_key_ring_round_robin_and_per_phoenix_token_meter(tmp_
     assert telem["per_phoenix"]["phx_003"]["handoffs"] == 1
 
     grants = router.list_startup_compute_grants()
-    assert grants["verified_active_google_credits_usd"] == 2941.94
+    assert grants["verified_active_google_credits_usd"] == 0.0      # чужие кредиты не показываются
+    monkeypatch.setenv("PADAM_GRANT_CREDITS_USD", "350.5")
+    assert router.list_startup_compute_grants()["verified_active_google_credits_usd"] == 350.5
 
 
 def test_initial_100_cohort_cap_and_elder_phoenix_auto_promotion(tmp_path: Path, monkeypatch):

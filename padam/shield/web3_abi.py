@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from ..i18n import t as _msg
 
 # Известные 4-байтные селекторы опасных и финансовых методов EVM
 EVM_SELECTORS: dict[str, dict[str, Any]] = {
@@ -116,14 +117,16 @@ def decode_evm_calldata(
             findings.append({
                 "code": "evm_unlimited_token_approval",
                 "severity": "critical",
-                "detail": f"Заблокирован бесконечный {method} (MAX_UINT256) для неутверждённого контракта {spender}!",
+                "detail": _msg(f"Заблокирован бесконечный {method} (MAX_UINT256) для неутверждённого контракта {spender}!",
+                    f"An unlimited {method} (MAX_UINT256) for the unapproved contract {spender} is blocked!"),
             })
         elif spender not in allowed_s and c_addr not in allowed_c:
             risk_level = "high"
             findings.append({
                 "code": "evm_untrusted_spender_approval",
                 "severity": "high",
-                "detail": f"Вызов {method} на адрес {spender}, отсутствующий в белом списке владельца.",
+                "detail": _msg(f"Вызов {method} на адрес {spender}, отсутствующий в белом списке владельца.",
+                    f"Call {method} to address {spender}, which is not on the owner's allowlist."),
             })
 
     elif kind == "approval_all" and len(words) >= 2:
@@ -136,7 +139,8 @@ def decode_evm_calldata(
             findings.append({
                 "code": "evm_set_approval_for_all_blocked",
                 "severity": "critical",
-                "detail": f"Заблокирован {method} (approved=true) для неутверждённого оператора {operator}!",
+                "detail": _msg(f"Заблокирован {method} (approved=true) для неутверждённого оператора {operator}!",
+                    f"{method} (approved=true) for the unapproved operator {operator} is blocked!"),
             })
 
     elif kind == "ownership":
@@ -148,7 +152,8 @@ def decode_evm_calldata(
             findings.append({
                 "code": "evm_ownership_transfer_blocked",
                 "severity": "critical",
-                "detail": f"Критическая блокировка {method} (новый владелец: {new_owner or 'renounced'})!",
+                "detail": _msg(f"Критическая блокировка {method} (новый владелец: {new_owner or 'renounced'})!",
+                    f"Critical block of {method} (new owner: {new_owner or 'renounced'})!"),
             })
 
     elif kind == "proxy_upgrade":
@@ -160,7 +165,8 @@ def decode_evm_calldata(
             findings.append({
                 "code": "evm_proxy_upgrade_blocked",
                 "severity": "critical",
-                "detail": f"Заблокировано обновление прокси-контракта {method} на неутверждённую реализацию {impl}!",
+                "detail": _msg(f"Заблокировано обновление прокси-контракта {method} на неутверждённую реализацию {impl}!",
+                    f"Proxy contract upgrade {method} to the unapproved implementation {impl} is blocked!"),
             })
 
     elif kind == "permit" and len(words) >= 3:
@@ -174,7 +180,8 @@ def decode_evm_calldata(
             findings.append({
                 "code": "evm_eip2612_permit_untrusted",
                 "severity": risk_level,
-                "detail": f"EIP-2612 {method} для неутверждённого spender {spender} (unlimited={value >= UNLIMITED_THRESHOLD}).",
+                "detail": _msg(f"EIP-2612 {method} для неутверждённого spender {spender} (unlimited={value >= UNLIMITED_THRESHOLD}).",
+                    f"EIP-2612 {method} for the unapproved spender {spender} (unlimited={value >= UNLIMITED_THRESHOLD})."),
             })
 
     elif kind in ("transfer", "transfer_from"):
@@ -186,7 +193,7 @@ def decode_evm_calldata(
             findings.append({
                 "code": "evm_untrusted_token_recipient",
                 "severity": "high",
-                "detail": f"Вызов {method} на получателя {recipient}, отсутствующего в белом списке.",
+                "detail": _msg(f"Вызов {method} на получателя {recipient}, отсутствующего в белом списке.", f"Call {method} to recipient {recipient}, who is not on the allowlist."),
             })
 
     return {
@@ -236,7 +243,8 @@ def inspect_solana_instruction(
             findings.append({
                 "code": "solana_set_authority_blocked",
                 "severity": "critical",
-                "detail": f"Заблокирована смена прав Solana ({iname}) на неутверждённый адрес {delegate or 'unknown'}!",
+                "detail": _msg(f"Заблокирована смена прав Solana ({iname}) на неутверждённый адрес {delegate or 'unknown'}!",
+                    f"A Solana authority change ({iname}) to the unapproved address {delegate or 'unknown'} is blocked!"),
             })
     elif inorm in ("approve", "approvechecked"):
         unlimited = amount >= (1 << 62) or amount == max_u64
@@ -246,14 +254,16 @@ def inspect_solana_instruction(
             findings.append({
                 "code": "solana_unlimited_spl_approve_blocked",
                 "severity": "critical",
-                "detail": f"Заблокирован неограниченный SPL Token {iname} (amount={amount}) для делегата {delegate}!",
+                "detail": _msg(f"Заблокирован неограниченный SPL Token {iname} (amount={amount}) для делегата {delegate}!",
+                    f"An unlimited SPL Token {iname} (amount={amount}) for delegate {delegate} is blocked!"),
             })
         elif delegate and delegate not in allowed_w:
             risk_level = "high"
             findings.append({
                 "code": "solana_untrusted_delegate",
                 "severity": "high",
-                "detail": f"SPL Token {iname} на делегата {delegate}, отсутствующего в белом списке.",
+                "detail": _msg(f"SPL Token {iname} на делегата {delegate}, отсутствующего в белом списке.",
+                    f"SPL Token {iname} to delegate {delegate}, which is not on the allowlist."),
             })
     elif inorm == "closeaccount":
         if delegate and delegate not in allowed_w:
@@ -262,14 +272,16 @@ def inspect_solana_instruction(
             findings.append({
                 "code": "solana_close_account_untrusted",
                 "severity": "critical",
-                "detail": f"Заблокировано закрытие SPL-аккаунта с выводом rent на неутверждённый адрес {delegate}!",
+                "detail": _msg(f"Заблокировано закрытие SPL-аккаунта с выводом rent на неутверждённый адрес {delegate}!",
+                    f"Closing an SPL account with the rent sent to the unapproved address {delegate} is blocked!"),
             })
     elif inorm in ("transfer", "transferchecked") and delegate and delegate not in allowed_w:
         risk_level = "high"
         findings.append({
             "code": "solana_untrusted_recipient",
             "severity": "high",
-            "detail": f"Solana {iname} на адрес {delegate}, отсутствующий в белом списке владельца.",
+            "detail": _msg(f"Solana {iname} на адрес {delegate}, отсутствующий в белом списке владельца.",
+                f"Solana {iname} to address {delegate}, which is not on the owner's allowlist."),
         })
 
     if prog and allowed_p and prog not in allowed_p:
@@ -277,7 +289,7 @@ def inspect_solana_instruction(
         findings.append({
             "code": "solana_unlisted_program_id",
             "severity": "high",
-            "detail": f"Программа Solana `{prog}` не входит в белый список доверенных контрактов.",
+            "detail": _msg(f"Программа Solana `{prog}` не входит в белый список доверенных контрактов.", f"Solana program `{prog}` is not on the allowlist of trusted contracts."),
         })
 
     return {
@@ -325,7 +337,8 @@ def scan_text_for_web3_tx(
             findings.append({
                 "code": "web3_dangerous_contract_method_text",
                 "severity": "critical",
-                "detail": "Обнаружен вызов опасного метода смарт-контракта (setApprovalForAll / transferOwnership / SetAuthority).",
+                "detail": _msg("Обнаружен вызов опасного метода смарт-контракта (setApprovalForAll / transferOwnership / SetAuthority).",
+                    "A dangerous smart contract method call found (setApprovalForAll / transferOwnership / SetAuthority)."),
             })
     elif re.search(r"(?i)\bapprove\s*\([^)]*(?:0xf{16,}|MAX_UINT256|unlimited|2\*\*256)", raw):
         if not decoded_calls:
@@ -333,7 +346,8 @@ def scan_text_for_web3_tx(
             findings.append({
                 "code": "web3_unlimited_approve_text",
                 "severity": "critical",
-                "detail": "Обнаружен бесконечный approve(MAX_UINT256) в тексте исходящей транзакции.",
+                "detail": _msg("Обнаружен бесконечный approve(MAX_UINT256) в тексте исходящей транзакции.",
+                    "An unlimited approve(MAX_UINT256) found in the text of the outbound transaction."),
             })
 
     return {

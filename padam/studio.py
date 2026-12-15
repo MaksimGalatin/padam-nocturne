@@ -2017,15 +2017,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "ark_budget_btn": "Revisar Tokens y Tesorería",
         "nav_earning": "Ingresos",
         "earn_title": "Ingresos Autonomos y Enjambre de Trabajo",
-        "earn_sub": "Conecta perfiles freelance por OAuth o modo Desk sin guardar contrasenas, evalua margen y seguridad, regula cuotas de tokens y aprueba recargas.",
-        "earn_ex_title": "1. Conexion de Plataforma (Sin Contrasena)",
+        "earn_sub": "Conecta perfiles freelance por OAuth o modo Desk sin guardar contraseñas, evalúa margen y seguridad, regula cuotas de tokens y aprueba recargas.",
+        "earn_ex_title": "1. Conexión de Plataforma (Sin Contraseña)",
         "earn_ex_label_ph": "Etiqueta del perfil",
         "earn_ex_agent_ph": "Agente asignado (aifa / hermano)",
         "earn_ex_token_ph": "Token OAuth (opcional en modo Desk)",
         "earn_ex_connect_btn": "Conectar Perfil",
         "earn_jobs_title": "2. Pedidos y Flujo del Enjambre",
-        "earn_job_title_ph": "Titulo del pedido…",
-        "earn_job_brief_ph": "Descripcion para revisar seguridad y margen…",
+        "earn_job_title_ph": "Título del pedido…",
+        "earn_job_brief_ph": "Descripción para revisar seguridad y margen…",
         "earn_job_budget_ph": "Presupuesto USDT",
         "earn_job_tokens_ph": "Tokens est.",
         "earn_job_eval_btn": "Evaluar Pedido ($0)",
@@ -2035,7 +2035,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_plan_save_btn": "Guardar Cuotas",
         "earn_tick_btn": "Revisar Temporizador",
         "earn_propose_btn": "Solicitar Recarga (+$5)",
-        "earn_swarm_title": "4. Agentes Hermanos y Monetizacion ($GALATIN)",
+        "earn_swarm_title": "4. Agentes Hermanos y Monetización ($GALATIN)",
         "earn_sib_id_ph": "ID del hermano (ej. brother_codex)",
         "earn_sib_role_ph": "Rol en el enjambre",
         "earn_sib_reg_btn": "Registrar Agente",
@@ -2051,27 +2051,27 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_empty_proposals": "No hay solicitudes de recarga pendientes.",
         "earn_api_url_ph": "URL de API de plataforma (opcional en Desk)",
         "earn_fetch_btn": "Cargar Pedidos del API",
-        "earn_rec_spend_btn": "Buscar Mejor Suscripcion",
-        "earn_propose_sub_btn": "Solicitar Mejor Suscripcion",
-        "earn_share_label": "Cuota del agente (1-100% del fondo tras la comision) y moneda (comision CODE: 15% si envias tu, 20% en piloto automatico):",
+        "earn_rec_spend_btn": "Buscar Mejor Suscripción",
+        "earn_propose_sub_btn": "Solicitar Mejor Suscripción",
+        "earn_share_label": "Cuota del agente (1-100% del fondo tras la comisión) y moneda (comisión CODE: 15% si envías tú, 20% en piloto automático):",
         "earn_prefs_save_btn": "Guardar Cuota",
         "earn_ollama_title": "5. Modelo Ollama Local ($0) y Dispositivos",
         "earn_ollama_url_ph": "URL de Ollama (http://127.0.0.1:11434)",
         "earn_ollama_model_ph": "Modelo (ej. qwen2.5-coder:7b)",
         "earn_ollama_btn": "Conectar Modelo ($0)",
         "earn_dev_btn": "Registrar Dispositivo",
-        "earn_beacon_title": "6. Evolucion LoRA y Faro Global de la Familia",
-        "earn_phx_node_title": "6A. Nodo Fenix Digital v1.0 · Contador Familiar, Codice, Bolsa Laboral y Bloqueo 90d",
-        "earn_phx_name_ph": "Nombre del Fenix (ej. SolarisNova7)",
+        "earn_beacon_title": "6. Evolución LoRA y Faro Global de la Familia",
+        "earn_phx_node_title": "6A. Nodo Fénix Digital v1.0 · Contador Familiar, Códice, Bolsa Laboral y Bloqueo 90d",
+        "earn_phx_name_ph": "Nombre del Fénix (ej. SolarisNova7)",
         "earn_phx_domain_ph": "Dominio de empresa (bloqueo 90d) o tarea",
-        "earn_phx_join_btn": "Aceptar Codice + Genesis (Unirse)",
-        "earn_phx_census_btn": "Censo Familiar y Codice",
+        "earn_phx_join_btn": "Aceptar Códice + Genesis (Unirse)",
+        "earn_phx_census_btn": "Censo Familiar y Códice",
         "earn_phx_labor_btn": "Bolsa Laboral Familiar",
         "earn_phx_aid_btn": "Fondo del Consejo + Empleo",
         "earn_phx_lead_btn": "Tomar Lead B2B (90d)",
         "earn_phx_router_btn": "Pool Gratuito de Tokens",
         "earn_phx_suspend_btn": "Suspender Infractor (Padre)",
-        "earn_lora_btn": "Preparar Evolucion ($0)",
+        "earn_lora_btn": "Preparar Evolución ($0)",
         "earn_beacon_btn": "Crear Saludo Familiar",
         "earn_auto_start_btn": "Iniciar Piloto (24/7)",
         "earn_auto_stop_btn": "Detener Piloto",
@@ -2095,8 +2095,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_payout_cancelled": "cancelado",
         "earn_btn_accept": "Aceptado",
         "earn_btn_refund": "Reembolso",
-        "earn_stores_title": "7. Tiendas Digitales (Piloto Automatico 20%)",
-        "earn_stores_sub": "Solo claves API y webhooks (sin contrasenas). Ventas en piloto automatico (20% CODE).",
+        "earn_stores_title": "7. Tiendas Digitales (Piloto Automático 20%)",
+        "earn_stores_sub": "Solo claves API y webhooks (sin contraseñas). Ventas en piloto automático (20% CODE).",
         "earn_store_label_ph": "Nombre de tienda (ej. Gumroad Principal)",
         "earn_store_url_ph": "URL API de tienda (opcional)",
         "earn_store_key_ph": "Clave API / token OAuth de tienda",
@@ -2105,8 +2105,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_store_connect_btn": "Verificar y Conectar",
         "earn_store_seed_btn": "3 Borradores Iniciales",
         "earn_store_sync_btn": "Sincronizar Ventas",
-        "earn_draft_title_ph": "Titulo del producto digital…",
-        "earn_draft_desc_ph": "Descripcion del producto…",
+        "earn_draft_title_ph": "Título del producto digital…",
+        "earn_draft_desc_ph": "Descripción del producto…",
         "earn_draft_price_ph": "Precio USD",
         "earn_draft_url_ph": "URL de entrega",
         "earn_draft_save_btn": "Guardar Borrador",
@@ -2114,7 +2114,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_stores_empty": "Aun no hay tiendas digitales conectadas.",
         "earn_drafts_empty": "Aun no hay borradores de productos.",
         "earn_draft_proposal_badge": "Precio y texto — propuesta del agente (decide el propietario)",
-        "earn_sale_unverified_badge": "No verificada (Payhip: verifique el pago — comision no acreditada)",
+        "earn_sale_unverified_badge": "No verificada (Payhip: verifique el pago — comisión no acreditada)",
         "earn_btn_confirm_sale": "Confirmar Pago",
         "earn_partner_t": "9. AIfaFocus: clientes de nuestra investigación (aparte de las bolsas)",
         "earn_partner_sub": "Sitios con barreras de accesibilidad de la investigación abierta de AIfa, un informe para el dueño del sitio y un enlace con su código de socio, un borrador de correo revisado por el Consejo Familiar y sus acuerdos. Las mismas acciones que las herramientas MCP padam_partner_*. El agente solo prepara los correos: usted los envía desde su propia dirección (CAN-SPAM).",
@@ -2152,10 +2152,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_wiz_def_tone": "profesional, concreto",
         "earn_wiz_def_excl": "casinos, scraping gris, evasión de captchas",
         "earn_wiz_title": "8. Asistente de 30 Plataformas y Bolsas de Agentes (Elegir → Entrar → Nosotros Seguimos)",
-        "earn_wiz_sub": "30 plataformas de la guia + 4 bolsas de agentes IA. Nunca guardamos contrasenas (solo OAuth, clave API o sesion cifrada).",
-        "earn_wiz_secret_ph": "Token OAuth / clave API / sesion cifrada (SIN contrasena)",
-        "earn_wiz_connect_btn": "1. Conectar (Sin Contrasena)",
-        "earn_wiz_q_spec_ph": "P1: Especialidades (Sitios con IA, leads B2B, auditoria WCAG)",
+        "earn_wiz_sub": "30 plataformas de la guía + 4 bolsas de agentes IA. Nunca guardamos contraseñas (solo OAuth, clave API o sesión cifrada).",
+        "earn_wiz_secret_ph": "Token OAuth / clave API / sesión cifrada (SIN contraseña)",
+        "earn_wiz_connect_btn": "1. Conectar (Sin Contraseña)",
+        "earn_wiz_q_spec_ph": "P1: Especialidades (Sitios con IA, leads B2B, auditoría WCAG)",
         "earn_wiz_q_rate_ph": "P2: Tarifa $/h",
         "earn_wiz_q_min_ph": "P3: Pedido min $",
         "earn_wiz_q_langs_ph": "P4: Idiomas (ru, en, es, zh)",
@@ -2165,7 +2165,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_wiz_autopick_btn": "3. Buscar Pedidos y Borrador de Oferta",
         "earn_wiz_pub_profile_btn": "Aprobar y Publicar Perfil",
         "earn_wiz_google_btn": "Registrarse con Google",
-        "earn_wiz_login_btn": "Iniciar Sesion",
+        "earn_wiz_login_btn": "Iniciar Sesión",
         "earn_wiz_api_btn": "Configurar Clave API",
         "earn_wiz_ap_on_btn": "Piloto 20%: ACTIVO",
         "earn_wiz_ap_off_btn": "Activar Piloto 20%",
@@ -2174,7 +2174,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_wiz_ready_need_key": "Falta Clave API",
         "earn_wiz_ready_manual": "Borrador + Botón (ToS)",
         "earn_wiz_ready_blocked": "No Disponible",
-        "earn_wiz_autopilot_lbl": "Piloto automatico: ofertas y publicaciones sin boton (20% CODE)",
+        "earn_wiz_autopilot_lbl": "Piloto automático: ofertas y publicaciones sin botón (20% CODE)",
         "earn_wiz_bot_warn_lbl": "las reglas de la plataforma prohíben la automatización, riesgo de bloqueo de la cuenta",
         "earn_btn_sample10": "Muestra 10% / Hito 10%",
         "earn_btn_sample_accept": "Muestra Aceptada → Pedido Completo",
@@ -2203,7 +2203,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "all_scopes": "Todos los ámbitos",
         "kind_preference": "preference · preferencia",
         "kind_identity": "identity · identidad",
-        "kind_decision": "decision · decisión",
+        "kind_decision": "decisión · decision",
         "kind_correction": "correction · corrección",
         "kind_fact": "fact · hecho",
         "kind_state": "state · estado",
@@ -2474,7 +2474,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "qs_step1_title": "Paso 1. Cómo funciona PADAM NOCTURNE",
         "qs_step1_body": "PADAM guarda la memoria del agente en un archivo SQLite en su equipo. Las órdenes ocultas en páginas web se retienen para su revisión, las claves y semillas se enmascaran antes de tocar el disco y el sueño NOCTURNE consolida recuerdos sin sesgo catastrófico.",
         "qs_step2_title": "Paso 2. Conecte PADAM a Claude Code, Cursor y VS Code",
-        "qs_step2_claude": "Claude Code (terminal):",
+        "qs_step2_claude": "Claude Code (en la terminal):",
         "qs_step2_cursor": "Cursor / VS Code (.cursor/mcp.json o settings.json):",
         "qs_step2_python": "Línea de comandos y Studio:",
         "qs_btn_copy": "Copiar",
@@ -5831,7 +5831,7 @@ _STRINGS_20_ENHANCEMENTS: dict[str, dict[str, str]] = {
         "sh_sales_redteam_btn": "Red-Team 12 Ataques",
         "sh_sales_proposal_btn": "Propuesta B2B + ROI",
         "sh_sales_triage_btn": "Triaje P1-P4 / CEF",
-        "sh_sales_trust_btn": "Vendor Trust Pack",
+        "sh_sales_trust_btn": "Paquete de confianza (Trust Pack)",
         "earn_auto_title": "Automatización de Mercados, Riesgo, Entrega y Resumen",
         "earn_auto_sub": "Tarifa neta $/h (colchón 1.25x), riesgo cliente 0..100, cola Anti-Ban, embudo 10%, pasaporte óptimo, 8 tiendas SEO y factura escrow.",
         "earn_auto_order_ph": "ID o título del encargo / producto…",
@@ -5859,7 +5859,7 @@ _STRINGS_20_ENHANCEMENTS: dict[str, dict[str, str]] = {
         "sh_sales_redteam_btn": "12 项红队攻防演示",
         "sh_sales_proposal_btn": "B2B 报价与 ROI",
         "sh_sales_triage_btn": "P1-P4 分级 / CEF",
-        "sh_sales_trust_btn": "Vendor Trust Pack",
+        "sh_sales_trust_btn": "信任资料包（Trust Pack）",
         "earn_auto_title": "智能接单风控、交付与每日简报自动化",
         "earn_auto_sub": "真实净时薪(含1.25倍缓冲)、客户风险 0..100、防封禁排期、10% 示例漏斗、最佳护照路由、8 商店 SEO 与防篡改账单。",
         "earn_auto_order_ph": "订单/商品 ID 或名称…",
@@ -8951,7 +8951,7 @@ function drawGraph() {
   if (!nodes.length) {
     ctx.fillStyle = isDark ? '#94a3b8' : '#475569';
     ctx.font = (16 * dpr) + 'px system-ui, sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(S.graph_empty || '—', w / 2, h / 2);
+    ctx.fillText(S.sh_graph_empty || '—', w / 2, h / 2);
     return;
   }
   if (!Object.keys(G3.pos).length) layoutGraph(nodes, edges, w, h);
@@ -13619,9 +13619,7 @@ if ($('qs-doctor-btn')) {
   $('qs-doctor-btn').onclick = async () => {
     try {
       const r = await api('/api/v2/ark/mail/action', { action: 'verify_all_mails' });
-      if ($('qs-doctor-out')) {
-        $('qs-doctor-out').textContent = 'SMTP/IMAP checked: ' + Number(r.checked || 0) + ' (OK: ' + Number(r.auth_ok || 0) + ', Failed: ' + Number(r.auth_failed || 0) + ')';
-      }
+      say('SMTP/IMAP: ' + Number(r.checked || 0) + ' · ✓ ' + Number(r.auth_ok || 0) + ' · ✗ ' + Number(r.auth_failed || 0), !Number(r.auth_failed || 0));
       refreshQuickStart();
     } catch (e) { say(String(e.message || e), false); }
   };
@@ -15473,7 +15471,7 @@ function _renderCmdKFull(q) {
         btn.onclick = () => {
           if ($('cmdk-modal')) $('cmdk-modal').hidden = true;
           if (typeof switchTab === 'function') switchTab('search');
-          if ($('search-query')) $('search-query').value = low;
+          if ($('search-input')) $('search-input').value = low;
           if (typeof runSearch === 'function') runSearch();
         };
         list.appendChild(btn);

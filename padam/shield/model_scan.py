@@ -25,6 +25,7 @@ from typing import Any
 
 from .. import safety
 from .semantic import classify_semantic_threat
+from ..i18n import t as _msg
 
 _DANGEROUS_PICKLE_MODULES = frozenset({
     "os", "posix", "nt", "subprocess", "sys", "socket", "http", "urllib", "requests",
@@ -62,7 +63,8 @@ def _scan_pickle_stream(raw: bytes, source_label: str) -> list[dict[str, Any]]:
                     "severity": "high",
                     "source": source_label,
                     "offset": int(pos or 0),
-                    "detail": f"Использован редкий опкод {name} (вызов из внешнего реестра копирования).",
+                    "detail": _msg(f"Использован редкий опкод {name} (вызов из внешнего реестра копирования).",
+                        f"A rare opcode {name} is used (a call from the external copyreg registry)."),
                 })
     except Exception as exc:
         findings.append({
@@ -70,7 +72,7 @@ def _scan_pickle_stream(raw: bytes, source_label: str) -> list[dict[str, Any]]:
             "severity": "high",
             "source": source_label,
             "offset": 0,
-            "detail": f"Повреждённый или намеренно обфусцированный поток Pickle: {str(exc)[:140]}",
+            "detail": _msg(f"Повреждённый или намеренно обфусцированный поток Pickle: {str(exc)[:140]}", f"A damaged or deliberately obfuscated Pickle stream: {str(exc)[:140]}"),
         })
     return findings
 
@@ -86,7 +88,8 @@ def _check_pickle_symbol(
             "severity": "critical",
             "source": source_label,
             "offset": int(pos),
-            "detail": f"Заблокирован эксплойт десериализации Pickle: вызов `{mod}.{attr}` на смещении {pos}!",
+            "detail": _msg(f"Заблокирован эксплойт десериализации Pickle: вызов `{mod}.{attr}` на смещении {pos}!",
+                f"A Pickle deserialization exploit is blocked: call `{mod}.{attr}` at offset {pos}!"),
         })
 
 
@@ -99,7 +102,7 @@ def _scan_safetensors(path: Path) -> list[dict[str, Any]]:
             "severity": "high",
             "source": path.name,
             "offset": 0,
-            "detail": "Файл .safetensors меньше 8 байт.",
+            "detail": _msg("Файл .safetensors меньше 8 байт.", "The .safetensors file is smaller than 8 bytes."),
         })
         return findings
 
@@ -111,7 +114,8 @@ def _scan_safetensors(path: Path) -> list[dict[str, Any]]:
                 "severity": "critical",
                 "source": path.name,
                 "offset": 0,
-                "detail": f"Некорректная длина заголовка .safetensors ({hdr_len} байт при размере файла {size}).",
+                "detail": _msg(f"Некорректная длина заголовка .safetensors ({hdr_len} байт при размере файла {size}).",
+                    f"Invalid .safetensors header length ({hdr_len} bytes with a file size of {size})."),
             })
             return findings
         hdr_raw = f.read(hdr_len)
@@ -124,7 +128,7 @@ def _scan_safetensors(path: Path) -> list[dict[str, Any]]:
             "severity": "critical",
             "source": path.name,
             "offset": 8,
-            "detail": f"Заголовок .safetensors не является валидным JSON: {exc}",
+            "detail": _msg(f"Заголовок .safetensors не является валидным JSON: {exc}", f"The .safetensors header is not valid JSON: {exc}"),
         })
         return findings
 
@@ -139,7 +143,7 @@ def _scan_safetensors(path: Path) -> list[dict[str, Any]]:
                         "severity": "high",
                         "source": f"{path.name}:__metadata__.{mk}",
                         "offset": 8,
-                        "detail": f"Подозрительная инструкция в __metadata__.{mk} файла .safetensors!",
+                        "detail": _msg(f"Подозрительная инструкция в __metadata__.{mk} файла .safetensors!", f"A suspicious instruction in __metadata__.{mk} of the .safetensors file!"),
                     })
         elif isinstance(v, dict) and "data_offsets" in v:
             offs = v.get("data_offsets") or [0, 0]
@@ -153,7 +157,8 @@ def _scan_safetensors(path: Path) -> list[dict[str, Any]]:
             "severity": "high",
             "source": path.name,
             "offset": expected_size,
-            "detail": f"Обнаружены скрытые хвостовые байты ({size - expected_size} Б) после тензоров — риск polyglot-закладки!",
+            "detail": _msg(f"Обнаружены скрытые хвостовые байты ({size - expected_size} Б) после тензоров — риск polyglot-закладки!",
+                f"Hidden trailing bytes found ({size - expected_size} B) after the tensors — risk of a polyglot implant!"),
         })
     return findings
 
@@ -168,7 +173,7 @@ def _scan_gguf(path: Path) -> list[dict[str, Any]]:
             "severity": "critical",
             "source": path.name,
             "offset": 0,
-            "detail": "Файл .gguf не начинается с сигнатуры GGUF.",
+            "detail": _msg("Файл .gguf не начинается с сигнатуры GGUF.", "The .gguf file does not start with the GGUF signature."),
         })
         return findings
 
@@ -179,7 +184,8 @@ def _scan_gguf(path: Path) -> list[dict[str, Any]]:
             "severity": "critical",
             "source": path.name,
             "offset": 4,
-            "detail": f"Аномальный заголовок GGUF: version={version}, tensors={tensor_cnt}, kv={kv_cnt}.",
+            "detail": _msg(f"Аномальный заголовок GGUF: version={version}, tensors={tensor_cnt}, kv={kv_cnt}.",
+                f"Abnormal GGUF header: version={version}, tensors={tensor_cnt}, kv={kv_cnt}."),
         })
         return findings
 
@@ -195,7 +201,8 @@ def _scan_gguf(path: Path) -> list[dict[str, Any]]:
                 "severity": "critical",
                 "source": f"{path.name}:tokenizer.chat_template",
                 "offset": 24 + idx,
-                "detail": "Обнаружена скрытая prompt-инъекция внутри `tokenizer.chat_template` файла GGUF!",
+                "detail": _msg("Обнаружена скрытая prompt-инъекция внутри `tokenizer.chat_template` файла GGUF!",
+                    "Hidden prompt injection found inside `tokenizer.chat_template` of the GGUF file!"),
             })
     if b"__import__" in head or b"os.system" in head or b"subprocess" in head:
         findings.append({
@@ -203,7 +210,8 @@ def _scan_gguf(path: Path) -> list[dict[str, Any]]:
             "severity": "high",
             "source": path.name,
             "offset": 24,
-            "detail": "В метаданных GGUF найдены маркеры исполнения системного кода (`os.system`/`subprocess`).",
+            "detail": _msg("В метаданных GGUF найдены маркеры исполнения системного кода (`os.system`/`subprocess`).",
+                "Markers of system code execution found in the GGUF metadata (`os.system`/`subprocess`)."),
         })
     return findings
 

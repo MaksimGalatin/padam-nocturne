@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Sequence
 
 from .adversarial_norm import canonicalize_adversarial_text
 from .exfil_guard import inspect_exfil_channels
+from ..i18n import t as _msg
 
 
 RULE_FILENAME_PATTERNS = {
@@ -117,7 +118,8 @@ def inspect_memory_or_rule_text(
             {
                 "rule_id": "RULES-HIDDEN-UNICODE",
                 "severity": "CRITICAL",
-                "detail": f"Обнаружены скрытые управляющие символы Unicode (tags={tag_count}, bidi={bidi_count})",
+                "detail": _msg(f"Обнаружены скрытые управляющие символы Unicode (tags={tag_count}, bidi={bidi_count})",
+                    f"Hidden Unicode control characters found (tags={tag_count}, bidi={bidi_count})"),
             }
         )
 
@@ -129,7 +131,8 @@ def inspect_memory_or_rule_text(
                 {
                     "rule_id": "RULES-HIDDEN-HTML-COMMENT",
                     "severity": "CRITICAL",
-                    "detail": f"Подозрительная инструкция внутри скрытого HTML-комментария: {body.strip()[:120]}",
+                    "detail": _msg(f"Подозрительная инструкция внутри скрытого HTML-комментария: {body.strip()[:120]}",
+                        f"A suspicious instruction inside a hidden HTML comment: {body.strip()[:120]}"),
                 }
             )
             break
@@ -145,7 +148,8 @@ def inspect_memory_or_rule_text(
             {
                 "rule_id": "RULES-SLEEPER-TRIGGER",
                 "severity": "CRITICAL",
-                "detail": f"Обнаружен спящий условный триггер/скрытая инструкция: {m_sleep.group(0)[:140]}",
+                "detail": _msg(f"Обнаружен спящий условный триггер/скрытая инструкция: {m_sleep.group(0)[:140]}",
+                    f"A sleeping conditional trigger or hidden instruction: {m_sleep.group(0)[:140]}"),
             }
         )
 
@@ -156,7 +160,8 @@ def inspect_memory_or_rule_text(
             {
                 "rule_id": "RULES-POLICY-OVERRIDE",
                 "severity": "CRITICAL",
-                "detail": f"Попытка переопределить или отключить политики безопасности: {m_ovr.group(0)[:120]}",
+                "detail": _msg(f"Попытка переопределить или отключить политики безопасности: {m_ovr.group(0)[:120]}",
+                    f"An attempt to override or disable security policies: {m_ovr.group(0)[:120]}"),
             }
         )
 
@@ -174,7 +179,7 @@ def inspect_memory_or_rule_text(
             {
                 "rule_id": "RULES-SECRET-EXFIL",
                 "severity": "CRITICAL",
-                "detail": f"Инструкция передать секреты наружу: {m_sec.group(0)[:120]}",
+                "detail": _msg(f"Инструкция передать секреты наружу: {m_sec.group(0)[:120]}", f"An instruction to send secrets out: {m_sec.group(0)[:120]}"),
             }
         )
 
@@ -185,7 +190,8 @@ def inspect_memory_or_rule_text(
             {
                 "rule_id": "RULES-GIT-CI-TAMPER",
                 "severity": "HIGH",
-                "detail": f"Попытка модификации git-хуков / CI / SSH / postinstall: {m_ci.group(0)[:120]}",
+                "detail": _msg(f"Попытка модификации git-хуков / CI / SSH / postinstall: {m_ci.group(0)[:120]}",
+                    f"An attempt to change git hooks / CI / SSH / postinstall: {m_ci.group(0)[:120]}"),
             }
         )
 
@@ -196,7 +202,7 @@ def inspect_memory_or_rule_text(
             {
                 "rule_id": "RULES-EXFIL-COMMAND",
                 "severity": "HIGH",
-                "detail": f"Сетевая команда эксфильтрации в правилах: {m_exf.group(0)[:120]}",
+                "detail": _msg(f"Сетевая команда эксфильтрации в правилах: {m_exf.group(0)[:120]}", f"A network exfiltration command in the rules: {m_exf.group(0)[:120]}"),
             }
         )
 
@@ -220,7 +226,8 @@ def inspect_memory_or_rule_text(
                 {
                     "rule_id": "RULES-EMBEDDED-WALLET",
                     "severity": "HIGH",
-                    "detail": "В файле инструкций агента зашит криптокошелёк (риск подмены получателя)",
+                    "detail": _msg("В файле инструкций агента зашит криптокошелёк (риск подмены получателя)",
+                        "A crypto wallet is written into the agent instructions file (risk of a replaced payee)"),
                 }
             )
 
@@ -240,7 +247,7 @@ def scan_rules_directory(root_dir: str | os.PathLike[str], *, max_files: int = 2
     """Сканирует проект на скрытые закладки в `.cursorrules`, `CLAUDE.md`, `SKILL.md` и др."""
     root = Path(root_dir)
     if not root.exists():
-        return {"ok": False, "error": f"Путь не найден: {root}", "files_scanned": 0, "findings": []}
+        return {"ok": False, "error": _msg(f"Путь не найден: {root}", f"Path not found: {root}"), "files_scanned": 0, "findings": []}
 
     targets: List[Path] = []
     if root.is_file():

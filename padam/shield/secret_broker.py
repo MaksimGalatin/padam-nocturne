@@ -28,6 +28,7 @@ from urllib.parse import urlparse
 from .. import integrity as _integrity
 from ..store import add_column_safe
 from .ssrf_path_guard import inspect_url_ssrf
+from ..i18n import t as _msg
 
 
 _HANDLE_RE = re.compile(r"\{\{PADAM_SECRET:([a-zA-Z0-9_.-]{1,64})\}\}")
@@ -113,12 +114,12 @@ def register_broker_secret(
     _ensure_tables(memory)
     clean_name = re.sub(r"[^a-zA-Z0-9_.-]", "_", str(name or "").strip())[:64]
     if not clean_name:
-        return {"ok": False, "error": "Имя секрета не может быть пустым"}
+        return {"ok": False, "error": _msg("Имя секрета не может быть пустым", "The secret name cannot be empty")}
     hosts = sorted({str(h).strip().lower() for h in (allowed_hosts or []) if str(h).strip()})
     if not hosts:
-        return {"ok": False, "error": "Необходимо указать хотя бы один разрешённый хост (allowed_hosts)"}
+        return {"ok": False, "error": _msg("Необходимо указать хотя бы один разрешённый хост (allowed_hosts)", "At least one allowed host is required (allowed_hosts)")}
     if not secret_value:
-        return {"ok": False, "error": "Значение секрета не может быть пустым"}
+        return {"ok": False, "error": _msg("Значение секрета не может быть пустым", "The secret value cannot be empty")}
 
     uid = str(getattr(memory, "user_id", "") or "")
     aad = f"padam-broker-v1|{uid}|{clean_name}".encode("utf-8")
@@ -190,7 +191,7 @@ def resolve_outbound_headers(
                     "allowed": False,
                     "blocked": True,
                     "rule_id": "BROKER-SECRET-NOT-FOUND",
-                    "reason": f"Секрет '{sname}' не зарегистрирован у текущего владельца",
+                    "reason": _msg(f"Секрет '{sname}' не зарегистрирован у текущего владельца", f"Secret '{sname}' is not registered for the current owner"),
                 }
             allowed_hosts = json.loads(row[0])
             if not _host_allowed(host, allowed_hosts):
@@ -199,7 +200,8 @@ def resolve_outbound_headers(
                     "allowed": False,
                     "blocked": True,
                     "rule_id": "BROKER-HOST-MISMATCH",
-                    "reason": f"Запрещена передача секрета '{sname}' на неразрешённый хост '{host}' (разрешены: {allowed_hosts})",
+                    "reason": _msg(f"Запрещена передача секрета '{sname}' на неразрешённый хост '{host}' (разрешены: {allowed_hosts})",
+                        f"Sending secret '{sname}' to the unapproved host '{host}' is refused (allowed: {allowed_hosts})"),
                 }
             aad = f"padam-broker-v1|{uid}|{sname}".encode("utf-8")
             plain = _decrypt_secret(key, str(row[1]), str(row[2]), str(row[3]), aad)
@@ -209,7 +211,7 @@ def resolve_outbound_headers(
                     "allowed": False,
                     "blocked": True,
                     "rule_id": "BROKER-INTEGRITY-ERROR",
-                    "reason": f"Нарушена целостность хранилища секрета '{sname}'",
+                    "reason": _msg(f"Нарушена целостность хранилища секрета '{sname}'", f"The stored integrity of secret '{sname}' is broken"),
                 }
             new_val = new_val.replace(m.group(0), plain)
             injected_names.append(sname)

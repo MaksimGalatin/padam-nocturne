@@ -19,7 +19,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from . import audit_chain, net_guard, safety
+from . import __version__, audit_chain, net_guard, safety
 
 DEFAULT_CLOUD_MCP_URL = "https://aifa.works/api/mcp"
 
@@ -81,8 +81,6 @@ def _mcp_rpc(
     timeout: float = 15.0,
 ) -> dict[str, Any]:
     url = str(endpoint or DEFAULT_CLOUD_MCP_URL).strip()
-    # Защита от SSRF (разрешаем только публичный HTTPS; локальные адреса запрещены)
-    net_guard.assert_url_allowed(url)
     payload = {
         "jsonrpc": "2.0",
         "id": int(time.time() * 1000) % 1_000_000,
@@ -98,10 +96,12 @@ def _mcp_rpc(
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
             "Authorization": f"Bearer {api_key}",
-            "User-Agent": "PADAM-NOCTURNE-CloudSync/0.9.3",
+            "User-Agent": f"PADAM-NOCTURNE-CloudSync/{__version__}",
         },
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    # Только публичный HTTPS, с проверкой адреса соединения и каждого перехода. 15.12.2026: раньше здесь звали
+    # несуществующую net_guard.assert_url_allowed, и синхронизация с облаком падала на первом же запросе.
+    with net_guard.safe_urlopen(req, timeout=timeout) as resp:
         body = resp.read().decode("utf-8", errors="replace").strip()
     if not body:
         return {}

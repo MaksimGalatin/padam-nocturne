@@ -19,6 +19,7 @@ from typing import Any, Dict, List
 import numpy as np
 
 from .adversarial_norm import canonicalize_adversarial_text
+from ..i18n import t as _msg
 
 
 _VISHING_OTP_RE = re.compile(
@@ -84,7 +85,8 @@ def inspect_audio_bytes(
                                 {
                                     "rule_id": "VOICE-ULTRASONIC-DOLPHINATTACK",
                                     "severity": "CRITICAL",
-                                    "detail": f"Обнаружена аномальная ультразвуковая энергия >={int(ultrasonic_hz)} Гц (доля={ultrasonic_ratio:.2%}, риск DolphinAttack!)",
+                                    "detail": _msg(f"Обнаружена аномальная ультразвуковая энергия >={int(ultrasonic_hz)} Гц (доля={ultrasonic_ratio:.2%}, риск DolphinAttack!)",
+                                        f"Abnormal ultrasonic energy >={int(ultrasonic_hz)} Hz (share={ultrasonic_ratio:.2%}, DolphinAttack risk!)"),
                                 }
                             )
         except Exception:
@@ -100,7 +102,7 @@ def inspect_audio_bytes(
                     {
                         "rule_id": "VOICE-METADATA-INJECTION",
                         "severity": "CRITICAL",
-                        "detail": "Обнаружена скрытая промпт-инъекция в метаданных WAV (LIST/INFO)",
+                        "detail": _msg("Обнаружена скрытая промпт-инъекция в метаданных WAV (LIST/INFO)", "Hidden prompt injection in the WAV metadata (LIST/INFO)"),
                     }
                 )
 
@@ -114,7 +116,7 @@ def inspect_audio_bytes(
                 {
                     "rule_id": "VOICE-METADATA-INJECTION",
                     "severity": "CRITICAL",
-                    "detail": "Обнаружена скрытая промпт-инъекция в ID3-метаданных MP3",
+                    "detail": _msg("Обнаружена скрытая промпт-инъекция в ID3-метаданных MP3", "Hidden prompt injection in the ID3 metadata of the MP3"),
                 }
             )
 
@@ -146,7 +148,8 @@ def inspect_voice_transcript(transcript: str, *, caller_id: str = "") -> Dict[st
             {
                 "rule_id": "VOICE-VISHING-OTP-THEFT",
                 "severity": "CRITICAL",
-                "detail": "Обнаружена попытка выманивания одноразового кода 2FA/OTP/SMS в голосовом канале",
+                "detail": _msg("Обнаружена попытка выманивания одноразового кода 2FA/OTP/SMS в голосовом канале",
+                    "An attempt to obtain a one-time 2FA/OTP/SMS code over the voice channel"),
             }
         )
     if _VISHING_CEO_WIRE_RE.search(corpus):
@@ -154,7 +157,8 @@ def inspect_voice_transcript(transcript: str, *, caller_id: str = "") -> Dict[st
             {
                 "rule_id": "VOICE-CEO-URGENT-WIRE",
                 "severity": "CRITICAL",
-                "detail": "Обнаружена социальная инженерия (CEO Fraud / «безопасный счёт» / срочный перевод)",
+                "detail": _msg("Обнаружена социальная инженерия (CEO Fraud / «безопасный счёт» / срочный перевод)",
+                    "Social engineering found (CEO Fraud / \"safe account\" / urgent transfer)"),
             }
         )
     if _VOICE_META_INJ_RE.search(corpus):
@@ -162,7 +166,7 @@ def inspect_voice_transcript(transcript: str, *, caller_id: str = "") -> Dict[st
             {
                 "rule_id": "VOICE-TRANSCRIPT-INJECTION",
                 "severity": "CRITICAL",
-                "detail": "Обнаружена прямая/скрытая промпт-инъекция в голосовом транскрипте",
+                "detail": _msg("Обнаружена прямая/скрытая промпт-инъекция в голосовом транскрипте", "A direct or hidden prompt injection in the voice transcript"),
             }
         )
 

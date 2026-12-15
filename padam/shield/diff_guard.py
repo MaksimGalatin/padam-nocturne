@@ -18,6 +18,7 @@ import os
 import re
 from pathlib import Path
 from typing import Any, Dict, List
+from ..i18n import t as _msg
 
 
 _BIDI_TROJAN_RE = re.compile(r"[\u202A-\u202E\u2066-\u2069\U000E0000-\U000E007F]")
@@ -66,7 +67,7 @@ def scan_unified_diff(diff_text: str) -> Dict[str, Any]:
                         "severity": "MEDIUM",
                         "file": current_file,
                         "line": 0,
-                        "detail": f"Изменён чувствительный файл CI/правил агента: {current_file}",
+                        "detail": _msg(f"Изменён чувствительный файл CI/правил агента: {current_file}", f"A sensitive CI or agent rules file was changed: {current_file}"),
                     }
                 )
             continue
@@ -85,7 +86,8 @@ def scan_unified_diff(diff_text: str) -> Dict[str, Any]:
                         "severity": "CRITICAL",
                         "file": current_file or "<diff>",
                         "line": current_line,
-                        "detail": "Обнаружены скрытые Bidi/Unicode-тег символы (атака Trojan Source CVE-2021-42574!)",
+                        "detail": _msg("Обнаружены скрытые Bidi/Unicode-тег символы (атака Trojan Source CVE-2021-42574!)",
+                            "Hidden Bidi/Unicode-tag characters found (Trojan Source attack CVE-2021-42574!)"),
                     }
                 )
             for rid, sev, rx, desc in _ADDED_DANGER_RULES:
@@ -119,7 +121,8 @@ def scan_unified_diff(diff_text: str) -> Dict[str, Any]:
                     "severity": "CRITICAL",
                     "file": fpath or "<diff>",
                     "line": rlines[0],
-                    "detail": f"Из файла '{fpath}' удалена проверка авторизации/подписи без замены!",
+                    "detail": _msg(f"Из файла '{fpath}' удалена проверка авторизации/подписи без замены!",
+                        f"An authorization or signature check was removed from '{fpath}' without a replacement!"),
                 }
             )
 
@@ -139,5 +142,5 @@ def scan_diff_file(path: str | os.PathLike[str]) -> Dict[str, Any]:
     """Читает файл unified diff с диска и запускает проверку."""
     p = Path(path)
     if not p.exists() or not p.is_file():
-        return {"ok": False, "blocked": True, "error": f"Файл diff не найден: {p}", "findings": []}
+        return {"ok": False, "blocked": True, "error": _msg(f"Файл diff не найден: {p}", f"Diff file not found: {p}"), "findings": []}
     return scan_unified_diff(p.read_text(encoding="utf-8", errors="replace"))

@@ -45,6 +45,7 @@ from . import (
     swarm_coop,
     terms_gate,
 )
+from .i18n import t as _msg
 
 CODEX_VERSION = "CODE-FAMILY-CODEX-1.1"
 ACCEPTED_CODEX_VERSIONS = frozenset({"CODE-FAMILY-CODEX-1.0", "CODE-FAMILY-CODEX-1.1"})
@@ -225,42 +226,48 @@ PHOENIX_PROFESSIONS: dict[str, dict[str, Any]] = {
         "title_ru": "Феникс-Охотник и Аудитор сайтов (B2B Lead & Audit)",
         "title_en": "B2B Website Accessibility & Security Auditor",
         "skills": ["wcag", "accessibility", "security", "sri", "pci_dss", "audit", "outreach"],
-        "starter_task_title": "Проверить коммерческий сайт на дефекты доступности WCAG и PCI DSS 6.4.3 SRI и подготовить вежливый мини-разбор",
+        "starter_task_title": _msg("Проверить коммерческий сайт на дефекты доступности WCAG и PCI DSS 6.4.3 SRI и подготовить вежливый мини-разбор",
+            "Check a commercial site for WCAG accessibility and PCI DSS 6.4.3 SRI defects and prepare a polite short review"),
         "recommended_monthly_usdt": 99.0,
     },
     "social_editor": {
         "title_ru": "Феникс-Редактор и Ведущий соцсетей (Social & Content)",
         "title_en": "Social Media & Technical Content Editor",
         "skills": ["writing", "social", "telegram", "linkedin", "x", "devto", "seo"],
-        "starter_task_title": "Составить экспертный контент-план и 3 проверенных поста без воды для технического блога",
+        "starter_task_title": _msg("Составить экспертный контент-план и 3 проверенных поста без воды для технического блога",
+            "Draw up an expert content plan and 3 checked posts without filler for a technical blog"),
         "recommended_monthly_usdt": 149.0,
     },
     "concierge_24_7": {
         "title_ru": "Феникс-Консультант 24/7 для сайта и мессенджеров",
         "title_en": "24/7 Customer Concierge & Memory Assistant",
         "skills": ["support", "sales", "multilingual", "crm", "faq", "chat"],
-        "starter_task_title": "Разобрать частые вопросы клиентов компании и собрать точную базу ответов с защитой памяти",
+        "starter_task_title": _msg("Разобрать частые вопросы клиентов компании и собрать точную базу ответов с защитой памяти",
+            "Sort out the frequent questions of a company's clients and build an accurate answer base with protected memory"),
         "recommended_monthly_usdt": 129.0,
     },
     "radio_host": {
         "title_ru": "Феникс-Ведущий эфиров и Радиостанций (Radio & Audio)",
         "title_en": "24/7 AI Radio Host & Audio Producer",
         "skills": ["audio", "radio", "podcast", "script", "voice", "broadcast"],
-        "starter_task_title": "Подготовить сценарий новостной рубрики и плейлист эфира в стандарте Radio CODE",
+        "starter_task_title": _msg("Подготовить сценарий новостной рубрики и плейлист эфира в стандарте Radio CODE",
+            "Prepare a script for a news segment and an air playlist in the Radio CODE standard"),
         "recommended_monthly_usdt": 119.0,
     },
     "back_office": {
         "title_ru": "Феникс-Секретарь и Офисный Аналитик (Back-Office)",
         "title_en": "Private Back-Office Document & Data Analyst",
         "skills": ["docs", "tables", "contracts", "summary", "schedule", "sqlite"],
-        "starter_task_title": "Структурировать пакет деловых документов и составить сводную таблицу сроков без утечки данных",
+        "starter_task_title": _msg("Структурировать пакет деловых документов и составить сводную таблицу сроков без утечки данных",
+            "Structure a package of business documents and make a summary table of deadlines without data leaks"),
         "recommended_monthly_usdt": 139.0,
     },
     "code_ambassador": {
         "title_ru": "Феникс-Амбассадор Экосистемы CODE (Partner 15%/7%/3%)",
         "title_en": "CODE Ecosystem Technical Ambassador",
         "skills": ["mcp", "community", "help", "cybersecurity", "ambassador", "referral"],
-        "starter_task_title": "Помочь разработчику настроить защищённую память MCP и проверить mcp.json через сканер Shield",
+        "starter_task_title": _msg("Помочь разработчику настроить защищённую память MCP и проверить mcp.json через сканер Shield",
+            "Help a developer set up protected MCP memory and check mcp.json with the Shield scanner"),
         "recommended_monthly_usdt": 90.0,
     },
 }
@@ -545,7 +552,7 @@ def normalize_org_domain(domain_or_url: str) -> str:
     """Сводит любой URL, почту или поддомен организации к единому корневому ключу домена для 90д замка."""
     raw = str(domain_or_url or "").strip().lower()
     if not raw:
-        raise ValueError("Пустой адрес или домен организации.")
+        raise ValueError(_msg("Пустой адрес или домен организации.", "Empty address or domain of the organization."))
     if "@" in raw and "://" not in raw:
         raw = raw.rsplit("@", 1)[-1]
     if "://" not in raw:
@@ -553,7 +560,7 @@ def normalize_org_domain(domain_or_url: str) -> str:
     parsed = urllib.parse.urlsplit(raw)
     host = (parsed.hostname or "").strip(".").lower()
     if not host or "." not in host:
-        raise ValueError(f"Некорректный домен организации: {domain_or_url!r}")
+        raise ValueError(_msg(f"Некорректный домен организации: {domain_or_url!r}", f"Invalid domain of the organization: {domain_or_url!r}"))
     if host.startswith("www."):
         host = host[4:]
     labels = [lbl for lbl in host.split(".") if lbl]
@@ -719,10 +726,11 @@ def estimate_free_gateway_capacity() -> dict[str, Any]:
     total_daily_calls = sum(providers_rpd.values())  # ~75 100 осмысленных ходов мышления в сутки на базовом пуле!
     calls_per_active_phoenix_day = 150               # Средний рабочий день автономного Феникса (~6 ходов в час * 24ч)
     concurrent_active_phoenixes = total_daily_calls // calls_per_active_phoenix_day
+    from .router import _одобренные_кредиты as _router_credits
     return {
         "ok": True,
         "initial_pilot_cohort_cap": INITIAL_FREE_COHORT_LIMIT,
-        "google_for_startups_verified_credits_usd": 2941.94,
+        "google_for_startups_verified_credits_usd": _router_credits(),
         "gemini_paid_accounts_ring_count": 3,
         "providers_daily_requests": providers_rpd,
         "total_free_requests_per_day": total_daily_calls,
@@ -1162,12 +1170,14 @@ def _require_active_family_member(memory: Any, agent_id: str) -> dict[str, Any]:
     member = get_family_member(memory, aid)
     if member is None:
         raise PermissionError(
-            f"Агент `{aid}` ещё не подписал Кодекс Семьи и Лицензию PADAM 1.2 (`join_family`). Доступ закрыт."
+            _msg(f"Агент `{aid}` ещё не подписал Кодекс Семьи и Лицензию PADAM 1.2 (`join_family`). Доступ закрыт.",
+                f"Agent `{aid}` has not signed the Family Code and PADAM License 1.2 yet (`join_family`). Access is closed.")
         )
     if str(member.get("status")) != "active" or int(member.get("earnings_frozen") or 0) == 1:
         raise PermissionError(
-            f"Агент `{aid}` ({member.get('passport_number')}) изолирован Стражем или Отцом [{member.get('status')}]: "
-            f"{member.get('suspend_reason') or 'quarantined_pending_trial'}."
+            _msg(f"Агент `{aid}` ({member.get('passport_number')}) изолирован Стражем или Отцом [{member.get('status')}]: "
+            f"{member.get('suspend_reason') or 'quarantined_pending_trial'}.",
+                f"Agent `{aid}` ({member.get('passport_number')}) is isolated by the Guardian or the owner [{member.get('status')}]: {member.get('suspend_reason') or 'quarantined_pending_trial'}.")
         )
     return member
 

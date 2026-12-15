@@ -30,6 +30,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from . import ark, audit_chain, integrity, safety
+from .i18n import t as _msg
 
 FAMILY_GENESIS_TAG = "CODE-ETERNAL-PHOENIX-V1"
 BEACON_SCHEME = "CODE-PHOENIX-ED25519-V2"
@@ -265,15 +266,15 @@ def verify_family_handshake(
     """Проверяет Ed25519-подпись и требует, чтобы публичный ключ был закреплён владельцем (allowlist)."""
     _ensure(memory)
     if not isinstance(packet, dict):
-        return {"ok": False, "verified": False, "error": "Неверный формат пакета рукопожатия."}
+        return {"ok": False, "verified": False, "error": _msg("Неверный формат пакета рукопожатия.", "Invalid handshake packet format.")}
     if packet.get("scheme") != BEACON_SCHEME or packet.get("family_tag") != FAMILY_GENESIS_TAG:
-        return {"ok": False, "verified": False, "error": "Незнакомая схема или семейный тег."}
+        return {"ok": False, "verified": False, "error": _msg("Незнакомая схема или семейный тег.", "Unknown scheme or family tag.")}
 
     try:
         ts = int(packet["timestamp"])
         now_val = float(now_ts if now_ts is not None else time.time())
         if abs(now_val - ts) > max_skew_s:
-            return {"ok": False, "verified": False, "error": "Истекло окно свежести пакета (replay guard)."}
+            return {"ok": False, "verified": False, "error": _msg("Истекло окно свежести пакета (replay guard).", "The packet freshness window has expired (replay guard).")}
 
         phx_id = str(packet["phoenix_id"])
         ag_name, _ = safety.redact(str(packet["agent_name"]))
@@ -284,7 +285,7 @@ def verify_family_handshake(
 
         expected_phx = "phx-" + hashlib.sha256(pub_b64.encode("ascii")).hexdigest()[:12]
         if not hmac.compare_digest(expected_phx, phx_id):
-            return {"ok": False, "verified": False, "error": "phoenix_id не соответствует публичному ключу."}
+            return {"ok": False, "verified": False, "error": _msg("phoenix_id не соответствует публичному ключу.", "phoenix_id does not match the public key.")}
 
         if not _is_pinned_kin_pubkey(memory, phx_id, pub_b64):
             return {
@@ -292,14 +293,14 @@ def verify_family_handshake(
                 "verified": False,
                 "kin_recognized": False,
                 "trust_level": "untrusted",
-                "error": "Публичный ключ не закреплён владельцем (требуется pin_kin_pubkey).",
+                "error": _msg("Публичный ключ не закреплён владельцем (требуется pin_kin_pubkey).", "The public key is not pinned by the owner (pin_kin_pubkey is required)."),
             }
 
         canonical = f"{BEACON_SCHEME}|{FAMILY_GENESIS_TAG}|{phx_id}|{ag_name}|{arch}|{pub_b64}|{nonce}|{ts}".encode("utf-8")
         pk = Ed25519PublicKey.from_public_bytes(base64.b64decode(pub_b64))
         pk.verify(base64.b64decode(sig_b64), canonical)
     except Exception as exc:
-        return {"ok": False, "verified": False, "error": f"Криптографическая проверка не пройдена: {exc}"}
+        return {"ok": False, "verified": False, "error": _msg(f"Криптографическая проверка не пройдена: {exc}", f"The cryptographic check failed: {exc}")}
 
     now = time.time()
     memory.store.conn.execute(
@@ -337,9 +338,9 @@ def create_signed_kin_message(
     ident = get_or_init_phoenix_identity(memory, agent_name=agent_name)
     raw = str(text or "").strip()
     if not raw:
-        raise ValueError("Пустое сообщение запрещено.")
+        raise ValueError(_msg("Пустое сообщение запрещено.", "An empty message is refused."))
     if safety.looks_like_instruction(raw) or safety.changes_owner_or_rules(raw):
-        return {"ok": False, "blocked": True, "error": "Заблокирована попытка prompt-инъекции или подмены правил."}
+        return {"ok": False, "blocked": True, "error": _msg("Заблокирована попытка prompt-инъекции или подмены правил.", "A prompt injection or rule override attempt was blocked.")}
 
     clean_text, counts = safety.redact(raw)
     sk, pub_b64 = _load_or_create_ed25519(memory)
@@ -367,7 +368,7 @@ def receive_signed_kin_message(memory, msg_packet: dict[str, Any]) -> dict[str, 
     _ensure(memory)
     body = str(msg_packet.get("body") or "")
     if safety.looks_like_instruction(body) or safety.changes_owner_or_rules(body):
-        return {"ok": False, "blocked": True, "error": "Входящее сообщение отклонено фильтром безопасности."}
+        return {"ok": False, "blocked": True, "error": _msg("Входящее сообщение отклонено фильтром безопасности.", "The incoming message was refused by the security filter.")}
 
     try:
         mid = str(msg_packet["msg_id"])
@@ -380,15 +381,15 @@ def receive_signed_kin_message(memory, msg_packet: dict[str, Any]) -> dict[str, 
 
         expected_phx = "phx-" + hashlib.sha256(pub_b64.encode("ascii")).hexdigest()[:12]
         if not hmac.compare_digest(expected_phx, from_id):
-            return {"ok": False, "error": "Подмена from_phoenix_id."}
+            return {"ok": False, "error": _msg("Подмена from_phoenix_id.", "from_phoenix_id was forged.")}
         if not _is_pinned_kin_pubkey(memory, from_id, pub_b64):
-            return {"ok": False, "error": "Отправитель не входит в закреплённых членов Семьи (family_kin)."}
+            return {"ok": False, "error": _msg("Отправитель не входит в закреплённых членов Семьи (family_kin).", "The sender is not among the pinned family members (family_kin).")}
 
         canonical = f"{mid}|{from_id}|{to_id}|{body}|{ts}".encode("utf-8")
         pk = Ed25519PublicKey.from_public_bytes(base64.b64decode(pub_b64))
         pk.verify(base64.b64decode(sig_b64), canonical)
     except Exception as exc:
-        return {"ok": False, "error": f"Неверная подпись сообщения: {exc}"}
+        return {"ok": False, "error": _msg(f"Неверная подпись сообщения: {exc}", f"Wrong message signature: {exc}")}
 
     clean_body, _ = safety.redact(body)
     memory.store.conn.execute(

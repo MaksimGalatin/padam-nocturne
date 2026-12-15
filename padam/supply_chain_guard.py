@@ -26,6 +26,34 @@ import urllib.request
 import uuid
 
 from . import net_guard
+from .i18n import report as _report, t as _msg
+
+_SUPPLY_EN = {
+    "Критических проблем цепочки поставки JS не выявлено.": "No critical JS supply-chain problems were found.",
+    "Сторонние скрипты не обнаружены.": "No third-party scripts were found.",
+    "SRI/CSP Чекап": "SRI/CSP check",
+    "<b>Цель:</b>": "<b>Target:</b>",
+    "<b>Оценка:</b>": "<b>Score:</b>",
+    "<b>Дата (UTC):</b>": "<b>Date (UTC):</b>",
+    "<b>Сторонних скриптов:</b>": "<b>Third-party scripts:</b>",
+    "<b>Без SRI (integrity):</b>": "<b>Without SRI (integrity):</b>",
+    "<b>Смен хэша CDN:</b>": "<b>CDN hash changes:</b>",
+    "<b>Сигнатур скиммеров/клипперов:</b>": "<b>Skimmer/clipper signatures:</b>",
+    "<h2>Обнаруженные риски</h2>": "<h2>Risks found</h2>",
+    "<th>Уровень</th><th>Код</th><th>Источник</th><th>Описание</th>": "<th>Level</th><th>Code</th><th>Source</th><th>Description</th>",
+    "Инвентаризация сторонних скриптов": "Inventory of third-party scripts",
+    "<th>Риск вендора</th>": "<th>Vendor risk</th>",
+    "<th>Целостность</th>": "<th>Integrity</th>",
+    "Готовые патчи защиты (Remediation)": "Ready protection patches (Remediation)",
+    "<b>Рекомендуемый заголовок CSP:</b>": "<b>Recommended CSP header:</b>",
+    "<b>Готовые теги &lt;script&gt; с SRI:</b>": "<b>Ready &lt;script&gt; tags with SRI:</b>",
+    "Отчёт сформирован локальным двигателем PADAM Agentic Shield ($0, без передачи секретов в облако).": "The report was made by the local PADAM Agentic Shield engine ($0, no secrets are sent to the cloud).",
+    "<td>Да</td>": "<td>Yes</td>",
+    "<td>НЕТ</td>": "<td>NO</td>",
+    "<td>Обычный</td>": "<td>Ordinary</td>",
+    "<td>ИЗМЕНЁН!</td>": "<td>CHANGED!</td>",
+    "<td>Эталон</td>": "<td>Baseline</td>",
+}
 
 _SCHEMA_DDL = """
 CREATE TABLE IF NOT EXISTS shield_js_baselines (
@@ -243,35 +271,39 @@ def _scan_js_for_threats(js_text: str, source_label: str) -> list[dict[str, str]
             "code": "crypto_clipper_signature",
             "severity": "critical",
             "source": source_label,
-            "detail": "Обнаружен доступ к буферу обмена/кошельку рядом с шаблоном криптоадресов (риск Crypto-Clipper).",
+            "detail": _msg("Обнаружен доступ к буферу обмена/кошельку рядом с шаблоном криптоадресов (риск Crypto-Clipper).",
+                "Access to the clipboard or a wallet next to a crypto address pattern (Crypto-Clipper risk)."),
         })
     if _SKIMMER_FIELD_RE.search(js_text) and _EXFIL_SINK_RE.search(js_text):
         findings.append({
             "code": "payment_skimmer_signature",
             "severity": "critical",
             "source": source_label,
-            "detail": "Обнаружено чтение полей банковской карты рядом с сетевой отправкой (риск Magecart-скиммера).",
+            "detail": _msg("Обнаружено чтение полей банковской карты рядом с сетевой отправкой (риск Magecart-скиммера).",
+                "Bank card fields are read next to a network send (Magecart skimmer risk)."),
         })
     if _OBFUSCATED_DROPPER_RE.search(js_text):
         findings.append({
             "code": "obfuscated_js_loader",
             "severity": "high",
             "source": source_label,
-            "detail": "Обфусцированный динамический загрузчик кода (eval/atob/unescape).",
+            "detail": _msg("Обфусцированный динамический загрузчик кода (eval/atob/unescape).", "An obfuscated dynamic code loader (eval/atob/unescape)."),
         })
     if re.search(r"(?:document\.forms\[[^\]]+\]\.action\s*=|\.action\s*=\s*['\"]https?:|XMLHttpRequest\.prototype\.open\s*=|window\.fetch\s*=)", js_text, re.I):
         findings.append({
             "code": "dom_hook_or_form_hijack",
             "severity": "critical",
             "source": source_label,
-            "detail": "Обнаружен перехват window.fetch/XMLHttpRequest или подмена form.action в DOM (вектор скрытой эксфильтрации).",
+            "detail": _msg("Обнаружен перехват window.fetch/XMLHttpRequest или подмена form.action в DOM (вектор скрытой эксфильтрации).",
+                "window.fetch/XMLHttpRequest is intercepted or form.action is replaced in the DOM (a covert exfiltration vector)."),
         })
     if re.search(r"new\s+WebSocket\s*\(\s*['\"]wss?://", js_text, re.I) and _SKIMMER_FIELD_RE.search(js_text):
         findings.append({
             "code": "websocket_exfil_channel",
             "severity": "critical",
             "source": source_label,
-            "detail": "Создаётся WebSocket-канал рядом с платёжными полями — риск потоковой эксфильтрации.",
+            "detail": _msg("Создаётся WebSocket-канал рядом с платёжными полями — риск потоковой эксфильтрации.",
+                "A WebSocket channel is created next to payment fields — risk of streaming exfiltration."),
         })
     return findings
 
@@ -321,16 +353,20 @@ def _build_recommendations(
     )
     summary_actions: list[str] = []
     if not csp_present:
-        summary_actions.append("Внедрить строгий HTTP-заголовок Content-Security-Policy без 'unsafe-inline' и 'unsafe-eval'.")
+        summary_actions.append(_msg("Внедрить строгий HTTP-заголовок Content-Security-Policy без 'unsafe-inline' и 'unsafe-eval'.",
+            "Set a strict Content-Security-Policy header without 'unsafe-inline' and 'unsafe-eval'."))
     elif any(f["code"] in ("csp_unsafe_inline", "csp_unsafe_eval", "csp_wildcard_script") for f in findings):
-        summary_actions.append("Удалить 'unsafe-inline', 'unsafe-eval' и '*' из директивы script-src в CSP.")
+        summary_actions.append(_msg("Удалить 'unsafe-inline', 'unsafe-eval' и '*' из директивы script-src в CSP.",
+            "Remove 'unsafe-inline', 'unsafe-eval' and '*' from script-src in the CSP."))
     if sri_patches:
         summary_actions.append(
-            f"Закрепить integrity (SRI sha384) и crossorigin='anonymous' на {len(sri_patches)} сторонних скриптах."
+            _msg(f"Закрепить integrity (SRI sha384) и crossorigin='anonymous' на {len(sri_patches)} сторонних скриптах.",
+                f"Pin integrity (SRI sha384) and crossorigin='anonymous' on {len(sri_patches)} third-party scripts.")
         )
     if any(f["code"] == "cdn_script_hash_changed" for f in findings):
         summary_actions.append(
-            "СРОЧНО: обнаружено изменение хэша CDN-скрипта без смены URL — немедленно сравнить diff на CDN и заблокировать загрузку до проверки!"
+            _msg("СРОЧНО: обнаружено изменение хэша CDN-скрипта без смены URL — немедленно сравнить diff на CDN и заблокировать загрузку до проверки!",
+                 "URGENT: the hash of a CDN script changed while its URL stayed the same — compare the diff on the CDN at once and block loading until it is checked!")
         )
     return {
         "recommended_csp_header": recommended_csp,
@@ -376,7 +412,7 @@ def render_supply_chain_html(report: dict[str, Any]) -> str:
         for p in (rec.get("sri_script_patches") or [])[:15]
     )
 
-    return (
+    return _report((
         "<!doctype html><html lang='ru'><head><meta charset='utf-8'>"
         f"<title>JS Supply-Chain &amp; SRI/CSP Audit: {url}</title>"
         "<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:980px;margin:28px auto;padding:0 16px;color:#0f172a;line-height:1.5}"
@@ -400,7 +436,7 @@ def render_supply_chain_html(report: dict[str, Any]) -> str:
         f"<p><b>Рекомендуемый заголовок CSP:</b></p><pre>{csp_line}</pre>"
         + (f"<p><b>Готовые теги &lt;script&gt; с SRI:</b></p><ol>{patches}</ol>" if patches else "")
         + "<hr><p><small>Отчёт сформирован локальным двигателем PADAM Agentic Shield ($0, без передачи секретов в облако).</small></p></body></html>"
-    )
+    ), _SUPPLY_EN)
 
 
 def analyze_supply_chain_snapshot(
@@ -434,7 +470,8 @@ def analyze_supply_chain_snapshot(
             "code": "insecure_http_transport",
             "severity": "high",
             "source": url,
-            "detail": "Страница открывается по незашифрованному HTTP — возможна подмена любого JS-скрипта в пути (MITM).",
+            "detail": _msg("Страница открывается по незашифрованному HTTP — возможна подмена любого JS-скрипта в пути (MITM).",
+                "The page opens over unencrypted HTTP — any JS script can be replaced on the way (MITM)."),
         })
 
     csp_val = hdrs.get("content-security-policy") or (parser.meta_csps[0] if parser.meta_csps else "")
@@ -445,7 +482,8 @@ def analyze_supply_chain_snapshot(
             "code": "missing_csp",
             "severity": "high",
             "source": "HTTP Headers",
-            "detail": "Отсутствует заголовок Content-Security-Policy (CSP): браузер не ограничивает загрузку и выполнение скриптов.",
+            "detail": _msg("Отсутствует заголовок Content-Security-Policy (CSP): браузер не ограничивает загрузку и выполнение скриптов.",
+                "The Content-Security-Policy (CSP) header is missing: the browser does not limit which scripts load and run."),
         })
     else:
         dirs = _parse_csp(csp_val)
@@ -456,7 +494,7 @@ def analyze_supply_chain_snapshot(
                 "code": "csp_missing_script_src",
                 "severity": "medium",
                 "source": "Content-Security-Policy",
-                "detail": "В политике CSP не задана директива script-src или default-src.",
+                "detail": _msg("В политике CSP не задана директива script-src или default-src.", "The CSP has no script-src or default-src directive."),
             })
         if "'unsafe-inline'" in script_src:
             score -= 10
@@ -464,7 +502,8 @@ def analyze_supply_chain_snapshot(
                 "code": "csp_unsafe_inline",
                 "severity": "high",
                 "source": "Content-Security-Policy",
-                "detail": "CSP разрешает 'unsafe-inline' в script-src — упрощает XSS и подмену DOM.",
+                "detail": _msg("CSP разрешает 'unsafe-inline' в script-src — упрощает XSS и подмену DOM.",
+                    "The CSP allows 'unsafe-inline' in script-src — this makes XSS and DOM replacement easier."),
             })
         if "'unsafe-eval'" in script_src:
             score -= 8
@@ -472,7 +511,8 @@ def analyze_supply_chain_snapshot(
                 "code": "csp_unsafe_eval",
                 "severity": "medium",
                 "source": "Content-Security-Policy",
-                "detail": "CSP разрешает 'unsafe-eval' — возможен запуск обфусцированных пейлоадов через eval/Function.",
+                "detail": _msg("CSP разрешает 'unsafe-eval' — возможен запуск обфусцированных пейлоадов через eval/Function.",
+                    "The CSP allows 'unsafe-eval' — obfuscated payloads can run through eval/Function."),
             })
         if "*" in script_src or "http:" in script_src or "data:" in script_src:
             score -= 12
@@ -480,7 +520,8 @@ def analyze_supply_chain_snapshot(
                 "code": "csp_wildcard_script",
                 "severity": "high",
                 "source": "Content-Security-Policy",
-                "detail": "CSP допускает wildcard '*', 'http:' или 'data:' для скриптов — защита от посторонних JS ослаблена.",
+                "detail": _msg("CSP допускает wildcard '*', 'http:' или 'data:' для скриптов — защита от посторонних JS ослаблена.",
+                    "The CSP allows the wildcard '*', 'http:' or 'data:' for scripts — protection against foreign JS is weakened."),
             })
 
     if "strict-transport-security" not in hdrs and base_scheme == "https":
@@ -489,7 +530,7 @@ def analyze_supply_chain_snapshot(
             "code": "missing_hsts",
             "severity": "low",
             "source": "HTTP Headers",
-            "detail": "Отсутствует заголовок Strict-Transport-Security (HSTS).",
+            "detail": _msg("Отсутствует заголовок Strict-Transport-Security (HSTS).", "The Strict-Transport-Security (HSTS) header is missing."),
         })
     if hdrs.get("x-content-type-options", "").lower() != "nosniff":
         score -= 3
@@ -497,7 +538,7 @@ def analyze_supply_chain_snapshot(
             "code": "missing_xcto_nosniff",
             "severity": "low",
             "source": "HTTP Headers",
-            "detail": "Отсутствует X-Content-Type-Options: nosniff.",
+            "detail": _msg("Отсутствует X-Content-Type-Options: nosniff.", "X-Content-Type-Options: nosniff is missing."),
         })
 
     # 2. Инвентаризация скриптов, проверка SRI, дрейфа хэшей CDN и сигнатур скиммеров/клипперов
@@ -552,10 +593,12 @@ def analyze_supply_chain_snapshot(
                 "severity": "critical" if high_risk else "high",
                 "source": abs_url,
                 "detail": (
-                    f"Сторонний скрипт повышенного риска ({s_host}) подключён без integrity= (SRI): "
-                    "при взломе CDN злоумышленник подменит код у всех посетителей (вектор Optimizely)."
+                    _msg(f"Сторонний скрипт повышенного риска ({s_host}) подключён без integrity= (SRI): "
+                    "при взломе CDN злоумышленник подменит код у всех посетителей (вектор Optimizely).",
+                        f"A higher-risk third-party script ({s_host}) is loaded without integrity= (SRI): if the CDN is broken into, the attacker replaces the code for every visitor (the Optimizely vector).")
                     if high_risk else
-                    f"Сторонний скрипт ({s_host}) подключён без атрибута integrity= (SRI)."
+                    _msg(f"Сторонний скрипт ({s_host}) подключён без атрибута integrity= (SRI).",
+                        f"A third-party script ({s_host}) is loaded without the integrity= attribute (SRI).")
                 ),
             })
         elif sc.get("crossorigin") is None:
@@ -564,7 +607,8 @@ def analyze_supply_chain_snapshot(
                 "code": "sri_missing_crossorigin",
                 "severity": "medium",
                 "source": abs_url,
-                "detail": "Есть integrity=, но отсутствует атрибут crossorigin='anonymous' (браузер отклонит или не проверит CORS SRI).",
+                "detail": _msg("Есть integrity=, но отсутствует атрибут crossorigin='anonymous' (браузер отклонит или не проверит CORS SRI).",
+                    "integrity= is present, but crossorigin='anonymous' is missing (the browser will refuse or will not check CORS SRI)."),
             })
 
         if sp.scheme == "http":
@@ -573,7 +617,7 @@ def analyze_supply_chain_snapshot(
                 "code": "insecure_third_party_script_http",
                 "severity": "critical",
                 "source": abs_url,
-                "detail": "Сторонний скрипт загружается по открытому HTTP.",
+                "detail": _msg("Сторонний скрипт загружается по открытому HTTP.", "A third-party script is loaded over plain HTTP."),
             })
 
         if raw_bytes is not None:
@@ -585,7 +629,7 @@ def analyze_supply_chain_snapshot(
                     "code": "sri_integrity_mismatch",
                     "severity": "critical",
                     "source": abs_url,
-                    "detail": "Хэш загруженного скрипта НЕ СОВПАДАЕТ с указанным integrity= на странице!",
+                    "detail": _msg("Хэш загруженного скрипта НЕ СОВПАДАЕТ с указанным integrity= на странице!", "The hash of the loaded script DOES NOT MATCH the integrity= on the page!"),
                 })
             # Проверка угроз внутри внешнего JS
             for th in _scan_js_for_threats(raw_bytes.decode("utf-8", "replace"), abs_url):
@@ -619,8 +663,9 @@ def analyze_supply_chain_snapshot(
                             "severity": "critical",
                             "source": abs_url,
                             "detail": (
-                                f"ИЗМЕНИЛСЯ SHA-256 стороннего скрипта на CDN без смены URL: "
-                                f"{str(prev['sha256'])[:12]}… -> {sha256_hex[:12]}… (риск supply-chain компрометации!)."
+                                _msg(f"ИЗМЕНИЛСЯ SHA-256 стороннего скрипта на CDN без смены URL: "
+                                f"{str(prev['sha256'])[:12]}… -> {sha256_hex[:12]}… (риск supply-chain компрометации!).",
+                                    f"The SHA-256 of a third-party script on the CDN CHANGED while its URL stayed the same: {str(prev['sha256'])[:12]}… -> {sha256_hex[:12]}… (risk of a supply-chain compromise!).")
                             ),
                         })
                         store.conn.execute(
@@ -657,7 +702,8 @@ def analyze_supply_chain_snapshot(
             "code": "hidden_iframe_detected",
             "severity": "high",
             "source": hif.get("src") or "DOM iframe",
-            "detail": "Обнаружен скрытый <iframe> (width/height<=1, display:none или opacity:0) — возможный загрузчик скиммера/эксплойта.",
+            "detail": _msg("Обнаружен скрытый <iframe> (width/height<=1, display:none или opacity:0) — возможный загрузчик скиммера/эксплойта.",
+                "A hidden <iframe> found (width/height<=1, display:none or opacity:0) — a possible skimmer or exploit loader."),
         })
 
     # Мониторинг дрейфа критических HTTP-заголовков безопасности (PCI DSS v4.0.1 Req 11.6.1)
@@ -684,7 +730,8 @@ def analyze_supply_chain_snapshot(
                         "code": "http_header_tamper_drift",
                         "severity": "critical" if hname == "content-security-policy" else "high",
                         "source": hname,
-                        "detail": f"Зафиксирован дрейф защитного HTTP-заголовка {hname} (требование PCI DSS v4.0.1 Req 11.6.1).",
+                        "detail": _msg(f"Зафиксирован дрейф защитного HTTP-заголовка {hname} (требование PCI DSS v4.0.1 Req 11.6.1).",
+                            f"The protective HTTP header {hname} has drifted (PCI DSS v4.0.1 Req 11.6.1)."),
                     })
                     memory.store.conn.execute(
                         """UPDATE shield_header_baselines SET header_value = ?, last_seen = ?, last_changed_at = ?
@@ -789,7 +836,7 @@ def scan_url_supply_chain(
         }
     raw = str(url or "").strip()
     if not raw:
-        raise ValueError("Пустой URL для проверки JS Supply-Chain.")
+        raise ValueError(_msg("Пустой URL для проверки JS Supply-Chain.", "The URL for the JS Supply-Chain check is empty."))
     if "://" not in raw:
         low = raw.lower()
         scheme = "http" if (allow_localhost and (low.startswith("127.0.0.1") or low.startswith("localhost"))) else "https"

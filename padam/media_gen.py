@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from . import safety
+from .i18n import t as _msg
 
 _THEMES: dict[str, dict[str, str]] = {
     "cyber_shield": {
@@ -431,7 +432,8 @@ def _try_cloudflare_flux(prompt: str, *, out_path: Path, steps: int = 4) -> dict
         "ok": True,
         "engine": "cloudflare_flux_1_schnell",
         "cost_usd": 0.0,
-        "note": "Бесплатная дневная квота Cloudflare Workers AI: 10,000 Neurons/день (~57 кадров 1024x1024 или ~231 кадр 512x512)",
+        "note": _msg("Бесплатная дневная квота Cloudflare Workers AI: 10,000 Neurons/день (~57 кадров 1024x1024 или ~231 кадр 512x512)",
+            "Free daily quota of Cloudflare Workers AI: 10,000 Neurons/day (about 57 frames at 1024x1024 or 231 frames at 512x512)"),
         "output_path": str(out_path),
         "bytes": out_path.stat().st_size,
         "width": w,

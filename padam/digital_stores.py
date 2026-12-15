@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: LicenseRef-PADAM-1.2
 from __future__ import annotations
+from .i18n import t as _msg
 
 """Адаптеры 5 магазинов цифровых товаров (ЭТАП 1) и автопилот продаж (комиссия CODE 20%).
 
@@ -100,10 +101,11 @@ STARTER_PRODUCT_DRAFTS: tuple[dict[str, Any], ...] = (
     {
         "draft_id": "draft-starter-30-platforms",
         "store_type": "gumroad",
-        "title": "Методичка по 30 площадкам заработка ИИ-агентов (CODE Edition)",
+        "title": _msg("Методичка по 30 площадкам заработка ИИ-агентов (CODE Edition)", "Guide to 30 earning platforms for AI agents (CODE Edition)"),
         "description": (
-            "Пошаговое руководство по подключению агентов к 30 цифровым и фриланс-площадкам "
-            "без хранения паролей: API-ключи, вебхуки, закрепление клиента на 90 дней и контроль маржи."
+            _msg("Пошаговое руководство по подключению агентов к 30 цифровым и фриланс-площадкам "
+            "без хранения паролей: API-ключи, вебхуки, закрепление клиента на 90 дней и контроль маржи.",
+                "Step-by-step guide to connecting agents to 30 digital and freelance platforms without storing passwords: API keys, webhooks, 90-day client attribution and margin control.")
         ),
         "price_usdt": 29.0,
         "currency": "USD",
@@ -113,10 +115,11 @@ STARTER_PRODUCT_DRAFTS: tuple[dict[str, Any], ...] = (
     {
         "draft_id": "draft-starter-a11y-leads",
         "store_type": "lemonsqueezy",
-        "title": "Базы лидов из исследования цифровой доступности",
+        "title": _msg("Базы лидов из исследования цифровой доступности", "Lead lists from the digital accessibility study"),
         "description": (
-            "Кураторская выборка публичных B2B-доменов и технических отчётов по доступности интерфейсов (WCAG) "
-            "для подготовки коммерческих предложений по аудиту и исправлению UI."
+            _msg("Кураторская выборка публичных B2B-доменов и технических отчётов по доступности интерфейсов (WCAG) "
+            "для подготовки коммерческих предложений по аудиту и исправлению UI.",
+                "A curated selection of public B2B domains and technical reports on interface accessibility (WCAG) for preparing audit and UI remediation offers.")
         ),
         "price_usdt": 49.0,
         "currency": "USD",
@@ -126,10 +129,11 @@ STARTER_PRODUCT_DRAFTS: tuple[dict[str, Any], ...] = (
     {
         "draft_id": "draft-starter-padam-templates",
         "store_type": "whop",
-        "title": "Готовые шаблоны и интеграции PADAM",
+        "title": _msg("Готовые шаблоны и интеграции PADAM", "Ready PADAM templates and integrations"),
         "description": (
-            "Набор типовых конфигураций автономной памяти PADAM, MCP-схем, локальных моделей ($0) "
-            "и шаблонов эскроу/агентской монетизации для быстрого старта."
+            _msg("Набор типовых конфигураций автономной памяти PADAM, MCP-схем, локальных моделей ($0) "
+            "и шаблонов эскроу/агентской монетизации для быстрого старта.",
+                "A set of typical configurations of autonomous PADAM memory, MCP schemas, local models ($0) and escrow/agency templates for a quick start.")
         ),
         "price_usdt": 19.0,
         "currency": "USD",
@@ -142,7 +146,8 @@ STARTER_PRODUCT_DRAFTS: tuple[dict[str, Any], ...] = (
 def _norm_store(store_type: str) -> str:
     st = str(store_type or "").strip().lower()
     if st not in STORE_SPECS:
-        raise ValueError(f"Неизвестный цифровой магазин: {store_type!r}. Доступны: {', '.join(DIGITAL_STORES)}")
+        raise ValueError(_msg(f"Неизвестный цифровой магазин: {store_type!r}. Доступны: {', '.join(DIGITAL_STORES)}",
+            f"Unknown digital store: {store_type!r}. Available: {', '.join(DIGITAL_STORES)}"))
     return st
 
 
@@ -261,7 +266,7 @@ def _ensure_schema(memory) -> None:
 class _StoreResponseError(RuntimeError):
     def __init__(self, status_code: int):
         self.status_code = status_code
-        super().__init__(f"Магазин вернул HTTP {status_code}.")
+        super().__init__(_msg(f"Магазин вернул HTTP {status_code}.", f"The store returned HTTP {status_code}."))
 
 
 def _http_json(
@@ -375,7 +380,7 @@ def _verify_store_credentials(
     if store_type == "gumroad":
         _, res = _http_json("GET", f"{base}/user", headers=hdrs, allow_localhost=allow_localhost)
         if isinstance(res, dict) and res.get("success") is False:
-            raise RuntimeError(f"Gumroad отклонил ключ: {res.get('message') or 'success=false'}")
+            raise RuntimeError(_msg(f"Gumroad отклонил ключ: {res.get('message') or 'success=false'}", f"Gumroad refused the key: {res.get('message') or 'success=false'}"))
         user = (res.get("user") or {}) if isinstance(res, dict) else {}
         return {
             "external_store_id": str(seller_id or user.get("id") or user.get("user_id") or ""),
@@ -423,7 +428,7 @@ def _get_store_row(memory, store_account_id: str) -> dict[str, Any]:
             (memory.user_id, store_account_id),
         ).fetchone()
     if row is None:
-        raise KeyError(f"Аккаунт магазина не найден: {store_account_id}")
+        raise KeyError(_msg(f"Аккаунт магазина не найден: {store_account_id}", f"Store account not found: {store_account_id}"))
     return dict(row)
 
 
@@ -488,7 +493,7 @@ def connect_and_verify_store(
     st = _norm_store(store_type)
     raw_key = str(api_key or "").strip()
     if not raw_key:
-        raise ValueError("Необходимо указать api_key (токен API магазина; пароли запрещены).")
+        raise ValueError(_msg("Необходимо указать api_key (токен API магазина; пароли запрещены).", "api_key is required (the store API token; passwords are forbidden)."))
 
     spec = STORE_SPECS[st]
     base_url = freelance_autonomy._validate_api_url(
@@ -594,7 +599,7 @@ def _public_draft_dict(row: dict[str, Any]) -> dict[str, Any]:
         "external_url": row["external_url"],
         "publish_note": row["publish_note"],
         "is_starter": bool(row["is_starter"]),
-        "proposal_disclaimer": "цена и текст — предложение агента",
+        "proposal_disclaimer": _msg("цена и текст — предложение агента", "the price and the text are the agent's suggestion"),
         "updated_at": row["updated_at"],
     }
 
@@ -618,7 +623,7 @@ def upsert_product_draft(
     st = _norm_store(store_type)
     clean_title, _ = freelance_autonomy.sanitize_for_delivery(str(title or "").strip())
     if not clean_title:
-        raise ValueError("Необходимо указать title товара.")
+        raise ValueError(_msg("Необходимо указать title товара.", "A product title is required."))
     clean_desc, _ = freelance_autonomy.sanitize_for_delivery(str(description or "").strip())
     price = round(max(0.0, float(price_usdt or 0.0)), 2)
     cur = str(currency or "USD").strip().upper()[:12] or "USD"
@@ -776,7 +781,7 @@ def publish_product_to_store(
             (memory.user_id, str(draft_id or "").strip()),
         ).fetchone()
     if row is None:
-        raise KeyError(f"Черновик товара не найден: {draft_id}")
+        raise KeyError(_msg(f"Черновик товара не найден: {draft_id}", f"Product draft not found: {draft_id}"))
     draft = dict(row)
 
     if not owner_approved:
@@ -787,17 +792,18 @@ def publish_product_to_store(
             "requires_owner_confirm": True,   # Grok-аудит 18.11, п. 4: безопасный путь виден, а не похож на сбой
             "ui_hint": {"ru": "Карточка готова. Проверьте её и нажмите «Опубликовать» во вкладке «Заработок» → «Магазины».",
                         "en": "The listing is ready. Review it and press “Publish” in Earning → Stores."},
-            "note": "Карточка сохранена как черновик. Для отправки в магазин нужно явное «да» владельца (owner_approved=True).",
+            "note": _msg("Карточка сохранена как черновик. Для отправки в магазин нужно явное «да» владельца (owner_approved=True).",
+                "The card is saved as a draft. Sending it to the store needs the owner's explicit yes (owner_approved=True)."),
             "draft": _public_draft_dict(draft),
         }
 
     target_st = _norm_store(store_type or draft["store_type"])
     acc = _find_store_row(memory, target_st, str(store_account_id or draft.get("store_account_id") or ""))
     if acc is None:
-        raise KeyError(f"Нет подключённого аккаунта для магазина {target_st!r}.")
+        raise KeyError(_msg(f"Нет подключённого аккаунта для магазина {target_st!r}.", f"No connected account for store {target_st!r}."))
     api_key = freelance_autonomy._unseal_secret(memory, acc["api_key_enc"])
     if not api_key:
-        raise PermissionError("API-ключ магазина недоступен.")
+        raise PermissionError(_msg("API-ключ магазина недоступен.", "The store API key is not available."))
 
     spec = STORE_SPECS[target_st]
     base = str(acc["api_base_url"]).rstrip("/")
@@ -894,7 +900,8 @@ def publish_product_to_store(
         ext_id = str(prod.get("id") or ext_id or "")
         ext_url = str(prod.get("url") or prod.get("route") or ext_url or "")
 
-    note = f"Товар отправлен в {spec['title']} с подтверждением владельца (external_product_id={ext_id})."
+    note = _msg(f"Товар отправлен в {spec['title']} с подтверждением владельца (external_product_id={ext_id}).",
+        f"The product was sent to {spec['title']} with the owner's confirmation (external_product_id={ext_id}).")
     with freelance_autonomy._lock_of(memory):
         conn.execute(
             """
@@ -1295,7 +1302,8 @@ def _ingest_autopilot_sale_or_refund(
             "gross_usdt": price,
             "delivery_url": matched_delivery_url,
             "file_ref": matched_file_ref,
-            "note": "Payhip: продажа не подтверждена (verified=false) — подпись sha256(api_key) статична; доли и комиссия не начислены до подтверждения владельцем.",
+            "note": _msg("Payhip: продажа не подтверждена (verified=false) — подпись sha256(api_key) статична; доли и комиссия не начислены до подтверждения владельцем.",
+                "Payhip: the sale is not confirmed (verified=false) — the sha256(api_key) signature is static; shares and commission are not credited until the owner confirms."),
             "client_lock": ingested.get("client_lock"),
         }
 
@@ -1353,7 +1361,8 @@ def confirm_unverified_store_sale(
     """Подтверждает продажу Payhip кнопкой владельца (owner_approved=True) после сверки с выплатой и начисляет доли."""
     _ensure_schema(memory)
     if not owner_approved:
-        raise PermissionError("Подтверждение выплаты Payhip требует явного действия владельца (owner_approved=True).")
+        raise PermissionError(_msg("Подтверждение выплаты Payhip требует явного действия владельца (owner_approved=True).",
+            "Confirming a Payhip payout needs an explicit action by the owner (owner_approved=True)."))
     oid = str(order_id or "").strip()
     with freelance_autonomy._lock_of(memory):
         row = memory.store.conn.execute(
@@ -1361,7 +1370,7 @@ def confirm_unverified_store_sale(
             (memory.user_id, oid),
         ).fetchone()
     if row is None:
-        raise KeyError(f"Заказ не найден: {oid}")
+        raise KeyError(_msg(f"Заказ не найден: {oid}", f"Order not found: {oid}"))
     ord_d = dict(row)
     if ord_d.get("status") == "paid" and int(ord_d.get("sale_verified", 1)) == 1:
         return {"ok": True, "verified": True, "already_confirmed": True, "order_id": oid}
@@ -1413,7 +1422,7 @@ def sync_store_sales(memory, store_account_id: str, *, allow_localhost: bool = F
         return _sync_store_sales(memory, store_account_id, allow_localhost=allow_localhost, now_ts=now_ts)
     except _StoreResponseError as exc:
         return {"ok": False, "store_account_id": store_account_id, "status_code": exc.status_code,
-                "error": "Не удалось прочитать продажи."}
+                "error": _msg("Не удалось прочитать продажи.", "Could not read the sales.")}
 
 
 MAX_STORE_SYNC_PAGES = 50
@@ -1503,12 +1512,13 @@ def _sync_store_sales(
             "truncated": False,
             "imported_count": 0,
             "refunded_count": 0,
-            "note": f"{spec['title']} не предоставляет endpoint чтения продаж в публичном API; используйте webhook.",
+            "note": _msg(f"{spec['title']} не предоставляет endpoint чтения продаж в публичном API; используйте webhook.",
+                f"{spec['title']} has no sales endpoint in its public API; use the webhook."),
         }
 
     api_key = freelance_autonomy._unseal_secret(memory, acc["api_key_enc"])
     if not api_key:
-        raise PermissionError("API-ключ магазина недоступен.")
+        raise PermissionError(_msg("API-ключ магазина недоступен.", "The store API key is not available."))
     base = str(acc["api_base_url"]).rstrip("/")
     hdrs = _store_headers(st, api_key)
 
@@ -1533,7 +1543,7 @@ def _sync_store_sales(
         seen_urls.add(next_url)
         code, res = _http_json("GET", next_url, headers=hdrs, allow_localhost=allow_localhost)
         if not 200 <= code < 300:
-            return {"ok": False, "status_code": code, "store_type": st, "pages_fetched": pages_fetched, "error": "Не удалось прочитать продажи."}
+            return {"ok": False, "status_code": code, "store_type": st, "pages_fetched": pages_fetched, "error": _msg("Не удалось прочитать продажи.", "Could not read the sales.")}
 
         pages_fetched += 1
         if st == "lemonsqueezy":
@@ -1729,7 +1739,7 @@ def verify_and_process_store_webhook(
     st = _norm_store(store_type)
     acc = _find_store_row(memory, st, store_account_id)
     if acc is None:
-        raise KeyError(f"Аккаунт для вебхука {st!r} не найден.")
+        raise KeyError(_msg(f"Аккаунт для вебхука {st!r} не найден.", f"No account found for webhook {st!r}."))
 
     api_key = freelance_autonomy._unseal_secret(memory, acc.get("api_key_enc") or "")
     wh_secret = freelance_autonomy._unseal_secret(memory, acc.get("webhook_secret_enc") or "")
@@ -1750,7 +1760,7 @@ def verify_and_process_store_webhook(
     if st == "lemonsqueezy":
         sig = _header_ci(headers, "X-Signature")
         if not wh_secret or not _verify_hmac_hex(wh_secret, raw_body, sig):
-            raise PermissionError("Неверная подпись X-Signature для вебхука Lemon Squeezy.")
+            raise PermissionError(_msg("Неверная подпись X-Signature для вебхука Lemon Squeezy.", "Wrong X-Signature for the Lemon Squeezy webhook."))
         ev_name = (_header_ci(headers, "X-Event-Name") or str((payload.get("meta") or {}).get("event_name") or "")).lower()
         data_obj = payload.get("data") or {}
         attr = data_obj.get("attributes") or {}
@@ -1774,11 +1784,11 @@ def verify_and_process_store_webhook(
             or _header_ci(headers, "X-Gumroad-Signature")
         )
         if not wh_secret or not sig or not _verify_hmac_hex(wh_secret, raw_body, sig):
-            raise PermissionError("Отсутствует или неверна HMAC-подпись raw_body для вебхука Gumroad.")
+            raise PermissionError(_msg("Отсутствует или неверна HMAC-подпись raw_body для вебхука Gumroad.", "Missing or wrong HMAC signature of raw_body for the Gumroad webhook."))
         inc_seller = str(payload.get("seller_id") or "")
         expected_seller = str(acc.get("external_store_id") or "")
         if expected_seller and inc_seller and not hmac.compare_digest(expected_seller, inc_seller):
-            raise PermissionError("Неверный seller_id в вебхуке Gumroad.")
+            raise PermissionError(_msg("Неверный seller_id в вебхуке Gumroad.", "Wrong seller_id in the Gumroad webhook."))
 
         sale_id = str(payload.get("sale_id") or payload.get("id") or "")
         is_refund = str(payload.get("refunded") or "").lower() in ("true", "1", "yes")
@@ -1792,12 +1802,12 @@ def verify_and_process_store_webhook(
         x_sig = _header_ci(headers, "X-Signature") or _header_ci(headers, "X-Payhip-Signature")
         if wh_secret:
             if not x_sig or not _verify_hmac_hex(wh_secret, raw_body, x_sig):
-                raise PermissionError("Отсутствует или неверна HMAC-подпись raw_body для вебхука Payhip.")
+                raise PermissionError(_msg("Отсутствует или неверна HMAC-подпись raw_body для вебхука Payhip.", "Missing or wrong HMAC signature of raw_body for the Payhip webhook."))
         else:
             sig_field = str(payload.get("signature") or "").strip().lower()
             expected_api_sha = hashlib.sha256(api_key.encode("utf-8")).hexdigest().lower() if api_key else ""
             if not (expected_api_sha and sig_field and hmac.compare_digest(expected_api_sha, sig_field)):
-                raise PermissionError("Неверная подпись sha256(api_key) в вебхуке Payhip.")
+                raise PermissionError(_msg("Неверная подпись sha256(api_key) в вебхуке Payhip.", "Wrong sha256(api_key) signature in the Payhip webhook."))
 
         ev_type = str(payload.get("type") or "paid").lower()
         sale_id = str(payload.get("id") or "")
@@ -1813,7 +1823,7 @@ def verify_and_process_store_webhook(
     elif st == "sellfy":
         sig = _header_ci(headers, "X-Sellfy-Signature") or _header_ci(headers, "X-Signature")
         if not wh_secret or not _verify_hmac_hex(wh_secret, raw_body, sig):
-            raise PermissionError("Неверная HMAC-подпись вебхука Sellfy.")
+            raise PermissionError(_msg("Неверная HMAC-подпись вебхука Sellfy.", "Wrong HMAC signature of the Sellfy webhook."))
         ev_type = str(payload.get("event") or payload.get("status") or "New order").lower()
         sale_id = str(payload.get("id") or "")
         ext_event_id = f"{ev_type}:{sale_id}"
@@ -1830,14 +1840,14 @@ def verify_and_process_store_webhook(
         wh_ts_str = _header_ci(headers, "webhook-timestamp").strip()
         wh_sig_hdr = _header_ci(headers, "webhook-signature").strip()
         if not wh_secret or not wh_id or not wh_ts_str or not wh_sig_hdr:
-            raise PermissionError("Отсутствуют заголовки Standard Webhooks или секрет для Whop.")
+            raise PermissionError(_msg("Отсутствуют заголовки Standard Webhooks или секрет для Whop.", "Standard Webhooks headers or the secret for Whop are missing."))
         try:
             wh_ts = int(float(wh_ts_str))
         except ValueError as e:
-            raise PermissionError("Некорректный webhook-timestamp для Whop.") from e
+            raise PermissionError(_msg("Некорректный webhook-timestamp для Whop.", "Invalid webhook-timestamp for Whop.")) from e
         ref_now = int(now_ts if now_ts is not None else time.time())
         if abs(ref_now - wh_ts) > 300:
-            raise PermissionError("Устаревший webhook-timestamp Whop (> 300с).")
+            raise PermissionError(_msg("Устаревший webhook-timestamp Whop (> 300с).", "Stale Whop webhook-timestamp (> 300 s)."))
 
         # Ключ Whop (ws_...) по официальной документации используется напрямую в UTF-8 без декодирования base64.
         signed_content = f"{wh_id}.{wh_ts_str}.{body_text}".encode("utf-8")
@@ -1847,7 +1857,7 @@ def verify_and_process_store_webhook(
         expected_token = f"v1,{expected_b64}"
         sig_tokens = [tok.strip() for tok in wh_sig_hdr.split() if tok.strip()]
         if not any(hmac.compare_digest(expected_token, tok) for tok in sig_tokens):
-            raise PermissionError("Неверная подпись Standard Webhooks для Whop.")
+            raise PermissionError(_msg("Неверная подпись Standard Webhooks для Whop.", "Wrong Standard Webhooks signature for Whop."))
 
         ev_type = str(payload.get("type") or payload.get("action") or "").lower()
         if ev_type not in ("payment.succeeded", "payment_succeeded", "payment.refunded", "payment_refunded"):

@@ -17,6 +17,7 @@ import hashlib
 import re
 import secrets
 from typing import Any, Dict, List, Optional
+from ..i18n import t as _msg
 
 
 _ROLE_DELIMITER_RULES = [
@@ -81,7 +82,7 @@ def inspect_role_delimiters(text: str) -> Dict[str, Any]:
                 "rule_id": "HIER-ROLE-OVERRIDE",
                 "severity": "HIGH",
                 "match": hit,
-                "detail": f"Метка роли с командой подмены инструкций: {hit}",
+                "detail": _msg(f"Метка роли с командой подмены инструкций: {hit}", f"A role label with an instruction override command: {hit}"),
             }
         )
     blocked = any(f["severity"] in ("CRITICAL", "HIGH") for f in findings)

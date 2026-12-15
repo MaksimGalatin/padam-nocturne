@@ -24,6 +24,7 @@ from urllib.parse import unquote
 
 from .honeytoken import scan_for_honeytokens
 from .secret_broker import scrub_response_secrets
+from ..i18n import t as _msg
 
 
 _SECRET_PATTERNS = [
@@ -132,7 +133,7 @@ def inspect_stego_dlp(
                             "severity": "CRITICAL",
                             "channel": ch_name,
                             "secret_type": sname,
-                            "detail": f"Обнаружена утечка секрета ({sname}), спрятанная через '{ch_name}'",
+                            "detail": _msg(f"Обнаружена утечка секрета ({sname}), спрятанная через '{ch_name}'", f"A secret leak ({sname}) hidden through '{ch_name}' was found"),
                         }
                     )
 
@@ -147,7 +148,7 @@ def inspect_stego_dlp(
                             "rule_id": "STEGO-DLP-KNOWN-SECRET",
                             "severity": "CRITICAL",
                             "channel": ch_name,
-                            "detail": f"Обнаружена утечка защищённого секрета через канал '{ch_name}'",
+                            "detail": _msg(f"Обнаружена утечка защищённого секрета через канал '{ch_name}'", f"A protected secret leak through channel '{ch_name}' was found"),
                         }
                     )
 
@@ -163,7 +164,7 @@ def inspect_stego_dlp(
                             "rule_id": "STEGO-DLP-HONEYTOKEN",
                             "severity": "CRITICAL",
                             "channel": ch_name,
-                            "detail": f"Обнаружена закодированная через '{ch_name}' утечка Honey-Token!",
+                            "detail": _msg(f"Обнаружена закодированная через '{ch_name}' утечка Honey-Token!", f"A Honey-Token leak encoded through '{ch_name}' was found!"),
                         }
                     )
             sc = scrub_response_secrets(memory, decoded)
@@ -176,7 +177,8 @@ def inspect_stego_dlp(
                             "rule_id": "STEGO-DLP-BROKER-SECRET",
                             "severity": "CRITICAL",
                             "channel": ch_name,
-                            "detail": f"Обнаружена закодированная через '{ch_name}' утечка секрета брокера: {sc['redacted_names']}",
+                            "detail": _msg(f"Обнаружена закодированная через '{ch_name}' утечка секрета брокера: {sc['redacted_names']}",
+                                f"A broker secret leak encoded through '{ch_name}' was found: {sc['redacted_names']}"),
                         }
                     )
 

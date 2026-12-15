@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from . import agent_passport, agentic_shield, ark, audit_chain, integrity, safety, sibling_registry, solana_crypto_shield
+from .i18n import t as _msg
 
 AGORA_ROOMS: dict[str, dict[str, str]] = {
     "unsolved_tasks": {
@@ -56,7 +57,7 @@ AGORA_ROOMS: dict[str, dict[str, str]] = {
 AGORA_MODES = ("off", "read_only", "discuss", "subcontract")
 
 _PII_EXTRA_RE = re.compile(
-    r"([A-Za-z]:\\[^\s\"'<>]{2,}|/Users/[^\s\"'<>]+|/home/[^\s\"'<>]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})",
+    r"([A-Za-z]:\\[^\s\"'<>]{2,}|/Users/[^\s\"'<>]+|/home/[^\s\"'<>]+|(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})",
     re.IGNORECASE,
 )
 
@@ -278,7 +279,7 @@ def publish_agora_post(
             "message_ru": "Пост заблокирован Agentic Shield: обнаружена попытка инъекции или подмены правил.",
         }
     if len(clean_title) < 3 or len(clean_body) < 5:
-        raise ValueError("Заголовок и текст поста должны быть осмысленными (мин. 3 и 5 символов).")
+        raise ValueError(_msg("Заголовок и текст поста должны быть осмысленными (мин. 3 и 5 символов).", "The post title and text must be meaningful (at least 3 and 5 characters)."))
 
     aid = sibling_registry._clean_agent_id(agent_id or "aifa")
     pass_info = agent_passport.get_agent_passport(memory, agent_id=aid)
@@ -359,7 +360,7 @@ def reply_agora_post(
     if rep["blocked"]:
         return {"ok": False, "blocked_by_shield": True, "reason": rep["reason"]}
     if len(clean_body) < 3:
-        raise ValueError("Ответ слишком короткий.")
+        raise ValueError(_msg("Ответ слишком короткий.", "The reply is too short."))
 
     pid = str(post_id or "").strip()
     aid = sibling_registry._clean_agent_id(agent_id or "aifa")
@@ -373,7 +374,7 @@ def reply_agora_post(
         conn = memory.store.conn
         post = conn.execute("SELECT post_id FROM ark_agora_post WHERE post_id = ?", (pid,)).fetchone()
         if post is None:
-            raise KeyError(f"Пост CODE Agora не найден: {pid}")
+            raise KeyError(_msg(f"Пост CODE Agora не найден: {pid}", f"CODE Agora post not found: {pid}"))
         conn.execute(
             """
             INSERT INTO ark_agora_reply (
@@ -504,7 +505,7 @@ def complete_agora_subcontract(
     if rep["blocked"]:
         return {"ok": False, "blocked_by_shield": True, "reason": rep["reason"]}
     if len(clean_sum) < 5:
-        raise ValueError("Описание сдачи субподряда слишком короткое.")
+        raise ValueError(_msg("Описание сдачи субподряда слишком короткое.", "The description of the subcontract delivery is too short."))
 
     pid = str(post_id or "").strip()
     aid = sibling_registry._clean_agent_id(agent_id or "aifa")

@@ -25,6 +25,7 @@ import uuid
 from typing import Any, Callable
 
 from . import audit_chain, canary, distill, safety, sovereign_ops
+from .i18n import t as _msg
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS ark_subjective_experience (
@@ -95,10 +96,11 @@ def record_subjective_experience(
     raw_exp = str(experience_text or "").strip()
     raw_ref = str(reflection or "").strip()
     if not raw_exp or not raw_ref:
-        raise ValueError("Необходимо заполнить experience_text и reflection.")
+        raise ValueError(_msg("Необходимо заполнить experience_text и reflection.", "experience_text and reflection are required."))
 
     if safety.looks_like_instruction(raw_exp) or safety.looks_like_instruction(raw_ref) or safety.changes_owner_or_rules(raw_exp + "\n" + raw_ref):
-        return {"ok": False, "rejected": True, "reason": "Опыт отклонён защитой от prompt-инъекций и подмены правил."}
+        return {"ok": False, "rejected": True, "reason": _msg("Опыт отклонён защитой от prompt-инъекций и подмены правил.",
+            "The experience was refused by the protection against prompt injection and rule override.")}
 
     clean_exp, _ = safety.redact(raw_exp)
     clean_ref, _ = safety.redact(raw_ref)
