@@ -16,7 +16,8 @@
 4. **Побайтовый разбор транзакции Solana** (legacy и v0 без таблиц адресов): разрешены только System Transfer,
    SPL Token / Token-2022 TransferChecked, Token-2022 TransferCheckedWithFee, ATA CreateIdempotent, Memo и
    ComputeBudget. Любая другая программа, лишняя инструкция, чужой получатель или сумма больше инвойса — отказ.
-5. **Медианный оракул цен**: медиана трёх и более источников; при разбросе больше заданного — отказ.
+5. **Медианный оракул цен** (помощник, `median_price` / `sol_price_usd`): медиана трёх и более источников; при разбросе
+   больше заданного — отказ. 16.12.2026 (аудит Анкаа, PG-13): `check()` его НЕ вызывает — цен внутри шлюза нет.
 6. **Стоп-кран PADAM** (`agentic_shield`, `PADAM_STRICT=1`) — отказ любому платежу; каждое решение — в цепь аудита
    с номером задачи и причиной.
 
@@ -84,10 +85,11 @@ _ED_SQRT_M1 = pow(2, (_ED_P - 1) // 4, _ED_P)
 
 
 def _on_curve(b: bytes) -> bool:
-    """True, если 32 байта — сжатая точка ed25519 (адрес программы обязан НЕ быть точкой)."""
-    y = int.from_bytes(b, "little") & ((1 << 255) - 1)
-    if y >= _ED_P:
-        return False
+    """True, если 32 байта — сжатая точка ed25519 (адрес программы обязан НЕ быть точкой).
+
+    16.12.2026 (аудит Анкаа, PG-12): как `CompressedEdwardsY::decompress` в curve25519-dalek (им проверяет сеть):
+    y берётся по модулю p (неканонические y = p … 2^255−1 тоже), x = 0 со знаковым битом — тоже точка."""
+    y = (int.from_bytes(b, "little") & ((1 << 255) - 1)) % _ED_P
     yy = y * y % _ED_P
     u, v = (yy - 1) % _ED_P, (_ED_D * yy + 1) % _ED_P
     x = (u * pow(v, 3, _ED_P) * pow(u * pow(v, 7, _ED_P), (_ED_P - 5) // 8, _ED_P)) % _ED_P
@@ -96,7 +98,7 @@ def _on_curve(b: bytes) -> bool:
         x = x * _ED_SQRT_M1 % _ED_P
     elif vxx != u:
         return False
-    return not (x == 0 and b[31] >> 7)
+    return True
 
 
 def find_program_address(seeds: list[bytes], program_id: bytes) -> tuple[bytes, int]:
@@ -137,6 +139,12 @@ def _compact_u16(buf: bytes, pos: int) -> tuple[int, int]:
             raise GateError("tx_truncated", "compact-u16 runs past the end")
         b = buf[pos]
         pos += 1
+        # 16.12.2026 (аудит Анкаа, PG-11): только каноническая запись, как в сети: лишний нулевой байт продолжения
+        # (0x81 0x00 вместо 0x01) и третий байт больше 3 (значение больше 0xFFFF) — отказ.
+        if i > 0 and b == 0:
+            raise GateError("tx_malformed", "compact-u16 is not in canonical form")
+        if i == 2 and b > 3:
+            raise GateError("tx_malformed", "compact-u16 value is above 65535")
         value |= (b & 0x7F) << shift
         if not b & 0x80:
             return value, pos
@@ -166,6 +174,7 @@ class ParsedTx:
     writable: set[str]
     signers: set[str]
     instructions: list[Instruction]
+    message_offset: int = 0          # 16.12.2026 (аудит Анкаа, PG-13): где начинается подписываемое сообщение
 
 
 def parse_transaction(raw: bytes) -> ParsedTx:
@@ -181,6 +190,7 @@ def parse_transaction(raw: bytes) -> ParsedTx:
     _, pos = _take(raw, pos, 64 * nsig)
     if pos >= len(raw):
         raise GateError("tx_truncated", "no message")
+    message_offset = pos
     version = "legacy"
     if raw[pos] & 0x80:
         if raw[pos] & 0x7F != 0:
@@ -195,6 +205,12 @@ def parse_transaction(raw: bytes) -> ParsedTx:
         keys.append(b58encode(k))
     if n_req > nkeys or n_ro_signed > n_req or n_ro_unsigned > nkeys - n_req:
         raise GateError("tx_malformed", "message header does not match the account list")
+    # 16.12.2026 (аудит Анкаа, PG-11): плательщик комиссии (первый подписант) обязан быть доступен на запись, а один
+    # адрес не может стоять в списке дважды — сеть отвергает и то и другое, но резерв шлюза уже был бы занят.
+    if n_ro_signed >= n_req and n_req > 0:
+        raise GateError("tx_malformed", "the fee payer is read-only")
+    if len(set(keys)) != len(keys):
+        raise GateError("tx_malformed", "the account list holds the same key twice")
     # 14.12.2026: слотов подписи ровно столько, сколько обязательных подписантов (так проверяет и сама сеть); лишний
     # слот — место для подписи, которую никто не заявлял.
     if nsig != n_req:
@@ -225,7 +241,14 @@ def parse_transaction(raw: bytes) -> ParsedTx:
         raise GateError("tx_malformed", f"{len(raw) - pos} trailing bytes")
     signers = set(keys[:n_req])
     writable = set(keys[:n_req - n_ro_signed]) | set(keys[n_req:nkeys - n_ro_unsigned])
-    return ParsedTx(version, nsig, n_req, keys, writable, signers, instructions)
+    return ParsedTx(version, nsig, n_req, keys, writable, signers, instructions, message_offset)
+
+
+def message_sha256(raw_tx: bytes | str) -> str:
+    """16.12.2026 (аудит Анкаа, PG-13): SHA-256 подписываемого сообщения (байты после подписей). Отдельный подписант
+    сверяет его с решением шлюза: «allowed» относится ровно к этим байтам, а не к любой транзакции."""
+    raw = base64.b64decode(raw_tx) if isinstance(raw_tx, str) else raw_tx
+    return hashlib.sha256(raw[parse_transaction(raw).message_offset:]).hexdigest()
 
 
 @dataclass
@@ -325,42 +348,156 @@ class Policy:
     # 16.12.2026 (ревью PG-7): токены Token-2022, про которые владелец знает, что у них НЕТ расширения TransferFee.
     # Только для них разрешён простой TransferChecked; остальным — TransferCheckedWithFee с проверкой max_fee_bps.
     fee_free_mints: frozenset[str] = frozenset()
+    # 16.12.2026 (аудит Анкаа, PG-6): потолки считаются в мельчайших единицах актива, а единицы у SOL и токенов разные
+    # (5 000 000 — это 0,005 SOL, но 5 USDC). Поэтому верхние per_tx_cap / hourly_cap / daily_cap / monthly_cap — только
+    # для SOL, а у каждого разрешённого токена свои: ((mint, (per_tx_cap, hourly_cap, daily_cap, monthly_cap)), …).
+    # Токен без своих потолков — отказ (`mint_caps`), а не «общий» потолок на все активы сразу.
+    mint_caps: tuple = ()
+    # 16.12.2026 (аудит Анкаа, PG-3): True — политика подписана ключом владельца (или собрана кодом владельца в Python);
+    # False — неподписанный файл, принятый по явному разрешению PADAM_PAYMENT_ALLOW_UNSIGNED=1. Эпоху (защиту от отката)
+    # сохраняет только подлинная политика: иначе агент записал бы эпоху 999 и запер бы настоящую политику владельца.
+    authenticated: bool = True
 
     @classmethod
-    def load(cls, path: str | Path | None = None, key: bytes | None = None) -> "Policy":
-        """Политика из файла. С ключом владельца (или PADAM_POLICY_KEY) — только подписанная HMAC-SHA512."""
-        p = Path(path or os.environ.get("PADAM_PAYMENT_POLICY", Path.home() / ".padam" / "payment_policy.json"))
-        if not p.is_file():
-            raise GateError("policy_missing", f"no payment policy at {p}: payments are refused")
-        if p.is_symlink():
-            raise GateError("policy_symlink", f"{p} is a symbolic link: payments are refused")
-        if os.name != "nt" and p.stat().st_mode & 0o022:
-            raise GateError("policy_writable", f"{p} is writable by group or others: payments are refused")
-        d = strict_json_loads(p.read_text(encoding="utf-8"))
+    def load(cls, path: str | Path | None = None, key: bytes | None = None, *, require_signed: bool = False) -> "Policy":
+        """Политика из файла. По умолчанию — только подписанная HMAC-SHA512 ключом владельца (`key` или PADAM_POLICY_KEY).
+
+        16.12.2026 (аудит Анкаа, PG-3): неподписанная политика — отказ (`policy_unsigned`). Владелец может разрешить её
+        явно, `PADAM_PAYMENT_ALLOW_UNSIGNED=1`, — это слабее: такую политику может написать любой процесс с правами
+        владельца. Разрешение не действует под PADAM_STRICT, на Windows (нет проверки прав файла) и для файла, путь
+        к которому пришёл из PADAM_PAYMENT_POLICY или `require_signed=True` (так вызывает `pay-check --policy`)."""
+        from . import config
+        env_path = os.environ.get("PADAM_PAYMENT_POLICY", "")
+        if path is None and env_path:
+            # Путь из окружения процесса агент подменяет так же легко, как `--policy`: под PADAM_STRICT он не
+            # принимается вовсе, в остальных случаях — только подписанный файл.
+            if config.STRICT:
+                raise GateError("policy_path", "PADAM_PAYMENT_POLICY is ignored under PADAM_STRICT: payments are refused")
+            path, require_signed = env_path, True
+        p = Path(path or Path.home() / ".padam" / "payment_policy.json")
+        d = _read_policy_file(p)
+        if not isinstance(d, dict):
+            raise GateError("policy_value", "the policy must be a JSON object")
         key = key if key is not None else (os.environ.get("PADAM_POLICY_KEY", "").encode() or None)
+        signed = False
         if key is not None or "sig" in d:
             if key is None:
                 raise GateError("policy_key", "the policy is signed but PADAM_POLICY_KEY is not set")
             body = {k: v for k, v in d.items() if k != "sig"}
-            if not hmac.compare_digest(str(d.get("sig", "")), seal_policy_sig(body, key)):
+            if not hmac.compare_digest(str(d.get("sig", "")).encode(), seal_policy_sig(body, key).encode()):
                 raise GateError("policy_signature", "policy signature does not match: payments are refused")
+            signed = True
+        if not signed:
+            if require_signed:
+                raise GateError("policy_unsigned", f"{p} came from the caller: only a policy sealed with the owner's "
+                                                   "PADAM_POLICY_KEY is accepted from there")
+            if not _unsigned_policy_allowed():
+                raise GateError("policy_unsigned", "an unsigned payment policy is refused: seal it with PADAM_POLICY_KEY "
+                                                   "(or, weaker, set PADAM_PAYMENT_ALLOW_UNSIGNED=1)")
         for a in (list(d.get("allowed_destinations", [])) + list(d.get("allowed_mints", []))
                   + list(d.get("fee_free_mints", []))):
             assert_pubkey(a)
         if d.get("memo_mode", "hash") not in ("none", "hash", "any"):
             raise GateError("policy_value", "memo_mode must be none, hash or any")
+        allowed_mints = frozenset(d.get("allowed_mints", []))
         return cls(
             allowed_destinations=frozenset(d.get("allowed_destinations", [])),
-            allowed_mints=frozenset(d.get("allowed_mints", [])),
+            allowed_mints=allowed_mints,
             mint_decimals=tuple(sorted((str(k), int(v)) for k, v in dict(d.get("mint_decimals", {})).items())),
             payee_added_at=tuple(sorted((str(k), int(v)) for k, v in dict(d.get("payee_added_at", {})).items())),
             memo_mode=str(d.get("memo_mode", "hash")),
             fee_free_mints=frozenset(d.get("fee_free_mints", [])),
             rpc_url=_rpc_url(d.get("rpc_url", "")),
+            mint_caps=_mint_caps(d.get("mint_caps", {}), allowed_mints),
+            authenticated=signed,
             **{k: _int_field(d, k) for k in ("per_tx_cap", "daily_cap", "monthly_cap", "min_interval_s",
                                              "max_tx_per_hour", "max_priority_fee_lamports", "max_fee_bps",
                                              "reservation_ttl_s", "max_price_spread_bps", "hourly_cap", "min_amount", "amount_step",
                                              "payee_timelock_s", "epoch") if k in d})
+
+
+def _unsigned_policy_allowed() -> bool:
+    from . import config
+    return os.environ.get("PADAM_PAYMENT_ALLOW_UNSIGNED", "") == "1" and not config.STRICT and os.name != "nt"
+
+
+_CAP_FIELDS = ("per_tx_cap", "hourly_cap", "daily_cap", "monthly_cap")
+
+
+def _mint_caps(v: Any, allowed_mints: frozenset[str]) -> tuple:
+    """16.12.2026 (аудит Анкаа, PG-6): {"<mint>": {"per_tx_cap": …, "daily_cap": …, "monthly_cap": …, "hourly_cap": …}}.
+    У каждого разрешённого токена — свои потолки в его единицах; токен без них, лишнее поле или чужой токен — отказ."""
+    if not isinstance(v, dict):
+        raise GateError("policy_value", "mint_caps must be an object: {mint: {per_tx_cap, daily_cap, monthly_cap}}")
+    out = []
+    for mint, caps in v.items():
+        assert_pubkey(mint)
+        if mint not in allowed_mints:
+            raise GateError("policy_value", f"mint_caps names {mint}, which is not in allowed_mints")
+        if not isinstance(caps, dict) or set(caps) - set(_CAP_FIELDS):
+            raise GateError("policy_value", f"mint_caps[{mint}] may hold only {', '.join(_CAP_FIELDS)}")
+        out.append((mint, tuple(_int_field(caps, k) if k in caps else 0 for k in _CAP_FIELDS)))
+    missing = sorted(allowed_mints - {m for m, _ in out})
+    if missing:
+        raise GateError("mint_caps", f"allowed mints without their own caps: {missing}. Caps are in each asset's base "
+                                     "units, so a token cannot share the SOL caps")
+    return tuple(sorted(out))
+
+
+def _caps_for(policy: Policy, mint: str) -> tuple[int, int, int, int]:
+    """(per_tx_cap, hourly_cap, daily_cap, monthly_cap) для актива платежа: SOL — верхние поля, токен — mint_caps."""
+    if not mint:
+        return policy.per_tx_cap, policy.hourly_cap, policy.daily_cap, policy.monthly_cap
+    caps = dict(policy.mint_caps).get(mint)
+    if caps is None:
+        raise GateError("mint_caps", f"token {mint} has no caps of its own in the policy: payments are refused")
+    return caps
+
+
+def _read_policy_file(p: Path) -> Any:
+    """16.12.2026 (аудит Анкаа, PG-10): файл открывается без перехода по ссылке (O_NOFOLLOW), все проверки — по уже
+    открытому дескриптору (fstat), так что подмена файла ссылкой между проверкой и чтением не проходит. На POSIX файл и
+    его папка принадлежат владельцу процесса (или root) и не доступны на запись группе и прочим."""
+    import errno
+    import stat as _stat
+    if not p.is_file():
+        raise GateError("policy_missing", f"no payment policy at {p}: payments are refused")
+    if p.is_symlink():
+        raise GateError("policy_symlink", f"{p} is a symbolic link: payments are refused")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        fd = os.open(p, flags)
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, getattr(errno, "EMLINK", -1)):
+            raise GateError("policy_symlink", f"{p} is a symbolic link: payments are refused") from None
+        raise GateError("policy_missing", f"cannot open the payment policy at {p}: payments are refused") from None
+    try:
+        st = os.fstat(fd)
+        if not _stat.S_ISREG(st.st_mode):
+            raise GateError("policy_file", f"{p} is not a regular file: payments are refused")
+        if os.name != "nt":
+            par = os.stat(p.parent)
+            me = os.geteuid()
+            if st.st_mode & 0o022 or par.st_mode & 0o022:
+                raise GateError("policy_writable", f"{p} or its folder is writable by group or others: payments are refused")
+            if st.st_uid not in (me, 0) or par.st_uid not in (me, 0):
+                raise GateError("policy_owner", f"{p} or its folder belongs to another user: payments are refused")
+        if st.st_size > _MAX_JSON_BYTES:
+            raise GateError("json_size", "JSON is larger than 1 MB")
+        chunks, total = [], 0
+        while total <= _MAX_JSON_BYTES:
+            b = os.read(fd, _MAX_JSON_BYTES + 1 - total)
+            if not b:
+                break
+            chunks.append(b)
+            total += len(b)
+    finally:
+        os.close(fd)
+    try:
+        text = b"".join(chunks).decode("utf-8")
+    except UnicodeDecodeError:
+        raise GateError("policy_value", f"{p} is not UTF-8") from None
+    return strict_json_loads(text)
 
 
 def _rpc_url(v: Any) -> str:
@@ -470,12 +607,29 @@ def sign_invoice(inv: dict[str, Any], key: bytes) -> dict[str, Any]:
     return out
 
 
+_SIG_HEX = re.compile(r"[0-9a-f]{64}")
+
+
 def verify_invoice(inv: dict[str, Any], key: bytes, now: float | None = None) -> None:
-    sig = str(inv.get("sig", ""))
+    # 16.12.2026 (аудит Анкаа, PG-9): форма инвойса проверяется до сравнения подписей — не-ASCII подпись роняла
+    # hmac.compare_digest (TypeError), а инвойс без поля — резерв (KeyError); оба мимо отказа и мимо аудита.
+    if not isinstance(inv, dict):
+        raise GateError("invoice_format", "the invoice must be a JSON object")
+    missing = [k for k in _INVOICE_FIELDS if k not in inv]
+    if missing:
+        raise GateError("invoice_format", f"the invoice lacks {missing}")
+    if not isinstance(inv.get("invoice_id"), str) or not inv["invoice_id"] or not isinstance(inv.get("task_id"), str):
+        raise GateError("invoice_format", "invoice_id and task_id must be text, invoice_id not empty")
+    sig = inv.get("sig", "")
+    if not isinstance(sig, str) or not _SIG_HEX.fullmatch(sig):
+        raise GateError("invoice_signature", "invoice signature is not 64 lower-case hex characters")
     good = hmac.new(key, _invoice_bytes(inv), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(sig, good):
         raise GateError("invoice_signature", "invoice signature does not match")
-    if float(inv.get("expires_at") or 0) < (now if now is not None else time.time()):
+    exp = inv.get("expires_at")
+    if isinstance(exp, bool) or not isinstance(exp, (int, float)) or exp != exp:
+        raise GateError("invoice_format", "expires_at must be a number")
+    if float(exp) < (now if now is not None else time.time()):
         raise GateError("invoice_expired", "invoice has expired")
 
 
@@ -518,7 +672,12 @@ class Ledger:
             """CREATE TABLE IF NOT EXISTS payment_gate_ledger (
                    id TEXT PRIMARY KEY, invoice_id TEXT UNIQUE, task_id TEXT, destination TEXT, mint TEXT,
                    amount INTEGER NOT NULL, status TEXT NOT NULL, reason TEXT, created_at REAL NOT NULL,
-                   expires_at REAL NOT NULL, settled_at REAL)""")
+                   expires_at REAL NOT NULL, settled_at REAL, payer TEXT, message_sha256 TEXT)""")
+        # 16.12.2026 (аудит Анкаа, PG-13): плательщик и хеш сообщения — в старых базах таблица без этих столбцов.
+        cols = {r["name"] for r in store.query("PRAGMA table_info(payment_gate_ledger)", ())}
+        for col in ("payer", "message_sha256"):
+            if col not in cols:
+                store.execute(f"ALTER TABLE payment_gate_ledger ADD COLUMN {col} TEXT")
 
     def _expire(self, now: float) -> None:
         self.store.execute("UPDATE payment_gate_ledger SET status='EXPIRED', settled_at=? "
@@ -539,14 +698,15 @@ class Ledger:
         row = self.store.one("SELECT MAX(created_at) AS t FROM payment_gate_ledger")
         return float(row["t"]) if row and row["t"] is not None else 0.0
 
-    def reserve(self, invoice: dict[str, Any], amount: int, ttl: int, now: float) -> str:
+    def reserve(self, invoice: dict[str, Any], amount: int, ttl: int, now: float, *, payer: str = "",
+                message_sha256: str = "") -> str:
         rid = str(uuid.uuid4())
         try:
             self.store.execute(
                 "INSERT INTO payment_gate_ledger (id, invoice_id, task_id, destination, mint, amount, status, "
-                "created_at, expires_at) VALUES (?,?,?,?,?,?,'RESERVED',?,?)",
+                "created_at, expires_at, payer, message_sha256) VALUES (?,?,?,?,?,?,'RESERVED',?,?,?,?)",
                 (rid, invoice["invoice_id"], invoice.get("task_id", ""), invoice["destination"],
-                 invoice.get("mint", ""), amount, now, now + ttl))
+                 invoice.get("mint", ""), amount, now, now + ttl, payer, message_sha256))
         except Exception as exc:                       # UNIQUE(invoice_id): повторная оплата того же инвойса
             raise GateError("invoice_replay", f"invoice {invoice['invoice_id']} was already used") from exc
         return rid
@@ -626,7 +786,7 @@ def check(memory, raw_tx: bytes | str, invoice: dict[str, Any], *, policy: Polic
           payer: str, now: float | None = None) -> dict[str, Any]:
     """Главная проверка. Возвращает решение и номер резерва; при отказе бросает GateError и пишет отказ в аудит."""
     now = time.time() if now is None else now
-    task = str(invoice.get("task_id", ""))
+    task = str(invoice.get("task_id", "")) if isinstance(invoice, dict) else ""
     try:
         from . import agentic_shield
         if agentic_shield.is_lockdown_active(memory):
@@ -660,6 +820,10 @@ def check(memory, raw_tx: bytes | str, invoice: dict[str, Any], *, policy: Polic
         if len(summary.transfers) != 1:
             raise GateError("transfers", f"{len(summary.transfers)} transfers; exactly one is allowed")
         t = summary.transfers[0]
+        # 16.12.2026 (аудит Анкаа, PG-11): счета списания и зачисления должны быть доступны на запись — иначе перевод
+        # падает в сети, а резерв шлюза уже занят.
+        if t.source not in tx.writable or t.destination not in tx.writable:
+            raise GateError("tx_malformed", "the transfer's source or destination is read-only in this transaction")
         # Получатель SPL — либо сам счёт из инвойса, либо ATA кошелька из инвойса для этого токена и этой программы:
         # в белом списке можно держать кошельки, а подменённый «счёт-двойник» (Poisoned ATA) не совпадёт.
         if t.destination != invoice["destination"]:
@@ -696,13 +860,20 @@ def check(memory, raw_tx: bytes | str, invoice: dict[str, Any], *, policy: Polic
                                          "the mint in fee_free_mints")
         if t.fee and t.fee * 10_000 > t.amount * policy.max_fee_bps:
             raise GateError("token_fee", f"Token-2022 fee {t.fee} is above {policy.max_fee_bps} bps")
-        prio = summary.compute_unit_price * (summary.compute_unit_limit or 200_000) // 1_000_000
+        # 16.12.2026 (аудит Анкаа, PG-8): без SetComputeUnitLimit сеть берёт лимит по умолчанию — 200 000 на каждую
+        # не встроенную инструкцию, до 1 400 000, — и платит цену за весь лимит. Шлюз не угадывает: ненулевая цена без
+        # явного лимита — отказ. Округление — вверх, как в сети.
+        if summary.compute_unit_price and not summary.compute_unit_limit:
+            raise GateError("priority_fee", "a compute unit price needs an explicit compute unit limit")
+        prio = -(-summary.compute_unit_price * summary.compute_unit_limit // 1_000_000)
         if prio > policy.max_priority_fee_lamports:
             raise GateError("priority_fee", f"priority fee {prio} lamports is above {policy.max_priority_fee_lamports}")
+        per_tx_cap, hourly_cap, daily_cap, monthly_cap = _caps_for(policy, mint)      # до сети: без потолков — сразу отказ
         if policy.rpc_url:
             _check_network(policy.rpc_url, raw, tx, t, payer, prio, now, policy.max_fee_bps)
-        if t.amount > policy.per_tx_cap:
-            raise GateError("per_tx_cap", f"{t.amount} is above the per-payment cap {policy.per_tx_cap}")
+        if t.amount > per_tx_cap:
+            raise GateError("per_tx_cap", f"{t.amount} is above the per-payment cap {per_tx_cap}")
+        msg_hash = hashlib.sha256(raw[tx.message_offset:]).hexdigest()
         ledger = Ledger(memory.store)
         # 16.12.2026 (ревью PG-2): чтения потолков и вставка резерва — под одним замком; иначе параллельные запросы
         # видят один и тот же «остаток» и проходят все. Сеть (_check_network) — до замка: она медленная.
@@ -712,22 +883,35 @@ def check(memory, raw_tx: bytes | str, invoice: dict[str, Any], *, policy: Polic
                 raise GateError("metronome", f"less than {policy.min_interval_s} s since the last payment")
             if ledger.count_since(now - 3600) >= policy.max_tx_per_hour:
                 raise GateError("circuit_breaker", f"{policy.max_tx_per_hour} payments in the last hour")
-            if policy.hourly_cap and ledger.committed(now - 3600, mint, now) + t.amount > policy.hourly_cap:
+            if hourly_cap and ledger.committed(now - 3600, mint, now) + t.amount > hourly_cap:
                 raise GateError("hourly_cap", "the payment would exceed the hourly spending cap")
-            if ledger.committed(now - DAY, mint, now) + t.amount > policy.daily_cap:
+            if ledger.committed(now - DAY, mint, now) + t.amount > daily_cap:
                 raise GateError("daily_cap", "the payment would exceed the daily cap")
-            if ledger.committed(now - MONTH, mint, now) + t.amount > policy.monthly_cap:
+            if ledger.committed(now - MONTH, mint, now) + t.amount > monthly_cap:
                 raise GateError("monthly_cap", "the payment would exceed the 30-day cap")
-            rid = ledger.reserve(invoice, t.amount, policy.reservation_ttl_s, now)
+            rid = ledger.reserve(invoice, t.amount, policy.reservation_ttl_s, now, payer=payer, message_sha256=msg_hash)
     except GateError as exc:
-        _audit(memory, "payment_refused", {"task_id": task, "invoice_id": invoice.get("invoice_id"), "code": exc.code,
+        _audit(memory, "payment_refused", {"task_id": task, "invoice_id": _invoice_id_of(invoice), "code": exc.code,
                                            "reason": exc.message})
         raise
+    except Exception as exc:
+        # 16.12.2026 (аудит Анкаа, PG-9): любая внутренняя ошибка — тоже отказ, и тоже в цепь аудита, а не трассировка
+        # мимо журнала.
+        _audit(memory, "payment_refused", {"task_id": task, "invoice_id": _invoice_id_of(invoice), "code": "internal",
+                                           "reason": type(exc).__name__})
+        raise GateError("internal", f"internal error ({type(exc).__name__}): payments are refused") from None
+    # 16.12.2026 (аудит Анкаа, PG-13): решение привязано к байтам сообщения и к плательщику. Подписант сверяет
+    # message_sha256 с тем, что подписывает (`message_sha256(raw_tx)`), — а лучше сам вызывает check().
     decision = {"allowed": True, "reservation_id": rid, "task_id": task, "amount": t.amount, "mint": mint,
-                "destination": t.destination, "memos": summary.memos, "transaction_version": tx.version,
-                "simulated": bool(policy.rpc_url)}
+                "destination": t.destination, "payer": payer, "message_sha256": msg_hash, "memos": summary.memos,
+                "transaction_version": tx.version, "simulated": bool(policy.rpc_url)}
     _audit(memory, "payment_reserved", decision)
     return decision
+
+
+def _invoice_id_of(invoice: Any) -> Any:
+    v = invoice.get("invoice_id") if isinstance(invoice, dict) else None
+    return v if isinstance(v, (str, int, float, type(None))) else str(v)[:200]
 
 
 def _check_atas(created: list[tuple[str, ...]], t: Transfer, invoice: dict[str, Any], payer: str) -> None:
@@ -750,7 +934,9 @@ def _check_policy_epoch(memory, policy: Policy) -> None:
     seen = int(row["epoch"]) if row else 0
     if policy.epoch < seen:
         raise GateError("policy_rollback", f"policy epoch {policy.epoch} is older than the one already seen ({seen})")
-    if policy.epoch > seen or row is None:
+    # 16.12.2026 (аудит Анкаа, PG-3): эпоху сохраняет только подлинная (подписанная) политика. Неподписанный файл с
+    # эпохой 999 иначе запер бы настоящую политику владельца отказом policy_rollback.
+    if policy.authenticated and (policy.epoch > seen or row is None):
         store.execute("INSERT INTO payment_gate_epoch (id, epoch) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET epoch = excluded.epoch",
                       (policy.epoch,))
 
@@ -921,11 +1107,12 @@ def simulate_balances(rpc_url: str, raw_tx: str, accounts: list[str], *, expecte
 
 
 def check_balance_deltas(deltas: dict[str, dict[str, int | None]], *, payer: str, payer_token: str | None,
-                         destination: str, amount: int, fee_tolerance: int, max_fee_bps: int | None = None) -> None:
+                         destination: str, amount: int, fee_tolerance: int, max_fee_bps: int = 0) -> None:
     """Знак и размер изменений (Signed Delta Direction): плательщик теряет не больше, получатель получает не меньше.
 
-    16.12.2026 (ревью PG-7): с `max_fee_bps` получатель обязан получить не меньше суммы минус допустимая комиссия
-    токена (для SOL — 0 bps, то есть всю сумму); без него, как раньше, — хоть что-то."""
+    16.12.2026 (ревью PG-7): получатель обязан получить не меньше суммы минус допустимая комиссия токена `max_fee_bps`.
+    16.12.2026 (аудит Анкаа, PG-7): по умолчанию 0 bps — вся сумма. Раньше без аргумента хватало «хоть чего-то»
+    (1 единица из миллиона), и владелец, вызвавший помощник сам, получал слабую проверку, не зная об этом."""
     p = deltas[payer]
     sol_lost = p["lamports_before"] - p["lamports_after"]
     if payer_token is None:
@@ -943,7 +1130,9 @@ def check_balance_deltas(deltas: dict[str, dict[str, int | None]], *, payer: str
         got = (d["token_after"] or 0) - (d["token_before"] or 0)
     if got <= 0:
         raise GateError("simulation", "the destination does not receive anything")
-    if max_fee_bps is not None and got < amount - amount * max_fee_bps // 10_000:
+    if isinstance(max_fee_bps, bool) or not isinstance(max_fee_bps, int) or not 0 <= max_fee_bps <= 10_000:
+        raise GateError("simulation", "max_fee_bps must be a whole number of basis points from 0 to 10000")
+    if got < amount - amount * max_fee_bps // 10_000:
         raise GateError("simulation", f"the destination receives {got}, less than the invoice allows "
                                       f"({amount} minus {max_fee_bps} bps)")
 

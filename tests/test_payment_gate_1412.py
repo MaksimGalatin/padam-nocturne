@@ -78,7 +78,9 @@ def invoice(dest=SHOP, amount=1_000_000, mint="", task="task-1", inv_id="inv-1",
 
 POLICY = pg.Policy(allowed_destinations=frozenset({SHOP, SHOP_ATA}), allowed_mints=frozenset({MINT}),
                    per_tx_cap=5_000_000, daily_cap=8_000_000, monthly_cap=20_000_000, min_interval_s=0,
-                   max_tx_per_hour=10, max_priority_fee_lamports=100_000, max_fee_bps=100)
+                   max_tx_per_hour=10, max_priority_fee_lamports=100_000, max_fee_bps=100,
+                   # 16.12.2026 (аудит Анкаа, PG-6): у токена свои потолки (per_tx, hourly, daily, monthly) в его единицах.
+                   mint_caps=((MINT, (5_000_000, 0, 8_000_000, 20_000_000)),))
 
 
 @pytest.fixture()
@@ -194,7 +196,9 @@ def test_idempotent_ata_memo_and_priority_fee(mem):
                             (pg.SYSTEM_PROGRAM, False), (pg.TOKEN_PROGRAM, False)], b"\x01")
     memo = (next(iter(pg.MEMO_PROGRAMS)), [], "task-1 invoice inv-x".encode())
     cu_price = (pg.COMPUTE_BUDGET_PROGRAM, [], b"\x03" + struct.pack("<Q", 1_000))
-    d = run(mem, build([cu_price, ata, spl(PAYER_ATA, MINT, REAL_WALLET_ATA, PAYER, 7), memo], [PAYER]),
+    # 16.12.2026 (аудит Анкаа, PG-8): цена единицы — только вместе с явным лимитом.
+    cu_limit = (pg.COMPUTE_BUDGET_PROGRAM, [], b"\x02" + struct.pack("<I", 200_000))
+    d = run(mem, build([cu_limit, cu_price, ata, spl(PAYER_ATA, MINT, REAL_WALLET_ATA, PAYER, 7), memo], [PAYER]),
             invoice(dest=REAL_WALLET, amount=7, mint=MINT, inv_id="x"),
             _pol(memo_mode="any", allowed_destinations=POLICY.allowed_destinations | {REAL_WALLET}))
     assert d["memos"] == ["task-1 invoice inv-x"]
@@ -242,7 +246,9 @@ def test_simulation_check():
         pg.check_simulation(1_000_000, 900_000, 5_000, 1_000)
 
 
-def test_policy_file(tmp_path):
+def test_policy_file(tmp_path, monkeypatch):
+    monkeypatch.delenv("PADAM_POLICY_KEY", raising=False)
+    monkeypatch.setenv("PADAM_PAYMENT_ALLOW_UNSIGNED", "1")      # 16.12.2026 (PG-3): неподписанная — только явно
     with pytest.raises(pg.GateError) as e:
         pg.Policy.load(tmp_path / "missing.json")
     assert e.value.code == "policy_missing"
@@ -520,6 +526,7 @@ def test_network_check_runs_by_itself_when_the_owner_set_a_node(mem, monkeypatch
 
 def test_rpc_url_in_policy_file(tmp_path, monkeypatch):
     monkeypatch.delenv("PADAM_POLICY_KEY", raising=False)
+    monkeypatch.setenv("PADAM_PAYMENT_ALLOW_UNSIGNED", "1")      # 16.12.2026 (PG-3): неподписанная — только явно
     p = tmp_path / "pol.json"
     for url, ok in (("https://rpc.example", True), ("http://127.0.0.1:8899", True), ("", True),
                     ("http://rpc.example", False), ("https://u:p@rpc.example", False), ("file:///etc/passwd", False), (5, False)):
