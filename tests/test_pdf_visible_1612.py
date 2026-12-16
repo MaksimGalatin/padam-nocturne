@@ -96,6 +96,8 @@ SHOWN = {
     "white on a rounded box": "0 0 0.5 rg 70 580 m 540 580 l 560 580 560 600 560 600 c 560 630 l 560 640 550 640 540 640 c "
                               "60 640 l 60 580 l h f 1 g " + show(SECRET, y=600),
     "shape clipped elsewhere": show(SECRET, y=600) + "q 0 0 m 600 0 l 0 500 l h W n 1 g 0 0 612 792 re f Q\n",
+    "letters with a wide outline": "0 0 0.5 rg 60 590 500 30 re f 1 G 6 w 1 Tr " + show(SECRET, y=600) + "0 Tr "
+                                   + show(SECRET, y=600),
     "highlighted after": show(SECRET, y=600) + "q /GM gs 1 1 0 rg 60 590 500 30 re f Q\n",
     "half transparent box after": show(SECRET, y=600) + "q /GH gs 1 1 0 rg 60 590 500 30 re f Q\n",
     "box clipped elsewhere": show(SECRET, y=600) + "q 0 0 40 40 re W n 1 g 0 0 612 792 re f Q\n",

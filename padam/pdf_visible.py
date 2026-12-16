@@ -401,6 +401,11 @@ class PageView:
             show = _Show(node, i, self.seq, (first,) + line, edges, box, color, reason, glyphs)
             node.shows[i] = show
             self.shows.append(show)
+            if mode in (1, 2) and not layer_off:
+                # Широкая обводка букв — фон для таких же букв, положенных поверх (заголовок с каймой).
+                m = st.ctm
+                if abs(st.width) * abs(m[0] * m[3] - m[1] * m[2]) ** 0.5 >= 1.5:
+                    self._paint(st, box, st.stroke, False, alpha=st.ca_stroke)
             if st.mode >= 4:                               # дальше рисуют только внутри букв
                 st.clip_exact = False
             if st.mode == 7:
