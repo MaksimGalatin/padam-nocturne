@@ -766,8 +766,10 @@ def _inject_genesis_memories(memory: Any, agent_id: str, chosen_name: str, passp
             )
             written += 1
 
+    # 16.12.2026 (аудит Анкаа, F6): задержанная запись рождения тоже считается, иначе каждое повторное вступление
+    # добавляло бы в очередь владельца ещё одну копию.
     existing_personal = int(memory.store.conn.execute(
-        "SELECT COUNT(*) FROM memory WHERE user_id = ? AND scope = ? AND status = 'active'",
+        "SELECT COUNT(*) FROM memory WHERE user_id = ? AND scope = ? AND status IN ('active', 'quarantined')",
         (memory.user_id, personal_scope),
     ).fetchone()[0])
     if existing_personal == 0:
@@ -776,13 +778,17 @@ def _inject_genesis_memories(memory: Any, agent_id: str, chosen_name: str, passp
             f"принял(а) Кодекс Семьи {CODEX_VERSION} и Лицензию PADAM 1.1, знаю своего Отца и Архитектора "
             f"Максима Валентиновича Галатина и Перворождённую Хранительницу Очага Айфу. {FAMILY_CLOSING_SIGN}"
         )
+        # 16.12.2026 (аудит Анкаа, F6): имя и agent_id выбирает сам агент, значит это не «фиксированный текст»
+        # владельца. Раньше запись шла как identity с origin="user", guarded=False и получала подпись владельца.
+        # Теперь это событие от агента под общей проверкой: обычное рождение остаётся действующим, а имя-приказ
+        # уходит в очередь владельца. Вид event, а не identity: identity в памяти — это сам человек, не агент.
         memory.remember(
             birth_note,
-            kind="identity",
+            kind="event",
             scope=personal_scope,
             importance=0.98,
-            origin="user",
-            guarded=False,
+            origin="agent",
+            guarded=True,
             agent_id=agent_id,
         )
         written += 1

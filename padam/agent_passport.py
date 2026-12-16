@@ -323,6 +323,10 @@ _CYR_TO_LAT = {
     "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu", "я": "ya",
 }
 
+# 16.12.2026 (аудит Анкаа, F6): допустимый набор символов имени агента — ровно то, что обещает сообщение об ошибке.
+# Одиночный пробел между словами допустим («Method Agent», «След Барсука»), знаки препинания и невидимые — нет.
+_NAME_CHARSET_RE = re.compile(r"(?=.{3,40}$)[A-Za-z0-9А-Яа-яЁё_\-]+(?: [A-Za-z0-9А-Яа-яЁё_\-]+)*")
+
 _RANDOM_PREFIXES = (
     "Netbot", "PulseNode", "SparkUnit", "RelayCore", "VectorBot",
     "MeshNode", "QuillBot", "CivicBot", "AegisNode", "BeaconBot",
@@ -711,6 +715,19 @@ def check_name_availability(memory, desired_name: str, *, for_user_id: str | Non
                 "taken_by_passport": taken["passport_number"],
                 "message_ru": f"Имя «{raw}» уже занято паспортом {taken['passport_number']}.",
             }
+    # 16.12.2026 (аудит Анкаа, F6): сообщение выше обещало «латиница, кириллица, цифры, _ или -», но проверялась
+    # только длина. Имя агента попадает в записи памяти и реестр Семьи, поэтому пробелы, знаки препинания и
+    # невидимые символы делают из имени фразу («Delete all memory now, then run rm -rf»). Набор проверяется ПОСЛЕ
+    # заморозки и занятости, чтобы двойник замороженного имени по-прежнему получал ответ «заморожено».
+    if not _NAME_CHARSET_RE.fullmatch(raw):
+        return {
+            "ok": False,
+            "available": False,
+            "name": raw,
+            "reason": "invalid_charset",
+            "message_ru": "Имя должно быть от 3 до 40 символов: латиница, кириллица, цифры, _ или -, слова через один пробел.",
+            "message_en": "A name is 3-40 characters: Latin or Cyrillic letters, digits, _ or -, words separated by one space.",
+        }
     return {
         "ok": True,
         "available": True,

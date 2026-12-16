@@ -272,7 +272,11 @@ def test_agent_can_still_update_ordinary_fact(mem):
     mem.remember("The capital of the project is Manta", kind="fact")
     ответ = text("padam_write", {"content": "The capital of the project is Quito", "kind": "fact"})
     assert "held" not in ответ
-    assert [r.content for r in mem.recall("capital of the project")] == ["The capital of the project is Quito"]
+    # 16.12.2026 (аудит Анкаа, F8): правка агента больше не закрывает факт владельца — обе записи действуют,
+    # спор виден владельцу в conflicts(), какая верна, решает он.
+    найдено = sorted(r.content for r in mem.recall("capital of the project"))
+    assert найдено == ["The capital of the project is Manta", "The capital of the project is Quito"]
+    assert any({r["content"] for r in г["records"]} == set(найдено) for г in mem.conflicts())
 
 
 def test_trust_switch_turns_the_hold_off(mem, monkeypatch):
