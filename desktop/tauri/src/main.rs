@@ -22,11 +22,19 @@ fn auto_update_enabled() -> bool {
     )
 }
 
-fn auto_install_enabled() -> bool {
-    !matches!(
-        env::var("PADAM_AUTO_UPDATE_INSTALL").as_deref(),
-        Ok("0") | Ok("false") | Ok("no") | Ok("off")
+// 16.12.2026 (аудит Анкаа): F4 — установка обновления только по явному согласию владельца
+// (PADAM_AUTO_UPDATE_INSTALL=1/true/yes/on), как сказано в CHANGELOG 0.8.0 и в комментарии у запуска.
+// Раньше функция возвращала true для любого другого значения и при отсутствии переменной, и подписанное
+// обновление ставилось молча на каждом Studio. Без переменной — только уведомление.
+fn env_flag_on(value: Option<&str>) -> bool {
+    matches!(
+        value.map(|v| v.trim().to_ascii_lowercase()).as_deref(),
+        Some("1") | Some("true") | Some("yes") | Some("on")
     )
+}
+
+fn auto_install_enabled() -> bool {
+    env_flag_on(env::var("PADAM_AUTO_UPDATE_INSTALL").ok().as_deref())
 }
 
 fn spawn_update_check(app_handle: AppHandle, ru: bool, install_allowed: bool) {
@@ -42,24 +50,36 @@ fn spawn_update_check(app_handle: AppHandle, ru: bool, install_allowed: bool) {
             Ok(Some(update)) => {
                 let ver = update.version.clone();
                 log_line(&format!("update_available={ver}"));
+                // 16.12.2026 (аудит Анкаа): F4 — решение «ставить или только сообщить» принимается один раз,
+                // и текст уведомления говорит правду о том, что будет.
+                let will_install = install_allowed && auto_install_enabled();
+                if !will_install {
+                    write_update_status(
+                        "available",
+                        &ver,
+                        Some("install it from the release page, or set PADAM_AUTO_UPDATE_INSTALL=1 to install signed updates automatically"),
+                    );
+                    log_line(&format!("update_notify_only={ver}"));
+                }
                 #[cfg(windows)]
                 {
                     let title = if ru {
                         "PADAM · NOCTURNE Studio — обновление"
                     } else {
-                        "PADAM · NOCTURNE Studio — updating"
+                        "PADAM · NOCTURNE Studio — update"
                     };
-                    let body = if ru {
-                        format!("Скачивается и устанавливается подписанная версия {ver}…")
-                    } else {
-                        format!("Downloading and installing signed release {ver}…")
+                    let body = match (will_install, ru) {
+                        (true, true) => format!("Скачивается и устанавливается подписанная версия {ver}…"),
+                        (true, false) => format!("Downloading and installing signed release {ver}…"),
+                        (false, true) => format!("Доступна подписанная версия {ver}. Автоустановка выключена (PADAM_AUTO_UPDATE_INSTALL=1 включает её)."),
+                        (false, false) => format!("Signed release {ver} is available. Automatic install is off (PADAM_AUTO_UPDATE_INSTALL=1 turns it on)."),
                     };
                     let _ = tauri_winrt_notification::Toast::new(APP_IDENTIFIER)
                         .title(title)
                         .text1(&body)
                         .show();
                 }
-                if install_allowed && auto_install_enabled() {
+                if will_install {
                     // 26.11.2026: на Windows install() запускает установщик NSIS и сразу завершает
                     // процесс Studio — код после него не выполняется. Раньше фоновый python.exe
                     // останавливался ПОСЛЕ установки, то есть никогда: он держал файлы runtime,
@@ -1178,6 +1198,8 @@ fn main() {
                             }
                         });
                     }
+                    // 16.12.2026 (аудит Анкаа): F4 — клик владельца в трее; установка всё равно только при
+                    // PADAM_AUTO_UPDATE_INSTALL=1 (auto_install_enabled), иначе — уведомление.
                     "update" => spawn_update_check(app_handle.clone(), ru, true),
                     "quit" => {
                         guard_menu.shutdown();
@@ -1240,7 +1262,7 @@ fn main() {
                 if auto_update_enabled() {
                     // 23.11.2026, слово Архитектора: «чтобы на ПК всегда подтягивалась новая версия».
                     // Установка при запуске — только если владелец сам задал PADAM_AUTO_UPDATE_INSTALL=1;
-                    // без неё по-прежнему лишь уведомление. Версия проверяется подписью minisign из tauri.conf.json.
+                    // без неё по-прежнему лишь уведомление (16.12.2026, аудит Анкаа: F4 — теперь и в коде так). Версия проверяется подписью minisign из tauri.conf.json.
                     spawn_update_check(app_bg.clone(), ru, true);
                 }
 
@@ -1287,7 +1309,11 @@ fn main() {
                                                 let q_val = cmd.get("count").and_then(|v| v.as_u64()).unwrap_or(1);
                                                 send_quarantine_toast(q_val, ru);
                                             }
-                                            "update" => spawn_update_check(app_bg.clone(), ru, true),
+                                            // 16.12.2026 (аудит Анкаа): F4 — команда из /overview (её ставит локальный
+                                            // сервер, а не владелец кликом) только проверяет и уведомляет, не ставит.
+                                            "update" => {
+                                                spawn_update_check(app_bg.clone(), ru, false)
+                                            }
                                             "quit" => {
                                                 guard_bg.shutdown();
                                                 app_bg.exit(0);
