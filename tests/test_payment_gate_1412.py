@@ -152,10 +152,15 @@ def test_daily_cap_counts_reservations(mem):
                    now=1_000_000_010.0) == "daily_cap"
 
 
-def test_expired_reservation_frees_the_cap(mem):
-    run(mem, build([sol(PAYER, SHOP, 5_000_000)], [PAYER]), invoice(amount=5_000_000, inv_id="a"))
+def test_expired_reservation_keeps_counting_until_the_owner_marks_it_failed(mem):
+    # 16.12.2026 (ревью PG-1): истёкший резерв — «исход неизвестен», транзакция могла попасть в сеть позже. Потолок
+    # освобождает только FAILED от владельца, проверившего сеть, и не раньше, чем истёк blockhash.
+    rid = run(mem, build([sol(PAYER, SHOP, 5_000_000)], [PAYER]), invoice(amount=5_000_000, inv_id="a"))["reservation_id"]
     later = 1_000_000_000.0 + POLICY.reservation_ttl_s + 1
-    assert run(mem, build([sol(PAYER, SHOP, 4_000_000)], [PAYER]), invoice(amount=4_000_000, inv_id="b"), now=later)["allowed"]
+    assert code_of(mem, build([sol(PAYER, SHOP, 4_000_000)], [PAYER]), invoice(amount=4_000_000, inv_id="b"), now=later) == "daily_cap"
+    pg.Ledger(mem.store).settle(rid, confirmed=False, owner_checked=True, now=1_000_000_000.0 + pg.FAIL_SETTLE_AFTER_S)
+    assert run(mem, build([sol(PAYER, SHOP, 4_000_000)], [PAYER]), invoice(amount=4_000_000, inv_id="c"),
+               now=1_000_000_000.0 + pg.FAIL_SETTLE_AFTER_S + 1)["allowed"]
 
 
 def test_metronome_and_circuit_breaker(mem):
@@ -184,11 +189,14 @@ def test_spl_and_token_2022_with_fee(mem):
 
 
 def test_idempotent_ata_memo_and_priority_fee(mem):
-    ata = (pg.ATA_PROGRAM, [(PAYER, True), (SHOP_ATA, True), (SHOP, False), (MINT, False)], b"\x01")
+    # 16.12.2026 (ревью PG-4, PG-5): ATA — шесть счетов и только счёт этого платежа; свободный memo — режим «any».
+    ata = (pg.ATA_PROGRAM, [(PAYER, True), (REAL_WALLET_ATA, True), (REAL_WALLET, False), (MINT, False),
+                            (pg.SYSTEM_PROGRAM, False), (pg.TOKEN_PROGRAM, False)], b"\x01")
     memo = (next(iter(pg.MEMO_PROGRAMS)), [], "task-1 invoice inv-x".encode())
     cu_price = (pg.COMPUTE_BUDGET_PROGRAM, [], b"\x03" + struct.pack("<Q", 1_000))
-    d = run(mem, build([cu_price, ata, spl(PAYER_ATA, MINT, SHOP_ATA, PAYER, 7), memo], [PAYER]),
-            invoice(dest=SHOP_ATA, amount=7, mint=MINT, inv_id="x"))
+    d = run(mem, build([cu_price, ata, spl(PAYER_ATA, MINT, REAL_WALLET_ATA, PAYER, 7), memo], [PAYER]),
+            invoice(dest=REAL_WALLET, amount=7, mint=MINT, inv_id="x"),
+            _pol(memo_mode="any", allowed_destinations=POLICY.allowed_destinations | {REAL_WALLET}))
     assert d["memos"] == ["task-1 invoice inv-x"]
     greedy = (pg.COMPUTE_BUDGET_PROGRAM, [], b"\x03" + struct.pack("<Q", 10_000_000))
     assert code_of(mem, build([greedy, sol(PAYER, SHOP, 1)], [PAYER]), invoice(amount=1, inv_id="y"),
@@ -320,7 +328,7 @@ def test_memo_modes(mem):
     assert run(mem, build([sol(PAYER, SHOP, 1), memo(pg.expected_memo(inv))], [PAYER]), inv, _pol(memo_mode="hash"))["allowed"]
     leak = "deploy key ghp_" + "Ab1" * 12
     assert code_of(mem, build([sol(PAYER, SHOP, 1), memo(leak)], [PAYER]), invoice(amount=1, inv_id="mm2"),
-                   now=1_000_000_001.0) == "memo_secret"
+                   _pol(memo_mode="any"), now=1_000_000_001.0) == "memo_secret"
 
 
 def test_policy_file_signed_strict_and_anti_rollback(mem, tmp_path):

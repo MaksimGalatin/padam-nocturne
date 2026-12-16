@@ -556,8 +556,21 @@ def cmd_pay_check(m, a) -> int:
 
 
 def cmd_pay_settle(m, a) -> int:
+    """16.12.2026 (ревью PG-1): «не прошла» освобождает потолок, поэтому это шаг владельца, проверившего сеть."""
     from . import payment_gate
-    payment_gate.Ledger(m.store).settle(a.reservation_id, confirmed=not a.failed, reason=a.reason or "")
+    owner_checked = bool(getattr(a, "owner_checked_chain", False))
+    if a.failed and not owner_checked:
+        print(t("Отказ: --failed освобождает потолки. Сначала проверьте подпись транзакции в сети и убедитесь, что "
+                "она не прошла, затем добавьте --owner-checked-chain. До этого резерв считается потраченным.",
+                "Refused: --failed frees the caps. First check the transaction's signature on chain and make sure it "
+                "did not land, then add --owner-checked-chain. Until then the reservation counts as spent."))
+        return 2
+    try:
+        payment_gate.Ledger(m.store).settle(a.reservation_id, confirmed=not a.failed, reason=a.reason or "",
+                                            owner_checked=bool(a.failed and owner_checked))
+    except payment_gate.GateError as e:
+        print(json.dumps({"reservation_id": a.reservation_id, "code": e.code, "reason": e.message}, ensure_ascii=False))
+        return 2
     row = m.store.one("SELECT status FROM payment_gate_ledger WHERE id = ?", (a.reservation_id,))
     print(json.dumps({"reservation_id": a.reservation_id, "status": row["status"] if row else None}, ensure_ascii=False))
     return 0 if row else 1
@@ -2030,6 +2043,9 @@ def main(argv=None) -> int:
     pst = sub.add_parser("pay-settle", help=t("закрыть резерв платёжного шлюза", "settle a payment gate reservation"))
     pst.add_argument("reservation_id")
     pst.add_argument("--failed", action="store_true")
+    pst.add_argument("--owner-checked-chain", action="store_true",
+                     help=t("с --failed: владелец проверил в сети, что транзакция не прошла",
+                            "with --failed: the owner checked on chain that the transaction did not land"))
     pst.add_argument("--reason", default="")
     pst.set_defaults(fn=cmd_pay_settle)
 

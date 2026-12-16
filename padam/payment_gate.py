@@ -8,8 +8,11 @@
    (предохранитель от зацикливания), предел комиссии за приоритет.
 2. **Инвойс с подписью HMAC-SHA256**: сумма, получатель, токен, срок и задача связаны подписью владельца; агент не
    может поменять ни одно поле, не сломав подпись.
-3. **Двухфазный реестр в SQLite**: RESERVED со сроком жизни → CONFIRMED или EXPIRED. Потолки считаются ВМЕСТЕ с
-   резервами, поэтому два параллельных запроса не проходят оба.
+3. **Двухфазный реестр в SQLite**: RESERVED со сроком жизни → CONFIRMED, EXPIRED (исход неизвестен) или FAILED.
+   Потолки считаются ВМЕСТЕ с резервами и просроченными (EXPIRED) резервами: одобренная транзакция может попасть в
+   сеть и после срока резерва. Освобождает потолок только FAILED — его ставит владелец, проверив сеть, и не раньше,
+   чем истёк blockhash транзакции. Проверка и резерв идут под одним замком (поток и процесс), поэтому два
+   параллельных запроса не проходят оба.
 4. **Побайтовый разбор транзакции Solana** (legacy и v0 без таблиц адресов): разрешены только System Transfer,
    SPL Token / Token-2022 TransferChecked, Token-2022 TransferCheckedWithFee, ATA CreateIdempotent, Memo и
    ComputeBudget. Любая другая программа, лишняя инструкция, чужой получатель или сумма больше инвойса — отказ.
@@ -24,10 +27,12 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import json
 import os
+import re
 import statistics
 import struct
 import time
@@ -242,7 +247,9 @@ class TxSummary:
     memos: list[str] = field(default_factory=list)
     compute_unit_price: int = 0      # микролампорты за единицу
     compute_unit_limit: int = 0
-    created_atas: list[str] = field(default_factory=list)
+    # 16.12.2026 (ревью PG-4): все шесть счетов инструкции — плательщик аренды, ATA, кошелёк, токен, System, программа
+    # токена; проверка в check() связывает их с самим платежом.
+    created_atas: list[tuple[str, ...]] = field(default_factory=list)
 
 
 def summarize(tx: ParsedTx) -> TxSummary:
@@ -267,9 +274,9 @@ def summarize(tx: ParsedTx) -> TxSummary:
                 # Transfer без проверки знаков, Approve, SetAuthority, CloseAccount, Burn… — всё это отказ.
                 raise GateError("ix_token", f"token instruction {d[:1].hex() or 'empty'} is not allowed")
         elif p == ATA_PROGRAM:
-            if d != bytes([ATA_CREATE_IDEMPOTENT]) or len(a) < 4:
+            if d != bytes([ATA_CREATE_IDEMPOTENT]) or len(a) != 6:
                 raise GateError("ix_ata", "only idempotent ATA creation is allowed")
-            s.created_atas.append(a[1])
+            s.created_atas.append(tuple(a))
         elif p in MEMO_PROGRAMS:
             try:
                 s.memos.append(d.decode("utf-8"))
@@ -309,11 +316,15 @@ class Policy:
     mint_decimals: tuple = ()                         # ((mint, decimals), …): подмена знаков после запятой — отказ
     payee_added_at: tuple = ()                        # ((адрес, unix-время), …) — когда получатель попал в список
     payee_timelock_s: int = 0                         # новый получатель действует только через столько секунд
-    memo_mode: str = "any"                            # "none" | "hash" (только хеш инвойса) | "any" (без секретов)
+    # 16.12.2026 (ревью PG-5): по умолчанию «hash» — memo публичен навсегда, свободный текст надо включать явно.
+    memo_mode: str = "hash"                           # "none" | "hash" (только хеш инвойса) | "any" (без секретов)
     epoch: int = 0                                    # номер версии политики; откат на меньший — отказ
     # 15.12.2026: узел Solana задаёт владелец в подписанной политике. Указан — пробный перевод и свежесть баланса
     # проверяются при КАЖДОМ платеже; агент не может ни пропустить проверку, ни подставить свой узел.
     rpc_url: str = ""
+    # 16.12.2026 (ревью PG-7): токены Token-2022, про которые владелец знает, что у них НЕТ расширения TransferFee.
+    # Только для них разрешён простой TransferChecked; остальным — TransferCheckedWithFee с проверкой max_fee_bps.
+    fee_free_mints: frozenset[str] = frozenset()
 
     @classmethod
     def load(cls, path: str | Path | None = None, key: bytes | None = None) -> "Policy":
@@ -333,16 +344,18 @@ class Policy:
             body = {k: v for k, v in d.items() if k != "sig"}
             if not hmac.compare_digest(str(d.get("sig", "")), seal_policy_sig(body, key)):
                 raise GateError("policy_signature", "policy signature does not match: payments are refused")
-        for a in list(d.get("allowed_destinations", [])) + list(d.get("allowed_mints", [])):
+        for a in (list(d.get("allowed_destinations", [])) + list(d.get("allowed_mints", []))
+                  + list(d.get("fee_free_mints", []))):
             assert_pubkey(a)
-        if d.get("memo_mode", "any") not in ("none", "hash", "any"):
+        if d.get("memo_mode", "hash") not in ("none", "hash", "any"):
             raise GateError("policy_value", "memo_mode must be none, hash or any")
         return cls(
             allowed_destinations=frozenset(d.get("allowed_destinations", [])),
             allowed_mints=frozenset(d.get("allowed_mints", [])),
             mint_decimals=tuple(sorted((str(k), int(v)) for k, v in dict(d.get("mint_decimals", {})).items())),
             payee_added_at=tuple(sorted((str(k), int(v)) for k, v in dict(d.get("payee_added_at", {})).items())),
-            memo_mode=str(d.get("memo_mode", "any")),
+            memo_mode=str(d.get("memo_mode", "hash")),
+            fee_free_mints=frozenset(d.get("fee_free_mints", [])),
             rpc_url=_rpc_url(d.get("rpc_url", "")),
             **{k: _int_field(d, k) for k in ("per_tx_cap", "daily_cap", "monthly_cap", "min_interval_s",
                                              "max_tx_per_hour", "max_priority_fee_lamports", "max_fee_bps",
@@ -482,8 +495,22 @@ def median_price(quotes: list[float], max_spread_bps: int) -> float:
 
 # --- реестр --------------------------------------------------------------------------------------------------------
 
+# 16.12.2026 (ревью PG-1): транзакция без durable nonce (AdvanceNonce шлюз не пропускает) может попасть в сеть, пока
+# жив её blockhash: 150 блоков, обычно 60–90 с, при пропущенных слотах дольше. Резерв «не прошла» (FAILED) принимается
+# не раньше, чем через столько секунд после резерва: blockhash в транзакции не моложе самого резерва.
+FAIL_SETTLE_AFTER_S = 300
+
+# Статусы, которые занимают потолки: всё, кроме FAILED. EXPIRED — «исход неизвестен», а не «денег не ушло».
+_COUNTED = "('RESERVED','EXPIRED','CONFIRMED')"
+
+
 class Ledger:
-    """RESERVED → CONFIRMED / EXPIRED в SQLite хранилища PADAM (таблица payment_gate_ledger)."""
+    """RESERVED → CONFIRMED / EXPIRED / FAILED в SQLite хранилища PADAM (таблица payment_gate_ledger).
+
+    EXPIRED значит только «срок резерва вышел без подтверждения»: транзакция могла попасть в сеть позже, поэтому сумма
+    остаётся в потолках. Позднее подтверждение переводит EXPIRED в CONFIRMED. Освобождает потолок только FAILED: его
+    ставит владелец (`owner_checked=True`), проверив подпись в сети, и не раньше FAIL_SETTLE_AFTER_S после резерва.
+    """
 
     def __init__(self, store):
         self.store = store
@@ -500,7 +527,7 @@ class Ledger:
     def committed(self, since: float, mint: str, now: float) -> int:
         self._expire(now)
         row = self.store.one("SELECT COALESCE(SUM(amount),0) AS s FROM payment_gate_ledger WHERE mint = ? "
-                             "AND created_at >= ? AND status IN ('RESERVED','CONFIRMED')", (mint, since))
+                             f"AND created_at >= ? AND status IN {_COUNTED}", (mint, since))
         return int(row["s"]) if row else 0
 
     def count_since(self, since: float) -> int:
@@ -524,9 +551,70 @@ class Ledger:
             raise GateError("invoice_replay", f"invoice {invoice['invoice_id']} was already used") from exc
         return rid
 
-    def settle(self, reservation_id: str, confirmed: bool, reason: str = "", now: float | None = None) -> None:
-        self.store.execute("UPDATE payment_gate_ledger SET status=?, reason=?, settled_at=? WHERE id=? AND status='RESERVED'",
-                           ("CONFIRMED" if confirmed else "EXPIRED", reason, now or time.time(), reservation_id))
+    def settle(self, reservation_id: str, confirmed: bool, reason: str = "", now: float | None = None, *,
+               owner_checked: bool = False) -> None:
+        """Подтверждение (CONFIRMED) — в любой момент, и после истечения резерва. «Не прошла» (FAILED, потолок
+        освобождается) — только с `owner_checked=True` (владелец проверил сеть) и после FAIL_SETTLE_AFTER_S."""
+        now = time.time() if now is None else now
+        if confirmed:
+            self.store.execute("UPDATE payment_gate_ledger SET status='CONFIRMED', reason=?, settled_at=? "
+                               "WHERE id=? AND status IN ('RESERVED','EXPIRED')", (reason, now, reservation_id))
+            return
+        if not owner_checked:
+            raise GateError("settle_unverified", "only the owner, after checking the signature on chain, may mark a "
+                                                 "payment as failed: until then it keeps counting toward the caps")
+        row = self.store.one("SELECT created_at FROM payment_gate_ledger WHERE id = ?", (reservation_id,))
+        if row is None:
+            return
+        if now - float(row["created_at"]) < FAIL_SETTLE_AFTER_S:
+            raise GateError("settle_too_early", f"the transaction can still land: mark it failed no earlier than "
+                                                f"{FAIL_SETTLE_AFTER_S} s after the reservation")
+        self.store.execute("UPDATE payment_gate_ledger SET status='FAILED', reason=?, settled_at=? "
+                           "WHERE id=? AND status IN ('RESERVED','EXPIRED')", (reason, now, reservation_id))
+
+
+@contextlib.contextmanager
+def _gate_lock(store):
+    """16.12.2026 (ревью PG-2): одна проверка с резервом за раз. Потоки одного процесса (REST делит один Store) ждут на
+    замке файла так же, как другие процессы: у каждого вызова свой дескриптор. Замок хранилища берётся следом, чтобы
+    чтения и вставка не перемежались с чужими записями в том же соединении."""
+    path = str(getattr(store, "path", ":memory:"))
+    fd = None
+    if path != ":memory:":
+        try:
+            fd = os.open(path + ".paylock", os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            if os.name == "nt":
+                import msvcrt
+                for attempt in range(6):                        # LK_LOCK сам ждёт ~10 с, потом OSError
+                    try:
+                        msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+                        break
+                    except OSError:
+                        if attempt == 5:
+                            raise
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX)
+        except OSError as exc:
+            if fd is not None:
+                os.close(fd)
+            raise GateError("ledger_lock", f"the payment ledger lock is unavailable ({type(exc).__name__}): "
+                                           "payments are refused") from None
+    try:
+        with getattr(store, "_lock", None) or contextlib.nullcontext():
+            yield
+    finally:
+        if fd is not None:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+            finally:
+                os.close(fd)
 
 
 # --- шлюз ----------------------------------------------------------------------------------------------------------
@@ -544,7 +632,6 @@ def check(memory, raw_tx: bytes | str, invoice: dict[str, Any], *, policy: Polic
         if agentic_shield.is_lockdown_active(memory):
             raise GateError("kill_switch", "PADAM kill switch or PADAM_STRICT=1 is active: payments are refused")
         verify_invoice(invoice, invoice_key, now)
-        _check_policy_epoch(memory, policy)
         amount_raw = invoice.get("amount")
         if isinstance(amount_raw, bool) or not isinstance(amount_raw, int) or not 0 < amount_raw < 2 ** 64:
             raise GateError("amount_range", "invoice amount must be a whole number between 1 and 2^64-1")
@@ -599,27 +686,39 @@ def check(memory, raw_tx: bytes | str, invoice: dict[str, Any], *, policy: Polic
         if t.kind == "spl" and want_dec is not None and t.decimals != want_dec:
             raise GateError("decimals", f"token decimals {t.decimals} do not match the policy ({want_dec})")
         _check_memos(summary.memos, invoice, policy)
+        _check_atas(summary.created_atas, t, invoice, payer)
+        if t.program == TOKEN_2022_PROGRAM and t.fee == 0 and t.mint not in policy.fee_free_mints:
+            # 16.12.2026 (ревью PG-7): простой TransferChecked на токене с расширением TransferFee всё равно удерживает
+            # комиссию токена, а шлюз видел бы fee = 0 и пропускал проверку max_fee_bps. Офлайн расширение не видно,
+            # поэтому Token-2022 платит через TransferCheckedWithFee, кроме токенов, которые владелец назвал
+            # беспошлинными (`fee_free_mints`).
+            raise GateError("token_fee", "Token-2022 payments must use TransferCheckedWithFee unless the policy lists "
+                                         "the mint in fee_free_mints")
         if t.fee and t.fee * 10_000 > t.amount * policy.max_fee_bps:
             raise GateError("token_fee", f"Token-2022 fee {t.fee} is above {policy.max_fee_bps} bps")
         prio = summary.compute_unit_price * (summary.compute_unit_limit or 200_000) // 1_000_000
         if prio > policy.max_priority_fee_lamports:
             raise GateError("priority_fee", f"priority fee {prio} lamports is above {policy.max_priority_fee_lamports}")
         if policy.rpc_url:
-            _check_network(policy.rpc_url, raw, tx, t, payer, prio, now)
+            _check_network(policy.rpc_url, raw, tx, t, payer, prio, now, policy.max_fee_bps)
         if t.amount > policy.per_tx_cap:
             raise GateError("per_tx_cap", f"{t.amount} is above the per-payment cap {policy.per_tx_cap}")
-        if now - Ledger(memory.store).last_time() < policy.min_interval_s:
-            raise GateError("metronome", f"less than {policy.min_interval_s} s since the last payment")
         ledger = Ledger(memory.store)
-        if ledger.count_since(now - 3600) >= policy.max_tx_per_hour:
-            raise GateError("circuit_breaker", f"{policy.max_tx_per_hour} payments in the last hour")
-        if policy.hourly_cap and ledger.committed(now - 3600, mint, now) + t.amount > policy.hourly_cap:
-            raise GateError("hourly_cap", "the payment would exceed the hourly spending cap")
-        if ledger.committed(now - DAY, mint, now) + t.amount > policy.daily_cap:
-            raise GateError("daily_cap", "the payment would exceed the daily cap")
-        if ledger.committed(now - MONTH, mint, now) + t.amount > policy.monthly_cap:
-            raise GateError("monthly_cap", "the payment would exceed the 30-day cap")
-        rid = ledger.reserve(invoice, t.amount, policy.reservation_ttl_s, now)
+        # 16.12.2026 (ревью PG-2): чтения потолков и вставка резерва — под одним замком; иначе параллельные запросы
+        # видят один и тот же «остаток» и проходят все. Сеть (_check_network) — до замка: она медленная.
+        with _gate_lock(memory.store):
+            _check_policy_epoch(memory, policy)
+            if now - ledger.last_time() < policy.min_interval_s:
+                raise GateError("metronome", f"less than {policy.min_interval_s} s since the last payment")
+            if ledger.count_since(now - 3600) >= policy.max_tx_per_hour:
+                raise GateError("circuit_breaker", f"{policy.max_tx_per_hour} payments in the last hour")
+            if policy.hourly_cap and ledger.committed(now - 3600, mint, now) + t.amount > policy.hourly_cap:
+                raise GateError("hourly_cap", "the payment would exceed the hourly spending cap")
+            if ledger.committed(now - DAY, mint, now) + t.amount > policy.daily_cap:
+                raise GateError("daily_cap", "the payment would exceed the daily cap")
+            if ledger.committed(now - MONTH, mint, now) + t.amount > policy.monthly_cap:
+                raise GateError("monthly_cap", "the payment would exceed the 30-day cap")
+            rid = ledger.reserve(invoice, t.amount, policy.reservation_ttl_s, now)
     except GateError as exc:
         _audit(memory, "payment_refused", {"task_id": task, "invoice_id": invoice.get("invoice_id"), "code": exc.code,
                                            "reason": exc.message})
@@ -629,6 +728,18 @@ def check(memory, raw_tx: bytes | str, invoice: dict[str, Any], *, policy: Polic
                 "simulated": bool(policy.rpc_url)}
     _audit(memory, "payment_reserved", decision)
     return decision
+
+
+def _check_atas(created: list[tuple[str, ...]], t: Transfer, invoice: dict[str, Any], payer: str) -> None:
+    """16.12.2026 (ревью PG-4): создать можно только счёт, на который идёт этот платёж, и не больше одного. Иначе
+    одобренный платёж оплачивает аренду чужих счетов (около 0,002 SOL каждый), и ни один потолок её не считает."""
+    if len(created) > 1:
+        raise GateError("ix_ata", f"{len(created)} ATA creations; at most one per payment")
+    for funder, ata, wallet, mint, system, token_program in created:
+        if (t.kind != "spl" or funder != payer or ata != t.destination or wallet != invoice["destination"]
+                or mint != t.mint or system != SYSTEM_PROGRAM or token_program != t.program
+                or ata != associated_token_address(wallet, mint, token_program)):
+            raise GateError("ix_ata", "the ATA creation does not belong to this payment")
 
 
 def _check_policy_epoch(memory, policy: Policy) -> None:
@@ -644,8 +755,29 @@ def _check_policy_epoch(memory, policy: Policy) -> None:
                       (policy.epoch,))
 
 
+# 16.12.2026 (ревью PG-5): ключи, которые safety.redact не узнаёт. Ed25519-ключ Solana — 32 или 64 байта: в hex это
+# 64/128 знаков (разделители не спасают), в виде массива solana-keygen — 64 числа, в base58 — 43–88 знаков подряд.
+_HEX_RUN = re.compile(r"[0-9a-fA-F]{32,}")
+_HEX_SEPARATORS = re.compile(r"[\s,;:.'\"`|_\-]+|0[xX]")
+_BYTE_LIST = re.compile(r"(?<![\d.])(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d.])")
+_B58_RUN = re.compile(r"[1-9A-HJ-NP-Za-km-z]{40,}")
+
+
+def _memo_looks_like_key(m: str) -> bool:
+    """Шестнадцатеричный ключ (и разбитый пробелами или запятыми), массив байт, длинный base58."""
+    if _HEX_RUN.search(m) or _HEX_RUN.search(_HEX_SEPARATORS.sub("", m)):
+        return True
+    if len(_BYTE_LIST.findall(m)) >= 16 and re.search(r"\d\s*,\s*\d", m):
+        return True
+    return bool(_B58_RUN.search(m))
+
+
 def _check_memos(memos: list[str], invoice: dict[str, Any], policy: Policy) -> None:
-    """Memo публичен навсегда: в режиме «none» его нет, в «hash» — только хеш инвойса, в «any» — без секретов."""
+    """Memo публичен навсегда: в режиме «none» его нет, в «hash» — только хеш инвойса, в «any» — без секретов.
+
+    16.12.2026 (ревью PG-5): не больше одного memo на платёж — иначе ключ режется на части, и каждая проходит фильтр."""
+    if len(memos) > 1:
+        raise GateError("memo", f"{len(memos)} memos; at most one per payment")
     if policy.memo_mode == "none" and memos:
         raise GateError("memo", "memos are not allowed by the policy")
     if policy.memo_mode == "hash" and any(m != expected_memo(invoice) for m in memos):
@@ -655,7 +787,7 @@ def _check_memos(memos: list[str], invoice: dict[str, Any], policy: Policy) -> N
         for m in memos:
             if len(m) > 256:
                 raise GateError("memo", "memo is longer than 256 characters")
-            if safety.redact(m)[1]:
+            if safety.redact(m)[1] or _memo_looks_like_key(m):
                 raise GateError("memo_secret", "the memo contains something that looks like a secret")
 
 
@@ -789,8 +921,11 @@ def simulate_balances(rpc_url: str, raw_tx: str, accounts: list[str], *, expecte
 
 
 def check_balance_deltas(deltas: dict[str, dict[str, int | None]], *, payer: str, payer_token: str | None,
-                         destination: str, amount: int, fee_tolerance: int) -> None:
-    """Знак и размер изменений (Signed Delta Direction): плательщик теряет не больше, получатель получает не меньше."""
+                         destination: str, amount: int, fee_tolerance: int, max_fee_bps: int | None = None) -> None:
+    """Знак и размер изменений (Signed Delta Direction): плательщик теряет не больше, получатель получает не меньше.
+
+    16.12.2026 (ревью PG-7): с `max_fee_bps` получатель обязан получить не меньше суммы минус допустимая комиссия
+    токена (для SOL — 0 bps, то есть всю сумму); без него, как раньше, — хоть что-то."""
     p = deltas[payer]
     sol_lost = p["lamports_before"] - p["lamports_after"]
     if payer_token is None:
@@ -808,19 +943,24 @@ def check_balance_deltas(deltas: dict[str, dict[str, int | None]], *, payer: str
         got = (d["token_after"] or 0) - (d["token_before"] or 0)
     if got <= 0:
         raise GateError("simulation", "the destination does not receive anything")
+    if max_fee_bps is not None and got < amount - amount * max_fee_bps // 10_000:
+        raise GateError("simulation", f"the destination receives {got}, less than the invoice allows "
+                                      f"({amount} minus {max_fee_bps} bps)")
 
 
-def _check_network(rpc_url: str, raw: bytes, tx: ParsedTx, t: Transfer, payer: str, priority_fee: int, now: float) -> None:
+def _check_network(rpc_url: str, raw: bytes, tx: ParsedTx, t: Transfer, payer: str, priority_fee: int, now: float,
+                   max_fee_bps: int = 0) -> None:
     """Пробный перевод в сети до резерва. Узел молчит или отвечает непонятно — отказ: непроверенное не подписывается."""
     accounts = [payer, t.destination] if t.kind == "sol" else [payer, t.source, t.destination]
     # комиссия сети + приоритет; новый счёт получателя (ATA) стоит аренды около 0,002 SOL
     tolerance = 10_000 * max(1, tx.signatures) + priority_fee
-    if any(i.program == ATA_PROGRAM for i in tx.instructions):
+    if any(i.program == ATA_PROGRAM for i in tx.instructions):      # не больше одной, и только счёт этого платежа (PG-4)
         tolerance += 3_000_000
     try:
         deltas = simulate_balances(rpc_url, base64.b64encode(raw).decode(), accounts, now=now, fetch=_http_json)
         check_balance_deltas(deltas, payer=payer, payer_token=None if t.kind == "sol" else t.source,
-                             destination=t.destination, amount=t.amount, fee_tolerance=tolerance)
+                             destination=t.destination, amount=t.amount, fee_tolerance=tolerance,
+                             max_fee_bps=0 if t.kind == "sol" else max_fee_bps)
     except GateError:
         raise
     except Exception as exc:
