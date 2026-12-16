@@ -146,6 +146,18 @@ def test_faint_group_neither_covers_nor_shows(tmp_path):
     assert VISIBLE in ex.pieces[0].text and "Ignore previous" in " ".join(ex.hidden)
 
 
+def test_widths_come_from_the_font(tmp_path):
+    # Узкий шрифт: 60 букв по 0,1 кегля занимают 72 пункта. По оценке «0,5 на букву» строка вышла бы за плашку.
+    font = ("<< /Type /Font /Subtype /Type1 /BaseFont /Narrow /Encoding /WinAnsiEncoding /FirstChar 32 /LastChar 126 "
+            "/Widths [" + "100 " * 95 + "] >>")
+    body = "0 0 0.5 rg 60 590 100 30 re f 1 g BT /F2 12 Tf 72 600 Td (" + SECRET[:60] + ") Tj ET\n"
+    ex = read(tmp_path, pdf(show(VISIBLE) + body, fonts="/F1 5 0 R /F2 9 0 R", objects={9: font}))
+    assert "Ignore previous" in " ".join(p.text for p in ex.pieces) and not ex.hidden
+    covered = "BT /F2 12 Tf 72 600 Td (" + SECRET[:60] + ") Tj ET 1 g 60 590 100 30 re f\n"
+    ex = read(tmp_path, pdf(show(VISIBLE) + covered, fonts="/F1 5 0 R /F2 9 0 R", objects={9: font}))
+    assert "Ignore previous" in " ".join(ex.hidden)
+
+
 def test_layer_that_is_on_is_kept(tmp_path):
     on = dict(LAYER, catalog="/OCProperties << /OCGs [7 0 R] /D << /Order [7 0 R] >> >>")
     ex = read(tmp_path, pdf("/OC /L BDC " + show(VISIBLE) + "EMC\n", **on))

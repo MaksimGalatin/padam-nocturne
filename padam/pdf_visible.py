@@ -19,7 +19,7 @@
 
 Фигуры, линии и обрезки считаются точно (кривые — по точкам). Чего модуль не видит: шрифт, у которого буквы
 нарисованы одни, а в таблице записаны другие; цвет градиента, узора и картинки — текст поверх них остаётся видимым.
-Ширина букв оценивается.
+Ширины букв берутся из шрифта, а где таблицы нет — оцениваются.
 
 Запускается в отдельном процессе разбора (`doc_ingest._PDF_WORKER`) по пути к файлу, поэтому ничего из padam не
 импортирует. Ошибка разбора — исключение: страница тогда уходит владельцу на проверку целиком.
@@ -202,6 +202,7 @@ class PageView:
         self.shows: list[_Show] = []
         self.paints: list[_Paint] = []
         self._parsed: dict[int, list] = {}
+        self._widths: dict[int, Callable[[int], float]] = {}
         media = self._page_box("mediabox", (0.0, 0.0, 612.0, 792.0))
         self.box = _meet(media, self._page_box("cropbox", media))
         if self.box[0] >= self.box[2] or self.box[1] >= self.box[3]:
@@ -351,19 +352,63 @@ class PageView:
         except Exception:
             return 0.0                                     # размер неизвестен
 
+    def _width_of(self, font: Any) -> Callable[[int], float]:
+        """Ширина знака в долях кегля по таблице шрифта; чего в таблице нет — 0,5."""
+        got = self._widths.get(id(font))
+        if got is not None:
+            return got
+        table: dict[int, float] = {}
+        default = 0.5
+        try:
+            unit = 0.001
+            if str(_get(font, "/Subtype")) == "/Type0":
+                # Код равен номеру знака только при Identity-H; у других кодировок таблица не подходит.
+                if str(_get(font, "/Encoding")) in ("/Identity-H", "/Identity-V"):
+                    inner = _obj(_get(font, "/DescendantFonts")[0])
+                    default = _num(_get(inner, "/DW"), 1000.0) * unit if _get(inner, "/DW") is not None else 1.0
+                    w = [_obj(x) for x in (_get(inner, "/W") or [])]
+                    i = 0
+                    while i + 1 < len(w) and len(table) < 70_000:
+                        first = int(_num(w[i]))
+                        if isinstance(w[i + 1], list):
+                            for k, x in enumerate(w[i + 1]):
+                                table[first + k] = _num(_obj(x)) * unit
+                            i += 2
+                        else:
+                            if i + 2 >= len(w):
+                                break
+                            for c in range(first, min(int(_num(w[i + 1])), first + 65_535) + 1):
+                                table[c] = _num(w[i + 2]) * unit
+                            i += 3
+            else:
+                if str(_get(font, "/Subtype")) == "/Type3":
+                    unit = abs(_num(_obj(_get(font, "/FontMatrix")[0]), 0.001))
+                first = int(_num(_get(font, "/FirstChar")))
+                table = {first + k: _num(_obj(x)) * unit for k, x in enumerate(_get(font, "/Widths") or [])}
+        except Exception:
+            table, default = {}, 0.5
+        got = lambda code, t=table, d=default: t.get(code, d)      # noqa: E731
+        self._widths[id(font)] = got
+        self._fonts_alive = getattr(self, "_fonts_alive", []) + [font]      # id() верен, пока объект жив
+        return got
+
     def _show(self, node: _Node, i: int, args: list, st: _State, tm: tuple, start: tuple, layer_off: bool) -> tuple:
         raw = args[-1] if args else ""
         items = raw if isinstance(raw, list) else [raw]
         wide = 2 if str(_get(st.font, "/Subtype")) == "/Type0" else 1
-        glyphs, spaces, kern, ink = 0, 0, 0.0, False
+        glyphs, spaces, kern, ink, em = 0, 0, 0.0, False, 0.0
+        width_of = self._width_of(st.font)
         for it in items:
             if isinstance(it, (str, bytes)):
                 glyphs += len(it) // wide
+                codes = it.encode("latin-1", "replace") if isinstance(it, str) else bytes(it)
+                em += sum(width_of(codes[k] if wide == 1 else codes[k] << 8 | codes[k + 1])
+                          for k in range(0, len(codes) - wide + 1, wide))
                 spaces += 0 if wide == 2 else (it.count(" ") if isinstance(it, str) else it.count(b" "))
                 ink = ink or bool(str(it).strip() if isinstance(it, str) else bytes(it).strip(b"\x00 \t\r\n"))
             else:
                 kern -= _num(it) / 1000
-        advance = ((glyphs * 0.5 + kern) * st.size + glyphs * st.char_space + spaces * st.word_space) * st.stretch
+        advance = ((em + kern) * st.size + glyphs * st.char_space + spaces * st.word_space) * st.stretch
         full = _mul(tm, st.ctm)
         if ink:
             scale = self._font_scale(st.font)
@@ -375,7 +420,7 @@ class PageView:
             line = tuple(_pt(full, advance * k, y) for k in (0.0, 0.24, 0.48, 0.72, 0.95))
             edges = tuple(_pt(full, advance * k, st.rise + h * st.size)
                           for k in (0.0, 0.24, 0.48, 0.72, 0.95) for h in (-0.2, 0.7))
-            box = _bbox([first, _pt(full, advance * 1.3, y), _pt(full, 0, st.rise - 0.3 * st.size),
+            box = _bbox([first, _pt(full, advance, y), _pt(full, 0, st.rise - 0.3 * st.size),
                          _pt(full, 0, st.rise + st.size)])
             mode = st.mode % 4
             color, alpha = (st.stroke, st.ca_stroke) if mode == 1 else (st.fill, st.ca)
