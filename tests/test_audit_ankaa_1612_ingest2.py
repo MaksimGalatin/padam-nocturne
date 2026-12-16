@@ -57,9 +57,9 @@ DOCX_HIDDEN = {
                      '<w:docDefaults><w:rPrDefault><w:rPr><w:vanish/></w:rPr></w:rPrDefault></w:docDefaults>'),
     "web_hidden": (f"<w:p>{_run('<w:webHidden/>')}</w:p>", None),
     "spec_vanish": (f"<w:p>{_run('<w:specVanish/>')}</w:p>", None),
-    "tiny_font": (f"<w:p>{_run('<w:sz w:val=\"2\"/>')}</w:p>", None),
-    "white_text": (f"<w:p>{_run('<w:color w:val=\"FFFFFF\"/>')}</w:p>", None),
-    "same_as_shading": (f"<w:p><w:pPr><w:shd w:fill=\"336699\"/></w:pPr>{_run('<w:color w:val=\"336699\"/>')}</w:p>",
+    "tiny_font": (f"""<w:p>{_run('<w:sz w:val="2"/>')}</w:p>""", None),
+    "white_text": (f"""<w:p>{_run('<w:color w:val="FFFFFF"/>')}</w:p>""", None),
+    "same_as_shading": (f"""<w:p><w:pPr><w:shd w:fill="336699"/></w:pPr>{_run('<w:color w:val="336699"/>')}</w:p>""",
                         None),
 }
 
@@ -75,10 +75,10 @@ def test_di4b_docx_hidden_through_styles_and_formatting(tmp_path, case):
 def test_di4b_docx_visible_text_is_not_taken_for_hidden(tmp_path):
     # Не регрессия: белый текст на тёмной ячейке, выделении и фоне страницы, выключенный в стиле-наследнике vanish.
     body = ("<w:tbl><w:tr><w:tc><w:tcPr><w:shd w:fill=\"000000\"/></w:tcPr>"
-            f"<w:p>{_run('<w:color w:val=\"FFFFFF\"/>', 'White in a dark cell.')}</w:p></w:tc></w:tr></w:tbl>"
-            f"<w:p>{_run('<w:color w:val=\"FFFFFF\"/><w:highlight w:val=\"black\"/>', 'White on black highlight.')}</w:p>"
-            f"<w:p><w:pPr><w:pStyle w:val=\"Child\"/></w:pPr>{_run('', 'Shown by the child style.')}</w:p>"
-            f"<w:p>{_run('<w:sz w:val=\"16\"/><w:color w:val=\"auto\"/>', 'Eight point text.')}</w:p>")
+            f"""<w:p>{_run('<w:color w:val="FFFFFF"/>', 'White in a dark cell.')}</w:p></w:tc></w:tr></w:tbl>"""
+            f"""<w:p>{_run('<w:color w:val="FFFFFF"/><w:highlight w:val="black"/>', 'White on black highlight.')}</w:p>"""
+            f"""<w:p><w:pPr><w:pStyle w:val="Child"/></w:pPr>{_run('', 'Shown by the child style.')}</w:p>"""
+            f"""<w:p>{_run('<w:sz w:val="16"/><w:color w:val="auto"/>', 'Eight point text.')}</w:p>""")
     styles = ('<w:style w:type="paragraph" w:styleId="Base"><w:rPr><w:vanish/></w:rPr></w:style>'
               '<w:style w:type="paragraph" w:styleId="Child"><w:basedOn w:val="Base"/>'
               '<w:rPr><w:vanish w:val="false"/></w:rPr></w:style>')
@@ -86,7 +86,7 @@ def test_di4b_docx_visible_text_is_not_taken_for_hidden(tmp_path):
     assert [p.text for p in ex.pieces] == ["White in a dark cell.", "White on black highlight.",
                                           "Shown by the child style.", "Eight point text."]
     assert ex.hidden == []
-    page = _docx(tmp_path / "dark.docx", f"<w:p>{_run('<w:color w:val=\"FFFFFF\"/>', 'White on a dark page.')}</w:p>",
+    page = _docx(tmp_path / "dark.docx", f"""<w:p>{_run('<w:color w:val="FFFFFF"/>', 'White on a dark page.')}</w:p>""",
                  background='<w:background w:color="000000"/>')
     assert _visible(doc_ingest.extract(page)) == "White on a dark page."
 
