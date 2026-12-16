@@ -22,6 +22,7 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import json
+import os
 import re
 import zipfile
 from dataclasses import dataclass, field
@@ -32,6 +33,11 @@ from typing import Any, Iterable
 from xml.etree import ElementTree as ET
 
 from . import safety
+
+try:                                   # 16.12.2026 (ревью DI-6): defusedxml, если стоит; зависимостью не объявлен
+    from defusedxml.ElementTree import fromstring as _xml_fromstring  # type: ignore
+except ImportError:                    # pragma: no cover — без него остаются пределы размера ниже
+    _xml_fromstring = ET.fromstring
 
 TEXT_EXT = {".txt", ".md", ".markdown", ".rst", ".csv", ".tsv", ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".log", ".xml"}
 CODE_EXT = {".py", ".js", ".mjs", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".kt", ".c", ".h", ".cpp", ".hpp", ".cs",
@@ -67,27 +73,81 @@ class Extracted:
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
+# 16.12.2026 (ревью DI-2): `max_file_mb` ограничивает сжатый размер, а zip-бомба в 1 МБ разворачивается в 1 ГБ.
+# Пределы — на распакованные части: каждую, все вместе, число записей архива и извлечённый текст.
+MAX_DOCX_PART_BYTES = 64 << 20         # одна XML-часть после распаковки
+MAX_DOCX_TOTAL_BYTES = 256 << 20       # сумма заявленных размеров всех записей архива
+MAX_DOCX_ENTRIES = 10_000              # обычный .docx — пара десятков записей
+MAX_DOCX_TEXT_CHARS = 32 << 20         # извлечённый текст одного файла
+
+
+def _own(el, tag: str):
+    """Потомки `el` с тегом `tag`, кроме тех, что внутри вложенного абзаца (надпись, w:txbxContent): вложенный абзац
+    читается сам по себе. Обход без рекурсии. 16.12.2026 (ревью DI-1): `p.iter()` заходил во вложенные абзацы — текст
+    надписи повторялся, а n вложенных абзацев давали n² работы и текста."""
+    stack = [iter(el)]
+    while stack:
+        for ch in stack[-1]:
+            if ch.tag == f"{_W}p":
+                continue
+            if ch.tag == tag:
+                yield ch
+            else:
+                stack.append(iter(ch))
+                break
+        else:
+            stack.pop()
+
+
+_OFF = {"0", "false", "off"}
+
+
+def _on(el) -> bool:
+    """Переключатель OOXML (w:vanish и т. п.): есть элемент и w:val не 0/false/off."""
+    return el is not None and (el.get(f"{_W}val") or "true").strip().lower() not in _OFF
+
+
+def _read_part(z: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
+    """Часть архива с пределом: заявленный размер может лгать, ограниченное чтение — нет."""
+    if info.file_size > MAX_DOCX_PART_BYTES:
+        raise ValueError(f"{info.filename}: {info.file_size} bytes uncompressed, the limit is {MAX_DOCX_PART_BYTES}")
+    with z.open(info) as f:
+        data = f.read(MAX_DOCX_PART_BYTES + 1)
+    if len(data) > MAX_DOCX_PART_BYTES:
+        raise ValueError(f"{info.filename} is larger than {MAX_DOCX_PART_BYTES} bytes uncompressed")
+    return data
+
 
 def _docx(path: Path) -> Extracted:
     """DOCX без сторонних библиотек: абзацы, заголовки, скрытые прогоны (w:vanish), примечания и сноски."""
     pieces: list[Piece] = []
     hidden: list[str] = []
     heading = ""
+    total_chars = 0
     with zipfile.ZipFile(path) as z:
-        names = set(z.namelist())
+        infos = z.infolist()
+        if len(infos) > MAX_DOCX_ENTRIES:
+            raise ValueError(f"{len(infos)} entries in the archive, the limit is {MAX_DOCX_ENTRIES}")
+        declared = sum(i.file_size for i in infos)
+        if declared > MAX_DOCX_TOTAL_BYTES:
+            raise ValueError(f"{declared} bytes uncompressed in the archive, the limit is {MAX_DOCX_TOTAL_BYTES}")
+        by_name = {i.filename: i for i in infos}
         for part, label in (("word/document.xml", ""), ("word/footnotes.xml", "footnotes"),
                             ("word/comments.xml", "comments")):
-            if part not in names:
+            if part not in by_name:
                 continue
-            root = ET.fromstring(z.read(part))
+            root = _xml_fromstring(_read_part(z, by_name[part]))
             for p in root.iter(f"{_W}p"):
                 style = p.find(f"{_W}pPr/{_W}pStyle")
                 style_val = style.get(f"{_W}val", "") if style is not None else ""
                 visible, invisible = [], []
-                for r in p.iter(f"{_W}r"):
+                for r in _own(p, f"{_W}r"):
                     rpr = r.find(f"{_W}rPr")
-                    is_hidden = rpr is not None and rpr.find(f"{_W}vanish") is not None
-                    txt = "".join(t.text or "" for t in r.iter(f"{_W}t"))
+                    is_hidden = rpr is not None and _on(rpr.find(f"{_W}vanish"))
+                    txt = "".join(t.text or "" for t in _own(r, f"{_W}t"))
+                    total_chars += len(txt)
+                    if total_chars > MAX_DOCX_TEXT_CHARS:
+                        raise ValueError(f"more than {MAX_DOCX_TEXT_CHARS} characters of text")
                     (invisible if is_hidden else visible).append(txt)
                 line = "".join(visible).strip()
                 if invisible and "".join(invisible).strip():
@@ -116,7 +176,11 @@ def _pdf(path: Path) -> Extracted:
         return Extracted([], note="pdf_reader_missing: pip install pypdf")
 
 
-_HIDDEN_STYLE = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?:px|pt|em)?\b|opacity\s*:\s*0(?:\.0+)?\b", re.I)
+# 16.12.2026 (ревью DI-4): «opacity:0.5» и «font-size:0.5em» видны, а старое `0\b` принимало их за скрытые (граница
+# слова стоит между «0» и «.»). Теперь скрыт только ноль (0, 0.0, .0 с единицей или без) и прозрачность меньше 0.1.
+_HIDDEN_STYLE = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden"
+                           r"|font-size\s*:\s*(?:0+(?:\.0*)?|\.0+)(?:px|pt|em|rem|%)?(?![\w.])"
+                           r"|opacity\s*:\s*(?:0*\.0\d*|0+(?:\.0*)?)(?![\d.])", re.I)
 _VOID = {"br", "img", "hr", "meta", "link", "input", "area", "base", "col", "embed", "source", "track", "wbr"}
 
 
@@ -196,8 +260,38 @@ def _html(path: Path) -> Extracted:
     return parser.result()
 
 
-_MD_HEAD = re.compile(r"^(#{1,3})\s+(.+?)\s*(?:#+\s*)?$", re.M)
-_MD_COMMENT = re.compile(r"<!--(.*?)-->", re.S)
+# 16.12.2026 (ревью DI-3): старое `(.+?)\s*(?:#+\s*)?$` возвращалось по пробелам внутри строки — квадратично на
+# длинной строке; хвостовые «#» и пробелы теперь срезаются в Python (_head_title).
+_MD_HEAD = re.compile(r"^(#{1,3})[ \t]+([^\n]+)$", re.M)
+_MD_COMMENT = re.compile(r"<!--(.*?)-->", re.S)     # оставлен для совместимости; разбор — _strip_comments
+
+
+def _head_title(raw: str) -> str:
+    title = raw.rstrip()
+    bare = title.rstrip("#").rstrip()
+    return bare or title[:1]
+
+
+def _strip_comments(text: str) -> tuple[str, list[str]]:
+    """HTML-комментарии за один проход (str.find). 16.12.2026 (ревью DI-3): ленивое `<!--(.*?)-->` на каждом
+    незакрытом `<!--` просматривало файл до конца — квадратично. Результат тот же, что у регулярного выражения:
+    незакрытый `<!--` остаётся текстом."""
+    out: list[str] = []
+    hidden: list[str] = []
+    i = 0
+    while True:
+        s = text.find("<!--", i)
+        if s < 0:
+            out.append(text[i:])
+            break
+        e = text.find("-->", s + 4)
+        if e < 0:                      # дальше закрытия нет ни для одного `<!--`
+            out.append(text[i:])
+            break
+        out.append(text[i:s])
+        hidden.append(text[s + 4:e])
+        i = e + 3
+    return "".join(out), [h.strip() for h in hidden if h.strip()]
 
 
 def _text(path: Path) -> Extracted:
@@ -205,8 +299,7 @@ def _text(path: Path) -> Extracted:
     if b"\x00" in raw[:4096]:
         return Extracted([], note="binary")
     text = raw.decode("utf-8", errors="replace")
-    hidden = [m.group(1).strip() for m in _MD_COMMENT.finditer(text) if m.group(1).strip()]
-    text = _MD_COMMENT.sub("", text)
+    text, hidden = _strip_comments(text)
     if path.suffix.lower() not in {".md", ".markdown", ".rst"}:
         return Extracted([Piece(text, "")], hidden)
     pieces: list[Piece] = []
@@ -217,7 +310,7 @@ def _text(path: Path) -> Extracted:
         pieces.append(Piece(text[:heads[0].start()], ""))
     for i, h in enumerate(heads):
         end = heads[i + 1].start() if i + 1 < len(heads) else len(text)
-        pieces.append(Piece(text[h.start():end], f"§ {h.group(2)[:80]}"))
+        pieces.append(Piece(text[h.start():end], f"§ {_head_title(h.group(2))[:80]}"))
     return Extracted(pieces, hidden)
 
 
@@ -264,14 +357,19 @@ def chunk(pieces: Iterable[Piece], size: int = CHUNK_CHARS, overlap: int = OVERL
         paras = re.split(r"\n\s*\n", text)
         buf = ""
         for para in paras:
-            while len(para) > size:                 # длинный абзац режется по предложениям, а не посреди слова
-                cut = max(para.rfind(". ", 0, size), para.rfind("\n", 0, size), para.rfind(" ", 0, size))
-                cut = cut + 1 if cut > size // 3 else size
+            # Длинный абзац режется по предложениям, а не посреди слова. 16.12.2026 (ревью DI-3): по индексу, без
+            # копирования остатка на каждом шаге (было O(n²/size)); куски те же.
+            start = 0
+            while len(para) - start > size:
+                end = start + size
+                cut = max(para.rfind(". ", start, end), para.rfind("\n", start, end), para.rfind(" ", start, end))
+                cut = cut + 1 if cut - start > size // 3 else end
                 if buf:
                     out.append(Piece(buf.strip(), p.locator))
                     buf = ""
-                out.append(Piece(para[:cut].strip(), p.locator))
-                para = para[max(0, cut - overlap):]
+                out.append(Piece(para[start:cut].strip(), p.locator))
+                start = max(start, cut - overlap)
+            para = para[start:]
             if len(buf) + len(para) + 2 > size and buf:
                 out.append(Piece(buf.strip(), p.locator))
                 buf = buf[-overlap:] + "\n\n" + para
@@ -362,6 +460,15 @@ def ingest(mem, root: str | Path, *, collection: str | None = None, max_file_mb:
             outside = True
         if path.is_symlink() or outside:
             report["files_skipped"][rel] = "symbolic link or outside the folder"
+            continue
+        try:
+            nlink = os.stat(path, follow_symlinks=False).st_nlink
+        except OSError:
+            nlink = 1
+        if nlink > 1:
+            # 16.12.2026 (ревью DI-5): жёсткая ссылка — обычный файл внутри папки, но его содержимое может быть
+            # файлом извне (~/.ssh, .env). Пропускается и попадает в отчёт.
+            report["files_skipped"][rel] = "hard link (the same file is linked from elsewhere)"
             continue
         ext = path.suffix.lower()
         if ext not in TEXT_EXT | CODE_EXT | HTML_EXT | {".pdf", ".docx"}:
