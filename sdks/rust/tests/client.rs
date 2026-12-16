@@ -125,3 +125,38 @@ fn caps_response_size() {
     }
     assert_eq!(Client::new(&big(4096), None).health().unwrap().status, "ok");
 }
+
+/// https:// must speak TLS: the first bytes on the wire are a TLS ClientHello, the token is never sent in the clear,
+/// and a server that does not answer with TLS is an error.
+#[cfg(feature = "tls")]
+#[test]
+fn https_starts_a_tls_handshake() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let seen = thread::spawn(move || {
+        let (mut s, _) = listener.accept().unwrap();
+        let mut head = [0u8; 512];
+        let n = s.read(&mut head).unwrap();
+        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+        head[..n].to_vec()
+    });
+    let c = Client::new(&format!("https://localhost:{}", addr.port()), Some("tok-in-clear"));
+    assert!(matches!(c.health(), Err(Error::Transport(_))));
+    let head = seen.join().unwrap();
+    assert_eq!(head[0], 0x16, "not a TLS handshake record");
+    assert!(!head.windows(12).any(|w| w == b"tok-in-clear"));
+}
+
+/// Runs in CI, where PADAM_TLS_BAD_URL is a local server with a self-signed certificate: the handshake must fail on
+/// the certificate, and a server with a public certificate must pass it.
+#[cfg(all(feature = "tls", not(feature = "native-certs")))]
+#[test]
+fn certificates_are_checked() {
+    let Ok(bad) = std::env::var("PADAM_TLS_BAD_URL") else { return };
+    match Client::new(&bad, Some("tok")).health() {
+        Err(Error::Transport(m)) => assert!(m.to_lowercase().contains("certificate"), "{bad}: {m}"),
+        other => panic!("{bad}: a self-signed certificate was accepted: {}", other.is_ok()),
+    }
+    // A reply came through TLS: whatever it says, it is not a transport error.
+    assert!(!matches!(Client::new("https://github.com", None).health(), Err(Error::Transport(_))));
+}

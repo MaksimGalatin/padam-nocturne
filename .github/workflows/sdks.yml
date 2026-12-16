@@ -32,7 +32,15 @@ jobs:
         run: go version && go vet ./... && go test -v ./...
       - name: Rust
         working-directory: sdks/rust
-        run: cargo --version && cargo test -- --nocapture
+        run: |
+          cargo --version
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost \
+            -keyout "$RUNNER_TEMP/k.pem" -out "$RUNNER_TEMP/c.pem" 2>/dev/null
+          openssl s_server -accept 8443 -key "$RUNNER_TEMP/k.pem" -cert "$RUNNER_TEMP/c.pem" -www >/dev/null 2>&1 &
+          sleep 1
+          PADAM_TLS_BAD_URL=https://localhost:8443 cargo test -- --nocapture
+          cargo test --no-default-features
+          cargo build --features native-certs
       - name: C# / .NET
         working-directory: sdks/dotnet
         run: dotnet --version && dotnet run --project Padam.Tests

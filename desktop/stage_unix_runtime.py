@@ -19,7 +19,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TAURI = ROOT / "desktop" / "tauri"
 PY = "3.14"
-DEPS = ["numpy>=1.24", "requests>=2.33.0", "cryptography>=50.0.0"]
+DEPS = ["numpy>=1.24", "requests>=2.33.0", "cryptography>=50.0.0", "pypdf>=5.1"]
 # Не нужны серверу: окна Tk, тесты, заголовки. Без них пакет заметно меньше.
 DROP = ("include", "share", "lib/pkgconfig", "lib/itcl*", "lib/tcl*", "lib/tk*", "lib/thread*",
         "lib/python3.*/test", "lib/python3.*/idlelib", "lib/python3.*/tkinter", "lib/python3.*/turtledemo",

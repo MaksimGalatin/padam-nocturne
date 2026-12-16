@@ -770,7 +770,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "lm_power_eco": "Эко",
         "lm_power_half": "Половина",
         "lm_power_full": "Полная",
-        "lm_threads": "потоков",
+        "lm_threads": "потоков:",
         "lm_model_label": "Модель",
         "lm_model_none": "Без модели — встроенный режим (ответы из памяти)",
         "lm_save": "Сохранить",
@@ -1598,7 +1598,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "lm_power_eco": "Eco",
         "lm_power_half": "Half",
         "lm_power_full": "Full",
-        "lm_threads": "threads",
+        "lm_threads": "threads:",
         "lm_model_label": "Model",
         "lm_model_none": "No model — built-in mode (answers from memory)",
         "lm_save": "Save",
@@ -2425,7 +2425,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "lm_power_eco": "Eco",
         "lm_power_half": "Media",
         "lm_power_full": "Completa",
-        "lm_threads": "hilos",
+        "lm_threads": "hilos:",
         "lm_model_label": "Modelo",
         "lm_model_none": "Sin modelo — modo integrado (respuestas desde la memoria)",
         "lm_save": "Guardar",
@@ -3252,7 +3252,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "lm_power_eco": "节能",
         "lm_power_half": "半功率",
         "lm_power_full": "全功率",
-        "lm_threads": "线程",
+        "lm_threads": "线程：",
         "lm_model_label": "模型",
         "lm_model_none": "不使用模型——内置模式（从记忆中回答）",
         "lm_save": "保存",
@@ -7641,7 +7641,7 @@ function applyTips() {
   for (const id in BTN_TIPS) {                 // описание каждой кнопки — при наведении и для экранного диктора
     const b = document.getElementById(id);
     if (!b) continue;
-    const t = BTN_TIPS[id][currentLang] || BTN_TIPS[id].ru || '';
+    const t = macKeys(BTN_TIPS[id][currentLang] || BTN_TIPS[id].ru || '');
     b.title = t; b.setAttribute('aria-description', t);
     // 19.11, слово Папы: «такое описание на всех языках к КАЖДОЙ кнопке» — подпись видна сразу под кнопкой, не только
     // при наведении. Кроме меню, переключателей языка/темы и значков «?» — там подпись мешала бы навигации.
@@ -7702,8 +7702,14 @@ function applyTips() {
 document.addEventListener('click', () => { for (const p of document.querySelectorAll('.tip-pop')) p.hidden = true; });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { for (const p of document.querySelectorAll('.tip-pop')) p.hidden = true; } });
 
+// 16.12.2026: на Mac те же клавиши зовутся иначе — «⌘K», а не «Ctrl+K».
+const IS_MAC = /mac/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '');
+const macKeys = v => (IS_MAC && typeof v === 'string')
+  ? v.replace(/Ctrl\+Shift\+/g, '⇧⌘').replace(/Ctrl\+(?=[KL]\b)/g, '⌘').replace(/Alt\+(?=M\b)/g, '⌥') : v;
+
 function applyI18n() {
   S = ALL_STRINGS[currentLang] || ALL_STRINGS.ru;
+  if (IS_MAC) S = Object.fromEntries(Object.entries(S).map(([k, v]) => [k, macKeys(v)]));
   if (typeof syncNavGroups === 'function') { try { syncNavGroups(activeTab); } catch (e) {} }
   document.documentElement.lang = currentLang;
   document.title = S.app_title;
@@ -9521,7 +9527,7 @@ function _lmPaint(r) {
   for (const m of (r.power_modes || [])) {
     const b = $('lm-power-' + m.id);
     if (!b) continue;
-    b.textContent = (S['lm_power_' + m.id] || m.id) + ' · ' + m.threads + ' ' + (S.lm_threads || '');
+    b.textContent = (S['lm_power_' + m.id] || m.id) + ' · ' + (S.lm_threads || '') + ' ' + m.threads;
     b.setAttribute('aria-pressed', String(m.id === _lmPower));
     b.classList.toggle('btn-primary', m.id === _lmPower);
   }
@@ -9534,7 +9540,7 @@ function _lmPaint(r) {
     st.appendChild(_el('p', 'panel-sub', (S.lm_recommended || '') + ': ' + (rec.recommended_model || '') + ' · ' + (rec.recommended_quant || '')));
     if (r.next_step === 'install') {
       st.appendChild(_el('p', 'panel-sub', S.lm_need_install || ''));
-      st.appendChild(_el('code', '', 'pip install llama-cpp-python'));
+      st.appendChild(_el('code', '', r.install_command || 'pip install llama-cpp-python'));
     }
     if (r.last_error) st.appendChild(_el('p', 'panel-sub', '⚠ ' + String(r.last_error).slice(0, 200)));
     else if (r.next_step === 'choose_model' && !(r.models_found || []).length) st.appendChild(_el('p', 'panel-sub', S.lm_need_model || ''));
@@ -10356,8 +10362,9 @@ if ($('quick-add-text')) {
   };
 }
 window.addEventListener('keydown', e => {
-  if ((e.ctrlKey && e.shiftKey && (e.key === 'M' || e.key === 'm' || e.key === 'Ь' || e.key === 'ь')) ||
-      (e.altKey && !e.ctrlKey && (e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь'))) {
+  // e.code — клавиша на доске: работает в любой раскладке, и на Mac, где Alt+M даёт «µ».
+  const isM = e.code === 'KeyM' || e.key === 'M' || e.key === 'm' || e.key === 'Ь' || e.key === 'ь';
+  if (isM && (((e.ctrlKey || e.metaKey) && e.shiftKey) || (e.altKey && !e.ctrlKey && !e.metaKey))) {
     e.preventDefault();
     openQuickAddModal();
   } else if (e.key === 'Escape' && $('quick-add-modal') && !$('quick-add-modal').hidden) {
@@ -15892,8 +15899,8 @@ if ($('lock-unlock-btn')) $('lock-unlock-btn').onclick = async () => {
   } catch (e) { if ($('lock-status-out')) $('lock-status-out').textContent = String(e.message || e); }
 };
 document.addEventListener('keydown', (ev) => {
-  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); openCmdK(); }
-  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'l') { ev.preventDefault(); openLockModal(true); }
+  if ((ev.ctrlKey || ev.metaKey) && (ev.code === 'KeyK' || ev.key.toLowerCase() === 'k')) { ev.preventDefault(); openCmdK(); }
+  if ((ev.ctrlKey || ev.metaKey) && (ev.code === 'KeyL' || ev.key.toLowerCase() === 'l')) { ev.preventDefault(); openLockModal(true); }
   if (ev.key === 'Escape' && $('cmdk-modal') && !$('cmdk-modal').hidden) $('cmdk-modal').hidden = true;
 });
 

@@ -68,7 +68,7 @@ if (-not $SkipRuntime) {
     New-Item -ItemType Directory -Force -Path (Join-Path $RuntimeDir "Lib\site-packages"), (Join-Path $RuntimeDir "app") | Out-Null
     uv pip install --no-cache --target (Join-Path $RuntimeDir "Lib\site-packages") `
         --python-version 3.14 --python-platform x86_64-pc-windows-msvc `
-        "numpy>=1.24" "requests>=2.33.0" "cryptography>=50.0.0"
+        "numpy>=1.24" "requests>=2.33.0" "cryptography>=50.0.0" "pypdf>=5.1"
 
     # Чистая копия пакета padam внутрь runtime\app\padam (без __pycache__)
     # Удаляем тестовые подпапки внутри site-packages (ускоряет установку NSIS)
