@@ -24,7 +24,9 @@ if [ "$OS" = "macos" ]; then
   LOG="$HOME/Library/Application Support/PADAM Studio/desktop.log"
   shot() { screencapture -x "$OUT/$1.png" || true; }
   MNT="$(mktemp -d)"
-  hdiutil attach -nobrowse -mountpoint "$MNT" "$BUNDLE"/dmg/*.dmg
+  # Образ показывает Лицензию и ждёт согласия — у человека это окно с кнопкой.
+  yes | PAGER=cat hdiutil attach -nobrowse -mountpoint "$MNT" "$BUNDLE"/dmg/*.dmg >/dev/null || true
+  [ -d "$MNT/PADAM Studio.app" ] || { echo "Образ .dmg не открылся"; exit 1; }
   cp -R "$MNT/PADAM Studio.app" /Applications/
   hdiutil detach "$MNT"
   APP="/Applications/PADAM Studio.app"
