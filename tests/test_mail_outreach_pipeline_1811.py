@@ -17,7 +17,12 @@ def _make_mem(tmp_path: Path) -> Memory:
     return Memory(user_id="owner-mail", store=Store(str(tmp_path / "mail_pipe.db")))
 
 
-def test_multi_mail_rotation_stop_list_and_inbound_replies(tmp_path: Path):
+def test_multi_mail_rotation_stop_list_and_inbound_replies(tmp_path: Path, monkeypatch):
+    # 16.12.2026 (аудит Анкаа): тест не ходит на настоящий сайт стороннего бизнеса — сеть заглушена.
+    from padam import net_guard as _ng
+    def _нет_сети(*a, **k):
+        raise urllib.error.URLError("network disabled in tests")
+    monkeypatch.setattr(_ng, "safe_urlopen", _нет_сети)
     mem = _make_mem(tmp_path)
     stop_file = tmp_path / "ОТПИСАЛИСЬ.txt"
     sent_packets: list[dict] = []
@@ -158,6 +163,19 @@ def test_sync_site_orders_from_aifa_digital_to_studio(tmp_path: Path, monkeypatc
     from padam import freelance_autonomy
 
     monkeypatch.setenv("PADAM_FREELANCE_ALLOW_LOCALHOST", "1")
+    # 16.12.2026 (аудит Анкаа): исполнение заказа сканирует сайт клиента — в тесте наружу не ходим,
+    # разрешён только локальный мок-сервер.
+    import urllib.parse as _up
+    from padam import net_guard as _ng
+    _real_open = _ng.safe_urlopen
+
+    def _только_локально(req, *a, **k):
+        url = req.full_url if hasattr(req, "full_url") else str(req)
+        if (_up.urlsplit(url).hostname or "") not in ("127.0.0.1", "localhost", "::1"):
+            raise urllib.error.URLError("network disabled in tests")
+        return _real_open(req, *a, **k)
+
+    monkeypatch.setattr(_ng, "safe_urlopen", _только_локально)
     mem = _make_mem(tmp_path)
 
     class _MockOrdersSrv(BaseHTTPRequestHandler):
