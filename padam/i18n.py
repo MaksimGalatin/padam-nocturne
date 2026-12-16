@@ -10,6 +10,8 @@ PADAM_LANG=en|ru задаёт язык явно. Без неё — язык си
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import locale
 import os
 import re
@@ -27,9 +29,25 @@ def _system_is_russian() -> bool:
         return False
 
 
+_once: contextvars.ContextVar[str] = contextvars.ContextVar("padam_lang_once", default="")
+
+
+@contextlib.contextmanager
+def using_lang(code: str):
+    """Язык на время одного действия: отчёт заказчику пишется на его языке, а не на языке системы владельца."""
+    token = _once.set(code if code in ("ru", "en", "es", "zh") else "")
+    try:
+        yield
+    finally:
+        _once.reset(token)
+
+
 def lang() -> str:
     """'ru', 'en', 'es' или 'zh'. Аудит фазы 3, SM-09: PADAM_LANG=es/zh раньше молча отбрасывался.
     Сообщения командной строки пока двуязычные: t() для es/zh отдаёт английский текст."""
+    once = _once.get()
+    if once:
+        return once
     forced = os.environ.get("PADAM_LANG", "").strip().lower()
     if forced in ("ru", "en", "es", "zh"):
         return forced

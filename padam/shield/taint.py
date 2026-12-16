@@ -16,6 +16,7 @@ import re
 import urllib.parse
 import uuid
 from typing import Any
+from ..i18n import t as _msg
 
 from .. import audit_chain
 
@@ -191,14 +192,14 @@ def observe_tool_step(
         if not host or not _is_domain_allowed(host, allowed_domains):
             verdict = "block"
             reason = (
-                f"taint_exfiltration_blocked: сессия имеет метку {sorted(active)} "
-                f"и пытается вызвать сетевой инструмент {tname} на недоверенный адрес ({host or 'unknown'})"
+                _msg(f"taint_exfiltration_blocked: сессия имеет метку {sorted(active)} "
+                f"и пытается вызвать сетевой инструмент {tname} на недоверенный адрес ({host or 'unknown'})", f"taint_exfiltration_blocked: the session carries the label {sorted(active)} and tries to call the network tool {tname} on an untrusted address ({host or 'unknown'})")
             )
     elif "TAINT_UNTRUSTED_INPUT" in active and is_exec_sink:
         verdict = "block"
         reason = (
-            f"taint_untrusted_to_exec: после чтения внешнего источника (TAINT_UNTRUSTED_INPUT) "
-            f"заблокирован опасный вызов {tname}"
+            _msg(f"taint_untrusted_to_exec: после чтения внешнего источника (TAINT_UNTRUSTED_INPUT) "
+            f"заблокирован опасный вызов {tname}", f"taint_untrusted_to_exec: after an external source was read (TAINT_UNTRUSTED_INPUT), the dangerous call {tname} is blocked")
         )
 
     now = _utc_iso()
@@ -244,7 +245,7 @@ def observe_tool_step(
 
             _ash.trip_kill_switch(
                 memory,
-                reason=f"Taint Tracking: блокировка эксфильтрации ({tname} -> {host or 'external'})",
+                reason=_msg(f"Taint Tracking: блокировка эксфильтрации ({tname} -> {host or 'external'})", f"Taint Tracking: exfiltration blocked ({tname} -> {host or 'external'})"),
                 agent_id=aid,
                 block_writes=True,
             )

@@ -31,7 +31,6 @@ if [ "$OS" = "macos" ]; then
   BIN="$APP/Contents/MacOS/padam-studio-desktop"
   codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | tee "$OUT/codesign.txt" || true
   open -a "$APP"
-  launch_again() { "$BIN" "$@"; }
 else
   export HOME="$(mktemp -d)"
   export XDG_DATA_HOME="$HOME/.local/share" XDG_RUNTIME_DIR="$(mktemp -d)" DISPLAY=:99 LANG=en_US.UTF-8
@@ -44,27 +43,36 @@ else
   sudo apt-get install -y "$BUNDLE"/deb/*.deb
   BIN="$(command -v padam-studio-desktop)"
   "$BIN" --lang en &
-  launch_again() { "$BIN" "$@"; }
 fi
 
 wait_ready 1
 grep "python=" "$LOG"
 grep -q "bundled=true" "$LOG" || { echo "Окно взяло не встроенный Python"; exit 1; }
 sleep 12; shot "01-first-window"
-# Второй запуск передаёт вкладку уже открытому окну, а не плодит новое.
-launch_again --tab review; sleep 6; shot "02-review-tab"
-launch_again --tab shield; sleep 6; shot "03-shield-tab"
-launch_again --tab settings; sleep 6; shot "04-settings-tab"
 
+# За окном Лицензии вкладок не видно. Она принимается командой в одноразовом доме проверки (у человека — только сам).
+PY="$(grep -o 'python=.* bundled' "$LOG" | tail -1 | sed 's/^python=//; s/ bundled$//')"
+quit_app() { kill "$(pgrep -f 'padam-studio-desktop' | head -1)"; sleep 5; }
+quit_app
+if pgrep -f "padam.api --ui" >/dev/null; then echo "После выхода остался сервер (его уберёт следующий запуск)"; fi
+"$PY" -m padam terms --accept >/dev/null
+start_app() { "$BIN" "$@" >/dev/null 2>&1 & }
+
+start_app --lang en --tab overview; wait_ready 2; sleep 10; shot "02-overview"
+n=3
+for tab in search review attacks settings; do
+  # Второй запуск передаёт вкладку уже открытому окну, а не плодит новое.
+  "$BIN" --tab "$tab"; sleep 6; shot "$(printf %02d $n)-$tab"; n=$((n + 1))
+done
+quit_app
 if [ "$OS" = "linux" ]; then
-  kill "$(pgrep -f padam-studio-desktop | head -1)"; sleep 4
   chmod +x "$BUNDLE"/appimage/*.AppImage
-  APPIMAGE_EXTRACT_AND_RUN=1 "$BUNDLE"/appimage/*.AppImage --lang ru &
-  wait_ready 2
-  sleep 12; shot "05-appimage-russian"
-  grep "python=" "$LOG" | tail -1
-  [ "$(grep -c 'bundled=true' "$LOG")" -ge 2 ] || { echo "AppImage взял не встроенный Python"; exit 1; }
+  APPIMAGE_EXTRACT_AND_RUN=1 "$BUNDLE"/appimage/*.AppImage --lang ru --tab overview >/dev/null 2>&1 &
+else
+  start_app --lang ru --tab overview
 fi
+wait_ready 3; sleep 10; shot "07-russian"
+[ "$(grep -c 'bundled=true' "$LOG")" -ge 3 ] || { echo "Окно взяло не встроенный Python"; exit 1; }
 cp "$LOG" "$OUT/desktop.log"
 cp "$(dirname "$LOG")/server.log" "$OUT/server.log" || true
 # Ключ доступа одноразовый, но в общий артефакт он всё равно не попадает.

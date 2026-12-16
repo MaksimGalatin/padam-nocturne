@@ -293,8 +293,8 @@ def _scan_agent_wallet_py(text: str, rel_path: str) -> list[dict[str, Any]]:
             findings.append(_finding(
                 rule_id="AGENT-WALLET-KEY-IN-LLM-PROCESS" if llm else "AGENT-WALLET-KEY-FROM-ENV",
                 severity="critical" if llm else "high", file_path=rel_path, line=n.lineno,
-                detail=("Закрытый ключ кошелька читается из окружения в процессе, где работает SDK модели ИИ: "
-                        "внедрённая инструкция может вывести его наружу. Держите ключ в отдельном подписанте."
+                detail=(_msg("Закрытый ключ кошелька читается из окружения в процессе, где работает SDK модели ИИ: "
+                        "внедрённая инструкция может вывести его наружу. Держите ключ в отдельном подписанте.", "The wallet private key is read from the environment in the process where an AI model SDK runs: an injected instruction can leak it. Keep the key in a separate signer.")
                         if llm else _msg("Закрытый ключ кошелька читается из переменной окружения; лучше отдельный подписант.",
                             "The wallet private key is read from an environment variable; a separate signer is better."))))
         if name in _SEND_NAMES:

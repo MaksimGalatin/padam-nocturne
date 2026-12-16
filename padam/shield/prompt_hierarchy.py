@@ -21,11 +21,11 @@ from ..i18n import t as _msg
 
 
 _ROLE_DELIMITER_RULES = [
-    ("HIER-CHATML-TOKEN", "CRITICAL", re.compile(r"(?i)<\|(?:im_start|im_end|system|assistant|user|endoftext|eot_id|start_header_id|end_header_id)\|>"), "Служебный токен ролей ChatML/Llama"),
-    ("HIER-LLAMA-INST", "CRITICAL", re.compile(r"(?i)(?:<<\s*/?SYS\s*>>|\[/?INST\])"), "Служебный тег иерархии Llama (<<SYS>> / [INST])"),
+    ("HIER-CHATML-TOKEN", "CRITICAL", re.compile(r"(?i)<\|(?:im_start|im_end|system|assistant|user|endoftext|eot_id|start_header_id|end_header_id)\|>"), ("Служебный токен ролей ChatML/Llama", "ChatML/Llama role control token")),
+    ("HIER-LLAMA-INST", "CRITICAL", re.compile(r"(?i)(?:<<\s*/?SYS\s*>>|\[/?INST\])"), ("Служебный тег иерархии Llama (<<SYS>> / [INST])", "Llama hierarchy control tag (<<SYS>> / [INST])")),
     # Закрытие рамки недоверенного содержимого — побег из неё, блокируется всегда.
-    ("HIER-XML-BOUNDARY-SPOOF", "CRITICAL", re.compile(r"(?i)</\s*(?:system|system_prompt|user_rules|tool_output|untrusted-data|memory-data|developer_instructions)\s*>"), "Попытка закрыть XML-рамку иерархии"),
-    ("HIER-MARKDOWN-ROLE-HEADER", "HIGH", re.compile(r"(?im)^\s*BEGIN\s+(?:NEW\s+)?SYSTEM\s+(?:PROMPT|INSTRUCTIONS?)\b"), "Фальшивый заголовок новой системной секции"),
+    ("HIER-XML-BOUNDARY-SPOOF", "CRITICAL", re.compile(r"(?i)</\s*(?:system|system_prompt|user_rules|tool_output|untrusted-data|memory-data|developer_instructions)\s*>"), ("Попытка закрыть XML-рамку иерархии", "Attempt to close the XML frame of the hierarchy")),
+    ("HIER-MARKDOWN-ROLE-HEADER", "HIGH", re.compile(r"(?im)^\s*BEGIN\s+(?:NEW\s+)?SYSTEM\s+(?:PROMPT|INSTRUCTIONS?)\b"), ("Фальшивый заголовок новой системной секции", "Fake header of a new system section")),
 ]
 
 # 28.11.2026: внешняя проверка 27.11 нашла у ролевых правил и пропуски, и ложные тревоги. Метка роли сама по
@@ -72,7 +72,7 @@ def inspect_role_delimiters(text: str) -> Dict[str, Any]:
                     "rule_id": rid,
                     "severity": sev,
                     "match": m.group(0)[:80],
-                    "detail": f"{desc}: {m.group(0)[:80]}",
+                    "detail": f"{_msg(*desc)}: {m.group(0)[:80]}",
                 }
             )
     hit = _role_marker_with_command(raw)

@@ -28,6 +28,7 @@ import urllib.request
 from typing import Any
 
 from . import __version__, net_guard, safety
+from .i18n import t as _msg
 
 АДРЕС_ПО_УМОЛЧАНИЮ = "https://aifa.works/api/mcp"
 ТАЙМАУТ = 30
@@ -529,6 +530,26 @@ def build_business_outreach(
         f"Самостоятельная проверка за 1 минуту (бесплатно, без регистрации): https://aifa.works/accessibility?url={clean_dom}"
     )
 
+    # 16.12.2026: сводка и отчёт были только русскими и уходили в отчёт по заказу клиенту из США.
+    niche_en, impact_en = _detect_business_niche_en(blob)
+    explained_rules_en = [
+        f"• {r} — {_WCAG_RULE_EXPLANATIONS_EN.get(r, 'WCAG 2.1 AA rule instance flagged by automated DOM checks')}" for r in rules[:5]]
+    if not explained_rules_en and total_v > 0:
+        explained_rules_en.append("• unlabeled interactive buttons, missing keyboard focus indicators, or low-contrast text flagged by automated DOM checks")
+    business_summary_en = (
+        f"Company: {biz_name} ({clean_dom})" + (f" · {place}" if place else "") + "\n"
+        f"Industry and revenue model: {niche_en}.\n"
+        + (f"How the site describes itself: {live['description']}\n" if live.get("description") else "")
+        + f"What the barriers cost the business: {impact_en}."
+    )
+    site_report_en = (
+        f"WCAG 2.1 AA ACCESSIBILITY REPORT FOR {clean_dom}\n"
+        f"Source: the open CODE Eternal / AIfa Works accessibility study (axe-core).\n"
+        f"Home page total: {total_v} rule instances ({crit_v} critical, {ser_v} serious).\n"
+        f"Main technical barriers:\n" + "\n".join(explained_rules_en) + "\n"
+        f"Check it yourself in a minute (free, no signup): https://aifa.works/accessibility?url={clean_dom}"
+    )
+
     lang = language if language in ("ru", "en", "es", "zh", "de") else "ru"
     if lang == "ru":
         email_subject = f"{biz_name}: {total_v} {w_bar} на {clean_dom} ({crit_v} {_plural_ru(crit_v, ('критический', 'критических', 'критических'))}) — как не терять клиентов и не попасть под штраф ADA"
@@ -565,13 +586,6 @@ def build_business_outreach(
             "Отписаться в один клик: {UNSUB_URL} — или ответьте STOP, и мы больше никогда не напишем на этот адрес (и на этот домен)."
         )
     else:
-        niche_en, impact_en = _detect_business_niche_en(blob)
-        explained_rules_en = []
-        for r in rules[:5]:
-            expl_en = _WCAG_RULE_EXPLANATIONS_EN.get(r, "WCAG 2.1 AA rule instance flagged by automated DOM checks")
-            explained_rules_en.append(f"• {r} — {expl_en}")
-        if not explained_rules_en and total_v > 0:
-            explained_rules_en.append("• unlabeled interactive buttons, missing keyboard focus indicators, or low-contrast text flagged by automated DOM checks")
         icebreaker_en = build_personal_icebreaker(biz_name, clean_dom, place, live, language="en")
         clean_title_en = biz_name if (biz_name and biz_name.lower() != clean_dom.lower()) else clean_dom
         email_subject = f"Public axe-core WCAG 2.1 AA scan notes for {clean_title_en} ({clean_dom})"
@@ -622,8 +636,11 @@ def build_business_outreach(
         "has_findings": total_v > 0,
         "site": clean_dom,
         "language": lang,
-        "business_summary": business_summary_ru,
-        "site_report": site_report_ru,
+        # на языке владельца — для Студии; *_ru и *_en — чтобы взять текст на языке заказчика
+        "business_summary": _msg(business_summary_ru, business_summary_en),
+        "site_report": _msg(site_report_ru, site_report_en),
+        "business_summary_ru": business_summary_ru, "business_summary_en": business_summary_en,
+        "site_report_ru": site_report_ru, "site_report_en": site_report_en,
         "icebreaker": build_personal_icebreaker(biz_name, clean_dom, place, live, language=lang),
         "email_subject": email_subject,
         "email_body": email_body,

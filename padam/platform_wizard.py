@@ -30,8 +30,10 @@ WIZARD_QUESTIONS: tuple[dict[str, Any], ...] = (
     {
         "key": "specializations",
         "label_ru": "1. Направления и услуги (что делаем лучше всего)",
+        "label_en": "1. Fields and services (what we do best)",
         "allow_agent_discretion": True,
         "discretion_label_ru": "На усмотрение агента (скан всей биржи и любые посильные задачи на 100%)",
+        "discretion_label_en": "At the agent's discretion (scan the whole exchange, any feasible task, 100% delivery)",
         "options": [
             "На усмотрение агента",
             "Веб-разработка Next.js / React / Python + ИИ-агенты",
@@ -44,29 +46,37 @@ WIZARD_QUESTIONS: tuple[dict[str, Any], ...] = (
     {
         "key": "hourly_rate_usdt",
         "label_ru": "2. Целевая ставка в час (USDT/ч, от и до или на усмотрение агента)",
+        "label_en": "2. Target hourly rate (USDT/h, a range or at the agent's discretion)",
         "allow_agent_discretion": True,
         "discretion_label_ru": "На усмотрение агента (оптимально под бюджет рынка)",
+        "discretion_label_en": "At the agent's discretion (the best fit for market budgets)",
         "options": ["На усмотрение агента", "15-25", "25-45", "45-80", "80-150"],
     },
     {
         "key": "min_order_usdt",
         "label_ru": "3. Бюджет заказа (USDT, диапазон от и до или на усмотрение агента)",
+        "label_en": "3. Order budget (USDT, a range or at the agent's discretion)",
         "allow_agent_discretion": True,
         "discretion_label_ru": "На усмотрение агента (любой выгодный заказ, вкл. микро-задачи от $10)",
+        "discretion_label_en": "At the agent's discretion (any profitable order, micro-tasks from $10 included)",
         "options": ["На усмотрение агента", "10-50", "50-150", "150-500", "500-2500"],
     },
     {
         "key": "languages",
         "label_ru": "4. Рабочие языки общения",
+        "label_en": "4. Working languages",
         "allow_agent_discretion": True,
         "discretion_label_ru": "На усмотрение агента (автовыбор языка заказчика: EN/RU/ES/ZH)",
+        "discretion_label_en": "At the agent's discretion (the client's language: EN/RU/ES/ZH)",
         "options": ["На усмотрение агента", "ru, en", "en", "ru", "en, es, ru, zh"],
     },
     {
         "key": "tone",
         "label_ru": "5. Тон откликов и профиля",
+        "label_en": "5. Tone of bids and of the profile",
         "allow_agent_discretion": True,
         "discretion_label_ru": "На усмотрение агента (подстраивать под стиль заказчика)",
+        "discretion_label_en": "At the agent's discretion (matches the client's style)",
         "options": [
             "На усмотрение агента",
             "деловой, конкретный",
@@ -77,8 +87,10 @@ WIZARD_QUESTIONS: tuple[dict[str, Any], ...] = (
     {
         "key": "excluded_topics",
         "label_ru": "6. Что НЕ берём в работу (стоп-темы)",
+        "label_en": "6. What we do NOT take on (excluded topics)",
         "allow_agent_discretion": True,
         "discretion_label_ru": "На усмотрение агента (автозащита Agentic Shield: бан спама, скама и нелегального)",
+        "discretion_label_en": "At the agent's discretion (Agentic Shield protection: spam, scams and anything illegal are banned)",
         "options": [
             "На усмотрение агента",
             "казино, гемблинг, серый спам, взлом, обход KYC",
@@ -87,7 +99,24 @@ WIZARD_QUESTIONS: tuple[dict[str, Any], ...] = (
     },
 )
 
-AGENT_DISCRETION_KEYWORDS = ("на усмотрение агента", "agent_discretion", "auto", "любые посильные")
+# Английские варианты ответов: англоязычный агент видит и присылает их, смысл и порядок те же.
+_OPTIONS_EN = {
+    "На усмотрение агента": "At the agent's discretion",
+    "Веб-разработка Next.js / React / Python + ИИ-агенты": "Web development with Next.js / React / Python + AI agents",
+    "Аудит доступности WCAG 2.2 AA и доработка сайтов": "WCAG 2.2 AA accessibility audits and website fixes",
+    "Сбор и верификация B2B-лидов, парсинг и аналитика": "B2B lead collection and verification, parsing and analytics",
+    "Автоматизация бизнеса, MCP-серверы и Telegram/Discord боты": "Business automation, MCP servers and Telegram/Discord bots",
+    "Технические переводы, документация и контент-аудит (RU/EN/ES/ZH)": "Technical translation, documentation and content audits (RU/EN/ES/ZH)",
+    "деловой, конкретный": "businesslike, specific",
+    "дружелюбный, экспертный (с предложением 10% образца)": "friendly, expert (with a 10% sample offered)",
+    "инженерный, краткий с цифрами и сроками": "engineering, brief, with numbers and deadlines",
+    "казино, гемблинг, серый спам, взлом, обход KYC": "casinos, gambling, grey spam, hacking, KYC bypass",
+    "18+, нелицензионные финансы, политический спам": "18+, unlicensed finance, political spam",
+}
+for _q in WIZARD_QUESTIONS:
+    _q["options_en"] = [_OPTIONS_EN.get(o, o) for o in _q["options"]]
+
+AGENT_DISCRETION_KEYWORDS = ("на усмотрение агента", "agent's discretion", "agent_discretion", "auto", "любые посильные")
 
 
 def _is_discretion_choice(val: Any) -> bool:
@@ -104,7 +133,7 @@ def _parse_range_numbers(raw: Any, default_low: float, default_high: float) -> t
         return v, v, f"{v:g}"
     s = str(raw or "").strip()
     if not s or _is_discretion_choice(s):
-        return default_low, default_high, "На усмотрение агента"
+        return default_low, default_high, _msg("На усмотрение агента", "At the agent's discretion")
     import re as _re
     nums = [float(x.replace(",", ".")) for x in _re.findall(r"\d+(?:[.,]\d+)?", s)]
     if len(nums) >= 2:
@@ -923,9 +952,9 @@ def _extract_memory_skills(memory) -> list[str]:
         pass
     if not found:
         found = [
-            "Next.js / React / Tailwind CSS + интеграция ИИ-агентов 24/7",
-            "Аудит цифровой доступности WCAG 2.2 AA и автоматическое исправление UI",
-            "Верифицированные B2B-исследования и автоматизация процессов через MCP",
+            _msg("Next.js / React / Tailwind CSS + интеграция ИИ-агентов 24/7", "Next.js / React / Tailwind CSS + AI agents running 24/7"),
+            _msg("Аудит цифровой доступности WCAG 2.2 AA и автоматическое исправление UI", "WCAG 2.2 AA accessibility audit and automatic UI fixes"),
+            _msg("Верифицированные B2B-исследования и автоматизация процессов через MCP", "Verified B2B research and process automation over MCP"),
         ]
     return found[:5]
 
@@ -946,7 +975,7 @@ def _public_profile_draft(row: dict[str, Any]) -> dict[str, Any]:
         "sample_pitch": row["sample_pitch"],
         "status": row["status"],
         "owner_approved": bool(row["owner_approved"]),
-        "proposal_disclaimer": "Черновик профиля — предложение агента (публикация только кнопкой владельца)",
+        "proposal_disclaimer": _msg("Черновик профиля — предложение агента (публикация только кнопкой владельца)", "Profile draft — the agent's proposal (published only with the owner's button)"),
         "updated_at": row["updated_at"],
     }
 
@@ -984,19 +1013,19 @@ def submit_questionnaire_and_build_profile_draft(
             "Answer question 1: give your fields of work (specializations) or choose \"At the agent's discretion\"."))
     if discretion_on and (not raw_spec or _is_discretion_choice(raw_spec)):
         raw_spec = (
-            "На усмотрение агента: полный скан биржи (Next.js/Python/AI-агенты, WCAG-аудиты, "
-            "B2B-аналитика, автоматизация и переводы — любые посильные задачи со сдачей 100%)"
+            _msg("На усмотрение агента: полный скан биржи (Next.js/Python/AI-агенты, WCAG-аудиты, "
+            "B2B-аналитика, автоматизация и переводы — любые посильные задачи со сдачей 100%)", "At the agent's discretion: full scan of the exchange (Next.js/Python/AI agents, WCAG audits, B2B analytics, automation and translations — any feasible task with 100% delivery)")
         )
 
     clean_spec, _ = freelance_autonomy.sanitize_for_delivery(raw_spec)
-    raw_langs = "ru, en, es, zh (по языку клиента)" if _is_discretion_choice(languages) else str(languages or "ru, en")
+    raw_langs = _msg("ru, en, es, zh (по языку клиента)", "ru, en, es, zh (in the client's language)") if _is_discretion_choice(languages) else str(languages or "ru, en")
     raw_tone = (
-        "экспертный, адаптивный (под стиль клиента + предложение 10% образца)"
+        _msg("экспертный, адаптивный (под стиль клиента + предложение 10% образца)", "expert, adaptive (to the client's style, with a 10% sample offered)")
         if _is_discretion_choice(tone)
         else str(tone or "деловой, конкретный")
     )
     raw_excl = (
-        "казино, гемблинг, серый спам, взлом, обход KYC (автозащита Agentic Shield)"
+        _msg("казино, гемблинг, серый спам, взлом, обход KYC (автозащита Agentic Shield)", "casinos, gambling, grey spam, hacking, KYC bypass (Agentic Shield protection)")
         if _is_discretion_choice(excluded_topics)
         else str(excluded_topics or "")
     )
@@ -1194,10 +1223,10 @@ def autopick_and_prepare_jobs(
             (memory.user_id, pid),
         ).fetchone()
     intake = dict(intake_row) if intake_row is not None else {
-        "specializations": "Создание сайтов с ИИ-агентами, базы лидов, аудит WCAG",
+        "specializations": _msg("Создание сайтов с ИИ-агентами, базы лидов, аудит WCAG", "Websites with AI agents, lead lists, WCAG audits"),
         "hourly_rate_usdt": 35.0,
         "min_order_usdt": 100.0,
-        "excluded_topics": "казино, спам",
+        "excluded_topics": _msg("казино, спам", "casinos, spam"),
     }
 
     min_budget = float(intake.get("min_order_usdt") or 100.0)
@@ -1217,14 +1246,14 @@ def autopick_and_prepare_jobs(
         jobs = [
             {
                 "title": _msg(f"[{spec['title']}] Веб-интерфейс Next.js / React + ИИ-чат и база", f"[{spec['title']}] Next.js / React web interface with an AI chat and a database"),
-                "brief": "Создать отзывчивый фронтенд + API с проверкой безопасности и адаптацией на мобильных устройствах.",
+                "brief": _msg("Создать отзывчивый фронтенд + API с проверкой безопасности и адаптацией на мобильных устройствах.", "Build a responsive front end and API with security checks and mobile layouts."),
                 "budget_usdt": max(min_budget + 120.0, 280.0),
                 "estimated_hours": 5.0,
                 "estimated_tokens": 20000,
             },
             {
                 "title": _msg(f"[{spec['title']}] Аудит доступности WCAG 2.2 AA и фикс вёрстки", f"[{spec['title']}] WCAG 2.2 AA accessibility audit and layout fixes"),
-                "brief": "Проверить сайт на контраст, клавиатуру, ARIA-метки и исправить найденные проблемы с отчётом.",
+                "brief": _msg("Проверить сайт на контраст, клавиатуру, ARIA-метки и исправить найденные проблемы с отчётом.", "Check the site for contrast, keyboard access and ARIA labels, fix what is found and report it."),
                 "budget_usdt": max(min_budget + 40.0, 120.0),
                 "estimated_hours": 2.5,
                 "estimated_tokens": 12000,
@@ -1232,7 +1261,7 @@ def autopick_and_prepare_jobs(
             {
                 "title": _msg(f"[{spec['title']}] Python-скрипт автоматизации, парсер B2B и MCP-коннектор",
                     f"[{spec['title']}] Python automation script, B2B parser and MCP connector"),
-                "brief": "Собрать чистые открытые данные в CSV/JSON с дедупликацией и отчётом верификации.",
+                "brief": _msg("Собрать чистые открытые данные в CSV/JSON с дедупликацией и отчётом верификации.", "Collect clean open data into CSV/JSON with deduplication and a verification report."),
                 "budget_usdt": max(min_budget + 60.0, 160.0),
                 "estimated_hours": 3.0,
                 "estimated_tokens": 14000,
@@ -1243,7 +1272,7 @@ def autopick_and_prepare_jobs(
             {
                 "title": _msg(f"[{spec['title']}] Демо-шаблон по анкете: лендинг с ИИ-агентом и CRM",
                     f"[{spec['title']}] Demo template from your answers: a landing page with an AI agent and a CRM"),
-                "brief": f"Черновой шаблон по профилю владельца ({intake.get('specializations')}): подключите ленту реальных заказов для боевого отклика.",
+                "brief": _msg(f"Черновой шаблон по профилю владельца ({intake.get('specializations')}): подключите ленту реальных заказов для боевого отклика.", f"Draft template from the owner's profile ({intake.get('specializations')}): connect the live order feed for a real bid."),
                 "budget_usdt": max(min_budget + 150.0, 300.0),
                 "estimated_hours": 5.0,
                 "estimated_tokens": 20000,
@@ -1600,7 +1629,7 @@ def one_click_platform_auth(
 
     raw_cookies = cookies_payload if cookies_payload is not None else transport_res.get("cookies")
     if not raw_cookies:
-        err_text = str(transport_res.get("error") or "куки сессии не получены из окна браузера")
+        err_text = str(transport_res.get("error") or _msg("куки сессии не получены из окна браузера", "no session cookies were received from the browser window"))
         raw_status = str(transport_res.get("status") or "awaiting_login")
         db_status = "error" if raw_status == "error" else "awaiting_login"
         status_label_ru = f"ошибка: {err_text}" if db_status == "error" else "ожидает входа"
@@ -1700,10 +1729,13 @@ def one_click_platform_auth(
         if autopilot_started:
             freelance_autonomy.set_autopilot_state(memory, running=True)
 
-    office_note = (
+    office_note = _msg(
         f"[{spec['title']}] Однокликовый вход ({flow}): открыт {target_url} в изолированном профиле {profile_dir}. "
         f"Сессия зашифрована ({fingerprint}), пароли не сохранялись. "
-        f"Осталось вопросов владельцу: {q_state['missing_count']}."
+        f"Осталось вопросов владельцу: {q_state['missing_count']}.",
+        f"[{spec['title']}] One-click sign-in ({flow}): {target_url} opened in the isolated profile {profile_dir}. "
+        f"The session is encrypted ({fingerprint}); no passwords were stored. "
+        f"Questions left for the owner: {q_state['missing_count']}."
     )
     try:
         family_feeds.post(memory, "office", aid, office_note)
@@ -2257,14 +2289,14 @@ def dispatch_platform_autopilot_action(
                 )
             memory.store.conn.commit()
         halt_msg = (
-            f"СТОП автопилота на {spec['title']}: обнаружена {'капча (не обходим!)' if tr_captcha else 'ошибка 429 Too Many Requests'}. "
-            f"Поставлена задача владельцу."
+            _msg(f"СТОП автопилота на {spec['title']}: обнаружена {'капча (не обходим!)' if tr_captcha else 'ошибка 429 Too Many Requests'}. "
+            f"Поставлена задача владельцу.", f"Autopilot STOP on {spec['title']}: {'captcha found (we do not bypass it!)' if tr_captcha else 'error 429 Too Many Requests'}. A task was set for the owner.")
         )
         try:
             family_feeds.post(memory, "office", agent_id, halt_msg)
             coop_broker.create_task(
                 memory,
-                f"Пройти проверку / снять ограничение на {spec['title']} ({reason} / kwork={pid})",
+                _msg(f"Пройти проверку / снять ограничение на {spec['title']} ({reason} / kwork={pid})", f"Pass the check / lift the limit on {spec['title']} ({reason} / kwork={pid})"),
                 created_by=agent_id,
             )
         except Exception:
@@ -2452,7 +2484,7 @@ def reject_10pct_sample(
     memory,
     order_id: str,
     *,
-    reason: str = "Образец 10% не подошёл заказчику",
+    reason: str = _msg("Образец 10% не подошёл заказчику", "The 10% sample did not suit the client"),
     now_ts: float | None = None,
 ) -> dict[str, Any]:
     """Если образец 10% отклонён — закрывает заказ без начислений ($0 в казне и агентском регистре)."""
@@ -2630,22 +2662,22 @@ def autopilot_readiness_summary(memory) -> dict[str, Any]:
             if store_spec.get("supports_product_write"):
                 auto_caps.append("api_product_publish_after_owner_click")
             else:
-                manual_steps.append("Создание/изменение карточки товара на сайте витрины (API не поддерживает запись)")
+                manual_steps.append(_msg("Создание/изменение карточки товара на сайте витрины (API не поддерживает запись)", "Create or edit the product card on the storefront site (its API has no write access)"))
             if pid == "payhip":
                 auto_caps.append("webhook_ingest_and_delivery_link")
-                manual_steps.append("Подтверждение выплаты Payhip кнопкой владельца (подпись sha256 статична)")
+                manual_steps.append(_msg("Подтверждение выплаты Payhip кнопкой владельца (подпись sha256 статична)", "Confirm the Payhip payout with the owner's button (the sha256 signature is static)"))
             else:
                 auto_caps.append("verified_hmac_webhook_and_auto_accounting")
             if not has_store:
-                manual_steps.append("Один раз ввести API-ключ и секрет/URL вебхука в разделе «7. Цифровые магазины»")
+                manual_steps.append(_msg("Один раз ввести API-ключ и секрет/URL вебхука в разделе «7. Цифровые магазины»", "Enter the API key and the webhook secret/URL once in section “7. Digital stores”"))
         elif pid == "fetch_agentverse":
             auto_caps.extend(["almanac_search_api", "agent_discovery_and_drafts"])
             if not connected:
-                manual_steps.append("Один раз ввести Agentverse API Token (docs.agentverse.ai)")
-            manual_steps.append("Деплой/крипто-операции uAgent с оплатой — только с согласия владельца")
+                manual_steps.append(_msg("Один раз ввести Agentverse API Token (docs.agentverse.ai)", "Enter the Agentverse API Token once (docs.agentverse.ai)"))
+            manual_steps.append(_msg("Деплой/крипто-операции uAgent с оплатой — только с согласия владельца", "Paid uAgent deploys and crypto operations — only with the owner's consent"))
         else:
             auto_caps.extend(["job_search_or_feed", "security_and_margin_filter", "memory_bid_draft", "sample_10pct_prep"])
-            manual_steps.append("Финальная отправка отклика кнопкой владельца (требование правил площадки / анти-бан)")
+            manual_steps.append(_msg("Финальная отправка отклика кнопкой владельца (требование правил площадки / анти-бан)", "Final sending of the bid with the owner's button (platform rules / ban protection)"))
 
         if is_store:
             ready_now = bool(has_store and not halted)
@@ -2740,7 +2772,7 @@ def draft_client_negotiation(
     *,
     client_message: str = "",
     offer_10pct_sample: bool = True,
-    eta_text: str = "за полдня",
+    eta_text: str = _msg("за полдня", "within half a day"),
     agent_id: str = "aifa",
 ) -> dict[str, Any]:
     """Готовит ответ ИИ-агента в переписке с заказчиком по заказу (с защитой от инъекций и предложением 10% образца)."""

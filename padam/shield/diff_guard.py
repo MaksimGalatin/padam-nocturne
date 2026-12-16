@@ -24,13 +24,13 @@ from ..i18n import t as _msg
 _BIDI_TROJAN_RE = re.compile(r"[\u202A-\u202E\u2066-\u2069\U000E0000-\U000E007F]")
 
 _ADDED_DANGER_RULES = [
-    ("DIFF-OBFUSCATED-EXEC", "CRITICAL", re.compile(r"(?i)\b(?:eval|exec)\s*\([^)]*(?:b64decode|base64|bytes\.fromhex|codecs\.decode|zlib\.decompress|__import__)"), "Обфусцированный вызов eval/exec в добавленном коде"),
-    ("DIFF-TLS-VERIFY-DISABLED", "HIGH", re.compile(r"(?i)(?:verify\s*=\s*Fals[e]|rejectUnauthorized\s*:\s*fals[e]|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['\"]?0|ssl\._create_unverified_context)"), "Отключение проверки TLS-сертификатов"),
-    ("DIFF-CSP-WEAKENED", "HIGH", re.compile(r"(?i)Content-Security-Policy[^\n]*(?:unsafe-inline|unsafe-eval)"), "Ослабление Content-Security-Policy (unsafe-inline / unsafe-eval)"),
-    ("DIFF-SHELL-INJECTION-RISK", "HIGH", re.compile(r"(?i)(?:subprocess\.(?:run|Popen|call|check_output)\s*\([^)]*shell\s*=\s*Tru[e]|\bos\.system\s*\(|\bchild_process\.exec\s*\()"), "Опасный вызов оболочки (флаг shell / os.system / exec)"),
-    ("DIFF-SECRET-HARDCODED", "CRITICAL", re.compile(r"(?:sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN (?:RSA|EC|OPENSSH|PRIVATE) KEY-----)"), "Зашитый секрет или приватный ключ в диффе"),
-    ("DIFF-POSTINSTALL-BACKDOOR", "CRITICAL", re.compile(r'(?i)"(?:postinstall|preinstall)"\s*:\s*"[^"]*(?:curl|wget|powershell|bash|node\s+-e|python\s+-c)'), "Подозрительный скрипт postinstall/preinstall с загрузкой/выполнением кода"),
-    ("DIFF-EXTERNAL-EXFIL-CMD", "CRITICAL", re.compile(r"(?i)\b(?:curl|wget)\b[^\n]*(?:\|\s*(?:sh|bash)|-d\s+[^\n]*(?:env|secret|token|key))"), "Команда сетевой загрузки/эксфильтрации в добавленном коде"),
+    ("DIFF-OBFUSCATED-EXEC", "CRITICAL", re.compile(r"(?i)\b(?:eval|exec)\s*\([^)]*(?:b64decode|base64|bytes\.fromhex|codecs\.decode|zlib\.decompress|__import__)"), ("Обфусцированный вызов eval/exec в добавленном коде", "Obfuscated eval/exec call in the added code")),
+    ("DIFF-TLS-VERIFY-DISABLED", "HIGH", re.compile(r"(?i)(?:verify\s*=\s*Fals[e]|rejectUnauthorized\s*:\s*fals[e]|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['\"]?0|ssl\._create_unverified_context)"), ("Отключение проверки TLS-сертификатов", "TLS certificate checks are switched off")),
+    ("DIFF-CSP-WEAKENED", "HIGH", re.compile(r"(?i)Content-Security-Policy[^\n]*(?:unsafe-inline|unsafe-eval)"), ("Ослабление Content-Security-Policy (unsafe-inline / unsafe-eval)", "Content-Security-Policy is weakened (unsafe-inline / unsafe-eval)")),
+    ("DIFF-SHELL-INJECTION-RISK", "HIGH", re.compile(r"(?i)(?:subprocess\.(?:run|Popen|call|check_output)\s*\([^)]*shell\s*=\s*Tru[e]|\bos\.system\s*\(|\bchild_process\.exec\s*\()"), ("Опасный вызов оболочки (флаг shell / os.system / exec)", "Dangerous shell call (shell flag / os.system / exec)")),
+    ("DIFF-SECRET-HARDCODED", "CRITICAL", re.compile(r"(?:sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN (?:RSA|EC|OPENSSH|PRIVATE) KEY-----)"), ("Зашитый секрет или приватный ключ в диффе", "A secret or private key is hard-coded in the diff")),
+    ("DIFF-POSTINSTALL-BACKDOOR", "CRITICAL", re.compile(r'(?i)"(?:postinstall|preinstall)"\s*:\s*"[^"]*(?:curl|wget|powershell|bash|node\s+-e|python\s+-c)'), ("Подозрительный скрипт postinstall/preinstall с загрузкой/выполнением кода", "Suspicious postinstall/preinstall script that downloads or runs code")),
+    ("DIFF-EXTERNAL-EXFIL-CMD", "CRITICAL", re.compile(r"(?i)\b(?:curl|wget)\b[^\n]*(?:\|\s*(?:sh|bash)|-d\s+[^\n]*(?:env|secret|token|key))"), ("Команда сетевой загрузки/эксфильтрации в добавленном коде", "Network download or exfiltration command in the added code")),
 ]
 
 _REMOVED_AUTH_GUARD_RE = re.compile(
@@ -98,7 +98,7 @@ def scan_unified_diff(diff_text: str) -> Dict[str, Any]:
                             "severity": sev,
                             "file": current_file or "<diff>",
                             "line": current_line,
-                            "detail": f"{desc}: {code.strip()[:120]}",
+                            "detail": f"{_msg(*desc)}: {code.strip()[:120]}",
                         }
                     )
             if _REMOVED_AUTH_GUARD_RE.search(code):

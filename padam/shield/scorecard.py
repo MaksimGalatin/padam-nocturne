@@ -144,7 +144,7 @@ def render_scorecard_markdown(card: Dict[str, Any]) -> str:
         _msg(f"- **Подпись (HMAC-SHA256):** `{card.get('scorecard_hmac_sha256', '')[:24]}...`",
             f"- **Signature (HMAC-SHA256):** `{card.get('scorecard_hmac_sha256', '')[:24]}...`"),
         "",
-        "| Код | Угроза OWASP Agentic AI | Статус | Подтверждённые модули на диске |",
+        _msg("| Код | Угроза OWASP Agentic AI | Статус | Подтверждённые модули на диске |", "| Code | OWASP Agentic AI threat | Status | Modules confirmed on disk |"),
         "|---|---|---|---|",
     ]
     for row in card.get("owasp_agentic_top10") or []:

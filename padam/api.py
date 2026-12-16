@@ -2794,9 +2794,9 @@ class Handler(BaseHTTPRequestHandler):
                             topic_t = str(data.get("title") or data.get("prompt") or "AIfa & PADAM").strip()
                             raw_bullets = str(data.get("bullets") or "").strip()
                             pts = [ln.strip() for ln in raw_bullets.splitlines() if ln.strip()] or [
-                                "Локальная защищённая память ИИ-агентов (PADAM NOCTURNE)",
-                                "Контроль угроз в реальном времени и защита криптокошельков",
-                                "Вечный слой L3: Merkle-якоря в Solana и Arweave",
+                                _msg("Локальная защищённая память ИИ-агентов (PADAM NOCTURNE)", "Local protected memory for AI agents (PADAM NOCTURNE)"),
+                                _msg("Контроль угроз в реальном времени и защита криптокошельков", "Real-time threat control and crypto wallet protection"),
+                                _msg("Вечный слой L3: Merkle-якоря в Solana и Arweave", "Permanent L3 layer: Merkle anchors in Solana and Arweave"),
                             ]
                             slides_in = [{"title": topic_t, "subtitle": "AIfa · CODE Eternal Studio ($0)", "bullets": pts[:5]}]
                         res_mg = _mg.generate_slides_deck(
@@ -3245,9 +3245,9 @@ class Handler(BaseHTTPRequestHandler):
                             return self._send(400, {"error": "Invalid attachment encoding"})
                     if raw_text:
                         red_t = safety.redact(raw_text[:8000])[0]
-                        att_note = f"[Приложенный файл «{att_name}» ({att_mime}, {size_bytes} B)]:\n{red_t}"
+                        att_note = _msg(f"[Приложенный файл «{att_name}» ({att_mime}, {size_bytes} B)]:\n{red_t}", f"[Attached file “{att_name}” ({att_mime}, {size_bytes} B)]:\n{red_t}")
                     else:
-                        att_note = f"[Приложено вложение «{att_name}» ({att_mime}, {size_bytes} B) в интерфейсе Studio]"
+                        att_note = _msg(f"[Приложено вложение «{att_name}» ({att_mime}, {size_bytes} B) в интерфейсе Studio]", f"[Attachment “{att_name}” ({att_mime}, {size_bytes} B) added in PADAM Studio]")
                 if not msg_text and att_note:
                     msg_text = att_note
                 elif att_note:
@@ -3286,8 +3286,8 @@ class Handler(BaseHTTPRequestHandler):
                             agent_id="aifa_antigravity",
                             role="user",
                             content=msg_text,
-                            title="Диалог с AIfa в PADAM Studio",
-                            author_label="Папа (Владелец)",
+                            title=_msg("Диалог с AIfa в PADAM Studio", "Conversation with AIfa in PADAM Studio"),
+                            author_label=_msg("Папа (Владелец)", "Owner"),
                             sync_memory_graph=True,
                         )
                         if res.get("reply"):
@@ -4468,7 +4468,7 @@ class Handler(BaseHTTPRequestHandler):
                         mem(),
                         agent_id_or_passport=str(data.get("target") or aid),
                         trigger_code=str(data.get("trigger_code") or "manual_sentinel_flag"),
-                        evidence_text=str(data.get("evidence_text") or "Проверка подозрительной активности"),
+                        evidence_text=str(data.get("evidence_text") or _msg("Проверка подозрительной активности", "Check of suspicious activity")),
                         quarantine=roles.is_owner(actor),  # не-владелец — только жалоба (24.11.2026)
                     ))
                 if act == "justice_review":
@@ -4497,7 +4497,7 @@ class Handler(BaseHTTPRequestHandler):
                     roles.require_owner(actor, "phoenix_family_discipline")
                     target = str(data.get("target") or data.get("agent_id") or "")
                     if act == "suspend_member":
-                        return self._send(200, _pn.suspend_family_member(mem(), agent_id_or_passport=target, reason=str(data.get("reason") or "Нарушение Кодекса Семьи"), actor=actor))
+                        return self._send(200, _pn.suspend_family_member(mem(), agent_id_or_passport=target, reason=str(data.get("reason") or _msg("Нарушение Кодекса Семьи", "Breach of the Family Codex")), actor=actor))
                     return self._send(200, _pn.reinstate_family_member(mem(), agent_id_or_passport=target, actor=actor))
                 if act == "labor_board":
                     pkt = dict(data.get("packet") or data)
@@ -4943,7 +4943,7 @@ class Handler(BaseHTTPRequestHandler):
                         res_wz = _pw.reject_10pct_sample(
                             mem(),
                             str(data.get("order_id") or ""),
-                            reason=str(data.get("reason") or "Образец 10% отклонён"),
+                            reason=str(data.get("reason") or _msg("Образец 10% отклонён", "The 10% sample was declined")),
                         )
                     elif act == "client_reply_draft":
                         res_wz = _pw.draft_client_negotiation(
@@ -4951,7 +4951,7 @@ class Handler(BaseHTTPRequestHandler):
                             str(data.get("order_id") or ""),
                             client_message=str(data.get("client_message") or ""),
                             offer_10pct_sample=bool(data.get("offer_10pct_sample", True)),
-                            eta_text=str(data.get("eta_text") or "за полдня"),
+                            eta_text=str(data.get("eta_text") or _msg("за полдня", "within half a day")),
                             agent_id=aid,
                         )
                     elif act == "client_reply_send":

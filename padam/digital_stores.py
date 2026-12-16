@@ -55,7 +55,7 @@ STORE_SPECS: dict[str, dict[str, Any]] = {
         "supports_product_read": True,
         "supports_product_write": True,
         "supports_sales_pull": True,
-        "webhook_sig_scheme": "seller_id (Gumroad Ping) + опц. X-Padam-Signature HMAC-SHA256",
+        "webhook_sig_scheme": _msg("seller_id (Gumroad Ping) + опц. X-Padam-Signature HMAC-SHA256", "seller_id (Gumroad Ping) + optional X-Padam-Signature HMAC-SHA256"),
         "default_fee_pct": 10.0,
     },
     "payhip": {
@@ -66,7 +66,7 @@ STORE_SPECS: dict[str, dict[str, Any]] = {
         "supports_product_read": False,
         "supports_product_write": False,
         "supports_sales_pull": False,
-        "webhook_sig_scheme": "Поле signature в JSON = sha256(api_key)",
+        "webhook_sig_scheme": _msg("Поле signature в JSON = sha256(api_key)", "signature field in the JSON = sha256(api_key)"),
         "default_fee_pct": 5.0,
     },
     "sellfy": {
@@ -822,8 +822,8 @@ def publish_product_to_store(
                     found_id = str(item.get("id") or "")
                     break
         note = (
-            f"API {spec['title']} не поддерживает программное создание/редактирование товаров (read-only). "
-            f"Создайте товар в кабинете {spec['title']} по данным этого черновика."
+            _msg(f"API {spec['title']} не поддерживает программное создание/редактирование товаров (read-only). "
+            f"Создайте товар в кабинете {spec['title']} по данным этого черновика.", f"The {spec['title']} API cannot create or edit products (read-only). Create the product in your {spec['title']} account from this draft.")
         )
         with freelance_autonomy._lock_of(memory):
             conn.execute(
@@ -1000,7 +1000,7 @@ def _ingest_autopilot_sale_or_refund(
     gross_usd: float,
     customer_email: str,
     is_refund: bool = False,
-    refund_reason: str = "Возврат по цифровому заказу",
+    refund_reason: str = _msg("Возврат по цифровому заказу", "Refund of a digital order"),
     refund_amount_usd: float = 0.0,
     refund_ref: str = "",
     cumulative_refund: bool = False,
@@ -1175,7 +1175,7 @@ def _ingest_autopilot_sale_or_refund(
                                     "allocated_compute_usdt, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                     (f"ern-{uuid.uuid4().hex[:10]}", memory.user_id, er["agent_id"], er["source"],
                                      -rev_delta, float(er["csp"] or 0.0), -comp_delta,
-                                     f"Частичный возврат {eff_ref}: {refund_reason}"[:240], now_r),
+                                     _msg(f"Частичный возврат {eff_ref}: {refund_reason}", f"Partial refund {eff_ref}: {refund_reason}")[:240], now_r),
                                 )
                     except Exception:
                         pass
@@ -1237,7 +1237,7 @@ def _ingest_autopilot_sale_or_refund(
         memory,
         platform=st,
         title=str(product_title or f"Digital Product ({spec['title']})"),
-        brief=f"Автоматическая продажа цифрового товара в {spec['title']} (order={ext_id}).",
+        brief=_msg(f"Автоматическая продажа цифрового товара в {spec['title']} (order={ext_id}).", f"Automatic sale of a digital product on {spec['title']} (order={ext_id})."),
         budget_usdt=price,
         estimated_tokens=500,
         estimated_hours=0.25,
@@ -1310,7 +1310,7 @@ def _ingest_autopilot_sale_or_refund(
     if matched_delivery_url or matched_file_ref:
         try:
             deliv_note, _ = freelance_autonomy.sanitize_for_delivery(
-                f"Цифровая выдача {spec['title']}: ссылка={matched_delivery_url or 'на витрине'} файл={matched_file_ref or 'digital_item'}"
+                _msg(f"Цифровая выдача {spec['title']}: ссылка={matched_delivery_url or 'на витрине'} файл={matched_file_ref or 'digital_item'}", f"Digital delivery {spec['title']}: link={matched_delivery_url or 'on the storefront'} file={matched_file_ref or 'digital_item'}")
             )
             with freelance_autonomy._lock_of(memory):
                 memory.store.conn.execute(
@@ -1682,7 +1682,7 @@ def _sync_store_sales(
                 gross_usd=entry["gross_usd"],
                 customer_email=entry["email"],
                 is_refund=True,
-                refund_reason=f"Частичный возврат {st} ({entry['sale_id']})",
+                refund_reason=_msg(f"Частичный возврат {st} ({entry['sale_id']})", f"Partial refund {st} ({entry['sale_id']})"),
                 refund_amount_usd=part_amt,
                 refund_ref=f"sync:{entry['sale_id']}:{int(round(part_amt * 100))}",
                 cumulative_refund=True,
@@ -1906,7 +1906,7 @@ def verify_and_process_store_webhook(
         gross_usd=gross,
         customer_email=email,
         is_refund=is_refund,
-        refund_reason=f"Возврат по вебхуку {st} ({ext_event_id})",
+        refund_reason=_msg(f"Возврат по вебхуку {st} ({ext_event_id})", f"Refund by webhook {st} ({ext_event_id})"),
         refund_amount_usd=refund_amt_usd,
         refund_ref=ext_event_id,
         cumulative_refund=(st in ("lemonsqueezy", "whop") and refund_amt_usd > 0),

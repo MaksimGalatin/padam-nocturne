@@ -32,6 +32,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from . import audit_chain, integrity, safety
+from .i18n import t as _msg
 
 CHANNELS = ("work", "quarantine", "office", "smoke")
 _CHAT = ("office", "smoke")
@@ -289,7 +290,7 @@ def propose_reflex(memory, trigger: str, response: str, *, author: str) -> dict[
     )
     memory.store.conn.commit()
     audit_chain.append_audit(memory, "family_reflex_propose", {"id": rid}, agent_id=a)
-    post(memory, "office", a, f"Предлагаю рефлекс: когда «{t_m[:120]}» — {r_m[:200]}", kind="reflex_proposed", ref=rid)
+    post(memory, "office", a, _msg(f"Предлагаю рефлекс: когда «{t_m[:120]}» — {r_m[:200]}", f"I propose a reflex: when “{t_m[:120]}” — {r_m[:200]}"), kind="reflex_proposed", ref=rid)
     return {"id": rid, "status": "proposed", "trigger": t_m, "response": r_m, "author": a, "created_at": now}
 
 

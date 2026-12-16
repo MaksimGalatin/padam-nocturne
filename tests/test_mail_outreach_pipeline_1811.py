@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 import json
+import re
 from pathlib import Path
 import threading
 import urllib.error
@@ -465,7 +466,12 @@ def test_site_scanner_25pages_and_14day_recheck(tmp_path):
         assert sync_res["imported"] == 1
         assert sync_res["executed"] == 1
         assert len(sent_deliveries) == 1
-        assert "Проверено страниц: 3" in sent_deliveries[0]["body"]
+        # 16.12.2026: отчёт уходит заказчику на языке его сайта, а не владельца
+        body = sent_deliveries[0]["body"]
+        assert "Pages checked: 3" in body, body[:600]
+        assert "Your report for order" in sent_deliveries[0]["subject"]
+        чужое = re.findall(r"[А-Яа-яЁё]{3,}", body + sent_deliveries[0]["html_body"] + sent_deliveries[0]["subject"])
+        assert not чужое, чужое[:10]
         assert "<!doctype html>" in sent_deliveries[0]["html_body"]
 
         rc_row = mem.store.conn.execute(

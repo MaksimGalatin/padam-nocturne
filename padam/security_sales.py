@@ -693,11 +693,11 @@ def build_b2b_security_proposal(
     roi_x = round(avg_breach_avoided / max(1.0, mid_price), 1)
     md_lines = [
         _msg(f"# Коммерческое предложение по кибербезопасности AI/Web — {cname}", f"# Commercial offer on AI/Web cybersecurity — {cname}"),
-        f"- Обнаружено рисков на пресейле: **{n_find}** | Контур: **{n_seats} мест** | Ориентировочная экономия от предотвращённого инцидента: **${avg_breach_avoided:,.0f}** (ROI **{roi_x}×**).",
+        _msg(f"- Обнаружено рисков на пресейле: **{n_find}** | Контур: **{n_seats} мест** | Ориентировочная экономия от предотвращённого инцидента: **${avg_breach_avoided:,.0f}** (ROI **{roi_x}×**).", f"- Risks found at pre-sale: **{n_find}** | Scope: **{n_seats} seats** | Estimated savings from one prevented incident: **${avg_breach_avoided:,.0f}** (ROI **{roi_x}×**)."),
         "",
     ]
     for p in packages:
-        md_lines.append(f"## {p['title_ru']} — ${p['price_usdt']:,.0f} ({currency}, срок {p['delivery_days']} дн.)")
+        md_lines.append(_msg(f"## {p['title_ru']} — ${p['price_usdt']:,.0f} ({currency}, срок {p['delivery_days']} дн.)", f"## {p.get('title_en') or p['title_ru']} — ${p['price_usdt']:,.0f} ({currency}, {p['delivery_days']} days)"))
         for inc in p["includes"]:
             md_lines.append(f"- {inc}")
         md_lines.append("")

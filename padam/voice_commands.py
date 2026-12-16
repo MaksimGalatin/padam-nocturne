@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from . import ark, family_feeds
+from .i18n import t as _msg
 
 _WAKE_PREFIX_RE = re.compile(
     r"^\s*(?:(?:эй|привет|слушай|окей|ok|hey|hi|oye|hola|你好|喂)[,\s]+)?"
@@ -140,13 +141,13 @@ def execute_voice_command(
             memory,
             title=payload[:200],
             priority=4,
-            context=f"Голосовое поручение владельца ({source}): {payload}",
+            context=_msg(f"Голосовое поручение владельца ({source}): {payload}", f"Owner's voice task ({source}): {payload}"),
         )
         try:
             family_feeds.post(
                 memory,
                 channel="office",
-                content=f"[Голосовое поручение владельца] {payload}",
+                content=_msg(f"[Голосовое поручение владельца] {payload}", f"[Owner's voice task] {payload}"),
                 author="owner",
                 kind="task",
             )

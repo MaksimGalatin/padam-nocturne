@@ -870,7 +870,7 @@ def build_morning_pulse_and_alerts(memory: Any, *, dispatch_webhook: bool = Fals
                 memory,
                 event_type="morning_pulse_alert",
                 severity=alerts[0]["severity"],
-                title=f"PADAM Утренний Пульс ({len(alerts)} напоминаний)",
+                title=_msg(f"PADAM Утренний Пульс ({len(alerts)} напоминаний)", f"PADAM Morning Pulse ({len(alerts)} reminders)"),
                 detail="; ".join(a["title"] for a in alerts[:4]),
                 agent_id="aifa",
                 dry_run=True,

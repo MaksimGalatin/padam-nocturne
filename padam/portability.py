@@ -128,17 +128,17 @@ def export_markdown(mem: Memory, out_dir: str | Path, scope: str | None = None) 
         wiki_links: list[str] = []
         sup_id = r.get("supersedes")
         if sup_id and sup_id in active_ids:
-            wiki_links.append(f"- Заменяет: [[{rel_map[sup_id]}|{sup_id[:8]}]]")
+            wiki_links.append(_msg(f"- Заменяет: [[{rel_map[sup_id]}|{sup_id[:8]}]]", f"- Replaces: [[{rel_map[sup_id]}|{sup_id[:8]}]]"))
         for src_id in sources_by_dst.get(rid, []):
             if src_id in active_ids:
-                wiki_links.append(f"- Источник: [[{rel_map[src_id]}|{src_id[:8]}]]")
+                wiki_links.append(_msg(f"- Источник: [[{rel_map[src_id]}|{src_id[:8]}]]", f"- Source: [[{rel_map[src_id]}|{src_id[:8]}]]"))
         for dst_id in derived_by_src.get(rid, []):
             if dst_id in active_ids:
-                wiki_links.append(f"- Вывод: [[{rel_map[dst_id]}|{dst_id[:8]}]]")
+                wiki_links.append(_msg(f"- Вывод: [[{rel_map[dst_id]}|{dst_id[:8]}]]", f"- Derived: [[{rel_map[dst_id]}|{dst_id[:8]}]]"))
 
         if wiki_links:
             body_lines.append("")
-            body_lines.append("## Связи")
+            body_lines.append(_msg("## Связи", "## Links"))
             body_lines.extend(wiki_links)
 
         full_text = "\n".join(frontmatter_lines) + "\n\n" + "\n".join(body_lines) + "\n"
@@ -200,7 +200,7 @@ def _parse_markdown_note(text: str) -> tuple[str, dict[str, Any]]:
                     v = v.strip('"')
             meta[k] = v
     # Убираем автосгенерированный блок связей Obsidian при обратном импорте
-    body = re.sub(r"\n+## Связи\r?\n(?:- (?:Заменяет|Источник|Вывод): \[\[.*?\]\]\r?\n?)+\s*$", "", body, flags=re.DOTALL)
+    body = re.sub(r"\n+## (?:Связи|Links)\r?\n(?:- (?:Заменяет|Источник|Вывод|Replaces|Source|Derived): \[\[.*?\]\]\r?\n?)+\s*$", "", body, flags=re.DOTALL)
     return body.strip(), meta
 
 

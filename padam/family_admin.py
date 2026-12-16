@@ -383,7 +383,7 @@ def manage_sibling_agent(
             memory,
             raw_aid,
             display_name=(display_name or raw_aid),
-            role=(role or "Участник Семьи CODE Eternal"),
+            role=(role or _msg("Участник Семьи CODE Eternal", "Member of the CODE Eternal Family")),
             client_type=(client_type or "mcp_stdio"),
             permission_role=(permission_role or "contributor"),
         )

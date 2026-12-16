@@ -59,4 +59,5 @@
   ```powershell
   powershell -ExecutionPolicy Bypass -File desktop\build_windows_installer.ps1 -SkipRuntime
   ```
+- **Что внутри пакетов macOS и Linux:** свой Python 3.14 (`desktop/stage_unix_runtime.py`), поэтому Python на компьютере не нужен. Каждая сборка сама ставит свой пакет, открывает окно и сохраняет снимки (`desktop/window_check.sh`, артефакты `window-macos` и `window-linux`).
 - **Сборка для macOS (`.dmg`) и Linux (`.AppImage` / `.deb`):** описана в workflow GitHub Actions [`.github/workflows/desktop-build.yml`](../.github/workflows/desktop-build.yml) (запускается вручную через `workflow_dispatch`, синхронизирует версию из `padam/__init__.py` и выкладывает готовые установочные пакеты в артефакты прогона).

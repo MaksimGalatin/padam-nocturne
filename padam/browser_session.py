@@ -30,7 +30,7 @@ from .i18n import t as _msg
 
 
 INSTALL_BROWSER_HINT_RU = (
-    "нужен браузер PADAM: установите командой `pip install playwright && python -m playwright install chromium`"
+    _msg("нужен браузер PADAM: установите командой `pip install playwright && python -m playwright install chromium`", "the PADAM browser is needed: install it with `pip install playwright && python -m playwright install chromium`")
 )
 
 # Признаки имён сессионных кук на площадках

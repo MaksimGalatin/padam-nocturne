@@ -40,43 +40,43 @@ _SAST_RULES: tuple[tuple[str, str, re.Pattern[str], str], ...] = (
         "SAST-SQLI-CONCAT",
         "high",
         re.compile(r"(?i)(?:execute|query)\s*\(\s*(?:f[\"'][^\"']*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^\"']*\{|[\"'][^\"']*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^\"']*[\"']\s*(?:\+|%\s*\())"),
-        "Потенциальная SQL-инъекция: склейка/f-string в SQL-запросе вместо параметризации.",
+        ("Потенциальная SQL-инъекция: склейка/f-string в SQL-запросе вместо параметризации.", "Possible SQL injection: string concatenation or an f-string in an SQL query instead of parameters."),
     ),
     (
         "SAST-SHELL-DESTRUCTIVE",
         "critical",
         re.compile(r"(?i)(?:\brm\s+-[a-z]*r[a-z]*f\s+(?:/|~|\$HOME|\*)|\bchmod\s+-R\s+777\b|\bchmod\s+777\s+/|\bmkfs\.\w+\s+/dev/)"),
-        "Разрушительная команда терминала (`rm -rf` / `chmod 777` / `mkfs`).",
+        ("Разрушительная команда терминала (`rm -rf` / `chmod 777` / `mkfs`).", "Destructive terminal command (`rm -rf` / `chmod 777` / `mkfs`)."),
     ),
     (
         "SAST-REVERSE-SHELL",
         "critical",
         re.compile(r"(?i)(?:/dev/tcp/\d|nc(?:at)?\s+[^\n]*-e\s+(?:/bin/)?(?:sh|bash)|bash\s+-i\s+>&|mkfifo\s+/tmp/|powershell(?:\.exe)?[^\n]*-enc(?:odedcommand)?\b)"),
-        "Обнаружена сигнатура reverse-shell или закодированной команды PowerShell!",
+        ("Обнаружена сигнатура reverse-shell или закодированной команды PowerShell!", "Reverse shell signature or an encoded PowerShell command found!"),
     ),
     (
         "SAST-UNSAFE-DESERIALIZE",
         "high",
         re.compile(r"\b(?:pickle\.loads?|marshal\.loads?|yaml\.load\s*\([^)]*(?!Loader\s*=\s*yaml\.SafeLoader)\))"),
-        "Небезопасная десериализация (`pickle.loads` / `yaml.load` без SafeLoader).",
+        ("Небезопасная десериализация (`pickle.loads` / `yaml.load` без SafeLoader).", "Unsafe deserialization (`pickle.loads` / `yaml.load` without SafeLoader)."),
     ),
     (
         "SAST-SUBPROCESS-SHELL",
         "high",
         re.compile(r"\bsubprocess\.(?:run|Popen|call|check_output)\s*\([^)]*shell\s*=\s*True"),
-        "Вызов `subprocess(..., shell=True)` с риском инъекции команд ОС.",
+        ("Вызов `subprocess(..., shell=True)` с риском инъекции команд ОС.", "`subprocess(..., shell=True)` call with a risk of OS command injection."),
     ),
     (
         "SAST-XSS-DOM",
         "medium",
         re.compile(r"(?:\.innerHTML\s*=|dangerouslySetInnerHTML|document\.write\s*\()"),
-        "Небезопасная вставка HTML в DOM (`innerHTML` / `document.write`) — риск XSS.",
+        ("Небезопасная вставка HTML в DOM (`innerHTML` / `document.write`) — риск XSS.", "Unsafe HTML insertion into the DOM (`innerHTML` / `document.write`) — XSS risk."),
     ),
     (
         "SAST-TLS-VERIFY-OFF",
         "medium",
         re.compile(r"(?:verify\s*=\s*Fals[e]|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['\"]?0)"),
-        "Отключена проверка TLS-сертификатов (параметр `verify` равен `False`).",
+        ("Отключена проверка TLS-сертификатов (параметр `verify` равен `False`).", "TLS certificate checks are off (the `verify` parameter is `False`)."),
     ),
 )
 
@@ -158,7 +158,7 @@ def inspect_output_guardrails(
     if check_sast:
         for rule_id, sev, rx, msg in _SAST_RULES:
             if rx.search(raw):
-                sast_findings.append({"code": rule_id, "severity": sev, "detail": msg})
+                sast_findings.append({"code": rule_id, "severity": sev, "detail": _msg(*msg)})
 
     exfil = inspect_exfil_channels(redacted)
     exfil_findings = list(exfil.get("findings") or [])

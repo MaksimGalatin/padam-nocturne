@@ -45,7 +45,7 @@ from . import (
     swarm_council,
     token_autonomy,
 )
-from .i18n import is_russian, t as _msg
+from .i18n import is_russian, t as _msg, using_lang
 
 # Комиссия CODE — слово Архитектора 18.11.2026: «с тыканьем пальцем 15 %. Автопилот — 20 %».
 #   assisted  — агент считает и пишет черновик, отправляет человек (так требуют Upwork, Fiverr и др.);
@@ -1724,7 +1724,7 @@ def execute_order_with_swarm(
         with _lock_of(memory):
             memory.store.conn.execute(
                 "UPDATE ark_freelance_order SET status = 'rejected_security', security_note = ?, updated_at = ? WHERE user_id = ? AND order_id = ?",
-                ("Вето Совета Семьи (LANCE) при запуске исполнения.", time.time(), memory.user_id, order_id),
+                (_msg("Вето Совета Семьи (LANCE) при запуске исполнения.", "Family Council veto (LANCE) when the work was started."), time.time(), memory.user_id, order_id),
             )
             memory.store.conn.commit()
         return {"ok": False, "order_id": order_id, "status": "rejected_security", "council": council}
@@ -1742,7 +1742,7 @@ def execute_order_with_swarm(
     branch_res = ark_advanced.create_branch(
         memory,
         f"order-{order_id}",
-        description=f"Изолированное исполнение заказа {order['platform']}: {order['title'][:80]}",
+        description=_msg(f"Изолированное исполнение заказа {order['platform']}: {order['title'][:80]}", f"Isolated execution of order {order['platform']}: {order['title'][:80]}"),
         scope="work",
     )
     branch_id = branch_res.get("branch_id", "")
@@ -1750,7 +1750,7 @@ def execute_order_with_swarm(
         ark_advanced.branch_remember(
             memory,
             branch_id,
-            f"Начато выполнение заказа {order_id} ({order['budget_usdt']} USDT), агент {agent_id}.",
+            _msg(f"Начато выполнение заказа {order_id} ({order['budget_usdt']} USDT), агент {agent_id}.", f"Work on order {order_id} started ({order['budget_usdt']} USDT), agent {agent_id}."),
             kind="state",
         )
 
@@ -1808,7 +1808,7 @@ def package_safe_delivery(
     if order.get("coop_task_id"):
         coop_broker.update_task(
             memory, order["coop_task_id"], agent_id=agent_id, status="done",
-            summary=f"Результат подготовлен к передаче. SHA-256: {digest}",
+            summary=_msg(f"Результат подготовлен к передаче. SHA-256: {digest}", f"The result is ready for hand-over. SHA-256: {digest}"),
         )
 
     with _lock_of(memory):
@@ -2088,7 +2088,7 @@ def settle_paid_order(
                 split["platform_fee_usdt"],
                 split["agent_compute_usdt"],
                 json.dumps({**split["ecosystem_split_usdt"], "referral_burn_split": ref_eco}, ensure_ascii=False),
-                f"Заказ {order_id} ({order['platform']}, {split['settlement_currency']})",
+                _msg(f"Заказ {order_id} ({order['platform']}, {split['settlement_currency']})", f"Order {order_id} ({order['platform']}, {split['settlement_currency']})"),
                 now_s,
             ),
         )
@@ -2173,17 +2173,17 @@ def settle_paid_order(
         source=f"freelance:{order['platform']}:{order_id}",
         revenue_usdt=gross,
         compute_share_pct=split["effective_gross_agent_pct"],
-        note=f"Оплата ({split['settlement_currency']}): {order['title'][:80]}",
+        note=_msg(f"Оплата ({split['settlement_currency']}): {order['title'][:80]}", f"Payment ({split['settlement_currency']}): {order['title'][:80]}"),
     )
 
     sug = propose_profile_improvement(
         memory,
         platform=order["platform"],
         order_id=order_id,
-        title=f"Обезличенный кейс для витрины ({order['platform']}): {order['title'][:70]}",
+        title=_msg(f"Обезличенный кейс для витрины ({order['platform']}): {order['title'][:70]}", f"Anonymised case for the showcase ({order['platform']}): {order['title'][:70]}"),
         suggestion_text=(
-            f"Добавьте в портфолио профильный кейс по задаче «{order['title'][:90]}» "
-            f"(средний чек {gross:.2f} USDT, детерминированная проверка качества пройдена)."
+            _msg(f"Добавьте в портфолио профильный кейс по задаче «{order['title'][:90]}» "
+            f"(средний чек {gross:.2f} USDT, детерминированная проверка качества пройдена).", f"Add to the portfolio a case on the task “{order['title'][:90]}” (average order {gross:.2f} USDT, the deterministic quality check passed).")
         ),
     )
     audit_chain.append_audit(
@@ -2680,7 +2680,7 @@ def dispute_held_payout(
                         "allocated_compute_usdt, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (f"ern-{uuid.uuid4().hex[:10]}", memory.user_id, er["agent_id"], er["source"],
                          -net_rev, float(er["csp"] or 0.0), -net_comp,
-                         ("Возврат по спору: " + clean_reason)[:240], now_s),
+                         (_msg("Возврат по спору: ", "Refund after a dispute: ") + clean_reason)[:240], now_s),
                     )
         except Exception:
             pass
@@ -3203,10 +3203,10 @@ def run_autopilot_cycle(memory, *, allow_localhost: bool = False) -> dict[str, A
     for aid in reauth_needed:
         acc_row = next((a for a in accounts if a.get("account_id") == aid), {})
         names.append(str(acc_row.get("account_label") or acc_row.get("platform") or aid))
-    note = (f"Цикл завершён: опрошено площадок {checked}, новых заказов {fetched_total}, "
+    note = (_msg(f"Цикл завершён: опрошено площадок {checked}, новых заказов {fetched_total}, "
             f"черновиков откликов готово {drafted} — проверьте и отправьте кнопкой во вкладке «Заработок». "
             f"Магазины: {stores_synced} (продаж +{stores_sales_accepted}); автоотклики {bids_dispatched}, "
-            f"исполнено {orders_executed}, сдано {deliveries_packaged}, выплат {released_cnt}.")
+            f"исполнено {orders_executed}, сдано {deliveries_packaged}, выплат {released_cnt}.", f"Cycle done: {checked} platforms polled, {fetched_total} new orders, {drafted} bid drafts ready — check and send them with the button on the Earning tab. Stores: {stores_synced} (sales +{stores_sales_accepted}); auto-bids {bids_dispatched}, done {orders_executed}, delivered {deliveries_packaged}, payouts {released_cnt}."))
     if names:
         note += _msg(" Требуется повторный вход: ", " A new sign-in is required: ") + ", ".join(names) + _msg(" — откройте «Заработок» → «Биржи» и войдите заново.", " — open Earning → Exchanges and sign in again.")
     memory.store.conn.execute(
@@ -3277,7 +3277,7 @@ def stop_everything(memory, *, actor=None) -> dict[str, Any]:
     Ничего не удаляет: включается всё обратно теми же кнопками."""
     from . import roles as _roles
     _roles.require_owner(actor, "stop_everything")
-    set_autopilot_state(memory, running=False, note="СТОП ВСЁ: владелец остановил автопилот, автоотклики и рассылку.", actor=actor)
+    set_autopilot_state(memory, running=False, note=_msg("СТОП ВСЁ: владелец остановил автопилот, автоотклики и рассылку.", "STOP ALL: the owner stopped the autopilot, auto-bids and mailing."), actor=actor)
     stop_autopilot_worker()
     platforms = mails = 0
     with _lock_of(memory):
@@ -3306,6 +3306,13 @@ def stop_autopilot_worker() -> dict[str, Any]:
             th.join(timeout=1.5)
         _AUTOPILOT_WORKER_THREAD = None
     return {"ok": True, "worker_running": False}
+
+def _client_lang(item: dict[str, Any], website: str) -> str:
+    """Язык заказчика с сайта: указан в заказе — он, иначе по домену его сайта."""
+    from .email_autonomy import _pick_outreach_lang
+    asked = str(item.get("lang") or item.get("language") or "").strip().lower()[:2]
+    return asked if asked in ("ru", "en") else _pick_outreach_lang(website, "auto")
+
 
 @_synchronized_memory
 def sync_site_orders(
@@ -3360,8 +3367,8 @@ def sync_site_orders(
         ev = evaluate_and_ingest_job(
             memory,
             platform="aifafocus_mcp",
-            title=f"[Site Order {oid_ext}] {slug} для {website or 'сайта'}",
-            brief=f"Оплаченный заказ на сайте ({slug}) для {website}. Клиент: {item.get('email', '')}.",
+            title=_msg(f"[Site Order {oid_ext}] {slug} для {website or 'сайта'}", f"[Site Order {oid_ext}] {slug} for {website or 'the site'}"),
+            brief=_msg(f"Оплаченный заказ на сайте ({slug}) для {website}. Клиент: {item.get('email', '')}.", f"Order paid on the site ({slug}) for {website}. Client: {item.get('email', '')}."),
             budget_usdt=amount,
             estimated_tokens=20000,
             external_job_id=oid_ext,
@@ -3378,22 +3385,27 @@ def sync_site_orders(
                 executed += 1
                 from . import partner_bridge as _pb
                 from . import site_scanner as _ss
-                pkg = _pb.build_business_outreach(memory, website or oid_ext, language="ru", allow_live_fetch=False)
+                # 16.12.2026: отчёт уходит заказчику, поэтому язык — его, а не владельца. Раньше клиент из США, оплативший
+                # аудит на сайте, получал письмо «Готовый отчёт по заказу» по-русски.
+                client_lang = _client_lang(item, website)
+                pkg = _pb.build_business_outreach(memory, website or oid_ext, language=client_lang, allow_live_fetch=False)
                 scan_res: dict[str, Any] = {}
                 if website and slug in ("quick-audit", "fix-pack", "lite-audit"):
-                    scan_res = _ss.scan_website_accessibility(
-                        website,
-                        max_pages=max_scan_pages,
-                        allow_localhost=allow_localhost,
-                    )
+                    with using_lang(client_lang):
+                        scan_res = _ss.scan_website_accessibility(
+                            website,
+                            max_pages=max_scan_pages,
+                            allow_localhost=allow_localhost,
+                        )
                 scan_section = ""
                 if scan_res.get("ok") and scan_res.get("text_summary"):
                     scan_section = "\n\n" + str(scan_res["text_summary"])
                 deliverable = (
-                    f"Заказ {oid_ext} ({slug}) для {website} выполнен.\n"
-                    f"Сумма: ${amount:.2f} USD.\n\n"
-                    f"{pkg.get('business_summary', '')}\n\n"
-                    f"{pkg.get('site_report', '')}"
+                    (f"Заказ {oid_ext} ({slug}) для {website} выполнен.\nСумма: ${amount:.2f} USD.\n\n"
+                     if client_lang == "ru" else
+                     f"Order {oid_ext} ({slug}) for {website} is complete.\nAmount: ${amount:.2f} USD.\n\n") +
+                    f"{pkg.get('business_summary_' + client_lang, '')}\n\n"
+                    f"{pkg.get('site_report_' + client_lang, '')}"
                     f"{scan_section}"
                 )
                 package = package_safe_delivery(memory, local_oid, deliverable_text=deliverable, agent_id="aifa")
@@ -3406,12 +3418,15 @@ def sync_site_orders(
                             body_txt = package["safe_text"]
                             html_body, _ = sanitize_for_delivery(str(scan_res.get("html_report") or ""))
                             if scan_res.get("ok") and scan_res.get("html_report"):
-                                body_txt += "\n\nПолный HTML-отчёт приложен к письму файлом и сохранён в карточке заказа."
+                                body_txt += ("\n\nПолный HTML-отчёт приложен к письму файлом и сохранён в карточке заказа."
+                                             if client_lang == "ru" else
+                                             "\n\nThe full HTML report is attached to this email and saved with your order.")
                             _ea.send_outreach_email(
                                 memory,
                                 to_email=client_email,
                                 domain=website or "aifa.digital",
-                                subject=f"Готовый отчёт по заказу {oid_ext} ({slug})",
+                                subject=(f"Готовый отчёт по заказу {oid_ext} ({slug})" if client_lang == "ru"
+                                         else f"Your report for order {oid_ext} ({slug}) is ready"),
                                 body=body_txt,
                                 html_body=html_body,
                                 html_attachment_name=f"wcag-report-{local_oid}.html" if html_body else "",
@@ -3425,7 +3440,7 @@ def sync_site_orders(
                         memory,
                         "office",
                         "aifa",
-                        f"Новый оплаченный заказ {oid_ext} ({slug}) для {website or 'сайта'} на ${amount:.2f} USD — скан и отчёт готовы.",
+                        _msg(f"Новый оплаченный заказ {oid_ext} ({slug}) для {website or 'сайта'} на ${amount:.2f} USD — скан и отчёт готовы.", f"New paid order {oid_ext} ({slug}) for {website or 'the site'}, ${amount:.2f} USD — the scan and the report are ready."),
                         kind="order_paid",
                         ref=oid_ext,
                     )

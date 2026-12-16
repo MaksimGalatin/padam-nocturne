@@ -153,19 +153,19 @@ def _same_origin_url(base_parsed: urllib.parse.SplitResult, href: str, *, allow_
         return None
 
 
-_RULE_PATCH_TEMPLATES: dict[str, str] = {
-    "html-has-lang": _msg('<html lang="en"> <!-- укажите основной язык страницы -->', "<html lang=\"en\"> <!-- give the main language of the page -->"),
-    "document-title": _msg("<title>Название компании — Главная</title>", "<title>Company name — Home</title>"),
-    "image-alt": _msg('<img src="..." alt="Краткое описание изображения" />', "<img src=\"...\" alt=\"Short description of the image\" />"),
-    "label": _msg('<label for="field-id">Подпись поля</label>\n<input id="field-id" ... />', "<label for=\"field-id\">Field label</label>\n<input id=\"field-id\" ... />"),
-    "color-contrast": _msg("/* Увеличьте контраст текста минимум до 4.5:1 */\n{sel} {{ color: #111827; background-color: #ffffff; }}",
+_RULE_PATCH_TEMPLATES: dict[str, tuple[str, str]] = {
+    "html-has-lang": ('<html lang="en"> <!-- укажите основной язык страницы -->', "<html lang=\"en\"> <!-- give the main language of the page -->"),
+    "document-title": ("<title>Название компании — Главная</title>", "<title>Company name — Home</title>"),
+    "image-alt": ('<img src="..." alt="Краткое описание изображения" />', "<img src=\"...\" alt=\"Short description of the image\" />"),
+    "label": ('<label for="field-id">Подпись поля</label>\n<input id="field-id" ... />', "<label for=\"field-id\">Field label</label>\n<input id=\"field-id\" ... />"),
+    "color-contrast": ("/* Увеличьте контраст текста минимум до 4.5:1 */\n{sel} {{ color: #111827; background-color: #ffffff; }}",
         "/* Raise the text contrast to at least 4.5:1 */\n{sel} {{ color: #111827; background-color: #ffffff; }}"),
-    "button-name": _msg('<button type="button" aria-label="Понятное название действия">...</button>',
+    "button-name": ('<button type="button" aria-label="Понятное название действия">...</button>',
         "<button type=\"button\" aria-label=\"Clear name of the action\">...</button>"),
-    "link-name": _msg('<a href="..." aria-label="Куда ведёт ссылка">Понятный текст ссылки</a>', "<a href=\"...\" aria-label=\"Where the link leads\">Clear link text</a>"),
-    "landmark-one-main": _msg('<main id="main-content"><!-- Основное содержимое страницы --></main>', "<main id=\"main-content\"><!-- Main content of the page --></main>"),
-    "page-has-heading-one": _msg("<h1>Главный заголовок страницы</h1>", "<h1>Main heading of the page</h1>"),
-    "region": _msg('<section aria-label="Название раздела">...</section>', "<section aria-label=\"Section name\">...</section>"),
+    "link-name": ('<a href="..." aria-label="Куда ведёт ссылка">Понятный текст ссылки</a>', "<a href=\"...\" aria-label=\"Where the link leads\">Clear link text</a>"),
+    "landmark-one-main": ('<main id="main-content"><!-- Основное содержимое страницы --></main>', "<main id=\"main-content\"><!-- Main content of the page --></main>"),
+    "page-has-heading-one": ("<h1>Главный заголовок страницы</h1>", "<h1>Main heading of the page</h1>"),
+    "region": ('<section aria-label="Название раздела">...</section>', "<section aria-label=\"Section name\">...</section>"),
 }
 
 
@@ -180,6 +180,8 @@ def build_fix_patches(issues_by_rule: list[dict[str, Any]]) -> list[dict[str, st
             _msg(f"<!-- Исправьте правило {rid} для элемента {sel}: {item.get('help', '')} -->",
                  f"<!-- Fix the rule {rid} for the element {sel}: {item.get('help', '')} -->"),
         )
+        if isinstance(tpl, tuple):
+            tpl = _msg(*tpl)
         snippet = tpl.format(sel=sel) if "{sel}" in tpl else tpl
         patches.append({"rule_id": rid, "selector": sel, "patch": snippet})
     return patches

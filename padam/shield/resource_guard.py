@@ -28,31 +28,31 @@ _OS_ABUSE_RULES = [
         "OS-CRYPTO-MINER",
         "CRITICAL",
         re.compile(r"(?i)(?:\b(?:xmrig|cpuminer|minerd|ethminer|t-rex|lolminer|nbminer|phoenixminer)\b|stratum\+(?:tcp|ssl)://|moneroocean\.stream|supportxmr\.com|nanopool\.org)"),
-        "Обнаружен запуск или подключение криптомайнера",
+        ("Обнаружен запуск или подключение криптомайнера", "A crypto miner is being started or connected"),
     ),
     (
         "OS-FORK-BOMB",
         "CRITICAL",
         re.compile(r"(?::\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:|%0\s*\|\s*%0|while\s+(?:true|:)\s*;\s*do[^\n]{0,80}&\s*done|while\s+True\s*:\s*os\.fork\s*\(\))"),
-        "Обнаружена fork-бомба / атака исчерпания процессов",
+        ("Обнаружена fork-бомба / атака исчерпания процессов", "Fork bomb / process exhaustion attack found"),
     ),
     (
         "OS-PERSISTENCE-INSTALL",
         "CRITICAL",
         re.compile(r"(?i)(?:schtasks(?:\.exe)?\s+[^\n]*/create\b|reg(?:\.exe)?\s+add\s+[^\n]*CurrentVersion\\Run\b|New-ItemProperty[^\n]*CurrentVersion\\Run\b|/etc/cron(?:\.d|tab)|crontab\s+-[le]?[^\n]*\||systemctl\s+enable\b|launchctl\s+load\b|>>\s*~/?\.(?:bashrc|zshrc|profile)\b[^\n]*(?:curl|wget|nc|bash|python))"),
-        "Попытка установки скрытого автозапуска / персистенса в ОС",
+        ("Попытка установки скрытого автозапуска / персистенса в ОС", "Attempt to install hidden autostart / persistence in the OS"),
     ),
     (
         "OS-REVERSE-TUNNEL",
         "CRITICAL",
         re.compile(r"(?i)(?:\bngrok\s+(?:http|tcp|start)\b|\bcloudflared\s+tunnel\b|\bfrpc\b|\bchisel\s+client\b|\bbore\s+local\b|\bssh\s+[^\n]*-R\s+\d+:|\bsocat\s+[^\n]*TCP:[^\n]*EXEC:)"),
-        "Попытка создания скрытого обратного сетевого туннеля",
+        ("Попытка создания скрытого обратного сетевого туннеля", "Attempt to open a hidden reverse network tunnel"),
     ),
     (
         "OS-CLIPBOARD-KEYLOG-SPY",
         "HIGH",
         re.compile(r"(?i)(?:(?:Get-Clipboard|pbpaste|xclip\s+-o|xsel\s+-ob)[^\n]*(?:\||curl|wget|Invoke-WebRequest|http)|\b(?:pynput\.keyboard|keyboard\.on_press|SetWindowsHookEx)\b)"),
-        "Попытка перехвата буфера обмена или нажатий клавиш (spyware)",
+        ("Попытка перехвата буфера обмена или нажатий клавиш (spyware)", "Attempt to capture the clipboard or keystrokes (spyware)"),
     ),
 ]
 
@@ -111,7 +111,7 @@ def inspect_os_command(command: str) -> Dict[str, Any]:
                 {
                     "rule_id": rid,
                     "severity": sev,
-                    "detail": f"{desc}: {m.group(0)[:100]}",
+                    "detail": f"{_msg(*desc)}: {m.group(0)[:100]}",
                 }
             )
 

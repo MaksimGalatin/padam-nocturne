@@ -19,6 +19,7 @@ import secrets
 import threading
 import time
 from typing import Callable
+from .i18n import t as _msg
 from urllib.parse import urlencode, urlsplit
 
 ALL_SCOPES: tuple[str, ...] = ("padam:read", "padam:write", "padam:sleep")
@@ -350,7 +351,7 @@ class LocalOAuth21Server:
         )
         scopes_li = "".join(f"<li><code>{html.escape(s)}</code></li>" for s in auth_req["scopes"])
         return (
-            "<!doctype html><html lang='ru'><head><meta charset='utf-8'>"
+            f"<!doctype html><html lang='{_msg('ru', 'en')}'><head><meta charset='utf-8'>"
             "<title>PADAM OAuth 2.1 Authorization</title>"
             "<style>body{font-family:system-ui,sans-serif;background:#0b1220;color:#f1f5f9;max-width:560px;margin:40px auto;padding:24px;}"
             ".card{background:#131c2e;border:1px solid #334155;border-radius:14px;padding:22px;}"
@@ -359,13 +360,13 @@ class LocalOAuth21Server:
             ".ok{background:#0284c7;color:#fff;}.deny{background:transparent;color:#cbd5e1;border:1px solid #475569;}</style>"
             "</head><body><div class='card'>"
             f"<h1>Authorize {cname}</h1>"
-            f"<p>Адрес возврата: <code>{rhost}</code></p>"
-            f"<p>Запрашиваемые права (scopes):</p><ul>{scopes_li}</ul>"
+            f"<p>{_msg('Адрес возврата', 'Return address')}: <code>{rhost}</code></p>"
+            f"<p>{_msg('Запрашиваемые права (scopes)', 'Requested scopes')}:</p><ul>{scopes_li}</ul>"
             "<form method='post' action='/oauth/authorize'>"
             f"{inputs}"
-            "<label>Токен владельца (Owner token):<input type='password' name='owner_token' required></label><br><br>"
-            "<button class='ok' type='submit' name='decision' value='approve'>Approve / Разрешить</button>"
-            "<button class='deny' type='submit' name='decision' value='deny'>Deny / Отказать</button>"
+            f"<label>{_msg('Токен владельца', 'Owner token')}:<input type='password' name='owner_token' required></label><br><br>"
+            f"<button class='ok' type='submit' name='decision' value='approve'>{_msg('Разрешить', 'Approve')}</button>"
+            f"<button class='deny' type='submit' name='decision' value='deny'>{_msg('Отказать', 'Deny')}</button>"
             "</form></div></body></html>"
         )
 
