@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Тесты автономного заработка на биржах, монетизации $GALATIN, вкладки earning, API/MCP/CLI и Python 3.11 (Android)."""
+"""Тесты автономного заработка на биржах, монетизации $AIFA, вкладки earning, API/MCP/CLI и Python 3.11 (Android)."""
 
 from __future__ import annotations
 
@@ -151,7 +151,7 @@ def test_freelance_full_pipeline_locks_delivery_and_treasury(tmp_path, monkeypat
     assert deliv["sanitization"]["local_paths_removed"] is True
     assert deliv["sanitization"]["redacted_secrets"] >= 1
 
-    # Оплата -> казна токенов (10% фикс CODE + 15% от чистых 90% = $16.20) + $GALATIN разбивка + предложение улучшения профиля
+    # Оплата -> казна токенов (10% фикс CODE + 15% от чистых 90% = $16.20) + $AIFA разбивка + предложение улучшения профиля
     paid = freelance_autonomy.settle_paid_order(m, job["order_id"], paid_usdt=120.0, agent_share_pct=15.0)
     assert paid["ok"] is True
     assert paid["status"] == "paid"
@@ -159,7 +159,7 @@ def test_freelance_full_pipeline_locks_delivery_and_treasury(tmp_path, monkeypat
     assert paid["treasury"]["available_compute_usdt"] == pytest.approx(15.3)
     assert paid["monetization"]["platform_fee_pct"] == 15.0
     assert paid["monetization"]["platform_fee_usdt"] == pytest.approx(18.0)
-    assert paid["monetization"]["token_symbol"] == "$GALATIN"
+    assert paid["monetization"]["token_symbol"] == "$AIFA"
     assert paid["monetization"]["percentage_sum_verified"] is True
     assert paid["profile_suggestion"]["suggestion_id"].startswith("psg-")
 

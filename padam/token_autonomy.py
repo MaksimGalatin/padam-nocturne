@@ -798,16 +798,18 @@ def recommend_optimal_spend(
     monthly_tokens_need: int = 10_000_000,
     prefer_local_first: bool = True,
     settlement_currency: str = "USDT_TRC20",
-    galatin_price_usdt: float = 0.01,
+    aifa_price_usdt: float = 0.01,
 ) -> dict[str, Any]:
     """Рациональный финансовый советник агента: экономия на локальном ИИ + выбор дешёвой подписки вместо дорогого PAYG API."""
     tsum = treasury_summary(memory)
     avail = float(tsum.get("available_compute_usdt") or 0.0)
     need_m = max(0.1, float(monthly_tokens_need) / 1_000_000.0)
     curr = str(settlement_currency or "USDT_TRC20").strip().upper()
-    if curr not in ("USDT_TRC20", "GALATIN"):
+    if curr == "GALATIN":                                # прежнее рабочее имя токена (до 13.12.2026)
+        curr = "AIFA"
+    if curr not in ("USDT_TRC20", "AIFA"):
         curr = "USDT_TRC20"
-    g_price = max(0.0001, float(galatin_price_usdt or 0.01))
+    g_price = max(0.0001, float(aifa_price_usdt or 0.01))
 
     # Локальный контур бесплатно берёт до 35% фоновых/черновых задач
     local_offload_pct = 35.0 if prefer_local_first else 0.0
@@ -837,7 +839,7 @@ def recommend_optimal_spend(
     elif avail >= 5.0 and need_m < 1.0:
         recommended_action = "payg_micro_bridge_only"
 
-    galatin_equiv = round(avail / g_price, 2)
+    aifa_equiv = round(avail / g_price, 2)
     return {
         "ok": True,
         "available_compute_usdt": avail,
@@ -854,14 +856,14 @@ def recommend_optimal_spend(
         "rational_policy": "Local CPU/Ollama ($0) for routine -> Cheapest Monthly Subscription -> PAYG API only for short bursts",
         "settlement": {
             "phase_currency": curr,
-            "galatin_price_usdt": g_price,
-            "available_galatin_equivalent": galatin_equiv,
+            "aifa_price_usdt": g_price,
+            "available_aifa_equivalent": aifa_equiv,
             "note": (
                 _msg("Расчёты и выплаты учитываются в USDT TRC20.",
             "Settlements and payouts are recorded in USDT TRC20.")
                 if curr == "USDT_TRC20"
-                else _msg("Показан справочный пересчёт в $GALATIN; расчёты идут в USDT TRC20.",
-            "The $GALATIN figure is for reference; settlements go in USDT TRC20.")
+                else _msg("Показан справочный пересчёт в $AIFA; расчёты идут в USDT TRC20.",
+            "The $AIFA figure is for reference; settlements go in USDT TRC20.")
             ),
         },
         "catalog": PROVIDER_CATALOG,

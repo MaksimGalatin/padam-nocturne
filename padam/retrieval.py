@@ -24,7 +24,7 @@ from .store import unpack
 # --- сущности: то, что нужно находить точно ---------------------------
 
 _ENTITY_PATTERNS = [
-    r"\b[A-Z]{2,}[A-Z0-9\-]*\b",          # GALATIN, GTX, ADA, WCAG
+    r"\b[A-Z]{2,}[A-Z0-9\-]*\b",          # AIFA, GTX, ADA, WCAG
     r"\b[a-z]+\d[\w\-]*\b",                # i7, llama3, nomic-embed
     r"\b\d{4}-\d{2}-\d{2}\b",              # 2026-10-08
     r"\b\d[\d\s.,]*\d\b",                  # 14700, 10 000, 44,919

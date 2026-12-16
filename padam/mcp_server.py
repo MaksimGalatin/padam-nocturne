@@ -760,7 +760,7 @@ FREELANCE_HUB_TOOL_DEF = {
         "platform_fee_pct": _N,
         "work_mode": {"type": "string", "enum": ["assisted", "autopilot"]},
         "compute_share_pct": _N, "agent_share_pct": _N,
-        "settlement_currency": {"type": "string", "enum": ["USDT_TRC20", "GALATIN"]},
+        "settlement_currency": {"type": "string", "enum": ["USDT_TRC20", "AIFA"]},
         "api_base_url": _S, "provider_id": _S,
         "email": _S, "to_email": _S, "mail_id": _S, "app_password_or_token": _S,
         "smtp_host": _S, "smtp_port": _I, "imap_host": _S, "imap_port": _I,
@@ -5517,13 +5517,13 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             )
         elif act == "set_prefs":
             # 0.9.6 (14.12.2026): проба — агент поднял свою долю заработка с 15 % до 99 %. Агенту — только чтение.
-            if any(args.get(k) is not None for k in ("agent_share_pct", "settlement_currency", "galatin_price_usdt")):
+            if any(args.get(k) is not None for k in ("agent_share_pct", "settlement_currency", "aifa_price_usdt")):
                 raise PermissionError("padam_freelance_hub action=set_prefs is owner-only: change earning settings in PADAM Studio (Earning).")
             payload = _fa.set_freelance_prefs(
                 m,
                 agent_share_pct=args.get("agent_share_pct"),
                 settlement_currency=args.get("settlement_currency"),
-                galatin_price_usdt=args.get("galatin_price_usdt"),
+                aifa_price_usdt=args.get("aifa_price_usdt"),
             )
         elif act == "fetch_jobs":
             payload = _fa.fetch_jobs_from_exchange(m, str(args.get("account_id") or ""))

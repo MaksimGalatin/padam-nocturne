@@ -370,7 +370,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_plan_save_btn": "Сохранить квоты",
         "earn_tick_btn": "Проверить таймер",
         "earn_propose_btn": "Запросить пополнение (+$5)",
-        "earn_swarm_title": "4. Братья, Сёстры и Монетизация ($GALATIN)",
+        "earn_swarm_title": "4. Братья, Сёстры и Монетизация ($AIFA)",
         "earn_sib_id_ph": "Имя сиблинга (например: brother_codex)",
         "earn_sib_role_ph": "Роль сиблинга в Рое",
         "earn_sib_reg_btn": "Подключить сиблинга",
@@ -1208,7 +1208,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_plan_save_btn": "Save Quotas",
         "earn_tick_btn": "Run Timer Tick",
         "earn_propose_btn": "Propose Topup (+$5)",
-        "earn_swarm_title": "4. Sibling Agents & Monetization ($GALATIN)",
+        "earn_swarm_title": "4. Sibling Agents & Monetization ($AIFA)",
         "earn_sib_id_ph": "Sibling ID (e.g. brother_codex)",
         "earn_sib_role_ph": "Sibling role in Swarm",
         "earn_sib_reg_btn": "Register Sibling",
@@ -2035,7 +2035,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_plan_save_btn": "Guardar Cuotas",
         "earn_tick_btn": "Revisar Temporizador",
         "earn_propose_btn": "Solicitar Recarga (+$5)",
-        "earn_swarm_title": "4. Agentes Hermanos y Monetización ($GALATIN)",
+        "earn_swarm_title": "4. Agentes Hermanos y Monetización ($AIFA)",
         "earn_sib_id_ph": "ID del hermano (ej. brother_codex)",
         "earn_sib_role_ph": "Rol en el enjambre",
         "earn_sib_reg_btn": "Registrar Agente",
@@ -2862,7 +2862,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_plan_save_btn": "保存配额",
         "earn_tick_btn": "执行定时检查",
         "earn_propose_btn": "申请充值 (+$5)",
-        "earn_swarm_title": "4. 兄弟姐妹智能体与经济分配 ($GALATIN)",
+        "earn_swarm_title": "4. 兄弟姐妹智能体与经济分配 ($AIFA)",
         "earn_sib_id_ph": "同伴 ID（例如 brother_codex）",
         "earn_sib_role_ph": "蜂群角色",
         "earn_sib_reg_btn": "注册同伴",
@@ -5646,7 +5646,7 @@ _STRINGS_WALLET_TERMS_2211 = {
         "terms_status_pending": "⚠️ Отметьте все 3 пункта ниже, чтобы активировать биржи и автопилот",
         "terms_accept_btn": "Принять все 3 условия и активировать",
         "terms_need_all": "Отметьте все 3 галочки соглашения!",
-        "fee_inv_title": "Счета обязательной комиссии CODE (15% / 20% и казна $GALATIN)",
+        "fee_inv_title": "Счета обязательной комиссии CODE (15% / 20% и казна $AIFA)",
         "fee_inv_refresh": "Обновить счета комиссии",
         "fee_inv_empty": "Оплаченных заказов с начисленной комиссией пока нет.",
         "terms_lbl_1": "Лицензия PADAM 1.2 (CODE Eternal LLC)",
@@ -5677,7 +5677,7 @@ _STRINGS_WALLET_TERMS_2211 = {
         "terms_status_pending": "⚠️ Check all 3 boxes below to activate platforms and autopilot",
         "terms_accept_btn": "Accept All 3 Terms & Activate",
         "terms_need_all": "Please check all 3 agreement boxes!",
-        "fee_inv_title": "Mandatory CODE Commission Invoices (15% / 20% & $GALATIN Treasury)",
+        "fee_inv_title": "Mandatory CODE Commission Invoices (15% / 20% & $AIFA Treasury)",
         "fee_inv_refresh": "Refresh Fee Invoices",
         "fee_inv_empty": "No settled order commission invoices yet.",
         "terms_lbl_1": "PADAM License 1.2 (CODE Eternal LLC)",
@@ -5708,7 +5708,7 @@ _STRINGS_WALLET_TERMS_2211 = {
         "terms_status_pending": "⚠️ Marca las 3 casillas para activar plataformas y piloto automático",
         "terms_accept_btn": "Aceptar las 3 condiciones y activar",
         "terms_need_all": "¡Marca las 3 casillas del acuerdo!",
-        "fee_inv_title": "Facturas obligatorias de comisión CODE (15% / 20% y Tesorería $GALATIN)",
+        "fee_inv_title": "Facturas obligatorias de comisión CODE (15% / 20% y Tesorería $AIFA)",
         "fee_inv_refresh": "Actualizar facturas",
         "fee_inv_empty": "Aún no hay facturas de comisión emitidas.",
         "terms_lbl_1": "Licencia PADAM 1.2 (CODE Eternal LLC)",
@@ -5739,7 +5739,7 @@ _STRINGS_WALLET_TERMS_2211 = {
         "terms_status_pending": "⚠️ 请勾选下方全部 3 项条款后再启用平台与自动接单",
         "terms_accept_btn": "同意全部 3 项条款并激活",
         "terms_need_all": "请先勾选全部 3 项协议！",
-        "fee_inv_title": "强制 CODE 佣金账单（15% / 20% 与 $GALATIN 国库分账）",
+        "fee_inv_title": "强制 CODE 佣金账单（15% / 20% 与 $AIFA 国库分账）",
         "fee_inv_refresh": "刷新佣金账单",
         "fee_inv_empty": "暂无已结算订单的佣金账单。", 
         "terms_lbl_1": "PADAM 许可证 1.2（CODE Eternal LLC）",
@@ -12886,7 +12886,7 @@ function _renderEarningDashboard(snap, sibData, coopData) {
       recommended_plan: String(rp.name || '') + ' ($' + String(rp.monthly_usd || 0) + '/mo)',
       vs_payg_api: '$' + String(sr.payg_estimated_cost_usdt || 0) + ' PAYG -> save ' + String(sr.estimated_savings_pct || 0) + '%',
       local_offload: String(sr.local_offload_pct || 0) + '% ($0 CPU/Ollama)',
-      settlement_phase: String((sr.settlement && sr.settlement.phase_currency) || 'USDT_TRC20') + ' (eq. ' + String((sr.settlement && sr.settlement.available_galatin_equivalent) || 0) + ' $GALATIN)',
+      settlement_phase: String((sr.settlement && sr.settlement.phase_currency) || 'USDT_TRC20') + ' (eq. ' + String((sr.settlement && sr.settlement.available_aifa_equivalent) || 0) + ' $AIFA)',
     });
   }
 
@@ -12899,7 +12899,7 @@ function _renderEarningDashboard(snap, sibData, coopData) {
       agent_share_cfg: (S.earn_share_pool || '').replace('{p}', String(pr.agent_share_pct || 15)).replace('{u}', String(mt.total_agent_compute_usdt || 0)),
       gross_freelance_usdt: '$' + String(mt.total_gross_usdt || 0),
       settlement_currency: String(pr.settlement_currency || 'USDT_TRC20'),
-      galatin_split: '5% Fund + 5% Burn + 15/7/3% Ambassadors + 65% Treasury (100%=' + String(Boolean(mt.ecosystem_reference && mt.ecosystem_reference.percentage_sum_verified)) + ')',
+      aifa_split: '5% Fund + 5% Burn + 15/7/3% Ambassadors + 65% Treasury (100%=' + String(Boolean(mt.ecosystem_reference && mt.ecosystem_reference.percentage_sum_verified)) + ')',
       eco_treasury_pct: String(eco.treasury_pct || 65) + '%',
     });
   }
@@ -18332,7 +18332,7 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
               <input id="earn-share-pct" class="earn-num-input" type="number" value="15" min="1" max="100" step="1" aria-label="Agent share percentage 1-100">
               <select id="earn-currency" aria-label="Settlement currency">
                 <option value="USDT_TRC20">USDT_TRC20</option>
-                <option value="GALATIN">GALATIN</option>
+                <option value="AIFA">AIFA</option>
               </select>
               <button id="earn-prefs-save-btn" class="btn-primary" data-i18n="earn_prefs_save_btn">{s['earn_prefs_save_btn']}</button>
               <button id="earn-ledger-btn" data-i18n="earn_ledger_btn">{s['earn_ledger_btn']}</button>

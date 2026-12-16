@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # SPDX-License-Identifier: LicenseRef-PADAM-1.2
-"""Модуль автономного заработка на фриланс-биржах, HTTP/Webhook-коннектора и монетизации $GALATIN.
+"""Модуль автономного заработка на фриланс-биржах, HTTP/Webhook-коннектора и монетизации $AIFA.
 
 Ключевые принципы и инварианты:
 - Без автосоздания аккаунтов, без ввода паролей и без обхода CAPTCHA/Cloudflare.
@@ -8,7 +8,7 @@
   в SQLite: в БД лежит только шифр AES-256-GCM (ключом от owner_key) или префикс SHA-256.
 - Комиссия платформы CODE от валового дохода агентов: 15 %, когда отправляет человек, 20 % на автопилоте
   (18.11.2026; до этого — 10 %); остаток — пул владельца, из которого пользователь задаёт ставку агента от 1% до 100%.
-- Поддержка двух фаз расчётов: USDT_TRC20; пересчёт в $GALATIN — справочный.
+- Поддержка двух фаз расчётов: USDT_TRC20; пересчёт в $AIFA — справочный.
 - Любое ТЗ (включая входящие по HTTP с биржи) проверяется на prompt-инъекции (safety.looks_like_instruction).
 - Автоставки (PADAM_FREELANCE_AUTOBID) и оплата тарифов (PADAM_TREASURY_AUTOPAY)
   по умолчанию заблокированы замком и требуют прямого одобрения владельца.
@@ -83,7 +83,7 @@ DIGITAL_STORE_PLATFORMS = (
 )
 
 SUPPORTED_MODES = ("oauth_api", "desk", "webhook")
-SUPPORTED_CURRENCIES = ("USDT_TRC20", "GALATIN")
+SUPPORTED_CURRENCIES = ("USDT_TRC20", "AIFA")
 CODE_TREASURY_WALLET_SOLANA = "BHwXca9ALDFe38vWzqRGcXom6dEop2u6kWCMwZfQEmee"
 AUTO_SPLIT_PLATFORMS = frozenset({"aifafocus_mcp", "partner_bridge", "code_direct", "lemonsqueezy"})
 
@@ -560,6 +560,8 @@ def _clean_mode(raw: str) -> str:
 
 def _clean_currency(raw: str) -> str:
     val = str(raw or "USDT_TRC20").strip().upper()
+    if val == "GALATIN":            # прежнее рабочее имя токена: записи и запросы до 13.12.2026 читаются как AIFA
+        val = "AIFA"
     if val not in SUPPORTED_CURRENCIES:
         raise ValueError(_msg(f"Неподдерживаемая валюта расчёта: {val}. Доступны: {', '.join(SUPPORTED_CURRENCIES)}",
             f"Unsupported settlement currency: {val}. Available: {', '.join(SUPPORTED_CURRENCIES)}"))
@@ -669,7 +671,7 @@ def get_freelance_prefs(memory) -> dict[str, Any]:
             "agent_share_pct": 15.0,
             "platform_fee_pct": FIXED_PLATFORM_FEE_PCT,
             "settlement_currency": "USDT_TRC20",
-            "galatin_price_usdt": 0.01,
+            "aifa_price_usdt": 0.01,
             "payout_wallet_address": "",
             "payout_wallet_network": "",
             "payout_wallet_id": "",
@@ -679,8 +681,8 @@ def get_freelance_prefs(memory) -> dict[str, Any]:
         "user_id": r_d["user_id"],
         "agent_share_pct": float(r_d["agent_share_pct"]),
         "platform_fee_pct": FIXED_PLATFORM_FEE_PCT,
-        "settlement_currency": str(r_d["settlement_currency"]),
-        "galatin_price_usdt": float(r_d["galatin_price_usdt"]),
+        "settlement_currency": _clean_currency(r_d["settlement_currency"]),
+        "aifa_price_usdt": float(r_d["galatin_price_usdt"]),
         "payout_wallet_address": str(r_d.get("payout_wallet_address") or ""),
         "payout_wallet_network": str(r_d.get("payout_wallet_network") or ""),
         "payout_wallet_id": str(r_d.get("payout_wallet_id") or ""),
@@ -692,13 +694,13 @@ def set_freelance_prefs(
     *,
     agent_share_pct: float | None = None,
     settlement_currency: str | None = None,
-    galatin_price_usdt: float | None = None,
+    aifa_price_usdt: float | None = None,
 ) -> dict[str, Any]:
-    """Сохраняет регулируемую ставку агента (1%..100% от остатка после комиссии) и валютную фазу (USDT_TRC20 / GALATIN)."""
+    """Сохраняет регулируемую ставку агента (1%..100% от остатка после комиссии) и валютную фазу (USDT_TRC20 / AIFA)."""
     cur = get_freelance_prefs(memory)
     share = cur["agent_share_pct"] if agent_share_pct is None else max(1.0, min(100.0, float(agent_share_pct)))
     curr = cur["settlement_currency"] if settlement_currency is None else _clean_currency(settlement_currency)
-    g_price = cur["galatin_price_usdt"] if galatin_price_usdt is None else max(0.0001, float(galatin_price_usdt))
+    g_price = cur["aifa_price_usdt"] if aifa_price_usdt is None else max(0.0001, float(aifa_price_usdt))
 
     with _lock_of(memory):
         memory.store.conn.execute(
@@ -1877,15 +1879,15 @@ def list_profile_suggestions(memory, *, limit: int = 20) -> list[dict[str, Any]]
     return [dict(r) for r in rows]
 
 
-def galatin_buyback_quote(usdt_amount: float, *, galatin_price_usdt: float = 0.01) -> dict[str, Any]:
-    """Справочный пересчёт суммы в $GALATIN по заданной цене. Выкупа с биржи нет (отменён владельцем 14.08.2026)."""
+def aifa_buyback_quote(usdt_amount: float, *, aifa_price_usdt: float = 0.01) -> dict[str, Any]:
+    """Справочный пересчёт суммы в $AIFA по заданной цене. Выкупа с биржи нет (отменён владельцем 14.08.2026)."""
     amt = round(max(0.0, float(usdt_amount)), 4)
-    price = max(0.0001, float(galatin_price_usdt or 0.01))
+    price = max(0.0001, float(aifa_price_usdt or 0.01))
     return {
-        "token_symbol": "$GALATIN",
+        "token_symbol": "$AIFA",
         "usdt_equivalent": amt,
-        "galatin_price_usdt": price,
-        "galatin_amount": round(amt / price, 4),
+        "aifa_price_usdt": price,
+        "aifa_amount": round(amt / price, 4),
     }
 
 
@@ -1895,10 +1897,10 @@ def monetization_breakdown(
     fee_pct: float | None = None,
     agent_share_pct: float = 15.0,
     settlement_currency: str = "USDT_TRC20",
-    galatin_price_usdt: float = 0.01,
+    aifa_price_usdt: float = 0.01,
     compute_share_pct: float | None = None,
 ) -> dict[str, Any]:
-    """Комиссия CODE (15 % с кнопкой, 20 % автопилот) + регулируемая ставка агента (1%..100% от остатка) + токеномика $GALATIN."""
+    """Комиссия CODE (15 % с кнопкой, 20 % автопилот) + регулируемая ставка агента (1%..100% от остатка) + токеномика $AIFA."""
     gross = round(max(0.0, float(gross_usdt)), 4)
     fee_pct = float(fee_pct) if fee_pct is not None else ASSISTED_FEE_PCT  # 15 % с кнопкой, 20 % автопилот
     raw_agent_pct = float(compute_share_pct if compute_share_pct is not None else agent_share_pct)
@@ -1924,7 +1926,7 @@ def monetization_breakdown(
     eco_usdt = {k.replace("_pct", "_usdt"): round(platform_fee_usdt * (v / 100.0), 4) for k, v in eco_shares.items()}
 
     return {
-        "token_symbol": "$GALATIN",
+        "token_symbol": "$AIFA",
         "token_supply": 10_000_000_000,
         "gross_usdt": gross,
         "platform_fee_pct": fee_pct,
@@ -1935,8 +1937,8 @@ def monetization_breakdown(
         "agent_compute_usdt": agent_compute_usdt,
         "owner_net_usdt": owner_net_usdt,
         "settlement_currency": curr,
-        "owner_net_galatin": galatin_buyback_quote(owner_net_usdt, galatin_price_usdt=galatin_price_usdt),
-        "platform_fee_galatin": galatin_buyback_quote(platform_fee_usdt, galatin_price_usdt=galatin_price_usdt),
+        "owner_net_aifa": aifa_buyback_quote(owner_net_usdt, aifa_price_usdt=aifa_price_usdt),
+        "platform_fee_aifa": aifa_buyback_quote(platform_fee_usdt, aifa_price_usdt=aifa_price_usdt),
         "ecosystem_shares_pct": eco_shares,
         "ecosystem_split_usdt": eco_usdt,
         "percentage_sum_verified": bool(pct_check.get("valid")),
@@ -1999,7 +2001,7 @@ def settle_paid_order(
         fee_pct=order_fee if order_fee > 0 else ASSISTED_FEE_PCT,  # ставка, которую человек видел при оценке
         agent_share_pct=chosen_share,
         settlement_currency=chosen_curr,
-        galatin_price_usdt=prefs["galatin_price_usdt"],
+        aifa_price_usdt=prefs["aifa_price_usdt"],
     )
 
     lid = f"mon-{uuid.uuid4().hex[:10]}"
@@ -2309,7 +2311,7 @@ def freelance_dashboard_snapshot(memory) -> dict[str, Any]:
     spend_rec = token_autonomy.recommend_optimal_spend(
         memory,
         settlement_currency=prefs["settlement_currency"],
-        galatin_price_usdt=prefs["galatin_price_usdt"],
+        aifa_price_usdt=prefs["aifa_price_usdt"],
     )
     locks = freelance_locks_status()
 
@@ -2368,7 +2370,7 @@ def freelance_dashboard_snapshot(memory) -> dict[str, Any]:
                 max(total_gross, 100.0),
                 agent_share_pct=prefs["agent_share_pct"],
                 settlement_currency=prefs["settlement_currency"],
-                galatin_price_usdt=prefs["galatin_price_usdt"],
+                aifa_price_usdt=prefs["aifa_price_usdt"],
             ),
         },
         "supported_platforms": list(SUPPORTED_PLATFORMS),
@@ -2445,7 +2447,7 @@ def bind_referrer_code(memory, ref_code: str) -> dict[str, Any]:
 
 
 def _distribute_referral_and_burn(memory, order_id: str, platform_fee_usdt: float) -> dict[str, Any]:
-    """Распределяет 10% комиссию CODE строго по канону $GALATIN: 5% Фонд + 5..30% Сжигание + 15/7/3% амбассадоры + 65% Казна."""
+    """Распределяет 10% комиссию CODE строго по канону $AIFA: 5% Фонд + 5..30% Сжигание + 15/7/3% амбассадоры + 65% Казна."""
     prof = get_or_create_referral_profile(memory)
     l1, l2, l3 = prof.get("referred_by_l1") or "", prof.get("referred_by_l2") or "", prof.get("referred_by_l3") or ""
     now = time.time()

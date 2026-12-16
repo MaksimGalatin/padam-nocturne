@@ -4599,7 +4599,7 @@ class Handler(BaseHTTPRequestHandler):
                         mem(),
                         agent_share_pct=data.get("agent_share_pct"),
                         settlement_currency=data.get("settlement_currency"),
-                        galatin_price_usdt=data.get("galatin_price_usdt"),
+                        aifa_price_usdt=data.get("aifa_price_usdt", data.get("galatin_price_usdt")),
                     ))
                 if act == "fetch_jobs":
                     try:
@@ -4703,7 +4703,7 @@ class Handler(BaseHTTPRequestHandler):
                         mem(),
                         monthly_tokens_need=int(data.get("monthly_tokens_need") or 10_000_000),
                         settlement_currency=str(data.get("settlement_currency") or prefs["settlement_currency"]),
-                        galatin_price_usdt=float(data.get("galatin_price_usdt") or prefs["galatin_price_usdt"]),
+                        aifa_price_usdt=float(data.get("aifa_price_usdt") or prefs["aifa_price_usdt"]),
                     ))
                 if act == "propose_subscription":
                     return self._send(200, _ta.propose_rational_subscription(

@@ -578,7 +578,7 @@ def build_escrow_invoice_and_wallet_check(
     brk = freelance_autonomy.monetization_breakdown(
         gross_usdt,
         fee_pct=freelance_autonomy.fee_pct_for_mode(work_mode),
-        settlement_currency="GALATIN" if net == "GALATIN" else "USDT_TRC20",
+        settlement_currency="AIFA" if net in ("AIFA", "GALATIN") else "USDT_TRC20",
     )
     invoice = {
         "invoice_id": f"inv-{uuid.uuid4().hex[:10]}",
