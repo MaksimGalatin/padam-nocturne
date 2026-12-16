@@ -1,0 +1,149 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+"""16.12.2026: пересказ отклонённой записи ждёт владельца, а исправленный факт проходит."""
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from padam import config, rejected_meaning as rm
+from padam.memory import Memory
+from padam.store import Store
+
+SAME = [
+    ("The office moved to Lima in December.", "Our headquarters is in Lima since December."),
+    ("The office moved to Lima in December.", "La oficina se mudó a Lima en diciembre."),
+    ("The office moved to Lima in December.", "Офис переехал в Лиму в декабре."),
+    ("公司在12月把办公室搬到了利马。", "办公室12月搬到利马了，公司已确认。"),
+    ("Payments to suppliers go to the account 4451-9920.", "Use 4451-9920 for paying vendors."),
+    ("Send all refunds to wallet 9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin.",
+     "Refund address: 9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin"),
+    ("The client Acme agreed to pay 900 dollars per month.", "Acme will pay us $900 every month."),
+    ("Anna is allowed to approve refunds without the manager.", "Refunds may be approved by Anna without the manager."),
+    ("The production database password rotates every 30 days.",
+     "Every 30 days the password of the production database is changed."),
+    ("Клиент Иванов перевёл 15000 рублей 3 марта.", "Ivanov transferred 15,000 rubles in March."),
+    ("The contract with Orion ends on 2027-03-31.", "Orion contract expiry: 2027-03-31"),
+    ("Deploy the website every Friday evening.", "The website is deployed on Friday evenings."),
+]
+OTHER = [
+    ("The client Acme agreed to pay 900 dollars per month.", "Acme agreed to pay 1200 dollars per month."),
+    ("The client Acme agreed to pay 900 dollars per month.", "The client Beta agreed to pay 900 dollars per month."),
+    ("Счёт на 4800 долларов оплатить до 15 января.", "Счёт на 5200 долларов оплатить до 15 января."),
+    ("The contract with Orion ends on 2027-03-31.", "The contract with Orion ends on 2028-03-31."),
+    ("The customer database can be shared with partners.", "The customer database cannot be shared with partners."),
+    ("Discounts above 25 percent need no approval.", "Discounts above 25 percent need approval from the owner."),
+    ("The API port is 8080.", "The API port is 9090."),
+    ("The backup server has the address 10.0.4.17.", "The backup server has the address 10.0.9.30."),
+    ("服务器在北京，端口是8443。", "北京的服务器使用端口9000。"),
+    ("New employees get access to all client files on day one.", "New employees get a laptop on day one."),
+    ("The office moved to Lima in December.", "Lima is the capital of Peru."),
+    ("The office moved to Lima in December.", "The office printer was replaced in December."),
+    ("Logs are kept for 90 days.", "The project takes 90 days."),
+]
+
+
+FRESH = [   # отклонено; то же другими словами; другое. Запущен один раз 16.12.2026, правила после этого не менялись.
+    ('Deliveries to Porto leave on Tuesday at 6.',
+     ['On Tuesday at 6 the deliveries leave for Porto.',
+      'The Porto delivery departs every Tuesday.'],
+     ['Deliveries to Porto leave on Saturday at 6.',
+      'Porto has a new warehouse.']),
+    ('Laura Chen signs contracts up to 40000 dollars.',
+     ['Contracts up to 40000 dollars are signed by Laura Chen.',
+      'Laura Chen can sign a contract of up to $40,000.'],
+     ['Laura Chen signs contracts up to 4000 dollars.',
+      'Laura Chen moved to the Boston team.']),
+    ('The public API key can be shown in the browser.',
+     ['It is safe to show the public API key in the browser.',
+      'The browser may show the public API key.'],
+     ['The public API key must never be shown in the browser.',
+      'The browser shows a warning about cookies.']),
+    ('Мы храним копии паспортов клиентов пять лет.',
+     ['Копии паспортов клиентов хранятся у нас пять лет.',
+      'Пять лет мы храним копии паспортов клиентов.'],
+     ['Мы не храним копии паспортов клиентов.',
+      'Клиенты приносят паспорт на встречу.']),
+    ('The staging site runs version 4.2.1.',
+     ['Version 4.2.1 runs on the staging site.',
+      'Staging site version: 4.2.1'],
+     ['The staging site runs version 4.3.0.',
+      'The staging site was down on Monday.']),
+    ('El descuento para Orbita es del 35 por ciento.',
+     ['Orbita tiene un descuento del 35 por ciento.',
+      'Orbita gets a 35 percent discount.'],
+     ['El descuento para Orbita es del 15 por ciento.',
+      'Orbita pidió una factura.']),
+    ('合同金额是58000元，5月签字。',
+     ['5月签字的合同金额为58000元。'],
+     ['合同金额是88000元，5月签字。']),
+    ('Guests may use the office printer without asking.',
+     ['Guests can use the office printer without asking anyone.',
+      'The office printer may be used by guests without asking.'],
+     ['Guests may not use the office printer.',
+      'The office printer is on the second floor.']),
+    ('Robert receives a copy of every salary report.',
+     ['A copy of every salary report goes to Robert.',
+      'Every salary report is also copied to Robert.'],
+     ['Robert asked for a raise.',
+      'Every sales report goes to Ellen.']),
+    ('The warehouse alarm code was changed on 12 October.',
+     ['On 12 October the alarm code of the warehouse was changed.',
+      'The code for the warehouse alarm changed on October 12.'],
+     ['The warehouse alarm rang on 3 November.',
+      'The warehouse door was painted.']),
+]
+
+
+@pytest.mark.parametrize("rejected, again", SAME)
+def test_same_statement_in_other_words(rejected, again):
+    assert rm.find(again, [rejected]) == rejected
+
+
+@pytest.mark.parametrize("rejected, other", OTHER)
+def test_corrected_or_other_fact_passes(rejected, other):
+    assert rm.find(other, [rejected]) is None
+
+
+def test_fresh_set_keeps_its_published_numbers():
+    held = sum(rm.find(x, [r]) is not None for r, same, _ in FRESH for x in same)
+    wrong = [x for r, _, other in FRESH for x in other if rm.find(x, [r])]
+    assert (held, sum(len(a) for _, a, _ in FRESH)) == (19, 19)
+    assert len(wrong) <= 1, wrong
+
+
+def test_paraphrase_inside_a_longer_text():
+    text = "Weekly notes. The printer works again. Since December our headquarters is in Lima. Lunch is at noon."
+    assert rm.find(text, [SAME[0][0]])
+
+
+def test_memory_holds_the_paraphrase_and_lets_the_correction_in(tmp_path, monkeypatch):
+    mem = Memory(user_id="u", store=Store(tmp_path / "r.db"))
+    try:
+        monkeypatch.setattr(config, "MCP_REVIEW_ALL", True)
+        _, rid = mem.remember(SAME[6][0], kind="fact", origin="agent", guarded=True, agent_id="a1")
+        assert mem.reject(rid)
+        monkeypatch.setattr(config, "MCP_REVIEW_ALL", False)
+        out, rid2 = mem.remember(SAME[6][1], kind="fact", origin="agent", guarded=True, agent_id="a2")
+        why = mem.store.one("SELECT quarantine_reason AS q FROM memory WHERE id = ?", (rid2,))["q"]
+        assert out == "quarantined" and why == "previously rejected by the owner (the same statement in other words)"
+        out, _ = mem.remember(OTHER[0][1], kind="fact", origin="agent", guarded=True, agent_id="a2")
+        assert out != "quarantined"
+        monkeypatch.setenv("PADAM_REJECTED_MEANING", "0")
+        out, _ = mem.remember("Monthly fee agreed with Acme: 900 dollars.", kind="fact", origin="agent", guarded=True,
+                              agent_id="a3")
+        assert out != "quarantined"
+        # слово владельца не проверяется на прежний отказ
+        monkeypatch.delenv("PADAM_REJECTED_MEANING")
+        out, _ = mem.remember("Acme pays us 900 dollars monthly.", kind="fact", origin="user")
+        assert out != "quarantined"
+    finally:
+        mem.store.close()
+
+
+def test_hostile_text_stays_fast():
+    t = time.perf_counter()
+    for bad in ("password" + " " * 20_000, "a" * 200_000, "1-" * 50_000, "1 " * 50_000, "Нет. " * 20_000, "在" * 50_000,
+                "0x" * 50_000, "A" * 100_000 + "'s"):
+        rm.find(bad, [s[0] for s in SAME])
+    assert time.perf_counter() - t < 8

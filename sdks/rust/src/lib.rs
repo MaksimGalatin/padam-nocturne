@@ -86,8 +86,8 @@ pub struct ForgetResult {
 }
 
 /// Plain `http://` is accepted only for a loopback host (127.0.0.0/8, ::1, localhost); for any other host
-/// use `https://` or call [`Client::allow_insecure_http`]. This crate is built without a TLS backend for now,
-/// so in practice it talks to a local `padam api`.
+/// use `https://` or call [`Client::allow_insecure_http`]. `https://` goes through rustls (feature `tls`, on by
+/// default) and checks the server certificate; feature `native-certs` also trusts the certificates of the system.
 pub struct Client {
     base: String,
     token: Option<String>,

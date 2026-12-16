@@ -637,10 +637,11 @@ class Memory:
                     "PADAM_DISK_LOW: the disk with the memory is almost full (" + нет_места + "). Agent records are "
                     "refused so the owner can always save theirs.",
                 ))
-        if guarded and self._отклонено_раньше(content, исходный, vec=vec, emb_model=emb_model):
+        прежний_отказ = self._отклонено_раньше(content, исходный, vec=vec, emb_model=emb_model) if guarded else ""
+        if прежний_отказ:
             return "quarantined", self._insert(
                 content, kind, vec, importance, scope, source_episode_id,
-                origin=origin, status="quarantined", reason="previously rejected by the owner",
+                origin=origin, status="quarantined", reason=прежний_отказ,
                 agent_id=agent_id, valid_from=valid_from, valid_to=valid_to,
                 visibility=visibility, workspace_id=workspace_id, embedding_model=emb_model)
         if guarded and kind == "procedure":
@@ -1577,7 +1578,9 @@ class Memory:
             "refused until the owner reviews the queue.",
         ))
 
-    def _отклонено_раньше(self, *texts: str, vec: Any = None, emb_model: str | None = None) -> bool:
+    def _отклонено_раньше(self, *texts: str, vec: Any = None, emb_model: str | None = None) -> str:
+        """Причина задержки, если владелец уже отклонил это или почти это; иначе пустая строка."""
+        отказ = "previously rejected by the owner"
         self._ensure_rejected_fp()
         for t_ in texts:
             if not t_:
@@ -1586,7 +1589,7 @@ class Memory:
             # до этой версии, скелета в таблице нет — их скелет считается по самому отклонённому тексту ниже.
             if self.store.one("SELECT 1 FROM memory_rejected_fp WHERE user_id = ? AND fp IN (?, ?)",
                               (self.user_id, _отпечаток(t_), _отпечаток_скелета(t_))):
-                return True
+                return отказ
         # 16.12.2026 (аудит Анкаа, F9): та же мысль другими словами («the December», «relocated»). Отклонённая запись
         # хранит свой вектор, поэтому сравниваем с последними отклонёнными той же модели векторов. Порог —
         # PADAM_REJECTED_SIMILARITY (0,92 по умолчанию; 0 — выключить). Совпадение не теряет запись: она ждёт владельца.
@@ -1601,15 +1604,20 @@ class Memory:
         скелеты = {_отпечаток_скелета(t_) for t_ in texts if t_}
         for r in строки:
             if r["content"] and _отпечаток_скелета(r["content"]) in скелеты:
-                return True
+                return отказ
             if (порог > 0 and vec is not None and r["embedding"] is not None
                     and (not emb_model or not r["embedding_model"] or r["embedding_model"] == emb_model)):
                 try:
                     if embeddings.cosine(vec, unpack(r["embedding"])) >= порог:
-                        return True
+                        return отказ
                 except Exception:
                     continue
-        return False
+        # 16.12.2026, вечер: пересказ теми же опорами (имена, числа, даты, счета) — тоже на других языках.
+        from . import rejected_meaning
+        отклонённые = [r["content"] for r in строки if r["content"]]
+        if any(t_ and rejected_meaning.find(t_, отклонённые) for t_ in texts):
+            return отказ + " (the same statement in other words)"
+        return ""
 
     def restore(self, memory_id: str, actor: roles.ActorContext | None = None) -> bool:
         """Вернуть из архива запись, которую опровергли зря (только владелец)."""

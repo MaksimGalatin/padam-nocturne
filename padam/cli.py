@@ -509,6 +509,8 @@ def cmd_ingest(m, a) -> int:
             f"Chunks stored: {rep['chunks_written']}, held for review: {rep['chunks_held']}, "
             f"outdated erased: {rep['chunks_revoked']}, hidden spans: {rep['hidden_spans']} "
             f"(instructions among them: {rep['hidden_instructions']}), secrets masked: {rep['secrets_masked']}."))
+    for path, notes in list(rep.get("warnings", {}).items())[:20]:
+        print(f"⚠ {path}: " + "; ".join(notes))
     if rep["missing_files"]:
         print(t(f"Пропали из папки: {len(rep['missing_files'])} (их куски не тронуты; --prune затрёт).",
                 f"Missing from the folder: {len(rep['missing_files'])} (their chunks kept; --prune erases them)."))

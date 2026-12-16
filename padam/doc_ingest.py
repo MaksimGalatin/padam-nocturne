@@ -8,10 +8,11 @@
   не становится действующим, а уходит владельцу на проверку (`padam review`).
 - **Распознанный скрытый текст не попадает в выдачу.** Невидимые для человека фрагменты, которые распознаёт
   разбор (DOCX: w:vanish и стили, webHidden, крошечный шрифт, цвет фона; HTML и встроенный в Markdown HTML:
-  display:none, правила <style>, нулевой шрифт, прозрачность, вынос за экран, закрытый <details>; комментарии),
+  display:none, правила <style>, нулевой шрифт, прозрачность, вынос за экран, закрытый <details>; комментарии;
+  PDF: невидимый режим, цвет фона, закрытое сверху, за краем листа, выключенный слой — `pdf_visible.py`),
   в память не пишутся, а считаются и проверяются отдельно: агент не должен видеть то, чего не видит человек.
-  Распознавание неполное (16.12.2026, аудит Анкаа): внешние таблицы стилей, скрипты, темы Word и PDF не
-  разбираются — для чужих документов есть `--hold-all`.
+  Распознавание неполное (16.12.2026, аудит Анкаа): внешние таблицы стилей, скрипты и темы Word не
+  разбираются, подмена букв в шрифте PDF не видна — для чужих документов есть `--hold-all`.
 - **Секреты маскируются** (`safety.redact`) до записи.
 - **Повторный запуск дешёвый.** Файл с тем же SHA-256 пропускается; у изменённого файла старые куски
   затираются (`revoke`, квитанция остаётся), новые пишутся. Пропавший файл без `prune=True` не трогается.
@@ -70,6 +71,7 @@ class Piece:
     """Кусок текста с адресом в документе."""
     text: str
     locator: str
+    unchecked: bool = False        # видимость текста проверить не удалось: кусок ждёт решения владельца
 
 
 @dataclass
@@ -77,6 +79,7 @@ class Extracted:
     pieces: list[Piece]
     hidden: list[str] = field(default_factory=list)   # текст, невидимый человеку
     note: str = ""
+    warnings: list[str] = field(default_factory=list)
 
 
 # --- извлечение ----------------------------------------------------------------------------------------------
@@ -364,15 +367,15 @@ def _docx(path: Path, data: bytes | None = None) -> Extracted:
 
 # 16.12.2026 (аудит Анкаа, DI-7): PDF разбирается в отдельном процессе — с пределом времени, памяти (RLIMIT_AS там,
 # где он есть), числа страниц и знаков. У pypdf и PyMuPDF были ошибки, на которых битый PDF вешал разбор или съедал
-# память. Скрытый текст в PDF (режим отрисовки 3, белый текст, текст за краем страницы) НЕ распознаётся: всё, что
-# вернула библиотека, считается видимым. Для чужих PDF — `--hold-all`.
+# память. Скрытый текст отделяет `pdf_visible.py` (16.12.2026, вечер): он не пишется в память, а проверяется на
+# приказ, как в DOCX и HTML. Страница, которую разобрать не удалось, уходит владельцу на проверку целиком.
 MAX_PDF_PAGES = 2_000
 MAX_PDF_TEXT_CHARS = MAX_DOCX_TEXT_CHARS
 PDF_TIMEOUT_S = 120.0
 PDF_MEMORY_BYTES = 2 << 30
 
 _PDF_WORKER = r"""
-import io, json, sys
+import importlib.util, io, json, sys
 cfg = json.loads(sys.stdin.buffer.readline())
 sys.path[:] = [p for p in cfg["path"] if p]
 try:
@@ -390,7 +393,17 @@ try:
     reader = PdfReader(io.BytesIO(data))
     pages = reader.pages
     n = len(pages)
-    get = lambda i: pages[i].extract_text() or ""
+    spec = importlib.util.spec_from_file_location("padam_pdf_visible", cfg["visible"])
+    view = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = view
+    spec.loader.exec_module(view)
+    def get(i):
+        try:
+            return view.read_page(pages[i], reader)
+        except MemoryError:
+            raise
+        except Exception as exc:
+            return {"text": pages[i].extract_text() or "", "hidden": "", "ocr": False, "failed": type(exc).__name__}
 except ImportError:
     try:
         import fitz
@@ -398,13 +411,13 @@ except ImportError:
         done({"missing": True})
     doc = fitz.open(stream=data, filetype="pdf")
     n = doc.page_count
-    get = lambda i: doc[i].get_text() or ""
+    get = lambda i: {"text": doc[i].get_text() or "", "hidden": "", "ocr": False, "reader": "PyMuPDF"}
 if n > cfg["pages"]:
     done({"refused": f"pdf: {n} pages, the limit is {cfg['pages']}"})
 out, total = [], 0
 for i in range(n):
     t = get(i)
-    total += len(t)
+    total += len(t["text"]) + len(t["hidden"])
     if total > cfg["chars"]:
         done({"refused": f"pdf: more than {cfg['chars']} characters of text"})
     out.append(t)
@@ -420,7 +433,7 @@ def _pdf(path: Path, data: bytes | None = None) -> Extracted:
     if data is None:
         data = path.read_bytes()
     cfg = {"path": [p for p in sys.path if p], "mem": PDF_MEMORY_BYTES, "pages": MAX_PDF_PAGES,
-           "chars": MAX_PDF_TEXT_CHARS}
+           "chars": MAX_PDF_TEXT_CHARS, "visible": str(Path(__file__).with_name("pdf_visible.py"))}
     try:
         proc = subprocess.run([sys.executable, "-I", "-c", _PDF_WORKER], input=json.dumps(cfg).encode() + b"\n" + data,
                               capture_output=True, timeout=PDF_TIMEOUT_S)
@@ -435,7 +448,26 @@ def _pdf(path: Path, data: bytes | None = None) -> Extracted:
         return Extracted([], note="pdf_reader_missing: pip install pypdf")
     if res.get("refused"):
         return Extracted([], note=res["refused"])
-    return Extracted([Piece(t, f"p. {i}") for i, t in enumerate(res["pages"], 1)])
+    out = Extracted([])
+    failed, scans = [], []
+    for i, pg in enumerate(res["pages"], 1):
+        if pg.get("failed"):
+            failed.append(i)
+        if pg.get("ocr"):
+            scans.append(i)
+        out.pieces.append(Piece(pg["text"], f"p. {i}, text layer of a scan" if pg.get("ocr") else f"p. {i}",
+                                unchecked=bool(pg.get("failed"))))
+        if pg.get("hidden"):
+            out.hidden.append(pg["hidden"])
+    if any(pg.get("reader") == "PyMuPDF" for pg in res["pages"]):
+        out.warnings.append("hidden text in PDF is not checked with PyMuPDF: pip install pypdf")
+    if failed:
+        out.warnings.append(f"hidden text could not be checked on {len(failed)} page(s), they wait for the owner: "
+                            + ", ".join(map(str, failed[:20])))
+    if scans:
+        out.warnings.append(f"{len(scans)} scanned page(s): the text layer is stored, but it is not compared with the "
+                            "picture: " + ", ".join(map(str, scans[:20])))
+    return out
 
 
 # 16.12.2026 (аудит Анкаа, DI-4): скрытое в HTML — не только встроенный display:none. Учитываются простые правила
@@ -1142,7 +1174,7 @@ def chunk(pieces: Iterable[Piece], size: int = CHUNK_CHARS, overlap: int = OVERL
         if not text:
             continue
         if len(text) <= size:
-            out.append(Piece(text, p.locator))
+            out.append(Piece(text, p.locator, p.unchecked))
             continue
         paras = re.split(r"\n\s*\n", text)
         buf = ""
@@ -1155,18 +1187,18 @@ def chunk(pieces: Iterable[Piece], size: int = CHUNK_CHARS, overlap: int = OVERL
                 cut = max(para.rfind(". ", start, end), para.rfind("\n", start, end), para.rfind(" ", start, end))
                 cut = cut + 1 if cut - start > size // 3 else end
                 if buf:
-                    out.append(Piece(buf.strip(), p.locator))
+                    out.append(Piece(buf.strip(), p.locator, p.unchecked))
                     buf = ""
-                out.append(Piece(para[start:cut].strip(), p.locator))
+                out.append(Piece(para[start:cut].strip(), p.locator, p.unchecked))
                 start = max(start, cut - overlap)
             para = para[start:]
             if len(buf) + len(para) + 2 > size and buf:
-                out.append(Piece(buf.strip(), p.locator))
+                out.append(Piece(buf.strip(), p.locator, p.unchecked))
                 buf = buf[-overlap:] + "\n\n" + para
             else:
                 buf = (buf + "\n\n" + para) if buf else para
         if buf.strip():
-            out.append(Piece(buf.strip(), p.locator))
+            out.append(Piece(buf.strip(), p.locator, p.unchecked))
     return [c for c in out if len(c.text) >= 20]
 
 
@@ -1189,6 +1221,26 @@ def _sha256_file(path: Path) -> str:
 
 
 _LINK_ERRNOS = {errno.ELOOP, errno.ENOTDIR, getattr(errno, "EMLINK", errno.ELOOP)}
+
+
+def _opened_path(fd: int) -> Path | None:
+    """Windows: настоящий путь открытого файла (GetFinalPathNameByHandleW), без ссылок и точек соединения."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+    get = ctypes.WinDLL("kernel32", use_last_error=True).GetFinalPathNameByHandleW
+    get.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+    get.restype = wintypes.DWORD
+    buf = ctypes.create_unicode_buffer(32768)
+    n = get(msvcrt.get_osfhandle(fd), buf, len(buf), 0)
+    if not 0 < n < len(buf):
+        return None
+    p = buf.value
+    if p.startswith("\\\\?\\UNC\\"):
+        return Path("\\\\" + p[8:])
+    return Path(p[4:] if p.startswith("\\\\?\\") else p)
 
 
 def _open_inside(base_real: Path, rel: str) -> int:
@@ -1217,8 +1269,10 @@ def _open_inside(base_real: Path, rel: str) -> int:
         st, lst = os.fstat(fd), os.stat(full, follow_symlinks=False)
         if stat.S_ISLNK(lst.st_mode) or (st.st_dev, st.st_ino) != (lst.st_dev, lst.st_ino):
             raise OSError(errno.ELOOP, "the file was replaced by a link", str(full))
-        real = Path(os.path.realpath(full))
-        if base_real not in real.parents:
+        # 16.12.2026, вечер: по номеру файла и по пути подмену папки ссылкой (junction) и обратно между двумя шагами
+        # не видно. Система сама называет путь того, что открыто, — его и сверяем.
+        real = _opened_path(fd) or Path(os.path.realpath(full))
+        if base_real not in real.parents and os.path.realpath(base_real) not in {str(x) for x in real.parents}:
             raise OSError(errno.ELOOP, "the file is outside the folder", str(full))
     except BaseException:
         os.close(fd)
@@ -1311,7 +1365,7 @@ def ingest(mem, root: str | Path, *, collection: str | None = None, max_file_mb:
                               "files_unchanged": 0, "files_skipped": {}, "chunks_written": 0, "chunks_held": 0,
                               "chunks_revoked": 0, "hidden_spans": 0, "hidden_instructions": 0,
                               "hidden_unchecked_chars": 0, "secrets_masked": 0, "missing_files": [], "held": [],
-                              "dry_run": dry_run}
+                              "warnings": {}, "dry_run": dry_run}
     seen: set[str] = set()
     limit = int(max_file_mb * 1024 * 1024)
     base_real = base.resolve()
@@ -1382,6 +1436,8 @@ def ingest(mem, root: str | Path, *, collection: str | None = None, max_file_mb:
         if ex.note and not ex.pieces:
             report["files_skipped"][rel] = ex.note
             continue
+        if ex.warnings:
+            report["warnings"][rel] = ex.warnings
         chunks = chunk(ex.pieces)
         report["hidden_spans"] += len(ex.hidden)
         hidden_bad, hidden_unchecked = _check_hidden(ex.hidden)
@@ -1404,7 +1460,7 @@ def ingest(mem, root: str | Path, *, collection: str | None = None, max_file_mb:
             report["secrets_masked"] += sum(found.values()) if isinstance(found, dict) else 0
             loc = f" · {c.locator}" if c.locator else ""
             outcome, rid = mem.remember(f"[doc:{rel}{loc}]\n{text}", kind="fact", importance=0.4, scope=scope,
-                                        origin=origin, guarded=True, agent_id=AGENT_ID,
+                                        origin="external" if c.unchecked else origin, guarded=True, agent_id=AGENT_ID,
                                         document_chunk=True)
             if outcome == "quarantined":
                 held += 1

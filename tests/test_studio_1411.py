@@ -1890,7 +1890,7 @@ def test_g9_quick_add_hotkey_modal_and_user_origin():
     assert 'id="quick-add-save"' in html
     assert 'id="btn-quick-add"' in html
     assert "openQuickAddModal" in html
-    assert "e.ctrlKey && e.shiftKey" in html
+    assert "(e.ctrlKey || e.metaKey) && e.shiftKey" in html
     assert "origin: 'user'" in html
 
 

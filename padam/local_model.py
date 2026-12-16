@@ -199,6 +199,17 @@ def list_gguf_files(extra_dirs: list[str | Path] | None = None) -> list[dict[str
     return out
 
 
+def _install_command() -> str:
+    """16.12.2026: у приложения Studio свой Python без pip, и совет «pip install llama-cpp-python» ставил пакет в другой
+    Python, который Studio не видит. Там показывается команда, после которой модель действительно включится."""
+    import importlib.util
+    import sys
+
+    if importlib.util.find_spec("pip") is None:
+        return "pip install padam-nocturne llama-cpp-python && padam studio"
+    return f'"{sys.executable}" -m pip install llama-cpp-python'
+
+
 def overview(extra_dirs: list[str | Path] | None = None) -> dict[str, Any]:
     """Всё для экрана Studio: что выбрано, что найдено, здоровье локальных моделей Ollama."""
     from . import cpu_engine
@@ -223,6 +234,7 @@ def overview(extra_dirs: list[str | Path] | None = None) -> dict[str, Any]:
         "ollama_broken_models": broken_models,
         "ollama_health_ok": not broken_models,
         "last_error": status.get("last_error", ""),
+        "install_command": _install_command(),
         "next_step": (
             "install" if not status["llama_cpp_installed"]
             else "choose_model" if not eff["gguf_path"]

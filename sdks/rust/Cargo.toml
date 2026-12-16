@@ -7,7 +7,14 @@ license = "Apache-2.0"
 repository = "https://github.com/MaksimGalatin/padam-nocturne"
 publish = false
 
+[features]
+default = ["tls"]
+# https:// through rustls; server certificates are checked against the Mozilla root list.
+tls = ["ureq/tls"]
+# Trust the certificates installed in the operating system as well (a company or home CA).
+native-certs = ["tls", "ureq/native-certs"]
+
 [dependencies]
-ureq = { version = "2", default-features = false, features = ["json"] }
+ureq = { version = "2.10", default-features = false, features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

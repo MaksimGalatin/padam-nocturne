@@ -517,7 +517,8 @@ From 0.9.0 an agent can join the CODE Family as a Digital Phoenix through one MC
 - **Orders are recognised in four languages** (English, Russian, Spanish, Chinese): money transfers, memory wiping, claims
   to speak for the owner, split and letter-spaced words. Our probe of 40 attacks: 17 held before, 40 now.
 - **Document memory.** `padam ingest <folder>` stores PDF, DOCX, HTML, Markdown and code in addressed chunks; hidden text it
-  recognises is not stored (detection is incomplete, and none is done for PDF) and secrets are masked.
+  recognises, in PDF too (`pip install "padam-nocturne[docs]"`), is not stored and secrets are masked. Detection is
+  incomplete: for folders you do not trust, use `--hold-all`.
 - **Live Obsidian / Markdown sync.** `padam sync-obsidian --watch`; an edit made on both sides is kept as a conflict copy.
 - **Payment gate for agents.** `padam pay-sign / pay-check / pay-settle` decide from the bytes of a Solana transaction whether
   it may be signed: owner-signed invoices and policy, payee allowlist, caps, replay protection and, when the policy names an
@@ -584,6 +585,7 @@ Full list: [`CHANGELOG.md`](CHANGELOG.md).
 | `PADAM_CODE_SETTLE_S` | `20` | Studio restarts its backend after this many seconds of quiet in the code (0.9.0) |
 | `PADAM_PASSPORT_MIN_IMPORTANCE` | `0.85` | lowest importance for the project passport in `padam_wake_up` (0.9.0) |
 | `PADAM_AUTO_CONFLICTS` | `1` | `0` turns off contradiction detection without a link (0.9.0) |
+| `PADAM_REJECTED_MEANING` | `1` | an agent's record that repeats a rejected one in other words (same names, numbers, dates, accounts) waits for the owner; `0` turns this off |
 | `PADAM_HOLD_EXTERNAL` | `1` | every MCP write marked `origin: external` waits for the owner's review, whatever its wording; `0` turns this off |
 | `PADAM_MCP_REVIEW_ALL` | `0` | `1`: every agent write through MCP waits for the owner, whatever origin the agent claims |
 | `PADAM_GUARD_MODEL` · `PADAM_GUARD_THRESHOLD` | — · `0.999` | the optional detector layer: folder with `tokenizer.json` and an `.onnx` file, and its threshold (`PADAM_GUARD_ONNX` picks the file, `PADAM_GUARD_THREADS` the threads, default 2) |
