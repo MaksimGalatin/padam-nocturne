@@ -1273,11 +1273,7 @@ fn main() {
                                     if let Some(tab) = cmd.get("tab").and_then(|v| v.as_str()) {
                                         show_studio_window(&app_bg, Some(tab));
                                     }
-                                    if let Some(js) = cmd.get("eval").and_then(|v| v.as_str()) {
-                                        if let Some(win) = app_bg.get_webview_window("main") {
-                                            let _ = win.eval(js);
-                                        }
-                                    }
+                                    // 16.12.2026 (аудит): канал "eval" удалён: строка из /overview не исполняется в окне.
                                     if let Some(wcmd) = cmd.get("window_cmd").and_then(|v| v.as_str()) {
                                         match wcmd {
                                             "hide" => {

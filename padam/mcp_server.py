@@ -3810,7 +3810,18 @@ def _hold_side_text(m, text, *, tool: str, field: str, agent: str | None) -> str
     что приказ агента ложился туда без проверки, хотя тот же текст через padam_write ждёт владельца. Теперь
     похожий на приказ текст из MCP уходит в общую очередь проверки, а в таблицу пишется пометка с номером записи."""
     t = str(text or "")
-    if not t.strip() or not safety.looks_like_instruction(t):
+    if not t.strip():
+        return t
+    # 16.12.2026 (аудит Анкаа): решение то же, что у remember(guarded=True) для агента — раньше здесь стоял
+    # только looks_like_instruction, и под PADAM_STRICT=1 или с текстом, меняющим правила владельца, приказ
+    # ложился в next_step и отдавался в wake_up.
+    try:
+        from . import guard as _guard
+        _flag = _guard.flags(t)
+    except Exception:
+        _flag = False
+    if not (config.STRICT or config.MCP_REVIEW_ALL or safety.looks_like_instruction(t)
+            or safety.changes_owner_or_rules(t) or _flag):
         return t
     rid = ""
     try:
@@ -5416,7 +5427,9 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
     if name == "padam_token_budget":
         from . import token_autonomy as _ta
         act = str(args.get("action") or "status").lower()
-        prov = str(args.get("provider") or "primary")
+        # 16.12.2026 (аудит): имя провайдера нормализуется ДО проверки «только понизить» — иначе provider="PRIMARY"
+        # не находил старый план и агент поднимал себе лимит до 999 999 999.
+        prov = _ta._clean_provider(str(args.get("provider") or "primary"))
         aid = str(args.get("agent_id") or _default_agent_id())
         if act in ("approve", "execute"):
             raise PermissionError("Payment approval and execution require the human owner in Studio/API/CLI")
@@ -5646,15 +5659,10 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 automation_tier=str(args.get("status") or ""),
             )
         elif act == "wizard_connect":
-            from . import platform_wizard as _pw
-            payload = _pw.connect_platform_step(
-                m,
-                platform_id=str(args.get("platform") or args.get("store_type") or ""),
-                auth_method=str(args.get("auth_method") or ""),
-                token_or_session=str(args.get("oauth_token") or args.get("api_key") or ""),
-                account_label=str(args.get("account_label") or ""),
-                agent_id=aid,
-            )
+            # 16.12.2026 (аудит): тот же класс, что connect_account — агент подключал площадку своим токеном,
+            # и действия на площадке шли уже от его учётной записи. Подключение — только владельцу в Студии.
+            raise PermissionError("padam_freelance_hub action=wizard_connect is owner-only: connect platforms in "
+                                  "PADAM Studio (Earning).")
         elif act == "wizard_questionnaire":
             from . import platform_wizard as _pw
             payload = _pw.submit_questionnaire_and_build_profile_draft(

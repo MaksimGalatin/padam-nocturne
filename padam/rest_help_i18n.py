@@ -3,6 +3,18 @@
 Каждое описание взято из кода обработчика в padam/api.py, ничего сверх того, что он делает. Все — только для владельца."""
 
 REST_HELP: dict[str, dict[str, str]] = {
+    "/api/v2/snapshots": {"ru": "список снимков памяти для отката", "en": "list of memory snapshots for rollback", "es": "lista de instantáneas de memoria para restaurar", "zh": "可回滚的记忆快照列表"},
+    "/api/v2/ark/mail": {"ru": "сводка почтового хаба", "en": "mail hub snapshot", "es": "resumen del centro de correo", "zh": "邮件中心概览"},
+    "/api/v2/ark/checkpoint": {"ru": "последняя закладка сессии (параметр session_id)", "en": "latest session checkpoint (session_id parameter)", "es": "último punto de control de la sesión (parámetro session_id)", "zh": "最近的会话检查点（session_id 参数）"},
+    "/api/v2/ark/commitments": {"ru": "обязательства агентов (параметр status)", "en": "agent commitments (status parameter)", "es": "compromisos de los agentes (parámetro status)", "zh": "代理承诺（status 参数）"},
+    "/api/v2/ark/relay": {"ru": "входящие сообщения Семьи", "en": "Family inbox messages", "es": "mensajes del buzón familiar", "zh": "家庭收件箱消息"},
+    "/api/v2/ark/lessons": {"ru": "уроки агентов (параметр limit)", "en": "agent lessons (limit parameter)", "es": "lecciones de los agentes (parámetro limit)", "zh": "代理经验教训（limit 参数）"},
+    "/api/v2/ark/timeline": {"ru": "лента событий памяти", "en": "memory event timeline", "es": "línea de tiempo de eventos de memoria", "zh": "记忆事件时间线"},
+    "/api/v2/ark/conflicts": {"ru": "споры между записями (параметр status)", "en": "conflict cases between records (status parameter)", "es": "conflictos entre registros (parámetro status)", "zh": "记录之间的冲突案例（status 参数）"},
+    "/api/v2/ark/code-anchor": {"ru": "проверка устаревших привязок к коду (параметр repo_root)", "en": "check stale code anchors (repo_root parameter)", "es": "comprobar anclajes de código obsoletos (parámetro repo_root)", "zh": "检查过期的代码锚点（repo_root 参数）"},
+    "/api/v2/ark/health-report": {"ru": "отчёт о здоровье базы памяти", "en": "memory database health report", "es": "informe de salud de la base de memoria", "zh": "记忆数据库健康报告"},
+    "/api/v2/ark/mesh/identity": {"ru": "удостоверение этого устройства в сети устройств", "en": "this device's identity in the device mesh", "es": "identidad de este dispositivo en la red de dispositivos", "zh": "本设备在设备网络中的身份"},
+    "/api/v2/oauth/grants": {"ru": "выданные доступы OAuth (только по токену владельца)", "en": "issued OAuth grants (owner token only)", "es": "accesos OAuth concedidos (solo con el token del propietario)", "zh": "已签发的 OAuth 授权（仅限所有者令牌）"},
     "/api/v2/access": {"ru": "политики доступа приложений и агентов (если включён контроль доступа приложений)", "en": "app and agent access policies (when app access control is enabled)", "es": "políticas de acceso de apps y agentes (si el control de acceso está activado)", "zh": "应用与代理的访问策略（启用应用访问控制时）"},
     "/api/v2/aifa-security": {"ru": "отчёт бенчмарка AIFaSecurity-100 (из кэша)", "en": "AIFaSecurity-100 benchmark report (cached)", "es": "informe del benchmark AIFaSecurity-100 (de la caché)", "zh": "AIFaSecurity-100 基准报告（缓存）"},
     "/api/v2/aifa-security/fuzz": {"ru": "живой фаззинг: 300 атак и сравнение защиты", "en": "live fuzzing: 300 attacks and defense comparison", "es": "fuzzing en vivo: 300 ataques y comparación de defensas", "zh": "实时模糊测试：300 次攻击与防护对比"},
