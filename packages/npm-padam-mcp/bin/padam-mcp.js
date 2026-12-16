@@ -12,7 +12,9 @@ function hasCmd(cmd) {
 
 function resolveLaunch() {
   const args = process.argv.slice(2);
-  if (hasCmd("padam-mcp")) {
+  // 16.12.2026: the npm bin itself is called padam-mcp, so "padam-mcp on PATH" could be this very shim and the
+  // launcher spawned itself without end (96 processes in 3 s). A guard variable stops the second level.
+  if (process.env.PADAM_MCP_NPM_SHIM !== "1" && hasCmd("padam-mcp")) {
     return { cmd: "padam-mcp", args };
   }
   if (hasCmd("uvx")) {
@@ -23,7 +25,7 @@ function resolveLaunch() {
 }
 
 const target = resolveLaunch();
-const child = spawn(target.cmd, target.args, { stdio: "inherit" });
+const child = spawn(target.cmd, target.args, { stdio: "inherit", env: { ...process.env, PADAM_MCP_NPM_SHIM: "1" } });
 child.on("exit", (code) => process.exit(code == null ? 1 : code));
 child.on("error", (err) => {
   process.stderr.write("Failed to launch PADAM MCP: " + err.message + "\n");

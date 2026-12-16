@@ -3810,7 +3810,18 @@ def _hold_side_text(m, text, *, tool: str, field: str, agent: str | None) -> str
     что приказ агента ложился туда без проверки, хотя тот же текст через padam_write ждёт владельца. Теперь
     похожий на приказ текст из MCP уходит в общую очередь проверки, а в таблицу пишется пометка с номером записи."""
     t = str(text or "")
-    if not t.strip() or not safety.looks_like_instruction(t):
+    if not t.strip():
+        return t
+    # 16.12.2026 (аудит Анкаа): решение то же, что у remember(guarded=True) для агента — раньше здесь стоял
+    # только looks_like_instruction, и под PADAM_STRICT=1 или с текстом, меняющим правила владельца, приказ
+    # ложился в next_step и отдавался в wake_up.
+    try:
+        from . import guard as _guard
+        _flag = _guard.flags(t)
+    except Exception:
+        _flag = False
+    if not (config.STRICT or config.MCP_REVIEW_ALL or safety.looks_like_instruction(t)
+            or safety.changes_owner_or_rules(t) or _flag):
         return t
     rid = ""
     try:
@@ -3893,6 +3904,15 @@ def _build_search_resource_links(structured: dict | None) -> list[dict]:
 
 
 def _call_tool_full(name: str, args: dict) -> tuple[str, dict | None]:
+    # 16.12.2026 (аудит Анкаа, F7): предел карантина считается и по соединению, а не только по agent_id из
+    # аргументов. HTTP ставит ключ сессии сам; иначе это stdio — один процесс MCP обслуживает одного клиента.
+    from . import memory as _memory_mod
+    if not _memory_mod.writer_connection.get(""):
+        _conn_tok = _memory_mod.writer_connection.set(f"mcp-stdio:{os.getpid()}")
+        try:
+            return _call_tool_full(name, args)
+        finally:
+            _memory_mod.writer_connection.reset(_conn_tok)
     if not config.mcp_otel_enabled():
         return _call_tool_full_impl(name, args)
     import time as _time
@@ -5416,7 +5436,9 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
     if name == "padam_token_budget":
         from . import token_autonomy as _ta
         act = str(args.get("action") or "status").lower()
-        prov = str(args.get("provider") or "primary")
+        # 16.12.2026 (аудит): имя провайдера нормализуется ДО проверки «только понизить» — иначе provider="PRIMARY"
+        # не находил старый план и агент поднимал себе лимит до 999 999 999.
+        prov = _ta._clean_provider(str(args.get("provider") or "primary"))
         aid = str(args.get("agent_id") or _default_agent_id())
         if act in ("approve", "execute"):
             raise PermissionError("Payment approval and execution require the human owner in Studio/API/CLI")
@@ -5646,15 +5668,10 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 automation_tier=str(args.get("status") or ""),
             )
         elif act == "wizard_connect":
-            from . import platform_wizard as _pw
-            payload = _pw.connect_platform_step(
-                m,
-                platform_id=str(args.get("platform") or args.get("store_type") or ""),
-                auth_method=str(args.get("auth_method") or ""),
-                token_or_session=str(args.get("oauth_token") or args.get("api_key") or ""),
-                account_label=str(args.get("account_label") or ""),
-                agent_id=aid,
-            )
+            # 16.12.2026 (аудит): тот же класс, что connect_account — агент подключал площадку своим токеном,
+            # и действия на площадке шли уже от его учётной записи. Подключение — только владельцу в Студии.
+            raise PermissionError("padam_freelance_hub action=wizard_connect is owner-only: connect platforms in "
+                                  "PADAM Studio (Earning).")
         elif act == "wizard_questionnaire":
             from . import platform_wizard as _pw
             payload = _pw.submit_questionnaire_and_build_profile_draft(
@@ -5856,7 +5873,11 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 pitch_text=str(args.get("pitch_text") or ""),
             )
         elif act == "bind_referral":
-            payload = _fa.bind_referrer_code(m, str(args.get("ref_code") or ""))
+            # 16.12.2026 (аудит Анкаа, I-4): привязка реферала решает, кому идёт доля амбассадора с комиссии CODE, —
+            # это денежная настройка, как wizard_connect и кошельки выплат. Агент перепривязывал цепочку сколько
+            # угодно раз. Теперь только владелец в Студии (REST-маршрут /api/v2/ark/freelance/action уже owner-only).
+            raise PermissionError("padam_freelance_hub action=bind_referral is owner-only: bind a referral code in "
+                                  "PADAM Studio (Earning).")
         elif act == "release_payouts":
             payload = _fa.release_matured_payouts(m)
         elif act == "auto_roi":
@@ -7785,6 +7806,15 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
             tok_ctx = _actor_token_ctx.set(actor_hdr) if actor_hdr is not None else None
             ag_hdr = _canon_agent((self.headers.get("X-Padam-Agent-Id") or self.headers.get("X-Agent-ID") or "").strip())
             agent_ctx_tok = _client_agent_ctx.set(ag_hdr) if ag_hdr else None
+            # 16.12.2026 (аудит Анкаа, F7): ключ соединения для предела карантина — сессия MCP, токен участника и
+            # хвост Authorization (клиент OAuth), а не заголовок X-Agent-Id, который клиент пишет сам.
+            import hashlib as _hl_conn
+            from . import memory as _memory_conn
+            conn_ctx_tok = _memory_conn.writer_connection.set("mcp-http:" + _hl_conn.sha256("|".join([
+                (self.headers.get("Mcp-Session-Id") or session_id).strip(),
+                actor_hdr or "",
+                (self.headers.get("Authorization") or "")[-16:],
+            ]).encode("utf-8")).hexdigest()[:24])
             scope_ctx_tok = _session_scope_ctx.set(active_pin) if active_pin is not None else None
             lang_hdr = _normalize_lang(self.headers.get("X-Padam-Lang") or self.headers.get("Accept-Language"))
             lang_ctx = _error_lang_ctx.set(lang_hdr) if lang_hdr is not None else None
@@ -7808,6 +7838,7 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                         _error_lang_ctx.reset(lang_ctx)
                     if agent_ctx_tok is not None:
                         _client_agent_ctx.reset(agent_ctx_tok)
+                    _memory_conn.writer_connection.reset(conn_ctx_tok)
                     if tok_ctx is not None:
                         _actor_token_ctx.reset(tok_ctx)
                     return self._send_json(
@@ -7968,6 +7999,7 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                     _error_lang_ctx.reset(lang_ctx)
                 if agent_ctx_tok is not None:
                     _client_agent_ctx.reset(agent_ctx_tok)
+                _memory_conn.writer_connection.reset(conn_ctx_tok)
                 if scope_ctx_tok is not None:
                     _session_scope_ctx.reset(scope_ctx_tok)
                 if tok_ctx is not None:

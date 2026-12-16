@@ -95,37 +95,14 @@ jobs:
           rustup default stable
           cargo install tauri-cli --version "^2.0.0" --locked
 
-      - name: Sync version from padam/__init__.py and stage embedded runtime
+      # 16.12.2026: в пакет кладётся свой Python. Раньше здесь копировался только код padam, и на компьютере без
+      # Python окно оставалось на заставке.
+      - name: Sync version and stage the embedded Python runtime
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
-          python3 - <<'PY'
-          import json, os, pathlib, re, shutil
-          root = pathlib.Path(".")
-          init_txt = (root / "padam" / "__init__.py").read_text(encoding="utf-8")
-          ver = re.search(r'^__version__\s*=\s*"([^"]+)"', init_txt, re.M).group(1)
-          tconf_path = root / "desktop" / "tauri" / "tauri.conf.json"
-          tconf = json.loads(tconf_path.read_text(encoding="utf-8"))
-          tconf["version"] = ver
-          tconf["bundle"]["targets"] = ["dmg", "app"]
-          has_key = bool(os.environ.get("TAURI_SIGNING_PRIVATE_KEY"))
-          tconf["bundle"]["createUpdaterArtifacts"] = has_key
-          tconf_path.write_text(json.dumps(tconf, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-          cargo_path = root / "desktop" / "tauri" / "Cargo.toml"
-          cargo_txt = cargo_path.read_text(encoding="utf-8")
-          cargo_txt = re.sub(r'(?m)^version\s*=\s*"[^"]+"', f'version = "{ver}"', cargo_txt, count=1)
-          cargo_path.write_text(cargo_txt, encoding="utf-8")
-          rt = root / "desktop" / "tauri" / "runtime"
-          if rt.exists():
-              shutil.rmtree(rt)
-          (rt / "app").mkdir(parents=True, exist_ok=True)
-          shutil.copytree(root / "padam", rt / "app" / "padam")
-          aifa_dst = rt / "app" / "padam" / "aifa_security"
-          aifa_dst.mkdir(parents=True, exist_ok=True)
-          for py_f in (root / "benchmarks" / "aifa_security").glob("*.py"):
-              shutil.copy2(py_f, aifa_dst / py_f.name)
-          print(f"Synced macOS Tauri version -> {ver}")
-          PY
+          pip install uv
+          python3 desktop/stage_unix_runtime.py dmg app
 
       - name: Build macOS .dmg bundle
         working-directory: desktop/tauri
@@ -133,6 +110,18 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: cargo tauri build --bundles dmg
+
+      # Окно проверяется так, как его откроет человек: из .dmg, без PYTHONPATH и без padam в системе.
+      - name: Open Studio from the .dmg and take screenshots
+        run: bash desktop/window_check.sh macos
+
+      - name: Upload window screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: window-macos
+          path: window-check
+          if-no-files-found: warn
 
       - name: Upload macOS .dmg artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -173,37 +162,14 @@ jobs:
           rustup default stable
           cargo install tauri-cli --version "^2.0.0" --locked
 
-      - name: Sync version from padam/__init__.py and stage embedded runtime
+      # 16.12.2026: в пакет кладётся свой Python. Раньше здесь копировался только код padam, и на компьютере без
+      # Python окно оставалось на заставке.
+      - name: Sync version and stage the embedded Python runtime
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
-          python3 - <<'PY'
-          import json, os, pathlib, re, shutil
-          root = pathlib.Path(".")
-          init_txt = (root / "padam" / "__init__.py").read_text(encoding="utf-8")
-          ver = re.search(r'^__version__\s*=\s*"([^"]+)"', init_txt, re.M).group(1)
-          tconf_path = root / "desktop" / "tauri" / "tauri.conf.json"
-          tconf = json.loads(tconf_path.read_text(encoding="utf-8"))
-          tconf["version"] = ver
-          tconf["bundle"]["targets"] = ["deb", "appimage"]
-          has_key = bool(os.environ.get("TAURI_SIGNING_PRIVATE_KEY"))
-          tconf["bundle"]["createUpdaterArtifacts"] = has_key
-          tconf_path.write_text(json.dumps(tconf, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-          cargo_path = root / "desktop" / "tauri" / "Cargo.toml"
-          cargo_txt = cargo_path.read_text(encoding="utf-8")
-          cargo_txt = re.sub(r'(?m)^version\s*=\s*"[^"]+"', f'version = "{ver}"', cargo_txt, count=1)
-          cargo_path.write_text(cargo_txt, encoding="utf-8")
-          rt = root / "desktop" / "tauri" / "runtime"
-          if rt.exists():
-              shutil.rmtree(rt)
-          (rt / "app").mkdir(parents=True, exist_ok=True)
-          shutil.copytree(root / "padam", rt / "app" / "padam")
-          aifa_dst = rt / "app" / "padam" / "aifa_security"
-          aifa_dst.mkdir(parents=True, exist_ok=True)
-          for py_f in (root / "benchmarks" / "aifa_security").glob("*.py"):
-              shutil.copy2(py_f, aifa_dst / py_f.name)
-          print(f"Synced Linux Tauri version -> {ver}")
-          PY
+          pip install uv
+          python3 desktop/stage_unix_runtime.py deb appimage
 
       - name: Build Linux .deb and .AppImage bundles
         working-directory: desktop/tauri
@@ -211,6 +177,19 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: cargo tauri build --bundles deb,appimage
+
+      - name: Install the .deb, open Studio and take screenshots
+        run: |
+          sudo apt-get install -y xvfb openbox imagemagick dbus-x11 xdotool fonts-noto-color-emoji fonts-noto-cjk
+          bash desktop/window_check.sh linux
+
+      - name: Upload window screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: window-linux
+          path: window-check
+          if-no-files-found: warn
 
       - name: Upload Linux .deb and .AppImage artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

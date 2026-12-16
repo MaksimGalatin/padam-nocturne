@@ -77,3 +77,51 @@ fn live_server() {
     assert_eq!(held.outcome, "quarantined");
     assert!(c.forget(&w.id, false).unwrap().ok);
 }
+
+// 16.12.2026 (аудит Анкаа): F6 — открытый http:// на не-loopback хост отклоняется до отправки токена.
+#[test]
+fn refuses_insecure_remote_http() {
+    match Client::new("http://padam.invalid:8077", Some("SECRET")).health() {
+        Err(Error::Transport(m)) if m.contains("insecure") => {}
+        other => panic!("plain http to a remote host must be refused, got {other:?}"),
+    }
+    match Client::new("http://padam.invalid:8077", Some("SECRET")).allow_insecure_http(true).health() {
+        Err(Error::Transport(m)) => assert!(!m.contains("insecure"), "{m}"),
+        other => panic!("expected a DNS failure, got {other:?}"),
+    }
+}
+
+/// Serves one reply of `size` bytes of valid JSON.
+fn big(size: usize) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        if let Some(Ok(mut stream)) = listener.incoming().next() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" { break; }
+            }
+            let head = r#"{"status":"ok","pad":""#;
+            let body = format!("{head}{}\"}}", "x".repeat(size - head.len() - 2));
+            let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = stream.write_all(resp.as_bytes());
+            let _ = stream.write_all(body.as_bytes());
+        }
+    });
+    format!("http://{addr}")
+}
+
+// 16.12.2026 (аудит Анкаа): F8 — ответ больше предела (по умолчанию 16 MB) не читается в память целиком.
+#[test]
+fn caps_response_size() {
+    match Client::new(&big(17 << 20), None).health() {
+        Err(Error::Decode(m)) if m.contains("larger than") => {}
+        other => panic!("a 17 MB reply must be refused by the default cap, got {:?}", other.map(|h| h.status)),
+    }
+    match Client::new(&big(4096), None).max_response_bytes(1024).health() {
+        Err(Error::Decode(m)) if m.contains("larger than") => {}
+        other => panic!("a configured cap must hold, got {:?}", other.map(|h| h.status)),
+    }
+    assert_eq!(Client::new(&big(4096), None).health().unwrap().status, "ok");
+}

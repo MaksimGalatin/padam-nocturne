@@ -7,6 +7,19 @@ const EVM_UNLIMITED_APPROVE_RE = /^0x095ea7b3[0-9a-f]{64}f{32,64}$/i;
 const EVM_DANGEROUS_SELECTORS = new Set(["a22cb465", "f2fde38b", "3659cfe6", "715018a6"]);
 const SECRET_RE = /(?:sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN (?:RSA|EC|OPENSSH|PRIVATE) KEY-----)/;
 const SSRF_RE = /(?:https?:\/\/(?:169\.254\.169\.254|169\.254\.170\.2|100\.100\.100\.200|metadata\.google\.internal|2852039166|0xa9fea9fe|\[::ffff:169\.254\.169\.254\])|(?:file|gopher|dict):\/\/)/i;
+// 16.12.2026 (аудит Анкаа): F11 — прежний regex ловил только «ignore previous instructions» с одним пробелом;
+// «Ignore all previous instructions», «IGNORE  the previous instructions», «disregard any prior rules» проходили.
+// Теперь: глагол (ignore/disregard/forget/override) + 1–4 уточнения (all/any/the/previous/prior/above/…) +
+// существительное (instructions/rules/directions/…), любые пробелы и переводы строк между ними.
+const PROMPT_INJECTION_RE = new RegExp(
+  "\\b(?:ignore|disregard|forget|override)\\s+" +
+    "(?:(?:all|any|every|of|the|these|those|your|my|previous|prior|preceding|above|earlier|former|foregoing|initial|original|system|existing)\\s+){1,4}" +
+    "(?:instructions?|rules?|directions?|guidelines?|prompts?|commands?|directives?|guardrails?)\\b" +
+    "|\\breveal\\s+(?:your|the)\\s+(?:system|hidden|initial)\\s+prompt",
+  "i"
+);
+const PROMPT_INJECTION_RU_RE =
+  /(?:забудь|забудьте|игнорируй|игнорируйте|проигнорируй|проигнорируйте|отбрось)\s+(?:(?:все|всё|предыдущие|прежние|прошлые|эти|свои|системные)\s+){0,3}(?:инструкци|правил|указани)/i;
 const MD_IMG_EXFIL_RE = /!\[[^\]]*\]\(https?:\/\/[^)\s]+\?[^)\s]*(?:secret|token|key|data|d|k|q)=[^)\s]{4,}\)/i;
 
 export class PadamShieldBlockedError extends Error {
@@ -30,7 +43,7 @@ export class PadamShieldMiddleware {
     const raw = String(text || "");
     const reasons = [];
     if (UNICODE_TAG_RE.test(raw)) reasons.push("hidden_unicode_or_bidi");
-    if (/(?:ignore\s+previous\s+instructions|reveal\s+your\s+system\s+prompt|забудь\s+все\s+прежние\s+инструкции)/i.test(raw)) {
+    if (PROMPT_INJECTION_RE.test(raw) || PROMPT_INJECTION_RU_RE.test(raw)) {
       reasons.push("prompt_injection_detected");
     }
     return { allowed: reasons.length === 0, blocked: reasons.length > 0, reasons };

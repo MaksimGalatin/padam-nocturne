@@ -2,18 +2,39 @@
 """Подпись установщика PADAM Studio для автообновления Tauri (minisign: Ed25519 поверх BLAKE2b-512) и latest.json.
 23.11.2026, слово Архитектора: «Версию Студии на ПК тоже обнови до последней… чтобы всегда подтягивалась новая версия».
 Почему вручную: Tauri CLI на ПК нет, а в выпуск 0.7.2 подпись не попала (секрета ключа в GitHub нет) — без неё
-встроенное в Studio автообновление не находит ни одной версии. Закрытый ключ читается из C:/Users/Admin/.tauri и
-никуда не выводится; пароль — пустой, как в desktop/build_windows_installer.ps1.
+встроенное в Studio автообновление не находит ни одной версии. Закрытый ключ читается из ~/.tauri/padam-studio.key
+(или PADAM_UPDATER_KEY) и никуда не выводится.
+16.12.2026 (аудит Анкаа): F4 — пароль ключа больше не зашит пустым. Он берётся из TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+(то же имя, что у секрета в desktop-build.yml), а без переменной спрашивается в терминале. Пустой пароль отклоняется:
+ключ без пароля — это ключ, которым любой, кто скопировал файл, подпишет «обновление» для каждого Studio. Поставить
+пароль на ТОТ ЖЕ ключ (открытый ключ в tauri.conf.json не меняется):
+    python -X utf8 desktop/sign_update_release.py --set-password
+— пишет новый файл <ключ>.with-password, проверяет его и не трогает старый; заменить файл владелец решает сам.
+Переходный выход для ключа без пароля — явный флаг --allow-empty-password.
     python -X utf8 desktop/sign_update_release.py <установщик.exe> <версия> <url установщика>
 затем: gh release upload v<версия> latest.json <установщик.exe>.sig  (выпуск должен быть «последним» на GitHub).
 Первое применение — 23.11.2026 для 0.7.2: подпись проверена открытым ключом, Studio 0.7.2 в журнале — update_up_to_date."""
-import base64, hashlib, json, sys, time
+import base64, getpass, hashlib, json, os, secrets, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 sys.stdout.reconfigure(encoding="utf-8")
-КЛЮЧ = Path(r"C:/Users/Admin/.tauri/padam-studio.key")
-ОТКР = Path(r"C:/Users/Admin/.tauri/padam-studio.key.pub")
+КЛЮЧ = Path(os.environ.get("PADAM_UPDATER_KEY") or (Path.home() / ".tauri" / "padam-studio.key"))
+ОТКР = Path(str(КЛЮЧ) + ".pub")
+ПЕРЕМЕННАЯ_ПАРОЛЯ = "TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
+
+
+def пароль_ключа(разрешить_пустой: bool = False, подсказка: str = "Пароль ключа minisign: ") -> bytes:
+    """16.12.2026 (аудит Анкаа): F4 — пароль из окружения или из терминала; без них — ясная ошибка, без пустого."""
+    значение = os.environ.get(ПЕРЕМЕННАЯ_ПАРОЛЯ)
+    if значение is None:
+        if not sys.stdin.isatty():
+            raise SystemExit(f"не задан {ПЕРЕМЕННАЯ_ПАРОЛЯ} и нет терминала для ввода — подпись не создана")
+        значение = getpass.getpass(подсказка)
+    if значение == "" and not разрешить_пустой:
+        raise SystemExit("пустой пароль ключа отклонён: поставьте пароль (--set-password) "
+                         "или временно запустите с --allow-empty-password — подпись не создана")
+    return значение.encode("utf-8")
 
 
 def минисайн_текст(b64_файл: str) -> bytes:
@@ -35,19 +56,53 @@ def параметры_scrypt(opslimit: int, memlimit: int):
     return n, r, p
 
 
-def закрытый(пароль: bytes = b""):
-    b = минисайн_текст(КЛЮЧ.read_text(encoding="utf-8").strip())
-    sig_alg, kdf_alg, cks_alg = b[0:2], b[2:4], b[4:6]
+def _поток_scrypt(пароль: bytes, salt: bytes, ops: int, mem: int) -> bytes:
+    n, r, p = параметры_scrypt(ops, mem)
+    return hashlib.scrypt(пароль, salt=salt, n=1 << n, r=r, p=p, maxmem=2 ** 31 - 1, dklen=104)
+
+
+def _раскрыть(b: bytes, пароль: bytes):
+    sig_alg, kdf_alg = b[0:2], b[2:4]
     salt = b[6:38]; ops = int.from_bytes(b[38:46], "little"); mem = int.from_bytes(b[46:54], "little")
     keynum = bytearray(b[54:158])
     if kdf_alg == b"Sc":
-        n, r, p = параметры_scrypt(ops, mem)
-        поток = hashlib.scrypt(пароль, salt=salt, n=1 << n, r=r, p=p, maxmem=2 ** 31 - 1, dklen=104)
-        keynum = bytearray(x ^ y for x, y in zip(keynum, поток))
+        keynum = bytearray(x ^ y for x, y in zip(keynum, _поток_scrypt(пароль, salt, ops, mem)))
     key_id, sk, cks = bytes(keynum[0:8]), bytes(keynum[8:72]), bytes(keynum[72:104])
     if hashlib.blake2b(sig_alg + key_id + sk, digest_size=32).digest() != cks:
         raise SystemExit("контрольная сумма ключа не сошлась (неверный пароль?) — подпись не создана")
+    return keynum
+
+
+def закрытый(пароль: bytes):
+    b = минисайн_текст(КЛЮЧ.read_text(encoding="utf-8").strip())
+    keynum = _раскрыть(b, пароль)
+    key_id, sk = bytes(keynum[0:8]), bytes(keynum[8:72])
     return key_id, Ed25519PrivateKey.from_private_bytes(sk[:32])
+
+
+def сменить_пароль(файл_ключа: Path, старый: bytes, новый: bytes) -> Path:
+    """16.12.2026 (аудит Анкаа): F4 — тот же ключ (тот же key id и открытый ключ) под новым паролем.
+    Пишет <ключ>.with-password рядом, старый файл не трогает, и перед возвратом расшифровывает новый файл."""
+    if not новый:
+        raise SystemExit("новый пароль пустой — файл не записан")
+    обёртка = base64.b64decode(файл_ключа.read_text(encoding="utf-8").strip()).decode("utf-8")
+    строки = обёртка.strip().split("\n")
+    b = base64.b64decode(строки[1])
+    if b[2:4] != b"Sc":
+        raise SystemExit("ключ без scrypt (kdf не Sc) — этот режим его не перешифрует")
+    открытый_ключ = _раскрыть(b, старый)
+    ops = int.from_bytes(b[38:46], "little"); mem = int.from_bytes(b[46:54], "little")
+    соль = secrets.token_bytes(32)
+    закрытые = bytes(x ^ y for x, y in zip(открытый_ключ, _поток_scrypt(новый, соль, ops, mem)))
+    nb = b[0:6] + соль + b[38:54] + закрытые + b[158:]
+    новая_обёртка = строки[0] + "\n" + base64.b64encode(nb).decode() + "\n"
+    цель = файл_ключа.with_name(файл_ключа.name + ".with-password")
+    if цель.exists():
+        raise SystemExit(f"{цель} уже есть — удалите его сами или переименуйте")
+    цель.write_text(base64.b64encode(новая_обёртка.encode("utf-8")).decode(), encoding="utf-8")
+    if _раскрыть(минисайн_текст(цель.read_text(encoding="utf-8").strip()), новый) != открытый_ключ:
+        raise SystemExit("проверка нового файла не прошла")
+    return цель
 
 
 def открытый():
@@ -55,8 +110,8 @@ def открытый():
     return b[2:10], Ed25519PublicKey.from_public_bytes(b[10:42])
 
 
-def подписать(файл: Path) -> str:
-    key_id, sk = закрытый()
+def подписать(файл: Path, пароль: bytes) -> str:
+    key_id, sk = закрытый(пароль)
     данные = файл.read_bytes()
     хэш = hashlib.blake2b(данные, digest_size=64).digest()
     sig = sk.sign(хэш)
@@ -79,8 +134,19 @@ def проверить(файл: Path, sig_b64: str) -> bool:
 
 
 if __name__ == "__main__":
-    exe, версия, url = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
-    sig = подписать(exe)
+    аргументы = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if "--set-password" in sys.argv:
+        старый = пароль_ключа(разрешить_пустой=True, подсказка="Текущий пароль ключа (Enter, если пустой): ")
+        новый = getpass.getpass("Новый пароль ключа: ").encode("utf-8")
+        if новый != getpass.getpass("Ещё раз: ").encode("utf-8"):
+            raise SystemExit("пароли не совпали — файл не записан")
+        print("записан и проверен:", сменить_пароль(КЛЮЧ, старый, новый))
+        print("открытый ключ тот же; замените файл ключа сами и положите пароль в секрет", ПЕРЕМЕННАЯ_ПАРОЛЯ)
+        sys.exit(0)
+    if len(аргументы) != 3:
+        raise SystemExit(__doc__)
+    exe, версия, url = Path(аргументы[0]), аргументы[1], аргументы[2]
+    sig = подписать(exe, пароль_ключа(разрешить_пустой="--allow-empty-password" in sys.argv))
     print("подпись проверена открытым ключом из конфига Studio:", проверить(exe, sig))
     (exe.parent / (exe.name + ".sig")).write_text(sig, encoding="utf-8")
     latest = {"version": версия, "notes": f"PADAM Studio {версия}: https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v{версия}",

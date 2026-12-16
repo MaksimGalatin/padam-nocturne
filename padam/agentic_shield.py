@@ -246,8 +246,11 @@ def _default_state(memory: Any) -> dict[str, Any]:
         if row is not None:
             return dict(row)
         now = _utc_iso()
+        # 16.12.2026 (аудит Анкаа): между SELECT и INSERT строку мог вставить другой процесс или другое соединение
+        # с той же базой (замок store._lock — только внутри одного Store), и вызов падал на UNIQUE(user_id).
+        # INSERT OR IGNORE делает создание строки атомарным: проигравший просто читает строку победителя.
         store.conn.execute(
-            """INSERT INTO shield_state
+            """INSERT OR IGNORE INTO shield_state
                (user_id, lockdown, block_writes, auto_kill_enabled, window_s, threshold,
                 tripped_at, tripped_reason, tripped_agent, tripped_count, updated_at)
                VALUES (?, 0, ?, ?, ?, ?, NULL, NULL, NULL, 0, ?)""",

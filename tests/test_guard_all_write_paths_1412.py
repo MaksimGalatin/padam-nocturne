@@ -207,7 +207,6 @@ _ДОВЕРЕННЫЕ = {
     ("compaction.py", ""): "сводка уже проверенных активных записей",
     ("mcp_server.py", "Review Queue"): "служебный текст самой очереди проверки",
     ("memory_pro.py", ""): "восстановление записи из её же истории",
-    ("phoenix_node.py", ""): "фиксированный текст рождения узла",
 }
 _ПРОПУСТИТЬ_ФАЙЛЫ = {"demo.py", "bench_compare.py", "playground.py", "compat_official.py",
                      "autonomy_readiness.py", "qr_svg.py", "memory.py"}
@@ -234,16 +233,64 @@ def test_every_remember_call_decides_on_guard_explicitly():
     assert not нарушения, "remember() без явного guarded=: " + ", ".join(нарушения)
 
 
+# 16.12.2026 (аудит Анкаа, I-3): прежняя проверка искала подстроку "INSERT INTO memory (" и пропускала
+# INSERT OR REPLACE/IGNORE, "memory(" без пробела, запрос, разбитый на строки, и любой UPDATE memory SET content = ….
+# Теперь разбираются все строковые литералы модуля (AST склеивает соседние литералы в один) двумя выражениями.
+# Каждое найденное место — в списке ниже с причиной и точным числом мест в файле: новое место в любом файле,
+# включая уже перечисленные, роняет тест, пока его не проверят и не допишут сюда.
+import re as _re  # noqa: E402
+
+_ВСТАВКА = _re.compile(r"\b(INSERT|REPLACE)(\s+OR\s+\w+)?\s+INTO\s+memory\b", _re.I)
+# content = NULL — это забвение (текст стирается), а не запись нового текста; такие места не считаются.
+_ПРАВКА = _re.compile(r"\bUPDATE\s+memory\s+SET\b[^;]*?\bcontent\s*=(?!\s*NULL\b)", _re.I)
+_ПРЯМЫЕ_ЗАПИСИ = {
+    "memory.py": (2, "сам remember()/_insert() и restore_from_export() с собственной проверкой импорта"),
+    "live_mesh.py": (1, "синхронизация устройств: приказы и STRICT держатся (test_mesh_sync_*)"),
+    "pqc_sync.py": (1, "PQC-синхронизация: sync_hold, без подписи владельца (test_pqc_sync_*)"),
+    "bench_compare.py": (2, "бенчмарк во временной базе, в продукт не входит"),
+    "api.py": (1, "/api/v2/quarantine/approve-clean: OWNER_POST, текст перепроверяется looks_like_instruction"),
+    "chats.py": (1, "правка вехи family:timeline: приказ, смена владельца, guard, STRICT и REVIEW_ALL идут через "
+                    "remember(guarded=True)"),
+    "memory_pro.py": (1, "merge_duplicate_cluster: только REST /api/v2/memory/pro/action (OWNER_POST)"),
+    "obsidian_sync.py": (1, "CLI владельца и owner-only REST; текст из хранилища без trusted_owner проверяется"),
+}
+
+
+def _строки_модуля(src: str):
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            yield node.lineno, node.value
+        elif isinstance(node, ast.JoinedStr):
+            yield node.lineno, "".join(v.value if isinstance(v, ast.Constant) and isinstance(v.value, str) else "{}"
+                                       for v in node.values)
+
+
 def test_no_new_raw_inserts_into_memory_table():
     root = Path(__file__).resolve().parents[1] / "padam"
-    разрешённые = {"memory.py", "bench_compare.py", "live_mesh.py", "pqc_sync.py"}
-    найдено = []
+    найдено: dict[str, list[int]] = {}
     for path in sorted(root.rglob("*.py")):
-        if path.name in разрешённые:
-            continue
-        if "INSERT INTO memory (" in path.read_text(encoding="utf-8"):
-            найдено.append(path.name)
-    assert not найдено, "прямая вставка в memory мимо remember(): " + ", ".join(найдено)
+        src = path.read_text(encoding="utf-8")
+        for lineno, text in _строки_модуля(src):
+            n = len(_ВСТАВКА.findall(text)) + len(_ПРАВКА.findall(text))
+            найдено.setdefault(path.name, []).extend([lineno] * n)
+    найдено = {f: v for f, v in найдено.items() if v}
+    лишние = [f"{f}:{v}" for f, v in найдено.items()
+              if f not in _ПРЯМЫЕ_ЗАПИСИ or len(v) != _ПРЯМЫЕ_ЗАПИСИ[f][0]]
+    assert not лишние, "прямая запись текста в memory мимо remember() без решения о проверке: " + ", ".join(лишние)
+
+
+def test_raw_write_inventory_catches_known_bypass_shapes():
+    for text in ("INSERT OR REPLACE INTO memory(id, content) VALUES (?, ?)",
+                 "insert or ignore into memory (id) values (?)",
+                 "INSERT INTO memory\n (id, content) VALUES (?, ?)",
+                 "REPLACE INTO memory (id) VALUES (?)",
+                 "UPDATE memory SET status = 'active',\n content = ? WHERE id = ?",
+                 "UPDATE memory SET content=? WHERE id=?"):
+        assert _ВСТАВКА.search(text) or _ПРАВКА.search(text), text
+    for text in ("UPDATE memory SET content = NULL, embedding = NULL WHERE id = ?",
+                 "INSERT INTO memory_link (src, dst) VALUES (?, ?)",
+                 "UPDATE memory SET status = 'archived' WHERE id = ?"):
+        assert not (_ВСТАВКА.search(text) or _ПРАВКА.search(text)), text
 
 
 def test_mesh_commitment_with_instruction_is_not_accepted(tmp_path):

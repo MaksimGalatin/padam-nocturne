@@ -447,6 +447,13 @@ def _sync_milestone_to_memory(
     if existing and safety.looks_like_instruction(body):
         # 0.9.6: обновление вехи не должно протаскивать приказ мимо очереди проверки.
         return existing["id"]
+    # 16.12.2026 (аудит Анкаа, I-3): правка вехи на месте (UPDATE content) проверялась только детектором приказов.
+    # Остальные проверки remember(guarded=True) — смена владельца/правил, модель-детектор, PADAM_STRICT и
+    # PADAM_MCP_REVIEW_ALL — тоже не пропускают текст мимо очереди: такая версия идёт через охраняемый remember().
+    from . import config as _config, guard as _guard
+    if existing and (_config.STRICT or _config.MCP_REVIEW_ALL or safety.changes_owner_or_rules(body)
+                     or _guard.flags(body)):
+        existing = None
     if existing:
         mid = existing["id"]
         memory.store.execute(

@@ -97,10 +97,20 @@ Write-Output "[BUILD] Компиляция PADAM Studio $PadamVersion (Tauri v2 
 $env:CARGO_BUILD_JOBS = "6"
 $DefaultMinisignKey = Join-Path $env:USERPROFILE ".tauri\padam-studio.key"
 if (-not $env:TAURI_SIGNING_PRIVATE_KEY -and (Test-Path $DefaultMinisignKey)) {
-    $env:TAURI_SIGNING_PRIVATE_KEY = (Get-Content $DefaultMinisignKey -Raw -Encoding UTF8).Trim()
+    # 16.12.2026 (аудит Анкаа): F4 — пароль ключа больше не подставляется пустым. Он берётся из
+    # TAURI_SIGNING_PRIVATE_KEY_PASSWORD (то же имя, что у секрета в desktop-build.yml), а без неё спрашивается
+    # в консоли. Пустой пароль — ошибка: поставьте пароль на тот же ключ (открытый ключ не меняется):
+    #   python -X utf8 desktop\sign_update_release.py --set-password
     if (-not $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) {
-        $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
+        if ([Environment]::UserInteractive -and -not $env:CI) {
+            $SecurePass = Read-Host -AsSecureString "[SIGN-UPDATER] Пароль ключа minisign ($DefaultMinisignKey)"
+            $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = [System.Net.NetworkCredential]::new("", $SecurePass).Password
+        }
     }
+    if (-not $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) {
+        throw "[SIGN-UPDATER] Нет пароля ключа minisign: задайте TAURI_SIGNING_PRIVATE_KEY_PASSWORD или введите его в консоли. Ключ без пароля не используется; поставить пароль: python -X utf8 desktop\sign_update_release.py --set-password"
+    }
+    $env:TAURI_SIGNING_PRIVATE_KEY = (Get-Content $DefaultMinisignKey -Raw -Encoding UTF8).Trim()
     Write-Output "[SIGN-UPDATER] Используется локальный ключ minisign: $DefaultMinisignKey"
 }
 if ($Native) {

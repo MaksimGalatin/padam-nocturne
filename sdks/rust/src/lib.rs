@@ -6,8 +6,12 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fmt;
+use std::io::Read;
 
 pub const VERSION: &str = "0.1.0";
+
+/// The default cap on a reply body, in bytes (16 MB). Change it with [`Client::max_response_bytes`].
+pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 16 << 20;
 
 /// A non-2xx reply or a transport failure.
 #[derive(Debug)]
@@ -81,11 +85,49 @@ pub struct ForgetResult {
     pub receipt: Value,
 }
 
+/// Plain `http://` is accepted only for a loopback host (127.0.0.0/8, ::1, localhost); for any other host
+/// use `https://` or call [`Client::allow_insecure_http`]. This crate is built without a TLS backend for now,
+/// so in practice it talks to a local `padam api`.
 pub struct Client {
     base: String,
     token: Option<String>,
     agent_id: Option<String>,
     agent: ureq::Agent,
+    allow_insecure_http: bool,
+    max_response_bytes: usize,
+}
+
+// 16.12.2026 (аудит Анкаа): F6 — хост из базового URL без внешних зависимостей: [v6]:port, user@host:port.
+fn url_host(base: &str) -> (String, String) {
+    let (scheme, rest) = base.split_once("://").unwrap_or(("", base));
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let hostport = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = if let Some(v6) = hostport.strip_prefix('[') {
+        v6.split(']').next().unwrap_or("")
+    } else {
+        hostport.split(':').next().unwrap_or("")
+    };
+    (scheme.to_ascii_lowercase(), host.to_ascii_lowercase())
+}
+
+fn is_loopback(host: &str) -> bool {
+    host == "localhost" || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+// 16.12.2026 (аудит Анкаа): F8 — тело читается не больше предела; into_json у ureq предела не имеет.
+fn read_capped(r: ureq::Response, max: usize) -> Result<Value, Error> {
+    let mut buf = Vec::new();
+    r.into_reader()
+        .take(max as u64 + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| Error::Transport(e.to_string()))?;
+    if buf.len() > max {
+        return Err(Error::Decode(format!("response larger than {max} bytes")));
+    }
+    if buf.iter().all(u8::is_ascii_whitespace) {
+        return Ok(Value::Null);
+    }
+    serde_json::from_slice(&buf).map_err(|e| Error::Decode(e.to_string()))
 }
 
 impl Client {
@@ -93,7 +135,33 @@ impl Client {
     pub fn new(base_url: &str, token: Option<&str>) -> Self {
         let base = if base_url.is_empty() { "http://127.0.0.1:8077" } else { base_url };
         Client { base: base.trim_end_matches('/').to_string(), token: token.map(str::to_string), agent_id: None,
-                 agent: ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(30)).build() }
+                 agent: ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(30)).build(),
+                 allow_insecure_http: false, max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES }
+    }
+
+    /// Lets the client send its token over plain `http://` to a host that is not loopback.
+    pub fn allow_insecure_http(mut self, allow: bool) -> Self {
+        self.allow_insecure_http = allow;
+        self
+    }
+
+    /// The largest reply body the client reads, in bytes (default [`DEFAULT_MAX_RESPONSE_BYTES`]).
+    pub fn max_response_bytes(mut self, max: usize) -> Self {
+        self.max_response_bytes = max;
+        self
+    }
+
+    // 16.12.2026 (аудит Анкаа): F6 — открытый http:// разрешён только на loopback или с allow_insecure_http.
+    fn check_scheme(&self) -> Result<(), Error> {
+        let (scheme, host) = url_host(&self.base);
+        match scheme.as_str() {
+            "https" => Ok(()),
+            "http" if self.allow_insecure_http || is_loopback(&host) => Ok(()),
+            "http" => Err(Error::Transport(format!(
+                "refusing insecure http:// to non-loopback host {host:?} (use https:// or allow_insecure_http(true))"
+            ))),
+            other => Err(Error::Transport(format!("unsupported URL scheme {other:?}"))),
+        }
     }
 
     pub fn with_agent_id(mut self, id: &str) -> Self {
@@ -102,6 +170,7 @@ impl Client {
     }
 
     fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, Error> {
+        self.check_scheme()?;
         let mut req = self.agent.request(method, &format!("{}{}", self.base, path))
             .set("Content-Type", "application/json");
         if let Some(t) = &self.token {
@@ -115,9 +184,9 @@ impl Client {
             None => req.call(),
         };
         match res {
-            Ok(r) => r.into_json::<Value>().map_err(|e| Error::Decode(e.to_string())),
+            Ok(r) => read_capped(r, self.max_response_bytes),
             Err(ureq::Error::Status(status, r)) => {
-                let v: Value = r.into_json().unwrap_or(Value::Null);
+                let v: Value = read_capped(r, self.max_response_bytes).unwrap_or(Value::Null);
                 let message = v.get("error").and_then(Value::as_str).unwrap_or("request failed").to_string();
                 Err(Error::Http { status, message })
             }

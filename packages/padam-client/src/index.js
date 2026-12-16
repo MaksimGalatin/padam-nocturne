@@ -238,7 +238,11 @@ export function createVercelAiTools(client) {
         },
         required: ["content"],
       },
-      execute: async (args) => client.write(args),
+      // 16.12.2026: the model must not choose "user" (owner's words): such a record skips quarantine.
+      execute: async (args) => client.write({
+        content: args.content, kind: args.kind, importance: args.importance, scope: args.scope,
+        origin: args.origin === "external" ? "external" : "agent",
+      }),
     },
   };
 }

@@ -55,6 +55,52 @@ class FakeServerTest < Minitest::Test
   end
 end
 
+# 16.12.2026 (аудит Анкаа): F6 — открытый http:// на не-loopback хост отклоняется до отправки токена.
+class InsecureHttpTest < Minitest::Test
+  def test_refuses_remote_http
+    err = assert_raises(Padam::InsecureTransportError) do
+      Padam::Client.new(base_url: "http://padam.invalid:8077", token: "SECRET").health
+    end
+    assert_match(/insecure/, err.message)
+    other = assert_raises(StandardError) do
+      Padam::Client.new(base_url: "http://padam.invalid:8077", token: "SECRET", allow_insecure_http: true).health
+    end
+    refute_match(/insecure/, other.message)
+  end
+end
+
+# 16.12.2026 (аудит Анкаа): F8 — ответ больше предела (по умолчанию 16 MB) не читается в память целиком.
+class ResponseCapTest < Minitest::Test
+  def serve(size)
+    server = TCPServer.new("127.0.0.1", 0)
+    Thread.new do
+      sock = server.accept
+      while (line = sock.gets) && line != "\r\n"; end
+      head = '{"status":"ok","pad":"'
+      body = head + ("x" * (size - head.bytesize - 2)) + '"}'
+      sock.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n")
+      begin
+        sock.write(body)
+      rescue StandardError
+        nil
+      end
+      sock.close
+      server.close
+    end
+    "http://127.0.0.1:#{server.addr[1]}"
+  end
+
+  def test_default_cap
+    err = assert_raises(Padam::ResponseTooLarge) { Padam::Client.new(base_url: serve(17 << 20)).health }
+    assert_match(/larger than/, err.message)
+  end
+
+  def test_configured_cap
+    assert_raises(Padam::ResponseTooLarge) { Padam::Client.new(base_url: serve(4096), max_response_bytes: 1024).health }
+    assert_equal "ok", Padam::Client.new(base_url: serve(4096)).health["status"]
+  end
+end
+
 # Runs against a real `padam api --token ...` when PADAM_URL and PADAM_TOKEN are set (CI does this).
 class LiveServerTest < Minitest::Test
   def test_live
