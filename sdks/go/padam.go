@@ -10,8 +10,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -22,19 +24,83 @@ import (
 const Version = "0.1.0"
 
 // Client talks to one PADAM REST server.
+//
+// Plain http:// is accepted only for a loopback host (127.0.0.0/8, ::1, localhost). For any other host use
+// https://, or set AllowInsecureHTTP to send the token unencrypted on purpose.
 type Client struct {
 	BaseURL string
 	Token   string
 	AgentID string
 	HTTP    *http.Client
+	// AllowInsecureHTTP lets the client send its token over plain http:// to a host that is not loopback.
+	AllowInsecureHTTP bool
 }
+
+// 16.12.2026 (аудит Анкаа): F6 — редирект на другую схему/хост/порт отклоняется, чтобы Authorization не ушёл
+// чужому серверу (net/http пересылает его на тот же hostname с другим портом).
+var errCrossOriginRedirect = errors.New("padam: refusing a redirect to another origin")
+
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("padam: stopped after 10 redirects")
+	}
+	if len(via) > 0 && (req.URL.Scheme != via[0].URL.Scheme || req.URL.Host != via[0].URL.Host) {
+		return errCrossOriginRedirect
+	}
+	return nil
+}
+
+// 16.12.2026 (аудит Анкаа): F9 — запасной клиент при HTTP == nil: с тайм-аутом, а не http.DefaultClient (0 s).
+var fallbackHTTP = &http.Client{Timeout: 30 * time.Second, CheckRedirect: checkRedirect}
 
 // New returns a client. An empty baseURL means http://127.0.0.1:8077.
 func New(baseURL, token string) *Client {
 	if baseURL == "" {
 		baseURL = "http://127.0.0.1:8077"
 	}
-	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), Token: token, HTTP: &http.Client{Timeout: 30 * time.Second}}
+	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), Token: token,
+		HTTP: &http.Client{Timeout: 30 * time.Second, CheckRedirect: checkRedirect}}
+}
+
+// httpClient is the client a request goes through. A caller's client without its own CheckRedirect gets a
+// shallow copy with ours, so its Transport and connection pool are shared but cross-origin redirects are refused.
+func (c *Client) httpClient() *http.Client {
+	if c.HTTP == nil {
+		return fallbackHTTP
+	}
+	if c.HTTP.CheckRedirect == nil {
+		cp := *c.HTTP
+		cp.CheckRedirect = checkRedirect
+		return &cp
+	}
+	return c.HTTP
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// 16.12.2026 (аудит Анкаа): F6 — открытый http:// разрешён только на loopback или с явным AllowInsecureHTTP.
+func (c *Client) checkScheme() error {
+	u, err := url.Parse(c.BaseURL)
+	if err != nil {
+		return fmt.Errorf("padam: bad base URL: %w", err)
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return nil
+	case "http":
+		if c.AllowInsecureHTTP || isLoopbackHost(u.Hostname()) {
+			return nil
+		}
+		return fmt.Errorf("padam: refusing insecure http:// to non-loopback host %q (use https:// or set AllowInsecureHTTP)", u.Hostname())
+	default:
+		return fmt.Errorf("padam: unsupported URL scheme %q", u.Scheme)
+	}
 }
 
 // Error is a non-2xx reply from the server.
@@ -98,6 +164,9 @@ type ForgetResult struct {
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
+	if err := c.checkScheme(); err != nil {
+		return err
+	}
 	var rd io.Reader
 	if body != nil {
 		buf, err := json.Marshal(body)
@@ -117,11 +186,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 	if c.AgentID != "" {
 		req.Header.Set("X-Agent-ID", c.AgentID)
 	}
-	hc := c.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
-	}
-	resp, err := hc.Do(req)
+	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return err
 	}
