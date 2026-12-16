@@ -3,6 +3,7 @@
 
 F4   Studio ставил обновление без согласия (auto_install_enabled() == true без переменной), ключ minisign
      подписывал с пустым паролем, зашитым в desktop/sign_update_release.py и build_windows_installer.ps1.
+F5   browser-padam: скрипт страницы мог нажать .click() на кнопках моста и получить память владельца в поле ввода.
 F10  VS Code «Open Studio» звал несуществующий флаг --no-browser и показывал URL с токеном в уведомлении.
 """
 from __future__ import annotations
@@ -154,3 +155,20 @@ def test_f10_vscode_open_studio_uses_real_flag_and_hides_token():
     assert "--no-open" in out.stdout
     # URL с токеном не попадает в уведомление
     assert not re.search(r"show(Information|Warning|Error)Message\([^)]*\burl\b", js)
+
+
+# ---------------------------------------------------------------- F5: кнопки моста только от пользователя
+
+def test_f5_browser_bridge_buttons_need_trusted_events_and_confirmation():
+    js = (ROOT / "extensions" / "browser-padam" / "content_gemini.js").read_text(encoding="utf-8")
+    assert "if (!event || !event.isTrusted) return;" in js
+    handlers = re.findall(r"(\w+)\.onclick\s*=\s*([^\n]*)", js)
+    assert {h for h, _ in handlers} == {"btnPull", "btnSendHearth", "btnSaveMem", "toggleBtn"}
+    for name, rhs in handlers:
+        assert rhs.startswith("trustedOnly("), f"{name}.onclick без проверки isTrusted"
+    assert 'attachShadow({ mode: "closed" })' in js
+    assert 'document.body.appendChild(dock)' not in js
+    pull = js[js.index("btnPull.onclick"):js.index("btnSendHearth.onclick")]
+    assert pull.index("confirmPaste(") < pull.index("setInputText(")
+    # ни одна кнопка не вешается через addEventListener в обход trustedOnly
+    assert "addEventListener(\"click\"" not in js
