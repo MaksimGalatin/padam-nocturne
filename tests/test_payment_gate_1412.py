@@ -2,6 +2,7 @@
 двухфазный реестр, метроном, предохранитель, потолки с резервами, Token-2022, оракул, стоп-кран."""
 import base64
 import json
+import os
 import hashlib
 import struct
 
@@ -249,6 +250,8 @@ def test_simulation_check():
 def test_policy_file(tmp_path, monkeypatch):
     monkeypatch.delenv("PADAM_POLICY_KEY", raising=False)
     monkeypatch.setenv("PADAM_PAYMENT_ALLOW_UNSIGNED", "1")      # 16.12.2026 (PG-3): неподписанная — только явно
+    if os.name == "nt":  # на Windows неподписанная политика не принимается никогда; здесь проверяется разбор файла
+        monkeypatch.setattr(pg, "_unsigned_policy_allowed", lambda: True)
     with pytest.raises(pg.GateError) as e:
         pg.Policy.load(tmp_path / "missing.json")
     assert e.value.code == "policy_missing"
@@ -527,6 +530,8 @@ def test_network_check_runs_by_itself_when_the_owner_set_a_node(mem, monkeypatch
 def test_rpc_url_in_policy_file(tmp_path, monkeypatch):
     monkeypatch.delenv("PADAM_POLICY_KEY", raising=False)
     monkeypatch.setenv("PADAM_PAYMENT_ALLOW_UNSIGNED", "1")      # 16.12.2026 (PG-3): неподписанная — только явно
+    if os.name == "nt":  # на Windows неподписанная политика не принимается никогда; здесь проверяется разбор файла
+        monkeypatch.setattr(pg, "_unsigned_policy_allowed", lambda: True)
     p = tmp_path / "pol.json"
     for url, ok in (("https://rpc.example", True), ("http://127.0.0.1:8899", True), ("", True),
                     ("http://rpc.example", False), ("https://u:p@rpc.example", False), ("file:///etc/passwd", False), (5, False)):

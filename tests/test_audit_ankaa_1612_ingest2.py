@@ -169,7 +169,7 @@ def test_di4b_markdown_code_and_placeholders_stay_text(tmp_path):
            "Inline `<span hidden>inline example</span>` here.\n\nSet API_KEY=\"<your-key>\" and see <https://example.org/x>.\n\n"
            "[1]: https://example.org \"Docs\"\n")
     p = tmp_path / "code.md"
-    p.write_text(src, encoding="utf-8")
+    p.write_bytes(src.encode("utf-8"))      # без перевода строк Windows: сравниваем байт в байт
     ex = doc_ingest.extract(p)
     assert _visible(ex).strip() == src.strip()
     assert ex.hidden == []

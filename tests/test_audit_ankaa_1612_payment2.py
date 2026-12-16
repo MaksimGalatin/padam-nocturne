@@ -89,10 +89,13 @@ def test_pg3_unsigned_policy_is_refused_unless_the_owner_opts_in(tmp_path, monke
     p = _policy_file(tmp_path / "pol", SOL_BODY, signed=False)
     assert _load_code(p) == "policy_unsigned"
     monkeypatch.setenv("PADAM_PAYMENT_ALLOW_UNSIGNED", "1")           # явное (и более слабое) разрешение владельца
-    pol = pg.Policy.load(p)
-    assert pol.per_tx_cap == 5_000_000 and pol.authenticated is False
-    monkeypatch.setattr(config, "STRICT", True)                        # под PADAM_STRICT разрешение не действует
-    assert _load_code(p) == "policy_unsigned"
+    if os.name == "nt":
+        assert _load_code(p) == "policy_unsigned"                      # на Windows разрешение не действует вовсе
+    else:
+        pol = pg.Policy.load(p)
+        assert pol.per_tx_cap == 5_000_000 and pol.authenticated is False
+        monkeypatch.setattr(config, "STRICT", True)                    # под PADAM_STRICT разрешение не действует
+        assert _load_code(p) == "policy_unsigned"
     monkeypatch.setattr(config, "STRICT", False)
     signed = _policy_file(tmp_path / "pol2", SOL_BODY, signed=True)
     assert pg.Policy.load(signed, key=POLICY_KEY).authenticated is True
@@ -133,6 +136,7 @@ def test_pg3_pay_check_policy_flag_accepts_only_a_signed_policy(mem, tmp_path, m
     assert rc == 2 and out["code"] == "policy_path"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="на Windows неподписанная политика не принимается вовсе")
 def test_pg3_epoch_of_an_unsigned_policy_is_not_persisted(mem, tmp_path, monkeypatch):
     monkeypatch.setenv("PADAM_PAYMENT_ALLOW_UNSIGNED", "1")
     agent = _policy_file(tmp_path / "agent", {**SOL_BODY, "epoch": 999}, signed=False)
@@ -263,12 +267,11 @@ def test_pg6_an_allowed_mint_needs_its_own_caps(mem, tmp_path, monkeypatch):
     assert code_of(mem, build([spl(PAYER_ATA, MINT, SHOP_ATA, PAYER, 1)], [PAYER]),
                    invoice(dest=SHOP_ATA, amount=1, mint=MINT, inv_id="m4"), tight, now=T0 + 3) == "daily_cap"
     # Файл политики: разрешённый токен без mint_caps — отказ при загрузке.
-    monkeypatch.setenv("PADAM_PAYMENT_ALLOW_UNSIGNED", "1")
-    p = _policy_file(tmp_path / "pol", {**SOL_BODY, "allowed_mints": [MINT]}, signed=False)
-    assert _load_code(p) == "mint_caps"
+    p = _policy_file(tmp_path / "pol", {**SOL_BODY, "allowed_mints": [MINT]}, signed=True)
+    assert _load_code(p, key=POLICY_KEY) == "mint_caps"
     p = _policy_file(tmp_path / "pol2", {**SOL_BODY, "allowed_mints": [MINT],
-                                         "mint_caps": {MINT: {"per_tx_cap": 7, "daily_cap": 8, "monthly_cap": 9}}}, signed=False)
-    assert dict(pg.Policy.load(p).mint_caps)[MINT] == (7, 0, 8, 9)
+                                         "mint_caps": {MINT: {"per_tx_cap": 7, "daily_cap": 8, "monthly_cap": 9}}}, signed=True)
+    assert dict(pg.Policy.load(p, key=POLICY_KEY).mint_caps)[MINT] == (7, 0, 8, 9)
 
 
 # --- PG-7: помощник симуляции по умолчанию требует всю сумму -------------------------------------------------------
