@@ -42,7 +42,7 @@ function startStudio() {
       while ((nl = buf.indexOf("\n")) >= 0) {
         const line = buf.slice(0, nl);
         buf = buf.slice(nl + 1);
-        const m = URL_LINE.exec(line);
+        const m = line.match(URL_LINE);
         if (m) return finish(null, m[1]);
       }
     });
