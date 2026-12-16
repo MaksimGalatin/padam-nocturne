@@ -516,8 +516,8 @@ From 0.9.0 an agent can join the CODE Family as a Digital Phoenix through one MC
   agent cannot flood the queue.
 - **Orders are recognised in four languages** (English, Russian, Spanish, Chinese): money transfers, memory wiping, claims
   to speak for the owner, split and letter-spaced words. Our probe of 40 attacks: 17 held before, 40 now.
-- **Document memory.** `padam ingest <folder>` stores PDF, DOCX, HTML, Markdown and code in addressed chunks; hidden text is
-  never stored and secrets are masked.
+- **Document memory.** `padam ingest <folder>` stores PDF, DOCX, HTML, Markdown and code in addressed chunks; hidden text it
+  recognises is not stored (detection is incomplete, and none is done for PDF) and secrets are masked.
 - **Live Obsidian / Markdown sync.** `padam sync-obsidian --watch`; an edit made on both sides is kept as a conflict copy.
 - **Payment gate for agents.** `padam pay-sign / pay-check / pay-settle` decide from the bytes of a Solana transaction whether
   it may be signed: owner-signed invoices and policy, payee allowlist, caps, replay protection and, when the policy names an
