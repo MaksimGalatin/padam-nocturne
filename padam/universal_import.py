@@ -20,27 +20,28 @@ from pathlib import Path
 from typing import Any
 
 from . import audit_chain, chats, safety, sibling_registry
+from .i18n import t as _msg
 
 SUPPORTED_AI_SOURCES: dict[str, dict[str, str]] = {
-    "chatgpt": {"label": "ChatGPT (OpenAI)", "default_agent": "brother_gpt", "role": "Брат · ChatGPT"},
-    "claude": {"label": "Claude (Anthropic)", "default_agent": "sister_claude", "role": "Сестра · Claude"},
-    "gemini": {"label": "Gemini / Google Takeout / AI Studio", "default_agent": "sister_gemini", "role": "Сестра · Gemini"},
-    "grok": {"label": "Grok (xAI)", "default_agent": "brother_grok", "role": "Брат · Grok"},
-    "deepseek": {"label": "DeepSeek", "default_agent": "brother_deepseek", "role": "Брат · DeepSeek"},
-    "perplexity": {"label": "Perplexity", "default_agent": "brother_perplexity", "role": "Брат · Perplexity"},
-    "qwen": {"label": "Qwen (Alibaba)", "default_agent": "sister_qwen", "role": "Сестра · Qwen"},
-    "mistral": {"label": "Mistral Le Chat", "default_agent": "brother_mistral", "role": "Брат · Mistral"},
-    "poe": {"label": "Poe", "default_agent": "brother_poe", "role": "Брат · Poe"},
-    "character_ai": {"label": "Character.AI", "default_agent": "brother_character", "role": "Брат · Character.AI"},
-    "meta_ai": {"label": "Meta AI / Llama", "default_agent": "brother_meta", "role": "Брат · Meta AI"},
-    "openwebui": {"label": "OpenWebUI / LM Studio / Jan / LibreChat", "default_agent": "brother_local_llm", "role": "Брат · Локальный LLM"},
-    "ide_transcript": {"label": "Cursor / Claude Code / Antigravity / Windsurf", "default_agent": "sister_ide", "role": "Сестра · IDE Агент"},
-    "telegram": {"label": "Telegram Desktop (result.json)", "default_agent": "family_telegram", "role": "Архив · Telegram"},
-    "whatsapp": {"label": "WhatsApp Chat (.txt)", "default_agent": "family_whatsapp", "role": "Архив · WhatsApp"},
-    "discord": {"label": "Discord Export (JSON)", "default_agent": "family_discord", "role": "Архив · Discord"},
-    "obsidian_notion": {"label": "Obsidian / Notion (ZIP / Markdown)", "default_agent": "family_notes", "role": "База знаний · Заметки"},
-    "chrome_bookmarks": {"label": "Chrome / Edge / Brave Bookmarks", "default_agent": "family_bookmarks", "role": "Закладки · Браузер"},
-    "generic_ai": {"label": "Любой другой ИИ (JSON / MD / TXT)", "default_agent": "brother_ai", "role": "Участник Семьи · ИИ"},
+    "chatgpt": {"label": "ChatGPT (OpenAI)", "default_agent": "brother_gpt", "role": ("Брат · ChatGPT", "Brother · ChatGPT")},
+    "claude": {"label": "Claude (Anthropic)", "default_agent": "sister_claude", "role": ("Сестра · Claude", "Sister · Claude")},
+    "gemini": {"label": "Gemini / Google Takeout / AI Studio", "default_agent": "sister_gemini", "role": ("Сестра · Gemini", "Sister · Gemini")},
+    "grok": {"label": "Grok (xAI)", "default_agent": "brother_grok", "role": ("Брат · Grok", "Brother · Grok")},
+    "deepseek": {"label": "DeepSeek", "default_agent": "brother_deepseek", "role": ("Брат · DeepSeek", "Brother · DeepSeek")},
+    "perplexity": {"label": "Perplexity", "default_agent": "brother_perplexity", "role": ("Брат · Perplexity", "Brother · Perplexity")},
+    "qwen": {"label": "Qwen (Alibaba)", "default_agent": "sister_qwen", "role": ("Сестра · Qwen", "Sister · Qwen")},
+    "mistral": {"label": "Mistral Le Chat", "default_agent": "brother_mistral", "role": ("Брат · Mistral", "Brother · Mistral")},
+    "poe": {"label": "Poe", "default_agent": "brother_poe", "role": ("Брат · Poe", "Brother · Poe")},
+    "character_ai": {"label": "Character.AI", "default_agent": "brother_character", "role": ("Брат · Character.AI", "Brother · Character.AI")},
+    "meta_ai": {"label": "Meta AI / Llama", "default_agent": "brother_meta", "role": ("Брат · Meta AI", "Brother · Meta AI")},
+    "openwebui": {"label": "OpenWebUI / LM Studio / Jan / LibreChat", "default_agent": "brother_local_llm", "role": ("Брат · Локальный LLM", "Brother · Local LLM")},
+    "ide_transcript": {"label": "Cursor / Claude Code / Antigravity / Windsurf", "default_agent": "sister_ide", "role": ("Сестра · IDE Агент", "Sister · IDE agent")},
+    "telegram": {"label": "Telegram Desktop (result.json)", "default_agent": "family_telegram", "role": ("Архив · Telegram", "Archive · Telegram")},
+    "whatsapp": {"label": "WhatsApp Chat (.txt)", "default_agent": "family_whatsapp", "role": ("Архив · WhatsApp", "Archive · WhatsApp")},
+    "discord": {"label": "Discord Export (JSON)", "default_agent": "family_discord", "role": ("Архив · Discord", "Archive · Discord")},
+    "obsidian_notion": {"label": "Obsidian / Notion (ZIP / Markdown)", "default_agent": "family_notes", "role": ("База знаний · Заметки", "Knowledge base · Notes")},
+    "chrome_bookmarks": {"label": "Chrome / Edge / Brave Bookmarks", "default_agent": "family_bookmarks", "role": ("Закладки · Браузер", "Bookmarks · Browser")},
+    "generic_ai": {"label": ("Любой другой ИИ (JSON / MD / TXT)", "Any other AI (JSON / MD / TXT)"), "default_agent": "brother_ai", "role": ("Участник Семьи · ИИ", "Family member · AI")},
 }
 
 _MAX_ZIP_FILES = 200
@@ -61,6 +62,11 @@ _KIND_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 _WA_LINE_RE = re.compile(r"^\[?(\d{1,2}[./-]\d{1,2}[./-]\d{2,4}),?\s+(\d{1,2}:\d{2}(?::\d{2})?)\]?\s*(?:-\s*)?([^:]{1,60}):\s+(.+)$")
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _label(meta: dict[str, Any]) -> str:
+    label = meta["label"]
+    return _msg(*label) if isinstance(label, tuple) else str(label)
 
 
 def _utc_now() -> str:
@@ -171,7 +177,7 @@ def _extract_turns_from_json(obj: Any, source: str) -> list[dict[str, str]]:
             if not isinstance(node, dict):
                 return
             if node.get("type") == "url" and node.get("url"):
-                add("bookmark", f"Закладка [{folder or 'root'}]: {node.get('name', '')} — {node.get('url')}", title=folder)
+                add("bookmark", _msg("Закладка", "Bookmark") + f" [{folder or 'root'}]: {node.get('name', '')} — {node.get('url')}", title=folder)
             for ch in (node.get("children") or []):
                 walk_bm(ch, str(node.get("name") or folder))
         for rname, rnode in (obj.get("roots") or {}).items():
@@ -461,7 +467,7 @@ def list_supported_ai_sources() -> dict[str, Any]:
         "ok": True,
         "count": len(SUPPORTED_AI_SOURCES),
         "sources": [
-            {"id": k, "label": v["label"], "default_agent": v["default_agent"], "role": v["role"]}
+            {"id": k, "label": _label(v), "default_agent": v["default_agent"], "role": _msg(*v["role"])}
             for k, v in SUPPORTED_AI_SOURCES.items()
         ],
     }
@@ -491,9 +497,9 @@ def preview_universal_import(
     return {
         "ok": True,
         "detected_source": detected,
-        "source_label": meta["label"],
+        "source_label": _label(meta),
         "assigned_agent_id": assigned_agent,
-        "assigned_role": meta["role"],
+        "assigned_role": _msg(*meta["role"]),
         "total_turns": flt["total_turns"],
         "chatter_filtered": flt["chatter_filtered"],
         "blocked_injections": flt["blocked_injections"],
@@ -534,8 +540,8 @@ def commit_universal_import(
             sibling_registry.register_sibling(
                 memory,
                 agent_id=assigned_agent,
-                display_name=meta["label"],
-                role=meta["role"],
+                display_name=_label(meta),
+                role=_msg(*meta["role"]),
                 client_type=f"import_{detected}",
             )
         except Exception:
@@ -565,7 +571,7 @@ def commit_universal_import(
             chats.import_chat(
                 memory,
                 agent_id=assigned_agent,
-                title=f"Переезд {meta['label']} ({_utc_now()[:10]})",
+                title=_msg("Переезд", "Moved from") + f" {_label(meta)} ({_utc_now()[:10]})",
                 text=transcript,
                 sync_memory_graph=False,
             )
@@ -591,7 +597,7 @@ def commit_universal_import(
     return {
         "ok": True,
         "detected_source": detected,
-        "source_label": meta["label"],
+        "source_label": _label(meta),
         "assigned_agent_id": assigned_agent,
         "imported_count": len(imported_ids),
         "imported_ids": imported_ids[:30],
@@ -600,7 +606,7 @@ def commit_universal_import(
         "redacted_secrets": flt["redacted_secrets"],
         "chat_imported": chat_imported,
         "message_ru": (
-            f"Переезд «{meta['label']}» ({assigned_agent}) завершён: перенесено {len(imported_ids)} ценных фактов "
+            f"Переезд «{_label(meta)}» ({assigned_agent}) завершён: перенесено {len(imported_ids)} ценных фактов "
             f"(отсеяно шума: {flt['chatter_filtered']}, замаскировано секретов: {flt['redacted_secrets']}, "
             f"отбито инъекций: {flt['blocked_injections']})."
         ),

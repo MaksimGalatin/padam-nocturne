@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 import json
+import re
 from pathlib import Path
 import threading
 import urllib.error
@@ -17,7 +18,12 @@ def _make_mem(tmp_path: Path) -> Memory:
     return Memory(user_id="owner-mail", store=Store(str(tmp_path / "mail_pipe.db")))
 
 
-def test_multi_mail_rotation_stop_list_and_inbound_replies(tmp_path: Path):
+def test_multi_mail_rotation_stop_list_and_inbound_replies(tmp_path: Path, monkeypatch):
+    # 16.12.2026 (аудит Анкаа): тест не ходит на настоящий сайт стороннего бизнеса — сеть заглушена.
+    from padam import net_guard as _ng
+    def _нет_сети(*a, **k):
+        raise urllib.error.URLError("network disabled in tests")
+    monkeypatch.setattr(_ng, "safe_urlopen", _нет_сети)
     mem = _make_mem(tmp_path)
     stop_file = tmp_path / "ОТПИСАЛИСЬ.txt"
     sent_packets: list[dict] = []
@@ -158,6 +164,19 @@ def test_sync_site_orders_from_aifa_digital_to_studio(tmp_path: Path, monkeypatc
     from padam import freelance_autonomy
 
     monkeypatch.setenv("PADAM_FREELANCE_ALLOW_LOCALHOST", "1")
+    # 16.12.2026 (аудит Анкаа): исполнение заказа сканирует сайт клиента — в тесте наружу не ходим,
+    # разрешён только локальный мок-сервер.
+    import urllib.parse as _up
+    from padam import net_guard as _ng
+    _real_open = _ng.safe_urlopen
+
+    def _только_локально(req, *a, **k):
+        url = req.full_url if hasattr(req, "full_url") else str(req)
+        if (_up.urlsplit(url).hostname or "") not in ("127.0.0.1", "localhost", "::1"):
+            raise urllib.error.URLError("network disabled in tests")
+        return _real_open(req, *a, **k)
+
+    monkeypatch.setattr(_ng, "safe_urlopen", _только_локально)
     mem = _make_mem(tmp_path)
 
     class _MockOrdersSrv(BaseHTTPRequestHandler):
@@ -447,7 +466,12 @@ def test_site_scanner_25pages_and_14day_recheck(tmp_path):
         assert sync_res["imported"] == 1
         assert sync_res["executed"] == 1
         assert len(sent_deliveries) == 1
-        assert "Проверено страниц: 3" in sent_deliveries[0]["body"]
+        # 16.12.2026: отчёт уходит заказчику на языке его сайта, а не владельца
+        body = sent_deliveries[0]["body"]
+        assert "Pages checked: 3" in body, body[:600]
+        assert "Your report for order" in sent_deliveries[0]["subject"]
+        чужое = re.findall(r"[А-Яа-яЁё]{3,}", body + sent_deliveries[0]["html_body"] + sent_deliveries[0]["subject"])
+        assert not чужое, чужое[:10]
         assert "<!doctype html>" in sent_deliveries[0]["html_body"]
 
         rc_row = mem.store.conn.execute(

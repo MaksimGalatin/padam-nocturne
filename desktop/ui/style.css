@@ -33,3 +33,10 @@ p {
   margin-top: 14px;
   color: #7dd3fc;
 }
+.status.error {
+  max-width: 560px;
+  margin-inline: auto;
+  color: #fca5a5;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

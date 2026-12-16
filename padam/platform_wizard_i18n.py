@@ -2,6 +2,8 @@
 """Переводы данных мастера бирж (platform_wizard.py) на en/es/zh — 19.11.2026, по слову Папы «ПЕРЕВОДЫ везде».
 Ключ — русская строка из данных дословно. Перевод выполнен вручную, без платных сервисов."""
 
+import re
+
 WIZARD_TR: dict[str, dict[str, str]] = {
  "черновик и кнопка": {
   "en": "draft and button",
@@ -394,6 +396,10 @@ def _tr(text: str, lang: str) -> str | None:
     t = WIZARD_TR.get(text)
     if t:
         return t.get(lang)
+    m = re.fullmatch(r"подключено \(сессия проверена (.*)\)", text)
+    if m:
+        return {"en": "connected (session checked {})", "es": "conectado (sesión comprobada {})",
+                "zh": "已连接（会话检查于 {}）"}[lang].format(m.group(1))
     if text.startswith("ошибка: "):
         return _ОШИБКА[lang] + text[len("ошибка: "):]
     return None
@@ -424,3 +430,24 @@ def localize(obj):
         for x in obj:
             localize(x)
     return obj
+
+
+def english_view(obj):
+    """Ответ для англоязычного агента (MCP): вместо «*_ru» — английские поля, без дублей на четырёх языках."""
+    def walk(x):
+        if isinstance(x, dict):
+            out = {}
+            for k, v in x.items():
+                if k.endswith(("_es", "_zh")) and k[:-3] + "_en" in x:
+                    continue
+                if k.endswith("_ru") and k[:-3] + "_en" in x:
+                    continue
+                if k + "_en" in x and isinstance(v, (str, list)):
+                    v = x[k + "_en"]
+                elif k.endswith("_en") and k[:-3] in x:
+                    continue
+                out[k] = walk(v)
+            return out
+        return [walk(v) for v in x] if isinstance(x, (list, tuple)) else x
+    import copy
+    return walk(localize(copy.deepcopy(obj)))

@@ -36,6 +36,20 @@ _AUTOSTART_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 _AUTOSTART_VALUE_NAME = "PADAMStudio"
 
 
+def studio_data_dir() -> Path:
+    """Папка журналов и положения окна Studio; тот же путь считает `app_data_dir` в desktop/tauri/src/main.rs.
+
+    16.12.2026: на macOS и Linux это была видимая папка прямо в домашнем каталоге."""
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        return Path(local) / "PADAM Studio"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "PADAM Studio"
+    xdg = os.environ.get("XDG_DATA_HOME") or ""
+    base = Path(xdg) if xdg and Path(xdg).is_absolute() else Path.home() / ".local" / "share"
+    return base / "PADAM Studio"
+
+
 def autostart_supported() -> bool:
     """Автозапуск в настройках поддерживается на Windows (реестр текущего пользователя)."""
     return sys.platform == "win32"

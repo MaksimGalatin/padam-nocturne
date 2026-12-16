@@ -370,6 +370,24 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
 
 
+def _is_proxy_host(host: str) -> bool:
+    """True, если host — адрес прокси http/https из окружения (а не просто любая переменная *_proxy)."""
+    h = host.strip("[]").rstrip(".").lower()
+    if not h:
+        return False
+    for key, val in urllib.request.getproxies().items():
+        if key not in ("http", "https") or not val:
+            continue
+        v = val if "://" in val else "http://" + val
+        try:
+            ph = (urllib.parse.urlsplit(v).hostname or "").strip("[]").rstrip(".").lower()
+        except ValueError:
+            continue
+        if ph and ph == h:
+            return True
+    return False
+
+
 def _peer_guarded(base: type, *, allow_localhost: bool, allow_ipv6_loopback: bool) -> type:
     """Фаза 2 аудита GLM, NETGUARD-01: проверка адреса В МОМЕНТ СОЕДИНЕНИЯ, а не только при валидации.
 
@@ -388,7 +406,10 @@ def _peer_guarded(base: type, *, allow_localhost: bool, allow_ipv6_loopback: boo
             def _create(address: Any, *ca: Any, **ckw: Any) -> socket.socket:
                 sock = raw_create(address, *ca, **ckw)
                 # Через прокси собеседник — сам прокси, его выбрал владелец машины: адрес цели проверен валидатором.
-                if getattr(self, "_tunnel_host", None) or urllib.request.getproxies():
+                # 16.12.2026 (аудит Анкаа): раньше проверка пропускалась при ЛЮБОЙ переменной *_proxy, даже NO_PROXY
+                # или npm_config_https_proxy, и подмена DNS доходила до 127.0.0.1. Теперь пропускаем только
+                # соединение, которое действительно идёт к прокси: CONNECT-туннель или хост самого прокси.
+                if getattr(self, "_tunnel_host", None) or _is_proxy_host(str(self.host or "")):
                     return sock
                 try:
                     peer = ipaddress.ip_address(str(sock.getpeername()[0]).split("%", 1)[0])

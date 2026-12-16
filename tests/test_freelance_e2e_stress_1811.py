@@ -21,8 +21,8 @@ from padam.memory import Memory
 from padam.store import Store
 
 
-def test_agent_share_1_to_100_fixed_10_code_and_galatin_phases(tmp_path):
-    """Проверка фиксированной 10% ставки CODE, диапазона 1%-100% агенту и фаз USDT_TRC20 -> $GALATIN."""
+def test_agent_share_1_to_100_fixed_10_code_and_aifa_phases(tmp_path):
+    """Проверка фиксированной 10% ставки CODE, диапазона 1%-100% агенту и фаз USDT_TRC20 -> $AIFA."""
     m = Memory(user_id="mon_u", store=Store(tmp_path / "mon.db"))
     try:
         # 1% агенту (от чистых 85%): 15% ($15) CODE + $0.85 агенту + $84.15 владельцу
@@ -34,12 +34,12 @@ def test_agent_share_1_to_100_fixed_10_code_and_galatin_phases(tmp_path):
         assert b1["percentage_sum_verified"] is True
 
         # 100% агенту (весь чистый пул 85% идёт на апгрейды агента): 15% ($15) CODE + $85 агенту + $0 владельцу
-        b100 = freelance_autonomy.monetization_breakdown(100.0, agent_share_pct=100.0, settlement_currency="GALATIN", galatin_price_usdt=0.02)
+        b100 = freelance_autonomy.monetization_breakdown(100.0, agent_share_pct=100.0, settlement_currency="AIFA", aifa_price_usdt=0.02)
         assert b100["platform_fee_usdt"] == pytest.approx(15.0)
         assert b100["agent_compute_usdt"] == pytest.approx(85.0)
         assert b100["owner_net_usdt"] == pytest.approx(0.0)
-        assert b100["settlement_currency"] == "GALATIN"
-        assert b100["platform_fee_galatin"]["galatin_amount"] == pytest.approx(750.0)
+        assert b100["settlement_currency"] == "AIFA"
+        assert b100["platform_fee_aifa"]["aifa_amount"] == pytest.approx(750.0)
         assert b100["ecosystem_shares_pct"]["treasury_pct"] == 65.0
 
         # Сохранение и чтение настроек 1..100% в БД (clamp работает на границах 0->1 и 250->100)
@@ -47,7 +47,7 @@ def test_agent_share_1_to_100_fixed_10_code_and_galatin_phases(tmp_path):
         assert p_low["agent_share_pct"] == 1.0
         p_hi = freelance_autonomy.set_freelance_prefs(m, agent_share_pct=250.0, settlement_currency="GALATIN")
         assert p_hi["agent_share_pct"] == 100.0
-        assert p_hi["settlement_currency"] == "GALATIN"
+        assert p_hi["settlement_currency"] == "AIFA"        # прежнее имя принимается и читается как AIFA
     finally:
         m.close()
 
@@ -67,7 +67,7 @@ def test_rational_subscription_spend_over_expensive_payg(monkeypatch, tmp_path):
         assert rec["ok"] is True
         assert rec["recommended_provider"]["billing_kind"] == "subscription_monthly"
         assert rec["estimated_savings_pct"] > 50.0
-        assert rec["settlement"]["phase_currency"] == "GALATIN"
+        assert rec["settlement"]["phase_currency"] == "AIFA"
 
         # Агент создаёт заявку на лучшую подписку из каталога
         sub_prop = token_autonomy.propose_rational_subscription(m, agent_id="aifa", monthly_tokens_need=10_000_000)

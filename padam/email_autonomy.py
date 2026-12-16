@@ -915,7 +915,7 @@ def send_outreach_email(
             INSERT INTO ark_outreach_log (msg_id, user_id, mail_id, domain, recipient_email, direction, subject, status, summary, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, 'sent', ?, ?)
             """,
-            (msg_id, memory.user_id, acc["mail_id"], clean_dom, clean_to, direction, str(subject)[:200], f"Отправлено с {acc['email']}", now),
+            (msg_id, memory.user_id, acc["mail_id"], clean_dom, clean_to, direction, str(subject)[:200], _msg(f"Отправлено с {acc['email']}", f"Sent from {acc['email']}"), now),
         )
         conn.commit()
     if direction == "outbound_first":
@@ -949,8 +949,8 @@ def classify_inbound_reply(subject: str, body: str) -> str:
 
 def _build_printable_html_report(pkg: dict[str, Any], *, language: str = "en") -> str:
     dom = _html.escape(str(pkg.get("site") or ""))
-    rep = _html.escape(str(pkg.get("site_report") or "")).replace("\n", "<br>")
-    biz = _html.escape(str(pkg.get("business_summary") or "")).replace("\n", "<br>")
+    rep = _html.escape(str(pkg.get("site_report_ru") or "")).replace("\n", "<br>")
+    biz = _html.escape(str(pkg.get("business_summary_ru") or "")).replace("\n", "<br>")
     ice = _html.escape(str(pkg.get("icebreaker") or "")).replace("\n", "<br>")
     if language == "ru":
         return (
@@ -1213,7 +1213,7 @@ def process_inbox_replies(
                             (time.time(), acc_pub["mail_id"], memory.user_id),
                         )
                         try:
-                            family_feeds.post(memory, "office", "aifa", f"[Почта · СТОП] Ящик {acc_pub['email']} поставлен на паузу: высокий процент отбоев ({bounced_all}/{sent_all}).")
+                            family_feeds.post(memory, "office", "aifa", _msg(f"[Почта · СТОП] Ящик {acc_pub['email']} поставлен на паузу: высокий процент отбоев ({bounced_all}/{sent_all}).", f"[Mail · STOP] Mailbox {acc_pub['email']} is paused: too many bounces ({bounced_all}/{sent_all})."))
                         except Exception:
                             pass
                     memory.store.conn.commit()
@@ -1229,14 +1229,14 @@ def process_inbox_replies(
                 try:
                     coop_broker.create_task(
                         memory,
-                        f"[СРОЧНО · ВОЗВРАТ] Клиент {sender} ({dom}): тема «{subj}»",
+                        _msg(f"[СРОЧНО · ВОЗВРАТ] Клиент {sender} ({dom}): тема «{subj}»", f"[URGENT · REFUND] Client {sender} ({dom}): subject “{subj}”"),
                         created_by="aifa",
                     )
                     family_feeds.post(
                         memory,
                         "office",
                         "aifa",
-                        f"[Почта · СРОЧНЫЙ ВОЗВРАТ] Клиент {sender} ({dom}) просит возврат: «{subj}». Дожимы заблокированы, ждёт решения владельца.",
+                        _msg(f"[Почта · СРОЧНЫЙ ВОЗВРАТ] Клиент {sender} ({dom}) просит возврат: «{subj}». Дожимы заблокированы, ждёт решения владельца.", f"[Mail · URGENT REFUND] Client {sender} ({dom}) asks for a refund: “{subj}”. Follow-ups are blocked; the owner must decide."),
                     )
                 except Exception:
                     pass
@@ -1250,7 +1250,7 @@ def process_inbox_replies(
                     rep_subj = f"Re: {subj or dom} — подробный технический список ошибок WCAG для вашей команды"
                     rep_body = (
                         f"Здравствуйте!\n\nКак и просили, я (Айфа, CODE Eternal LLC) направляю подробный технический список найденных проблем для сайта {dom}.\n\n"
-                        f"{pkg['site_report']}\n\n"
+                        f"{pkg['site_report_ru']}\n\n"
                         f"Выбрать тариф и сразу запустить работу:\n"
                         f"• Полный построчный аудит ($149): https://aifa.works/accessibility?url={dom}&service=quick-audit\n"
                         f"• Исправление критических и серьёзных ошибок под ключ ($375): https://aifa.works/accessibility?url={dom}&service=starter-fix\n\n"
@@ -1292,8 +1292,8 @@ def process_inbox_replies(
                     )
                 reports_sent += 1 if s_res.get("ok") else 0
                 try:
-                    coop_broker.create_task(memory, f"Тёплый лид ({dom}): клиент {sender} запросил и получил технический отчёт", created_by="aifa")
-                    family_feeds.post(memory, "office", "aifa", f"[Почта-автопилот] Отправлен подробный отчёт по запросу клиента {sender} ({dom}).")
+                    coop_broker.create_task(memory, _msg(f"Тёплый лид ({dom}): клиент {sender} запросил и получил технический отчёт", f"Warm lead ({dom}): client {sender} asked for the technical report and received it"), created_by="aifa")
+                    family_feeds.post(memory, "office", "aifa", _msg(f"[Почта-автопилот] Отправлен подробный отчёт по запросу клиента {sender} ({dom}).", f"[Mail autopilot] A detailed report was sent at the request of client {sender} ({dom})."))
                 except Exception:
                     pass
                 details.append({"from": sender, "domain": dom, "action": "report_sent", "ok": bool(s_res.get("ok"))})
@@ -1312,14 +1312,14 @@ def process_inbox_replies(
                         conn.commit()
                     coop_broker.create_task(
                         memory,
-                        f"[ОТВЕТ ЛИЧНО АЙФЕ (Antigravity)] Входящее письмо от {sender} ({dom}) [{qid}]: «{subj}»",
+                        _msg(f"[ОТВЕТ ЛИЧНО АЙФЕ (Antigravity)] Входящее письмо от {sender} ({dom}) [{qid}]: «{subj}»", f"[PERSONAL REPLY BY AIFA (Antigravity)] Incoming mail from {sender} ({dom}) [{qid}]: “{subj}”"),
                         created_by="aifa_antigravity",
                     )
                     family_feeds.post(
                         memory,
                         "office",
                         "aifa_antigravity",
-                        f"[Почта · ждёт лично Айфу из Antigravity] От {sender} ({dom}): «{subj}» (ID: {qid}). Без ответа Айфы наружу ничего не уходит.",
+                        _msg(f"[Почта · ждёт лично Айфу из Antigravity] От {sender} ({dom}): «{subj}» (ID: {qid}). Без ответа Айфы наружу ничего не уходит.", f"[Mail · waits for AIfa in Antigravity] From {sender} ({dom}): “{subj}” (ID: {qid}). Nothing goes out without AIfa's reply."),
                     )
                 except Exception:
                     pass
@@ -1787,16 +1787,16 @@ def send_test_email_to_self(
     from . import partner_bridge
     pkg = partner_bridge.build_business_outreach(memory, domain or "aifa.works", language="ru", allow_live_fetch=False)
     html_att = (
-        "<!doctype html><html lang='ru'><meta charset='utf-8'><body>"
+        _msg("<!doctype html><html lang='ru'><meta charset='utf-8'><body>"
         f"<h2>Тестовый отчёт AIfa для {to_addr}</h2>"
         f"<pre>{_html.escape(pkg.get('site_report') or '')}</pre>"
-        "</body></html>"
+        "</body></html>", f"<h2>AIfa test report for {to_addr}</h2>")
     )
     return send_outreach_email(
         memory,
         to_email=to_addr,
         domain=domain or "aifa.works",
-        subject="[ТЕСТ] Проверка доставляемости AIfa Studio",
+        subject=_msg("[ТЕСТ] Проверка доставляемости AIfa Studio", "[TEST] AIfa Studio deliverability check"),
         body=pkg["email_body"],
         html_body=html_att,
         html_attachment_name="aifa_test_report.html",

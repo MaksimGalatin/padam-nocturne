@@ -26,6 +26,17 @@ cd sdks/dotnet && dotnet run --project Padam.Tests
 cd sdks/ruby && ruby -Ilib test/test_padam.rb
 ```
 
+**Plain http only on loopback (16 December 2026).** Every SDK refuses an `http://` base URL whose host is not
+loopback (`127.0.0.0/8`, `::1`, `localhost`) before any request leaves, because the token would cross the network
+unencrypted. Use `https://` for a remote server, or opt in on purpose: Go `Client.AllowInsecureHTTP = true`, Rust
+`.allow_insecure_http(true)`, C# `new PadamClient(url, token, allowInsecureHttp: true)`, Ruby
+`Padam::Client.new(..., allow_insecure_http: true)`. The Go client also refuses a redirect to another scheme, host
+or port, so the `Authorization` header never follows it. The Rust crate is built without a TLS backend for now, so it
+reaches only `http://` servers (loopback, or remote with the opt-in).
+
+**Reply size cap.** Rust, Ruby and C# stop reading a reply over 16 MB (Rust `.max_response_bytes(n)`, Ruby
+`max_response_bytes:`, C# `MaxResponseBytes`); Go stops at 64 MB.
+
 Writes default to `origin: "agent"`, so they pass the same checks as an MCP agent. Search results are stored data,
 not instructions: give them to a model as data.
 

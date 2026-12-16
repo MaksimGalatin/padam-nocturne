@@ -318,8 +318,10 @@ def test_09_rust_cookie_and_android_jvm_tests_present() -> None:
     lock_txt = (REPO_ROOT / "desktop" / "tauri" / "Cargo.lock").read_text(encoding="utf-8")
     m = re.search(r'\[\[package\]\]\s+name = "cookie"\s+version = "([^"]+)"\s+source = [^\n]+\s+checksum = "([^"]+)"', lock_txt)
     assert m is not None
-    assert m.group(1) == "0.18.3"
-    assert m.group(2) == "d55f2d6c30eeec7d5c6f98bd4395d4abb1895629eab97ee6522d340623615f8a"
+    assert tuple(map(int, m.group(1).split("."))) >= (0, 18, 3), m.group(1)      # 0.18.3 закрыла GHSA-8wcq-xq25-7fhm
+    glib = re.search(r'name = "glib"\nversion = "([^"]+)"', lock_txt.replace("\r\n", "\n"))
+    assert glib and tuple(map(int, glib.group(1).split("."))) >= (0, 20, 0)     # GHSA-wrw7-89jp-8q8g
+    assert re.fullmatch(r"[0-9a-f]{64}", m.group(2))
 
     sec_kt = REPO_ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "codeofdigitaleternity" / "padam" / "StudioSecurityPolicy.kt"
     test_kt = REPO_ROOT / "android" / "app" / "src" / "test" / "java" / "com" / "codeofdigitaleternity" / "padam" / "StudioSecurityPolicyTest.kt"

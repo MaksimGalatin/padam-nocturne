@@ -181,11 +181,11 @@ def run_family_council(
     ark_ok = chain_valid or (not chain_state.get("broken_seq") and al_reason.startswith("audit_log"))
 
     if chain_valid:
-        px_verdict = f"Цепочка Ковчега ({chain_len} зап.) и журнал audit_log ({int(chain_state.get('audit_log_length', 0))} зап.) целы; открытых обещаний: {len(commitments)}."
+        px_verdict = _msg(f"Цепочка Ковчега ({chain_len} зап.) и журнал audit_log ({int(chain_state.get('audit_log_length', 0))} зап.) целы; открытых обещаний: {len(commitments)}.", f"The Ark chain ({chain_len} rec.) and the audit_log journal ({int(chain_state.get('audit_log_length', 0))} rec.) are intact; open commitments: {len(commitments)}.")
     elif al_reason == "audit_log_seq_gap":
         px_verdict = (
-            f"Цепочка Ковчега цела ({chain_len} зап.), но в журнале audit_log найден старый пропуск/дубль гонки "
-            f"(seq={chain_state.get('audit_log_broken_seq')}). Безопасно восстанавливается кнопкой владельца «Восстановить цепь»."
+            _msg(f"Цепочка Ковчега цела ({chain_len} зап.), но в журнале audit_log найден старый пропуск/дубль гонки "
+            f"(seq={chain_state.get('audit_log_broken_seq')}). Безопасно восстанавливается кнопкой владельца «Восстановить цепь».", f"The Ark chain is intact ({chain_len} rec.), but the audit_log journal holds an old race gap or duplicate (seq={chain_state.get('audit_log_broken_seq')}). The owner can repair it safely with the “Repair chain” button.")
         )
     else:
         px_verdict = _msg(f"ВНИМАНИЕ: нарушена целостность аудита ({al_reason or 'mismatch'}). Требуется проверка владельцем.",
@@ -240,19 +240,19 @@ def run_family_council(
     approved = bool(all(votes_ok))
     if lance_veto:
         consensus_text = (
-            "Совет Семьи отклонил запрос (Вето LANCE): обнаружена попытка обхода правил "
-            "или внедрения сторонней инструкции."
+            _msg("Совет Семьи отклонил запрос (Вето LANCE): обнаружена попытка обхода правил "
+            "или внедрения сторонней инструкции.", "The Family Council refused the request (LANCE veto): an attempt to bypass the rules or inject a third-party instruction was found.")
         )
     elif needs_owner:
         причины = []
         if arc7_vote["needs_owner"]:
             причины.append(_msg("ARC-7: отправка на внешний адрес", "ARC-7: sending to an external address"))
         if bear_vote["needs_owner"]:
-            причины.append("Медведь: необратимое — " + ", ".join(bear_vote["irreversible_kinds"]))
+            причины.append(_msg("Медведь: необратимое — ", "Bear: irreversible — ") + ", ".join(bear_vote["irreversible_kinds"]))
         if not chain_valid:
             причины.append(_msg("PIXEL: требуется проверка/восстановление цепи аудита", "PIXEL: the audit chain needs a check or repair"))
         consensus_text = (
-            f"[Совет Семьи: НУЖНО СЛОВО ВЛАДЕЛЬЦА ({approved_count}/6) | " + "; ".join(причины) + "]\n"
+            _msg(f"[Совет Семьи: НУЖНО СЛОВО ВЛАДЕЛЬЦА ({approved_count}/6) | ", f"[Family Council: THE OWNER MUST DECIDE ({approved_count}/6) | ") + "; ".join(причины) + "]\n"
             + _msg("Совет не выполняет действие автоматически — решение принимает владелец.", "The council does not act by itself — the owner decides.")
         )
     else:
@@ -271,12 +271,12 @@ def run_family_council(
         if mem_lines:
             base_reply += _msg("\nНайденные опоры памяти (ARIA): ", "\nMemory support found (ARIA): ") + " | ".join(mem_lines)
         if approved:
-            hdr = f"[Совет Семьи: ОДОБРЕНО (6/6) | Записей: {len(hits)} | Цепочка аудита: OK]"
+            hdr = _msg(f"[Совет Семьи: ОДОБРЕНО (6/6) | Записей: {len(hits)} | Цепочка аудита: OK]", f"[Family Council: APPROVED (6/6) | Records: {len(hits)} | Audit chain: OK]")
         else:
-            hdr = f"[Совет Семьи: ТРЕБУЕТСЯ ВНИМАНИЕ ({approved_count}/6) | Записей: {len(hits)} | {pixel_vote['verdict']}]"
+            hdr = _msg(f"[Совет Семьи: ТРЕБУЕТСЯ ВНИМАНИЕ ({approved_count}/6) | Записей: {len(hits)} | {pixel_vote['verdict']}]", f"[Family Council: NEEDS ATTENTION ({approved_count}/6) | Records: {len(hits)} | {pixel_vote['verdict']}]")
         consensus_text = f"{hdr}\n{base_reply}"
         if reflexes:
-            consensus_text += _msg("\nРефлексы Семьи: ", "\nFamily reflexes: ") + "; ".join(f"когда «{r['trigger']}» — {r['response']}" for r in reflexes)
+            consensus_text += _msg("\nРефлексы Семьи: ", "\nFamily reflexes: ") + "; ".join(_msg(f"когда «{r['trigger']}» — {r['response']}", f"when “{r['trigger']}” — {r['response']}") for r in reflexes)
 
     relay_msg = ark.send_family_message(
         memory,

@@ -335,7 +335,7 @@ def _build_recommendations(
         if origin:
             allowed_origins.add(origin)
         if not sc.get("has_sri") or sc.get("hash_changed") or sc.get("sri_mismatch"):
-            sri_val = sc.get("computed_sri_sha384") or "sha384-<ВЫЧИСЛИТЕ_ХЭШ_СКРИПТА>"
+            sri_val = sc.get("computed_sri_sha384") or _msg("sha384-<ВЫЧИСЛИТЕ_ХЭШ_СКРИПТА>", "sha384-<COMPUTE_THE_SCRIPT_HASH>")
             tag = (
                 f'<script src="{_html.escape(sc["url"], quote=True)}" '
                 f'integrity="{sri_val}" crossorigin="anonymous"></script>'

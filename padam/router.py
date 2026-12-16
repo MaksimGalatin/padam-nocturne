@@ -985,9 +985,9 @@ class SovereignRouter:
                         ck = _ark.save_checkpoint(
                             memory,
                             task=f"seamless_token_handoff:{prev_name}->{c.name}",
-                            next_step="Продолжать выполнение текущей мысли без паузы и гибернации.",
+                            next_step=_msg("Продолжать выполнение текущей мысли без паузы и гибернации.", "Continue the current thought without a pause or hibernation."),
                             agent_id="phoenix_router",
-                            hypothesis=f"Бесшовное переключение шлюза ({prev_name} -> {c.name}, модель {req_payload['model']}). Контекст: {last_user_msg}",
+                            hypothesis=_msg(f"Бесшовное переключение шлюза ({prev_name} -> {c.name}, модель {req_payload['model']}). Контекст: {last_user_msg}", f"Seamless gateway switch ({prev_name} -> {c.name}, model {req_payload['model']}). Context: {last_user_msg}"),
                         )
                         handoff_checkpoint_id = str(ck.get("id") or "")
                     except Exception:

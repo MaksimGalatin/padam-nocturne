@@ -10,6 +10,7 @@ build/
 dist/
 desktop/tauri/target/
 desktop/tauri/runtime/
+window-check/
 desktop/*.exe
 desktop/*.exe.sig
 extensions/dist/*.zip

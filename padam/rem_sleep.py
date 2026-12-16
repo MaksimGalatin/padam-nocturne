@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 import numpy as np
 
 from . import config, embeddings, roles, safety, sleep_ops
+from .i18n import is_russian
 from .memory import Memory
 from .store import now_iso, unpack
 
@@ -163,12 +164,13 @@ def _offline_synthesize(cluster_items: list[dict], scope: str) -> dict:
             break
 
     theme = ", ".join(shared) if shared else scope
+    ru = is_russian(theme, *sentences)                          # вывод пишется на языке самих записей
     if not sentences:
-        text = f"Сводка по области {scope}: темы {theme}."
+        text = f"Сводка по области {scope}: темы {theme}." if ru else f"Summary of {scope}: topics {theme}."
     elif len(sentences) == 1:
-        text = f"Обобщение ({theme}): {sentences[0]}."
+        text = f"{'Обобщение' if ru else 'Summary'} ({theme}): {sentences[0]}."
     else:
-        text = f"Обобщение ({theme}): {sentences[0]}; {sentences[1]}."
+        text = f"{'Обобщение' if ru else 'Summary'} ({theme}): {sentences[0]}; {sentences[1]}."
     return {"insight": text[:480], "relation": "derived", "model": "offline-extractive"}
 
 

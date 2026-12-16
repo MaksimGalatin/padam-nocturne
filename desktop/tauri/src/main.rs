@@ -22,11 +22,19 @@ fn auto_update_enabled() -> bool {
     )
 }
 
-fn auto_install_enabled() -> bool {
-    !matches!(
-        env::var("PADAM_AUTO_UPDATE_INSTALL").as_deref(),
-        Ok("0") | Ok("false") | Ok("no") | Ok("off")
+// 16.12.2026 (аудит Анкаа): F4 — установка обновления только по явному согласию владельца
+// (PADAM_AUTO_UPDATE_INSTALL=1/true/yes/on), как сказано в CHANGELOG 0.8.0 и в комментарии у запуска.
+// Раньше функция возвращала true для любого другого значения и при отсутствии переменной, и подписанное
+// обновление ставилось молча на каждом Studio. Без переменной — только уведомление.
+fn env_flag_on(value: Option<&str>) -> bool {
+    matches!(
+        value.map(|v| v.trim().to_ascii_lowercase()).as_deref(),
+        Some("1") | Some("true") | Some("yes") | Some("on")
     )
+}
+
+fn auto_install_enabled() -> bool {
+    env_flag_on(env::var("PADAM_AUTO_UPDATE_INSTALL").ok().as_deref())
 }
 
 fn spawn_update_check(app_handle: AppHandle, ru: bool, install_allowed: bool) {
@@ -42,24 +50,36 @@ fn spawn_update_check(app_handle: AppHandle, ru: bool, install_allowed: bool) {
             Ok(Some(update)) => {
                 let ver = update.version.clone();
                 log_line(&format!("update_available={ver}"));
+                // 16.12.2026 (аудит Анкаа): F4 — решение «ставить или только сообщить» принимается один раз,
+                // и текст уведомления говорит правду о том, что будет.
+                let will_install = install_allowed && auto_install_enabled();
+                if !will_install {
+                    write_update_status(
+                        "available",
+                        &ver,
+                        Some("install it from the release page, or set PADAM_AUTO_UPDATE_INSTALL=1 to install signed updates automatically"),
+                    );
+                    log_line(&format!("update_notify_only={ver}"));
+                }
                 #[cfg(windows)]
                 {
                     let title = if ru {
                         "PADAM · NOCTURNE Studio — обновление"
                     } else {
-                        "PADAM · NOCTURNE Studio — updating"
+                        "PADAM · NOCTURNE Studio — update"
                     };
-                    let body = if ru {
-                        format!("Скачивается и устанавливается подписанная версия {ver}…")
-                    } else {
-                        format!("Downloading and installing signed release {ver}…")
+                    let body = match (will_install, ru) {
+                        (true, true) => format!("Скачивается и устанавливается подписанная версия {ver}…"),
+                        (true, false) => format!("Downloading and installing signed release {ver}…"),
+                        (false, true) => format!("Доступна подписанная версия {ver}. Автоустановка выключена (PADAM_AUTO_UPDATE_INSTALL=1 включает её)."),
+                        (false, false) => format!("Signed release {ver} is available. Automatic install is off (PADAM_AUTO_UPDATE_INSTALL=1 turns it on)."),
                     };
                     let _ = tauri_winrt_notification::Toast::new(APP_IDENTIFIER)
                         .title(title)
                         .text1(&body)
                         .show();
                 }
-                if install_allowed && auto_install_enabled() {
+                if will_install {
                     // 26.11.2026: на Windows install() запускает установщик NSIS и сразу завершает
                     // процесс Studio — код после него не выполняется. Раньше фоновый python.exe
                     // останавливался ПОСЛЕ установки, то есть никогда: он держал файлы runtime,
@@ -329,14 +349,40 @@ fn terminate_stale_padam_backend_pid(pid: u32) -> bool {
     false
 }
 
+// 16.12.2026: на macOS и Linux обе функции были заглушками — после сбоя Studio старый сервер оставался висеть.
 #[cfg(not(windows))]
-fn is_process_alive(_pid: u32) -> bool {
-    false
+fn is_process_alive(pid: u32) -> bool {
+    pid != 0
+        && Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|st| st.success())
+            .unwrap_or(false)
 }
 
 #[cfg(not(windows))]
-fn terminate_stale_padam_backend_pid(_pid: u32) -> bool {
-    false
+fn is_padam_backend_command(cmdline: &str) -> bool {
+    cmdline.contains("padam.api") && cmdline.contains("--ui")
+}
+
+#[cfg(not(windows))]
+fn terminate_stale_padam_backend_pid(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    let id = pid.to_string();
+    let ours = Command::new("ps")
+        .args(["-o", "command=", "-p", &id])
+        .output()
+        .map(|o| is_padam_backend_command(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or(false);
+    ours && Command::new("kill")
+        .arg(&id)
+        .status()
+        .map(|st| st.success())
+        .unwrap_or(false)
 }
 
 fn cleanup_stale_backend_before_spawn() {
@@ -378,6 +424,13 @@ impl ServerGuard {
                     log_line(&format!("job_assign pid={} ok={ok}", child.id()));
                 }
             }
+        }
+    }
+
+    fn child_exited(&self) -> bool {
+        match self.child.lock() {
+            Ok(mut g) => matches!(g.as_mut().map(|ch| ch.try_wait()), Some(Ok(Some(_)))),
+            Err(_) => false,
         }
     }
 
@@ -486,17 +539,61 @@ fn is_russian_ui(cli_lang: Option<&str>) -> bool {
     if let Some(code) = env_lang_override(cli_lang) {
         return code == "ru";
     }
-    env::var("LANG")
+    system_locale()
         .map(|v| v.to_ascii_lowercase().starts_with("ru"))
         .unwrap_or(false)
 }
 
+/// Язык системы на macOS и Linux. Программа, открытая из Finder, не получает LANG, поэтому на macOS язык
+/// берётся из настроек системы (AppleLocale), иначе русский Mac видел бы английские сообщения.
+#[cfg(not(windows))]
+fn system_locale() -> Option<String> {
+    for var in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Ok(v) = env::var(var) {
+            if !v.trim().is_empty() {
+                return Some(v);
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if let Ok(out) = Command::new("defaults").args(["read", "-g", "AppleLocale"]).output() {
+        let v: String = String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .collect();
+        if !v.is_empty() {
+            return Some(format!("{}.UTF-8", v.replace('-', "_")));
+        }
+    }
+    None
+}
+
+/// Где Studio держит журналы и положение окна. 16.12.2026: на macOS и Linux папка создавалась прямо в домашней;
+/// теперь — в принятом системой месте. Тот же путь считает `padam.desktop.studio_data_dir` в Python.
+fn app_data_base(local: Option<PathBuf>, xdg: Option<PathBuf>, home: Option<PathBuf>) -> PathBuf {
+    if let Some(dir) = local {
+        return dir;
+    }
+    if cfg!(target_os = "macos") {
+        if let Some(h) = home {
+            return h.join("Library").join("Application Support");
+        }
+    } else if let Some(x) = xdg.filter(|p| p.is_absolute()) {
+        return x;
+    } else if let Some(h) = home {
+        return h.join(".local").join("share");
+    }
+    env::temp_dir()
+}
+
 fn app_data_dir() -> PathBuf {
-    let base = env::var_os("LOCALAPPDATA")
-        .or_else(|| env::var_os("HOME"))
-        .map(PathBuf::from)
-        .unwrap_or_else(env::temp_dir);
-    let dir = base.join("PADAM Studio");
+    let dir = app_data_base(
+        env::var_os("LOCALAPPDATA").map(PathBuf::from),
+        env::var_os("XDG_DATA_HOME").map(PathBuf::from),
+        env::var_os("HOME").map(PathBuf::from),
+    )
+    .join("PADAM Studio");
     let _ = fs::create_dir_all(&dir);
     dir
 }
@@ -519,30 +616,33 @@ fn pick_free_port() -> u16 {
     listener.local_addr().expect("local addr").port()
 }
 
-fn resolve_python_bin(app: &AppHandle) -> PathBuf {
+/// Python для локального сервера и признак «встроенный». 16.12.2026: на macOS и Linux пакет не содержал Python, а
+/// запасной вариант был `python`, которого на macOS нет: окно оставалось на заставке. Теперь Python лежит в
+/// runtime/python/bin, а запасной вариант там — python3.
+fn resolve_python_bin(app: &AppHandle) -> (PathBuf, bool) {
     if let Ok(custom) = env::var("PADAM_PYTHON") {
         let trimmed = custom.trim();
         if !trimmed.is_empty() {
-            return PathBuf::from(trimmed);
+            return (PathBuf::from(trimmed), false);
         }
     }
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(res_dir) = app.path().resource_dir() {
         candidates.push(res_dir.join("runtime").join("python.exe"));
-        candidates.push(res_dir.join("runtime").join("python3"));
+        candidates.push(res_dir.join("runtime").join("python").join("bin").join("python3"));
     }
     if let Ok(exe) = env::current_exe() {
         if let Some(dir) = exe.parent() {
             candidates.push(dir.join("runtime").join("python.exe"));
-            candidates.push(dir.join("runtime").join("python3"));
+            candidates.push(dir.join("runtime").join("python").join("bin").join("python3"));
         }
     }
     for cand in candidates {
         if cand.is_file() {
-            return cand;
+            return (cand, true);
         }
     }
-    PathBuf::from("python")
+    (PathBuf::from(if cfg!(windows) { "python" } else { "python3" }), false)
 }
 
 fn spawn_padam_server(
@@ -551,7 +651,8 @@ fn spawn_padam_server(
     token: &str,
     db_arg: Option<&str>,
 ) -> std::io::Result<Child> {
-    let python_bin = resolve_python_bin(app);
+    let (python_bin, bundled) = resolve_python_bin(app);
+    log_line(&format!("python={} bundled={bundled}", python_bin.display()));
     let log_path = app_data_dir().join("server.log");
     let stdout_file = OpenOptions::new()
         .create(true)
@@ -577,6 +678,20 @@ fn spawn_padam_server(
         "--port",
         &port.to_string(),
     ]);
+    if bundled {
+        // AppImage задаёт PYTHONHOME и PYTHONPATH на свой каталог — встроенный Python с ними не стартует.
+        cmd.env_remove("PYTHONHOME");
+        cmd.env_remove("PYTHONPATH");
+        cmd.env("PYTHONNOUSERSITE", "1");
+        // Пакет может лежать в месте, закрытом на запись, а подпись .app не терпит новых файлов внутри.
+        cmd.env("PYTHONDONTWRITEBYTECODE", "1");
+    }
+    #[cfg(not(windows))]
+    if env::var_os("LANG").is_none() {
+        if let Some(loc) = system_locale() {
+            cmd.env("LANG", loc);
+        }
+    }
     cmd.env("PADAM_API_TOKEN", token);
     cmd.env("PADAM_ALLOW_SHUTDOWN", "1");
     if let Ok(exe) = env::current_exe() {
@@ -1011,8 +1126,29 @@ fn send_quarantine_toast(count: u64, ru: bool) {
     }
 }
 
+/// 16.12.2026: на macOS и Linux уведомления не было вовсе. Текст постоянный, из записи агента в команду ничего не идёт.
 #[cfg(not(windows))]
-fn send_quarantine_toast(_count: u64, _ru: bool) {}
+fn send_quarantine_toast(count: u64, ru: bool) {
+    let body = if ru {
+        format!("Агент хотел записать похожее на приказ — проверь (на проверке: {count})")
+    } else {
+        format!("Agent write looked like a command — check review queue (held: {count})")
+    };
+    let title = "PADAM · NOCTURNE Studio";
+    let mut cmd = if cfg!(target_os = "macos") {
+        let mut c = Command::new("osascript");
+        c.args(["-e", &format!("display notification \"{body}\" with title \"{title}\"")]);
+        c
+    } else {
+        let mut c = Command::new("notify-send");
+        c.args(["--app-name=PADAM Studio", title, &body]);
+        c
+    };
+    std::thread::spawn(move || match cmd.stdout(Stdio::null()).stderr(Stdio::null()).status() {
+        Ok(st) => log_line(&format!("toast_sent quarantined={count} ok={}", st.success())),
+        Err(e) => log_line(&format!("toast_error={e}")),
+    });
+}
 
 fn extract_quarantined_count(body: &[u8]) -> Option<u64> {
     let val: serde_json::Value = serde_json::from_slice(body).ok()?;
@@ -1178,6 +1314,8 @@ fn main() {
                             }
                         });
                     }
+                    // 16.12.2026 (аудит Анкаа): F4 — клик владельца в трее; установка всё равно только при
+                    // PADAM_AUTO_UPDATE_INSTALL=1 (auto_install_enabled), иначе — уведомление.
                     "update" => spawn_update_check(app_handle.clone(), ru, true),
                     "quit" => {
                         guard_menu.shutdown();
@@ -1205,9 +1343,14 @@ fn main() {
             let token_bg = token.clone();
             let db_arg_bg = db_arg.clone();
             std::thread::spawn(move || {
-                let deadline = Instant::now() + Duration::from_secs(15);
+                // 16.12.2026: первый запуск бывает дольше 15 с (macOS и антивирус проверяют каждый файл Python).
+                // Если сервер уже завершился, ждать нечего — сразу показываем причину.
+                let deadline = Instant::now() + Duration::from_secs(90);
                 let mut healthy = false;
-                while !guard_bg.stopping.load(Ordering::SeqCst) && Instant::now() < deadline {
+                while !guard_bg.stopping.load(Ordering::SeqCst)
+                    && Instant::now() < deadline
+                    && !guard_bg.child_exited()
+                {
                     if let Some((200, _)) = local_http_request(port, "GET", "/health", &token_bg, None)
                     {
                         healthy = true;
@@ -1234,13 +1377,29 @@ fn main() {
                         }
                     }
                 } else {
-                    log_line("health_timeout_15s");
+                    log_line("health_timeout");
+                    if !guard_bg.stopping.load(Ordering::SeqCst) {
+                        if let Some(win) = app_bg.get_webview_window("main") {
+                            let log = app_data_dir().join("server.log").display().to_string();
+                            let msg = if ru {
+                                format!("Локальный сервер PADAM не запустился. Причина записана в журнал: {log}")
+                            } else {
+                                format!("The local PADAM server did not start. The reason is in the log: {log}")
+                            };
+                            let js = format!(
+                                "(()=>{{const e=document.querySelector('.status');if(e){{e.textContent={};e.classList.add('error');}}}})()",
+                                serde_json::Value::String(msg)
+                            );
+                            let _ = win.eval(&js);
+                            let _ = win.show();
+                        }
+                    }
                 }
 
                 if auto_update_enabled() {
                     // 23.11.2026, слово Архитектора: «чтобы на ПК всегда подтягивалась новая версия».
                     // Установка при запуске — только если владелец сам задал PADAM_AUTO_UPDATE_INSTALL=1;
-                    // без неё по-прежнему лишь уведомление. Версия проверяется подписью minisign из tauri.conf.json.
+                    // без неё по-прежнему лишь уведомление (16.12.2026, аудит Анкаа: F4 — теперь и в коде так). Версия проверяется подписью minisign из tauri.conf.json.
                     spawn_update_check(app_bg.clone(), ru, true);
                 }
 
@@ -1273,11 +1432,7 @@ fn main() {
                                     if let Some(tab) = cmd.get("tab").and_then(|v| v.as_str()) {
                                         show_studio_window(&app_bg, Some(tab));
                                     }
-                                    if let Some(js) = cmd.get("eval").and_then(|v| v.as_str()) {
-                                        if let Some(win) = app_bg.get_webview_window("main") {
-                                            let _ = win.eval(js);
-                                        }
-                                    }
+                                    // 16.12.2026 (аудит): канал "eval" удалён: строка из /overview не исполняется в окне.
                                     if let Some(wcmd) = cmd.get("window_cmd").and_then(|v| v.as_str()) {
                                         match wcmd {
                                             "hide" => {
@@ -1291,7 +1446,11 @@ fn main() {
                                                 let q_val = cmd.get("count").and_then(|v| v.as_u64()).unwrap_or(1);
                                                 send_quarantine_toast(q_val, ru);
                                             }
-                                            "update" => spawn_update_check(app_bg.clone(), ru, true),
+                                            // 16.12.2026 (аудит Анкаа): F4 — команда из /overview (её ставит локальный
+                                            // сервер, а не владелец кликом) только проверяет и уведомляет, не ставит.
+                                            "update" => {
+                                                spawn_update_check(app_bg.clone(), ru, false)
+                                            }
                                             "quit" => {
                                                 guard_bg.shutdown();
                                                 app_bg.exit(0);
@@ -1342,6 +1501,11 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error building PADAM Studio desktop app")
         .run(|app_handle, event| {
+            // Крестик прячет окно; на macOS его возвращает щелчок по значку в Dock.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                show_studio_window(app_handle, None);
+            }
             if let tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit = event {
                 remove_desktop_ipc_if_mine();
                 if let Some(guard) = app_handle.try_state::<Arc<ServerGuard>>() {
@@ -1369,6 +1533,15 @@ mod tests {
         assert_eq!(parsed.port, 26324);
         assert_eq!(parsed.version, "0.9.3");
         assert_eq!(parsed.started_by_pid, 1234);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn stale_backend_is_recognised_by_its_command() {
+        assert!(is_padam_backend_command("/x/python3 -m padam.api --ui --host 127.0.0.1 --port 1"));
+        assert!(!is_padam_backend_command("/usr/bin/vim padam.api"));
+        assert!(is_process_alive(std::process::id()));
+        assert!(!terminate_stale_padam_backend_pid(std::process::id()));
     }
 
     #[cfg(windows)]

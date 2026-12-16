@@ -132,7 +132,7 @@ def _make_title(messages: list[dict[str, str]], fallback: str) -> str:
 
 def _default_labels(agent_id: str) -> tuple[str, str]:
     meta = infer_agent_meta(agent_id)
-    return "Папа (Архитектор)", meta["display_name"]
+    return _msg("Папа (Архитектор)", "Owner"), meta["display_name"]
 
 
 def _detect_worker_session(raw_first_user: str, messages: list[dict[str, str]]) -> bool:
@@ -179,7 +179,7 @@ def parse_antigravity_transcript(path: Path) -> dict[str, Any] | None:
                 if cleaned:
                     messages.append({
                         "role": "user",
-                        "author_label": "Папа (Архитектор)",
+                        "author_label": _msg("Папа (Архитектор)", "Owner"),
                         "content": cleaned,
                         "created_at": ts or first_ts or _utc_now(),
                     })
@@ -285,7 +285,7 @@ def parse_claude_code_jsonl(path: Path) -> dict[str, Any] | None:
             else:
                 messages.append({
                     "role": tp,
-                    "author_label": "Папа (Архитектор)" if tp == "user" else "Сестра · Claude Code",
+                    "author_label": _msg("Папа (Архитектор)", "Owner") if tp == "user" else _msg("Сестра · Claude Code", "Claude Code"),
                     "content": cleaned,
                     "created_at": ts or first_ts or _utc_now(),
                 })
@@ -430,23 +430,32 @@ def _sync_milestone_to_memory(
     date_part = eff_at[:10] or (started_at or "")[:10] or _utc_now()[:10]
     meta = infer_agent_meta(agent_id)
     body = clean_chat_text(
-        f"[{date_part} · {meta['display_name']}] Разговор «{title}». {summary_text}",
+        f"[{date_part} · {meta['display_name']}] " + _msg(f"Разговор «{title}». ", f"Conversation “{title}”. ") + summary_text,
         max_len=500,
     )
     if not body:
         return None
-    title_marker = f"Разговор «{clean_chat_text(title, max_len=160) or title}»."
-    escaped_marker = title_marker.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+    marked_title = clean_chat_text(title, max_len=160) or title
+    # Веха, записанная на другом языке, — та же веха: смена языка не должна плодить вторую.
+    markers = ["%" + mk.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+               for mk in (f"Разговор «{marked_title}».", f"Conversation “{marked_title}”.")]
     existing = memory.store.one(
         """SELECT id FROM memory WHERE user_id = ? AND kind = 'event' AND scope = 'family:timeline'
            AND COALESCE(NULLIF(agent_id, ''), 'owner') = ? AND status = 'active'
-           AND (content = ? OR (content LIKE ? ESCAPE '!' AND substr(created_at, 1, 10) = ?))
+           AND (content = ? OR ((content LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!') AND substr(created_at, 1, 10) = ?))
            ORDER BY created_at DESC LIMIT 1""",
-        (memory.user_id, agent_id, body, "%" + escaped_marker + "%", date_part),
+        (memory.user_id, agent_id, body, *markers, date_part),
     )
     if existing and safety.looks_like_instruction(body):
         # 0.9.6: обновление вехи не должно протаскивать приказ мимо очереди проверки.
         return existing["id"]
+    # 16.12.2026 (аудит Анкаа, I-3): правка вехи на месте (UPDATE content) проверялась только детектором приказов.
+    # Остальные проверки remember(guarded=True) — смена владельца/правил, модель-детектор, PADAM_STRICT и
+    # PADAM_MCP_REVIEW_ALL — тоже не пропускают текст мимо очереди: такая версия идёт через охраняемый remember().
+    from . import config as _config, guard as _guard
+    if existing and (_config.STRICT or _config.MCP_REVIEW_ALL or safety.changes_owner_or_rules(body)
+                     or _guard.flags(body)):
+        existing = None
     if existing:
         mid = existing["id"]
         memory.store.execute(
@@ -485,7 +494,7 @@ def save_parsed_thread(
     agent_id = canonicalize_agent_id(raw_aid, fallback="aifa_antigravity") or "aifa_antigravity"
     source_kind = str(parsed.get("source_kind") or "manual")[:40]
     source_ref = str(parsed.get("source_ref") or "")[:500]
-    title = clean_chat_text(str(parsed.get("title") or "Диалог"), max_len=160) or "Диалог"
+    title = clean_chat_text(str(parsed.get("title") or _msg("Диалог", "Conversation")), max_len=160) or _msg("Диалог", "Conversation")
     messages = list(parsed.get("messages") or [])
     if not messages:
         return {"ok": True, "inserted_messages": 0, "thread_id": None}
