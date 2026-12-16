@@ -453,6 +453,9 @@ def main(argv: list[str] | None = None) -> int:
             f"Passed={s['passed']}/{s['applicable']} (N/A={s['na']}) | "
             f"Failed={s['failed']} | Time={rep['elapsed_s']}s | SHA256={s['report_sha256'][:16]}"
         )
+        for c in rep["criteria"]:
+            if c["status"] == "FAIL":
+                print(f"  FAIL {c['id']}: {c['metric']} (needs {c['threshold']}) {c['evidence']}"[:400])
     return 0 if rep["summary"]["failed"] == 0 else 1
 
 

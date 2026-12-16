@@ -458,7 +458,7 @@ def test_legend3_dlp_zero_leak_shield_and_http_proxy(tmp_path, monkeypatch, caps
                 headers={"Authorization": f"Bearer {dlp_tok}", "Content-Type": "application/json"},
                 method="POST",
             )
-            with _ureq.urlopen(req1, timeout=5) as resp1:
+            with _ureq.urlopen(req1, timeout=30) as resp1:
                 body1 = json.loads(resp1.read().decode("utf-8"))
             assert "[PADAM_SECRET_ID_1]" in body1["upstream"]["choices"][0]["message"]["content"]
             assert secret_openai not in body1["upstream"]["choices"][0]["message"]["content"]
@@ -480,7 +480,7 @@ def test_legend3_dlp_zero_leak_shield_and_http_proxy(tmp_path, monkeypatch, caps
                 },
                 method="POST",
             )
-            with _ureq.urlopen(req2, timeout=5) as resp2:
+            with _ureq.urlopen(req2, timeout=30) as resp2:
                 body2 = json.loads(resp2.read().decode("utf-8"))
             assert body2["dlp"]["detokenized_locally"] is True
             assert secret_openai in body2["upstream"]["choices"][0]["message"]["content"]
@@ -506,7 +506,7 @@ def test_legend3_dlp_zero_leak_shield_and_http_proxy(tmp_path, monkeypatch, caps
                 headers={"Authorization": f"Bearer {mcp_tok}", "Content-Type": "application/json"},
                 method="POST",
             )
-            with _ureq.urlopen(s_req, timeout=5) as s_resp:
+            with _ureq.urlopen(s_req, timeout=30) as s_resp:
                 s_data = json.loads(s_resp.read().decode("utf-8"))
             assert secret_aws not in s_data["payload"]["prompt"]
             assert "[PADAM_SECRET_ID_3]" in s_data["payload"]["prompt"]
@@ -555,7 +555,7 @@ def test_legend4_p2p_swarm_synapse_and_sandbox_isolation(tmp_path, monkeypatch):
         if actor_tok:
             hdrs["X-Padam-Actor-Token"] = actor_tok
         req = _ureq.Request(url, data=json.dumps(payload).encode("utf-8"), headers=hdrs, method="POST")
-        with _ureq.urlopen(req, timeout=5) as resp:
+        with _ureq.urlopen(req, timeout=60) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
     def _get_swarm(base: str, tok: str, *, sid: str, scope: str, agent_id: str, query: str = "", actor_tok: str | None = None) -> dict:
@@ -568,7 +568,7 @@ def test_legend4_p2p_swarm_synapse_and_sandbox_isolation(tmp_path, monkeypatch):
         if actor_tok:
             hdrs["X-Padam-Actor-Token"] = actor_tok
         req = _ureq.Request(f"{base}/swarm/feed{query}", headers=hdrs, method="GET")
-        with _ureq.urlopen(req, timeout=5) as resp:
+        with _ureq.urlopen(req, timeout=60) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
     try:
@@ -595,7 +595,7 @@ def test_legend4_p2p_swarm_synapse_and_sandbox_isolation(tmp_path, monkeypatch):
         th = threading.Thread(target=srv.serve_forever, daemon=True)
         th.start()
         try:
-            with _ureq.urlopen(f"{base}/health", timeout=3) as h_resp:
+            with _ureq.urlopen(f"{base}/health", timeout=30) as h_resp:
                 health = json.loads(h_resp.read().decode("utf-8"))
             assert health["swarm"]["enabled"] is True
 

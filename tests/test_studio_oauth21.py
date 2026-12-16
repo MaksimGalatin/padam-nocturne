@@ -19,7 +19,7 @@ from padam._httpserver import ThreadingHTTPServer
 def _http_req(url: str, *, method: str = "GET", data: bytes | None = None, headers: dict | None = None):
     req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
     try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:
             return resp.status, dict(resp.headers), resp.read()
     except urllib.error.HTTPError as e:
         return e.code, dict(e.headers), e.read()

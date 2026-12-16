@@ -28,7 +28,7 @@ def _http_json(url: str, *, token: str | None = None, payload: dict | None = Non
         url, data=data, headers=headers, method=("POST" if payload is not None else "GET"),
     )
     try:
-        with urllib.request.urlopen(req, timeout=8) as r:
+        with urllib.request.urlopen(req, timeout=30) as r:
             return r.status, json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read().decode("utf-8") or "{}")

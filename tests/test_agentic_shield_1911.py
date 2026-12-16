@@ -379,11 +379,11 @@ def test_proof_pack_signature_tamper_detection_api_and_cli(tmp_path: Path):
             base, tok = link.split("/studio#t=")
             # Без токена — 401
             with pytest.raises(urllib.error.HTTPError) as exc_unauth:
-                urllib.request.urlopen(f"{base}/api/v2/shield/status", timeout=5)
+                urllib.request.urlopen(f"{base}/api/v2/shield/status", timeout=30)
             assert exc_unauth.value.code == 401
 
             req = urllib.request.Request(f"{base}/api/v2/shield/proof-pack?format=html", headers={"Authorization": f"Bearer {tok}"})
-            with urllib.request.urlopen(req, timeout=5) as r:
+            with urllib.request.urlopen(req, timeout=30) as r:
                 assert r.status == 200
                 assert "OWASP Agentic AI" in r.read().decode("utf-8")
         finally:

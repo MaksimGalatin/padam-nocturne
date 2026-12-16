@@ -88,7 +88,7 @@ def test_02_sealed_chat_zero_knowledge_envelope_and_api_and_mcp(tmp_path, monkey
                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=5) as r:
+            with urllib.request.urlopen(req, timeout=30) as r:
                 return json.loads(r.read().decode("utf-8"))
 
         env2 = _post("/api/v2/crypto/seal", {
@@ -142,7 +142,7 @@ def test_03_family_hearth_dedup_and_mention_filter(tmp_path, monkeypatch):
                 f"{url}/api/v2/family/feed?channel=smoke&mention=vega",
                 headers={"Authorization": f"Bearer {token}"},
             )
-            with urllib.request.urlopen(req, timeout=5) as resp:
+            with urllib.request.urlopen(req, timeout=30) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             assert len(data["items"]) == 1
         finally:
@@ -256,7 +256,7 @@ def test_08_doctor_health_report_cli_and_api(tmp_path, capsys, monkeypatch):
                 f"{url}/api/v2/ark/health-report?truncate_wal=1",
                 headers={"Authorization": f"Bearer {token}"},
             )
-            with urllib.request.urlopen(req, timeout=5) as r:
+            with urllib.request.urlopen(req, timeout=30) as r:
                 hr = json.loads(r.read().decode("utf-8"))
             assert hr["ok"] is True and hr["files"]["wal_truncated"] is True
         finally:

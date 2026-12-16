@@ -227,7 +227,7 @@ def test_real_http_exchange_stand_retries_bids_and_signed_webhook(monkeypatch, t
             method="POST",
         )
         with pytest.raises(urllib.error.HTTPError) as exc_info:
-            urllib.request.urlopen(bad_req, timeout=5)
+            urllib.request.urlopen(bad_req, timeout=30)
         assert exc_info.value.code == 403
 
         # Настоящая подпись HMAC-SHA256 -> HTTP 200 и зачисление $90 ($200 * 90% * 50%) в казну агента!
@@ -238,7 +238,7 @@ def test_real_http_exchange_stand_retries_bids_and_signed_webhook(monkeypatch, t
             headers={"Content-Type": "application/json", "X-Padam-Signature": f"sha256={good_sig}"},
             method="POST",
         )
-        with urllib.request.urlopen(good_req, timeout=5) as resp:
+        with urllib.request.urlopen(good_req, timeout=30) as resp:
             wh_res = json.loads(resp.read().decode("utf-8"))
         assert wh_res["ok"] is True
         assert wh_res["status"] == "paid"

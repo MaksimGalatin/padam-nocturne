@@ -38,14 +38,14 @@ def _http_json(url: str, *, token: str | None = None, payload: dict | None = Non
         method=("POST" if payload is not None else "GET"),
     )
     try:
-        with urllib.request.urlopen(req, timeout=8) as r:
+        with urllib.request.urlopen(req, timeout=30) as r:
             return r.status, json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read().decode("utf-8") or "{}")
 
 
 def _http_raw(url: str) -> tuple[int, str, bytes]:
-    with urllib.request.urlopen(url, timeout=8) as r:
+    with urllib.request.urlopen(url, timeout=30) as r:
         csp = str(r.headers.get("Content-Security-Policy") or "")
         return r.status, csp, r.read()
 

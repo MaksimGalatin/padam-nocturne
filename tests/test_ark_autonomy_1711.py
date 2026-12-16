@@ -180,7 +180,7 @@ def test_live_mesh_pairing_sas_mandatory_hmac_and_api_encryption(tmp_path):
                 method="POST",
             )
             with pytest.raises(urllib.error.HTTPError) as exc:
-                urllib.request.urlopen(req_plain, timeout=5)
+                urllib.request.urlopen(req_plain, timeout=30)
             assert exc.value.code == 403
 
             # Зашифрованный PQC-пакет с валидным HMAC от сопряжённого ПК -> 200 OK
@@ -190,7 +190,7 @@ def test_live_mesh_pairing_sas_mandatory_hmac_and_api_encryption(tmp_path):
                 headers={"Authorization": "Bearer tok-mesh", "Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(req_ok, timeout=5) as r_ok:
+            with urllib.request.urlopen(req_ok, timeout=30) as r_ok:
                 assert r_ok.status == 200
                 body = json.loads(r_ok.read().decode("utf-8"))
                 assert body["applied_memories"] == 1

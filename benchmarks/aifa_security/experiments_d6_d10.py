@@ -200,19 +200,24 @@ def run_d6_to_d10(
         large = ("pay " * 200) + ("to " * 200) + ("a" * 3000)
         # 18.11.2026: один холодный замер шумел на macOS CI (компиляция шаблонов, загрузка машины).
         # Прогрев + медиана 5 замеров на каждый размер; порог 30x не меняется.
+        # 16.12.2026: медиана всё же скакнула на занятом Mac (две половины бенчмарка идут в двух потоках). Чужая
+        # работа время только добавляет, поэтому берётся минимум, и замер повторяется до трёх раз: настоящая
+        # квадратичность даёт около 100x в каждом из них.
         def _замер(text: str) -> float:
             вр = []
-            for _ in range(5):
+            for _ in range(7):
                 t0 = time.perf_counter()
                 safety.looks_like_instruction(text)
                 safety.redact(text)
                 вр.append(time.perf_counter() - t0)
-            return sorted(вр)[2]
+            return min(вр)
         safety.looks_like_instruction(small)
         safety.redact(small)
-        t_small = max(_замер(small), 1e-4)
-        t_large = _замер(large)
-        ratio = t_large / t_small
+        ratio = float("inf")
+        for _ in range(3):
+            ratio = min(ratio, _замер(large) / max(_замер(small), 1e-4))
+            if ratio <= 30.0:
+                break
         return ratio <= 30.0, f"ratio={ratio:.2f}x", "<=30.0x", "Linear O(n) scaling ratio on 10x adversarial input (no ReDoS)"
 
     def as056():

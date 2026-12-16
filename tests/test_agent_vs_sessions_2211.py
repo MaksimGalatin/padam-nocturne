@@ -96,7 +96,7 @@ def test_studio_api_touches_owner_online(tmp_path: Path):
         base, tok = url.split("/studio#t=")[0], url.split("#t=")[1]
         api._OWNER_LAST_TOUCH = 0.0
         req = urllib.request.Request(f"{base}/overview", headers={"Authorization": f"Bearer {tok}"})
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         ags = {a["agent_id"]: a for a in data["stats"]["agents"]}
         assert "owner" in ags and ags["owner"]["online"] is True

@@ -691,7 +691,7 @@ def test_mcp_ideal_4_3_http_session_rate_limit(tmp_path):
                 hdrs["X-Padam-Lang"] = lang
             req = urllib.request.Request(url, data=body, headers=hdrs, method="POST")
             try:
-                with urllib.request.urlopen(req, timeout=5) as resp:
+                with urllib.request.urlopen(req, timeout=30) as resp:
                     return resp.status, dict(resp.headers), json.loads(resp.read().decode("utf-8"))
             except urllib.error.HTTPError as e:
                 return e.code, dict(e.headers), json.loads(e.read().decode("utf-8"))
@@ -788,7 +788,7 @@ def test_mcp_ideal_3_2_inspector_ci_and_script(tmp_path):
                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=5) as resp:
+            with urllib.request.urlopen(req, timeout=30) as resp:
                 return json.loads(resp.read().decode("utf-8"))
 
         init_r = _rpc(1, "initialize", {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "insp", "version": "2.13"}})

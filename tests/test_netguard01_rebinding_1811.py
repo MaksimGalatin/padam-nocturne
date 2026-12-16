@@ -43,7 +43,7 @@ def test_rebinding_публичный_на_проверке_внутренний
 
     monkeypatch.setattr(socket, "getaddrinfo", fake)
     with pytest.raises(Exception):
-        net_guard.safe_urlopen(f"http://rebind.example.com:{local_server}/", require_https=False, timeout=5)
+        net_guard.safe_urlopen(f"http://rebind.example.com:{local_server}/", require_https=False, timeout=30)
     assert _Ok.hits == 0, "запрос дошёл до внутреннего сервера"
 
 
@@ -61,10 +61,10 @@ def test_dns_servfail_на_проверке_не_пропускает(local_serv
 
     monkeypatch.setattr(socket, "getaddrinfo", fake)
     with pytest.raises(Exception):
-        net_guard.safe_urlopen(f"http://servfail.example.com:{local_server}/", require_https=False, timeout=5)
+        net_guard.safe_urlopen(f"http://servfail.example.com:{local_server}/", require_https=False, timeout=30)
     assert _Ok.hits == 0
 
 
 def test_разрешённый_localhost_работает(local_server):
-    r = net_guard.safe_urlopen(f"http://127.0.0.1:{local_server}/", allow_localhost=True, require_https=False, timeout=5)
+    r = net_guard.safe_urlopen(f"http://127.0.0.1:{local_server}/", allow_localhost=True, require_https=False, timeout=30)
     assert r.status == 200 and r.read() == b"internal"

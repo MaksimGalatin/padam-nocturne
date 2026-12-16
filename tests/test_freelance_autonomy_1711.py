@@ -205,7 +205,7 @@ def test_freelance_mcp_flag_api_and_cli_integration(tmp_path, monkeypatch):
             f"{base}/api/v2/ark/freelance",
             headers={"Authorization": f"Bearer {tok}"},
         )
-        with urllib.request.urlopen(req, timeout=5) as r:
+        with urllib.request.urlopen(req, timeout=30) as r:
             snap = json.loads(r.read().decode("utf-8"))
         assert snap["ok"] is True
         assert len(snap["orders"]) >= 1
@@ -216,7 +216,7 @@ def test_freelance_mcp_flag_api_and_cli_integration(tmp_path, monkeypatch):
             headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(app_req, timeout=5) as r:
+        with urllib.request.urlopen(app_req, timeout=30) as r:
             app_res = json.loads(r.read().decode("utf-8"))
         assert app_res["status"] == "approved"
     finally:

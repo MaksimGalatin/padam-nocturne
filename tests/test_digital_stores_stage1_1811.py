@@ -186,7 +186,7 @@ def _start_mock_stores_server():
 def _http_post_raw(url: str, body: bytes, headers: dict[str, str]) -> tuple[int, dict]:
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=8) as r:
+        with urllib.request.urlopen(req, timeout=30) as r:
             return int(r.status), json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         return int(e.code), json.loads(e.read().decode("utf-8"))

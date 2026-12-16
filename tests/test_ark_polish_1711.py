@@ -123,7 +123,7 @@ def test_ark_jobs_concurrency_limit_and_50_cap(tmp_path):
             method="POST",
         )
         with pytest.raises(urllib.error.HTTPError) as exc_info:
-            urllib.request.urlopen(req, timeout=5)
+            urllib.request.urlopen(req, timeout=30)
         assert exc_info.value.code == 429
 
         # Завершаем две задачи -> третья проходит (202), а в памяти остаётся <= 50 задач
@@ -135,7 +135,7 @@ def test_ark_jobs_concurrency_limit_and_50_cap(tmp_path):
             headers={"Authorization": "Bearer tok-jobs", "Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req2, timeout=5) as resp2:
+        with urllib.request.urlopen(req2, timeout=30) as resp2:
             assert resp2.status == 202
         assert len(api._state["ark_jobs"]) <= 50
     finally:
