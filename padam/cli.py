@@ -527,36 +527,118 @@ def _invoice_key() -> bytes:
     return k.encode()
 
 
+def _open_owner_tty():
+    """16.12.2026 (аудит Анкаа, PG-3): терминал владельца, а не stdin — ответ из трубы (`echo y | padam …`) сюда не
+    попадает, а процесс без управляющего терминала (агент, служба, cron) его не откроет вовсе."""
+    if os.name == "nt":
+        return open("CONIN$", "r", encoding="utf-8"), open("CONOUT$", "w", encoding="utf-8")
+    flags = getattr(os, "O_NOCTTY", 0)
+    rd = os.fdopen(os.open("/dev/tty", os.O_RDONLY | flags), "r", encoding="utf-8")
+    try:
+        wr = os.fdopen(os.open("/dev/tty", os.O_WRONLY | flags), "w", encoding="utf-8")
+    except OSError:
+        rd.close()
+        raise
+    return rd, wr
+
+
+def _owner_tty_confirm(lines: list[str], token: str) -> bool:
+    """Подтверждение владельца на терминале: показать, что именно подписывается, и попросить набрать `token` (сумму).
+
+    Флага, который обходит вопрос, нет намеренно: флаг передаст и агент. Это защищает от процесса без терминала, но не
+    от агента, который сам заводит псевдотерминал, — настоящая граница в том, что ключей нет в окружении агента."""
+    import hmac as _hmac
+    try:
+        rd, wr = _open_owner_tty()
+    except OSError:
+        return False
+    try:
+        wr.write("\n".join(lines) + "\n" + t(f"Наберите {token}, чтобы подтвердить (всё остальное — отказ): ",
+                                               f"Type {token} to confirm (anything else refuses): "))
+        wr.flush()
+        answer = rd.readline().strip()
+    except OSError:
+        return False
+    finally:
+        rd.close()
+        if wr is not rd:
+            wr.close()
+    return _hmac.compare_digest(answer.encode(), token.encode())
+
+
+def _no_owner_tty() -> int:
+    print(json.dumps({"code": "owner_confirmation", "reason": t(
+        "владелец не подтвердил на терминале (/dev/tty): ничего не сделано",
+        "not confirmed by the owner at a terminal (/dev/tty): nothing was done")}, ensure_ascii=False))
+    return 2
+
+
 def cmd_pay_sign(m, a) -> int:
-    """14.12.2026: владелец подписывает инвойс; агент не может поменять в нём ни поля."""
+    """14.12.2026: владелец подписывает инвойс; агент не может поменять в нём ни поля.
+
+    16.12.2026 (аудит Анкаа, PG-3): ключ инвойсов лежит в окружении, а окружение наследует любой процесс, запущенный из
+    той же оболочки, — поэтому подпись идёт только после подтверждения владельца на терминале: сумма и получатель
+    показываются, сумму надо набрать. Обхода флагом нет; программная подпись — `payment_gate.sign_invoice` с ключом."""
     import time as _time
     import uuid as _uuid
     from . import payment_gate
+    try:
+        payment_gate.assert_pubkey(a.destination)
+        if a.mint:
+            payment_gate.assert_pubkey(a.mint)
+    except payment_gate.GateError as e:
+        print(json.dumps({"code": e.code, "reason": e.message}, ensure_ascii=False))
+        return 2
+    amount, key = int(a.amount), _invoice_key()
+    if amount <= 0:
+        print(json.dumps({"code": "amount_range", "reason": "amount must be positive"}, ensure_ascii=False))
+        return 2
+    lines = [t("Подписать инвойс платёжного шлюза:", "Sign a payment gate invoice:"),
+             t(f"  получатель: {a.destination}", f"  payee:  {a.destination}"),
+             t(f"  сумма:      {amount} ({'лампорты SOL' if not a.mint else 'мельчайшие единицы токена ' + a.mint})",
+               f"  amount: {amount} ({'SOL lamports' if not a.mint else 'base units of token ' + a.mint})"),
+             t(f"  задача:     {a.task}, срок {int(a.ttl)} с", f"  task:   {a.task}, valid for {int(a.ttl)} s")]
+    if not _owner_tty_confirm(lines, str(amount)):
+        return _no_owner_tty()
     inv = payment_gate.sign_invoice({"invoice_id": a.invoice_id or str(_uuid.uuid4()), "destination": a.destination,
-                                     "mint": a.mint or "", "amount": int(a.amount),
-                                     "expires_at": int(_time.time()) + int(a.ttl), "task_id": a.task}, _invoice_key())
+                                     "mint": a.mint or "", "amount": amount,
+                                     "expires_at": int(_time.time()) + int(a.ttl), "task_id": a.task}, key)
     print(json.dumps(inv, ensure_ascii=False, indent=2))
     return 0
 
 
 def cmd_pay_check(m, a) -> int:
-    """Проверка транзакции шлюзом: печатает решение; при отказе — код и причину, выход 2."""
+    """Проверка транзакции шлюзом: печатает решение; при отказе — код и причину, выход 2.
+
+    16.12.2026 (аудит Анкаа, PG-3): `--policy` (и PADAM_PAYMENT_POLICY) задаёт тот, кто запускает команду, то есть
+    возможно агент: такой файл принимается только подписанным ключом владельца, а под PADAM_STRICT — не принимается.
+    PG-9: битый инвойс — отказ с кодом, а не трассировка."""
     from pathlib import Path
     from . import payment_gate
-    inv = json.loads(Path(a.invoice).read_text(encoding="utf-8"))
-    tx = Path(a.tx).read_text(encoding="utf-8").strip() if Path(a.tx).is_file() else a.tx
     try:
-        d = payment_gate.check(m, tx, inv, policy=payment_gate.Policy.load(a.policy), invoice_key=_invoice_key(),
-                               payer=a.payer)
+        if getattr(a, "policy", None) and config.STRICT:
+            raise payment_gate.GateError("policy_path", "--policy is not accepted under PADAM_STRICT")
+        inv = payment_gate.strict_json_loads(Path(a.invoice).read_text(encoding="utf-8"))
+        tx = Path(a.tx).read_text(encoding="utf-8").strip() if Path(a.tx).is_file() else a.tx
+        policy = payment_gate.Policy.load(a.policy, require_signed=True) if getattr(a, "policy", None) \
+            else payment_gate.Policy.load()
+        d = payment_gate.check(m, tx, inv, policy=policy, invoice_key=_invoice_key(), payer=a.payer)
     except payment_gate.GateError as e:
         print(json.dumps({"allowed": False, "code": e.code, "reason": e.message}, ensure_ascii=False, indent=2))
+        return 2
+    except (OSError, ValueError) as e:
+        print(json.dumps({"allowed": False, "code": "input", "reason": type(e).__name__}, ensure_ascii=False, indent=2))
         return 2
     print(json.dumps(d, ensure_ascii=False, indent=2))
     return 0
 
 
 def cmd_pay_settle(m, a) -> int:
-    """16.12.2026 (ревью PG-1): «не прошла» освобождает потолок, поэтому это шаг владельца, проверившего сеть."""
+    """16.12.2026 (ревью PG-1): «не прошла» освобождает потолок, поэтому это шаг владельца, проверившего сеть.
+
+    16.12.2026 (аудит Анкаа, PG-3): и подтверждение, и «не прошла» — только после подтверждения владельца на терминале
+    (сумма и получатель повторяются, сумму надо набрать). Программный путь подписанта — `Ledger.settle`."""
+    import time as _time
     from . import payment_gate
     owner_checked = bool(getattr(a, "owner_checked_chain", False))
     if a.failed and not owner_checked:
@@ -565,6 +647,25 @@ def cmd_pay_settle(m, a) -> int:
                 "Refused: --failed frees the caps. First check the transaction's signature on chain and make sure it "
                 "did not land, then add --owner-checked-chain. Until then the reservation counts as spent."))
         return 2
+    payment_gate.Ledger(m.store)
+    row = m.store.one("SELECT amount, destination, mint, task_id, status, created_at, payer, message_sha256 "
+                      "FROM payment_gate_ledger WHERE id = ?", (a.reservation_id,))
+    if row is None:
+        print(json.dumps({"reservation_id": a.reservation_id, "status": None}, ensure_ascii=False))
+        return 1
+    if a.failed and _time.time() - float(row["created_at"]) < payment_gate.FAIL_SETTLE_AFTER_S:
+        print(json.dumps({"reservation_id": a.reservation_id, "code": "settle_too_early",
+                          "reason": f"the transaction can still land: mark it failed no earlier than "
+                                    f"{payment_gate.FAIL_SETTLE_AFTER_S} s after the reservation"}, ensure_ascii=False))
+        return 2
+    what = t("НЕ ПРОШЁЛ — потолки освободятся", "FAILED — the caps are freed") if a.failed \
+        else t("прошёл (CONFIRMED)", "landed (CONFIRMED)")
+    lines = [t(f"Закрыть резерв {a.reservation_id} как: {what}", f"Settle reservation {a.reservation_id} as: {what}"),
+             t(f"  получатель: {row['destination']}", f"  payee:  {row['destination']}"),
+             t(f"  сумма:      {row['amount']} {row['mint'] or 'лампорты SOL'}", f"  amount: {row['amount']} {row['mint'] or 'SOL lamports'}"),
+             t(f"  задача:     {row['task_id']}, сейчас {row['status']}", f"  task:   {row['task_id']}, now {row['status']}")]
+    if not _owner_tty_confirm(lines, str(row["amount"])):
+        return _no_owner_tty()
     try:
         payment_gate.Ledger(m.store).settle(a.reservation_id, confirmed=not a.failed, reason=a.reason or "",
                                             owner_checked=bool(a.failed and owner_checked))
@@ -2038,7 +2139,9 @@ def main(argv=None) -> int:
     pc.add_argument("--tx", required=True, help=t("base64 или файл", "base64 or a file"))
     pc.add_argument("--invoice", required=True)
     pc.add_argument("--payer", required=True)
-    pc.add_argument("--policy", default=None)
+    pc.add_argument("--policy", default=None,
+                    help=t("только подписанная ключом владельца политика; под PADAM_STRICT не принимается",
+                           "only a policy sealed with the owner's key; refused under PADAM_STRICT"))
     pc.set_defaults(fn=cmd_pay_check)
     pst = sub.add_parser("pay-settle", help=t("закрыть резерв платёжного шлюза", "settle a payment gate reservation"))
     pst.add_argument("reservation_id")

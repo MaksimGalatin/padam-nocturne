@@ -299,10 +299,26 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         sys.stderr.write(f"{self.address_string()} {fmt % args}\n")
 
+    def _local_origin_ok(self, low: str) -> bool:
+        """16.12.2026 (аудит Анкаа, I-2): локальный Origin — только порт самого сервера (Студия и /ui открываются с него
+        же, окно Tauri тоже) или явный список PADAM_CORS_ORIGINS через запятую. Раньше подходил любой порт localhost,
+        и чужой dev-сервер на соседнем порту мог звать API из браузера владельца."""
+        m_ = re.match(r"^(https?)://(127\.\d+\.\d+\.\d+|localhost|\[::1\])(?::(\d+))?$", low)
+        if m_:
+            try:
+                свой = int(self.server.server_address[1])
+            except Exception:
+                свой = None
+            порт = int(m_.group(3)) if m_.group(3) else (443 if m_.group(1) == "https" else 80)
+            if свой is not None and порт == свой:
+                return True
+        доп = {o.strip().lower().rstrip("/") for o in os.environ.get("PADAM_CORS_ORIGINS", "").split(",") if o.strip()}
+        return low.rstrip("/") in доп
+
     def _cors_origin(self) -> str | None:
         origin = (self.headers.get("Origin") or "").strip()
         low = origin.lower()
-        if re.match(r"^https?://(127\.\d+\.\d+\.\d+|localhost|\[::1\])(:\d+)?$", low):
+        if self._local_origin_ok(low):
             return origin
         if _state.get("token") and (
             re.match(r"^chrome-extension://[a-z]{32}$", low)
@@ -504,7 +520,7 @@ class Handler(BaseHTTPRequestHandler):
                 return False
         origin = (self.headers.get("Origin") or "").strip().lower()
         if origin:
-            is_local_orig = bool(re.match(r"^https?://(127\.\d+\.\d+\.\d+|localhost|\[::1\])(:\d+)?$", origin))
+            is_local_orig = self._local_origin_ok(origin)    # 16.12.2026 (аудит Анкаа, I-2): только свой порт
             is_ext_orig = bool(_state.get("token") and (
                 re.match(r"^chrome-extension://[a-z]{32}$", origin)
                 or re.match(r"^moz-extension://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", origin)

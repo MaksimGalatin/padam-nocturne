@@ -23,6 +23,7 @@ def _код(p):
 
 def test_обычный_файл_читается_а_ссылка_отвергается(tmp_path, monkeypatch):
     monkeypatch.delenv("PADAM_POLICY_KEY", raising=False)
+    monkeypatch.setenv("PADAM_PAYMENT_ALLOW_UNSIGNED", "1")      # 16.12.2026 (PG-3): неподписанная — только явно
     p = _файл(tmp_path)
     assert pg.Policy.load(p).per_tx_cap == 5
     monkeypatch.setattr(Path, "is_symlink", lambda self: self == p)     # на Windows ссылку создаёт только администратор
@@ -32,6 +33,7 @@ def test_обычный_файл_читается_а_ссылка_отверга
 @pytest.mark.skipif(os.name == "nt", reason="права POSIX")
 def test_настоящая_ссылка_и_запись_для_всех(tmp_path, monkeypatch):
     monkeypatch.delenv("PADAM_POLICY_KEY", raising=False)
+    monkeypatch.setenv("PADAM_PAYMENT_ALLOW_UNSIGNED", "1")      # 16.12.2026 (PG-3): неподписанная — только явно
     p = _файл(tmp_path)
     p.chmod(0o600)
     ссылка = tmp_path / "link.json"

@@ -11,7 +11,7 @@ static void Check(bool ok, string what)
     Console.WriteLine("ok   " + what);
 }
 
-var fake = new PadamClient("http://fake", "tok", new FakeHandler()) { AgentId = "dotnet-test" };
+var fake = new PadamClient("http://127.0.0.1:8077", "tok", new FakeHandler()) { AgentId = "dotnet-test" };
 Check(await fake.HealthAsync() == "ok", "health");
 var w = await fake.WriteAsync("Tea, not coffee");
 Check(w.Outcome == "created" && w.Id == "r1", "write");
@@ -19,10 +19,30 @@ Check((await fake.SearchAsync("tea"))[0].Content.Contains("Tea"), "search");
 Check(await fake.ForgetAsync("r1"), "forget");
 try
 {
-    await new PadamClient("http://fake", "bad", new FakeHandler()).WriteAsync("x");
+    await new PadamClient("http://127.0.0.1:8077", "bad", new FakeHandler()).WriteAsync("x");
     Check(false, "401 must throw");
 }
 catch (PadamException e) { Check(e.Status == 401 && e.Message.Contains("token required"), "401 is a PadamException"); }
+
+// 16.12.2026 (аудит Анкаа): F6 — открытый http:// на не-loopback хост отклоняется без allowInsecureHttp.
+try
+{
+    _ = new PadamClient("http://padam.example.org", "tok", new FakeHandler());
+    Check(false, "plain http to a remote host must throw");
+}
+catch (ArgumentException e) { Check(e.Message.Contains("insecure"), "plain http to a remote host is refused"); }
+Check(await new PadamClient("http://padam.example.org", "tok", new FakeHandler(), allowInsecureHttp: true).HealthAsync() == "ok",
+    "allowInsecureHttp lets it through");
+Check(await new PadamClient("https://padam.example.org", "tok", new FakeHandler()).HealthAsync() == "ok", "https is allowed");
+Check(await new PadamClient("http://localhost:8077", "tok", new FakeHandler()).HealthAsync() == "ok", "localhost is allowed");
+
+// 16.12.2026 (аудит Анкаа): F8 — ответ больше MaxResponseBytes не читается целиком.
+try
+{
+    await new PadamClient("http://127.0.0.1:8077", "tok", new FakeHandler()) { MaxResponseBytes = 16 }.HealthAsync();
+    Check(false, "a reply over MaxResponseBytes must throw");
+}
+catch (PadamResponseTooLargeException) { Check(true, "a reply over MaxResponseBytes is refused"); }
 
 var url = Environment.GetEnvironmentVariable("PADAM_URL");
 var token = Environment.GetEnvironmentVariable("PADAM_TOKEN");

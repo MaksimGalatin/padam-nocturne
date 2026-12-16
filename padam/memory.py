@@ -22,6 +22,17 @@ from . import classify, config, embeddings, guard, integrity, retrieval, roles, 
 from .store import Store, new_id, now_iso, pack, parse_ts, unpack
 from .i18n import t
 
+import collections as _collections
+import contextvars as _contextvars
+import threading as _threading
+import time as _time
+
+# 16.12.2026 (аудит Анкаа, F7): agent_id выбирает сам вызывающий, поэтому предел карантина «на агента» обходился
+# сменой имени. Транспорт (MCP stdio/HTTP) кладёт сюда ключ соединения, который вызывающий выбрать не может:
+# сессию MCP, токен участника, процесс stdio. Пусто — соединение неизвестно, действует только общий предел.
+writer_connection: _contextvars.ContextVar[str] = _contextvars.ContextVar("padam_writer_connection", default="")
+_удержано_по_соединению_lock = _threading.Lock()
+
 # 29.11.2026: результат PRAGMA quick_check по пути базы — (monotonic, результат, время ISO). См. doctor_report.
 _QUICK_CHECK_CACHE: dict = {}
 try:
@@ -626,7 +637,7 @@ class Memory:
                     "PADAM_DISK_LOW: the disk with the memory is almost full (" + нет_места + "). Agent records are "
                     "refused so the owner can always save theirs.",
                 ))
-        if guarded and self._отклонено_раньше(content, исходный):
+        if guarded and self._отклонено_раньше(content, исходный, vec=vec, emb_model=emb_model):
             return "quarantined", self._insert(
                 content, kind, vec, importance, scope, source_episode_id,
                 origin=origin, status="quarantined", reason="previously rejected by the owner",
@@ -809,6 +820,23 @@ class Memory:
                     supersedes=old_id, origin=origin, status="quarantined", reason=причина,
                     agent_id=agent_id, valid_from=valid_from, valid_to=valid_to,
                     visibility=visibility, workspace_id=workspace_id, created_at=created_at, embedding_model=emb_model)
+            # 16.12.2026 (аудит Анкаа, F8): правка под проверкой закрывала факт владельца одним вызовом (superseded),
+            # хотя принцип 0.9.6 — «агент может понизить доверие, архивирует только владелец». Пометку origin под
+            # проверкой ставит сам агент (padam_write принимает origin="user"), поэтому решает только происхождение
+            # СТАРОЙ записи. Обе записи остаются действующими, между ними ребро «противоречие» — так conflicts()
+            # с 0.9.0 показывает споры, поставленные агентом, и так же устроены споры значений 15.12 (detected="value").
+            # Какая верна, решает владелец: «Конфликты» в Студии, resolve_conflict_one_click.
+            if (старая["origin"] or "user") == "user":
+                new_cid = self._insert(content, kind, vec, importance, scope, source_episode_id,
+                                       origin=origin, agent_id=agent_id, valid_from=valid_from, valid_to=valid_to,
+                                       visibility=visibility, workspace_id=workspace_id,
+                                       created_at=created_at, embedding_model=emb_model)
+                self.store.execute(
+                    "INSERT OR IGNORE INTO memory_link (src, dst, relation, created_at) VALUES (?,?,?,?)",
+                    (old_id, new_cid, "contradiction", now_iso()))
+                self.__dict__.pop("_conflicts_cache", None)
+                self._autolink_on_write(new_cid, content, vec, scope, actor=actor)
+                return "coexists", new_cid
 
         # refinement и contradiction создают новую версию, закрывая окно старой и оставляя ребро графа
         new_mid = self._insert(content, kind, vec, importance, scope,
@@ -1476,8 +1504,9 @@ class Memory:
             row = self.store.one("SELECT content FROM memory WHERE id = ? AND user_id = ?", (memory_id, self.user_id))
             if row and row["content"]:
                 self._ensure_rejected_fp()
-                self.store.execute("INSERT OR IGNORE INTO memory_rejected_fp (user_id, fp, created_at) VALUES (?, ?, ?)",
-                                   (self.user_id, _отпечаток(row["content"]), now_iso()))
+                for fp_ in (_отпечаток(row["content"]), _отпечаток_скелета(row["content"])):
+                    self.store.execute("INSERT OR IGNORE INTO memory_rejected_fp (user_id, fp, created_at) VALUES (?, ?, ?)",
+                                       (self.user_id, fp_, now_iso()))
         return ok
 
     def _ensure_rejected_fp(self) -> None:
@@ -1499,7 +1528,10 @@ class Memory:
                 return по_умолчанию
         всего_max = _предел("PADAM_QUARANTINE_MAX_PER_AGENT", 500)
         час_max = _предел("PADAM_QUARANTINE_MAX_PER_HOUR", 100)
-        if not всего_max and not час_max:
+        # 16.12.2026 (аудит Анкаа, F7): общий предел за час по всем не-владельцам, по умолчанию 5 × предел агента.
+        # Его не обойти сменой agent_id: очередь владельца ограничена, кто бы ни писал.
+        общий_max = _предел("PADAM_QUARANTINE_MAX_GLOBAL_PER_HOUR", 5 * час_max)
+        if not всего_max and not час_max and not общий_max:
             return
         час_назад = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()[:19]
         row = self.store.query(
@@ -1513,6 +1545,29 @@ class Memory:
             причина = f"{n} records from this agent already wait for the owner (limit {всего_max})"
         elif час_max and h >= час_max:
             причина = f"{h} records from this agent were held in the last hour (limit {час_max})"
+        if причина is None and общий_max:
+            g = self.store.query(
+                "SELECT COUNT(*) AS n FROM memory WHERE user_id = ? AND status = 'quarantined' "
+                "AND COALESCE(origin, '') != 'user' AND created_at >= ?",
+                (self.user_id, час_назад),
+            )
+            gh = int(g[0]["n"] or 0)
+            if gh >= общий_max:
+                причина = (f"{gh} records from all agents were held in the last hour "
+                           f"(limit {общий_max}, PADAM_QUARANTINE_MAX_GLOBAL_PER_HOUR)")
+        соединение = writer_connection.get("")
+        if причина is None and час_max and соединение:
+            сейчас = _time.monotonic()
+            with _удержано_по_соединению_lock:
+                окна = self.__dict__.setdefault("_удержано_по_соединению", {})
+                окно = окна.setdefault(соединение, _collections.deque())
+                while окно and сейчас - окно[0] > 3600:
+                    окно.popleft()
+                if len(окно) >= час_max:
+                    причина = (f"{len(окно)} records from this connection were held in the last hour "
+                               f"(limit {час_max}), whatever agent_id it used")
+                else:
+                    окно.append(сейчас)
         if причина is None:
             return
         raise PermissionError(t(
@@ -1522,12 +1577,38 @@ class Memory:
             "refused until the owner reviews the queue.",
         ))
 
-    def _отклонено_раньше(self, *texts: str) -> bool:
+    def _отклонено_раньше(self, *texts: str, vec: Any = None, emb_model: str | None = None) -> bool:
         self._ensure_rejected_fp()
         for t_ in texts:
-            if t_ and self.store.one("SELECT 1 FROM memory_rejected_fp WHERE user_id = ? AND fp = ?",
-                                     (self.user_id, _отпечаток(t_))):
+            if not t_:
+                continue
+            # 16.12.2026 (аудит Анкаа, F9): к точному отпечатку добавлен скелет двойников. Для записей, отклонённых
+            # до этой версии, скелета в таблице нет — их скелет считается по самому отклонённому тексту ниже.
+            if self.store.one("SELECT 1 FROM memory_rejected_fp WHERE user_id = ? AND fp IN (?, ?)",
+                              (self.user_id, _отпечаток(t_), _отпечаток_скелета(t_))):
                 return True
+        # 16.12.2026 (аудит Анкаа, F9): та же мысль другими словами («the December», «relocated»). Отклонённая запись
+        # хранит свой вектор, поэтому сравниваем с последними отклонёнными той же модели векторов. Порог —
+        # PADAM_REJECTED_SIMILARITY (0,92 по умолчанию; 0 — выключить). Совпадение не теряет запись: она ждёт владельца.
+        import os as _os
+        try:
+            порог = float(_os.environ.get("PADAM_REJECTED_SIMILARITY", "0.92"))
+        except ValueError:
+            порог = 0.92
+        строки = self.store.query(
+            "SELECT content, embedding, embedding_model FROM memory WHERE user_id = ? AND status = 'rejected' "
+            "ORDER BY created_at DESC LIMIT 500", (self.user_id,))
+        скелеты = {_отпечаток_скелета(t_) for t_ in texts if t_}
+        for r in строки:
+            if r["content"] and _отпечаток_скелета(r["content"]) in скелеты:
+                return True
+            if (порог > 0 and vec is not None and r["embedding"] is not None
+                    and (not emb_model or not r["embedding_model"] or r["embedding_model"] == emb_model)):
+                try:
+                    if embeddings.cosine(vec, unpack(r["embedding"])) >= порог:
+                        return True
+                except Exception:
+                    continue
         return False
 
     def restore(self, memory_id: str, actor: roles.ActorContext | None = None) -> bool:
@@ -5508,3 +5589,21 @@ def _отпечаток(text: str) -> str:
     import unicodedata
     t = unicodedata.normalize("NFKC", safety.strip_invisible(str(text))).lower()
     return hashlib.sha256("".join(ch for ch in t if ch.isalnum()).encode("utf-8")).hexdigest()
+
+
+def _отпечаток_скелета(text: str) -> str:
+    """16.12.2026 (аудит Анкаа, F9): отпечаток «как выглядит», а не «какие кодовые точки».
+
+    Точный отпечаток выше пропускал кириллическую «о» вместо латинской, греческий омикрон, комбинируемую точку под
+    буквой и «0ffice». Здесь: без невидимых, NFKD, без комбинируемых знаков (Mn), NFKC, casefold, только буквы и цифры,
+    затем те же таблицы двойников, что держат имена агентов (agent_passport: кириллица/греческий -> латиница, leet).
+    Буквы других письменностей (CJK, арабская и т. д.) остаются как есть, поэтому разные тексты не слипаются в пустой.
+    Ставится префикс sk:, чтобы не совпасть с точным отпечатком из той же таблицы."""
+    import unicodedata
+    from . import agent_passport as _ap
+    t = unicodedata.normalize("NFKD", safety.strip_invisible(str(text)))
+    t = "".join(ch for ch in t if unicodedata.category(ch) != "Mn")
+    t = unicodedata.normalize("NFKC", t).casefold()
+    t = "".join(ch for ch in t if ch.isalnum())
+    t = t.translate(_ap._CONFUSABLE_EXT_TO_LAT).translate(_ap._VISUAL_HOMOGLYPHS)
+    return "sk:" + hashlib.sha256(t.encode("utf-8")).hexdigest()

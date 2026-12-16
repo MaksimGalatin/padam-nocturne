@@ -229,6 +229,7 @@ def memo(text):
 def test_pg5_default_memo_mode_is_hash(mem, tmp_path, monkeypatch):
     assert pg.Policy(allowed_destinations=frozenset()).memo_mode == "hash"
     monkeypatch.delenv("PADAM_POLICY_KEY", raising=False)
+    monkeypatch.setenv("PADAM_PAYMENT_ALLOW_UNSIGNED", "1")      # PG-3: неподписанная политика — только явно
     p = tmp_path / "policy.json"
     p.write_text(json.dumps({"allowed_destinations": [SHOP], "per_tx_cap": 5}), encoding="utf-8")
     p.chmod(0o600)

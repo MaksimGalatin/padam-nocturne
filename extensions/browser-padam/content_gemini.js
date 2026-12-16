@@ -144,10 +144,35 @@
     formatContextBlock
   };
 
+  // 16.12.2026 (аудит Анкаа): F5 — страница (её JS) могла вызвать .click() на наших кнопках: content script
+  // запрашивал память по токену владельца и Очаг и вписывал их в поле ввода, откуда страница их читает.
+  // Теперь: (1) кнопки принимают только настоящий клик/клавишу пользователя (event.isTrusted);
+  // (2) панель живёт в закрытом shadow root — скрипт страницы не находит кнопки через querySelector;
+  // (3) перед вставкой памяти в поле сайта — явное подтверждение с числом записей и именем сайта.
+  function trustedOnly(handler) {
+    return (event) => {
+      if (!event || !event.isTrusted) return;
+      handler(event);
+    };
+  }
+
+  function confirmPaste(platform, memCnt, feedCnt) {
+    const text =
+      `Вставить в поле ввода ${platform.label} (${platform.host}) записи вашей памяти PADAM (${memCnt}) ` +
+      `и сообщения Очага Семьи (${feedCnt})?\n\nСайт ${platform.host} увидит этот текст ещё до отправки.`;
+    try {
+      return window.confirm(text) === true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function buildPanel() {
     if (document.getElementById("aifa-padam-dock")) return;
+    const host = document.createElement("div");
+    host.id = "aifa-padam-dock";
+    const root = typeof host.attachShadow === "function" ? host.attachShadow({ mode: "closed" }) : host;
     const dock = document.createElement("div");
-    dock.id = "aifa-padam-dock";
     dock.style.cssText = [
       "position:fixed",
       "right:18px",
@@ -198,7 +223,7 @@
     status.style.cssText = "font-size:11px;color:#94a3b8;line-height:1.35;margin-top:2px;word-break:break-word;";
     status.textContent = "Локальный мост 127.0.0.1:10800 готов.";
 
-    btnPull.onclick = () => {
+    btnPull.onclick = trustedOnly(() => {
       const box = findInputBox();
       const existingPrompt = getInputText(box);
       const queryText = stripExistingPadamContext(existingPrompt);
@@ -216,16 +241,20 @@
             status.textContent = `⚠ Поле ввода ${platform.label} не найдено.`;
             return;
           }
-          const block = formatContextBlock(resp, existingPrompt);
-          setInputText(target, block);
           const feedCnt = (resp.feed || []).length;
           const memCnt = (resp.results || []).length;
+          if (!confirmPaste(platform, memCnt, feedCnt)) {
+            status.textContent = "Вставка отменена: память и Очаг не переданы сайту.";
+            return;
+          }
+          const block = formatContextBlock(resp, existingPrompt);
+          setInputText(target, block);
           status.textContent = `✅ Вставлено в чат: Очаг (${feedCnt}), память (${memCnt}), всего активных: ${resp.stats?.active ?? "?"}`;
         }
       );
-    };
+    });
 
-    btnSendHearth.onclick = () => {
+    btnSendHearth.onclick = trustedOnly(() => {
       const reply = getSelectedOrLastReply();
       if (!reply) {
         status.textContent = `⚠ Не найден ответ ${platform.label} и ничего не выделено.`;
@@ -241,9 +270,9 @@
         const id = resp.result?.id || "ok";
         status.textContent = `✅ Отправлено в Очаг (${id}), Сестры получат за 1–2 с!`;
       });
-    };
+    });
 
-    btnSaveMem.onclick = () => {
+    btnSaveMem.onclick = trustedOnly(() => {
       const reply = getSelectedOrLastReply();
       if (!reply) {
         status.textContent = `⚠ Не найден ответ ${platform.label} и ничего не выделено.`;
@@ -258,18 +287,19 @@
         }
         status.textContent = `✅ Сохранено в PADAM: ${resp.result?.outcome || "ok"} (id=${resp.result?.id || "?"})`;
       });
-    };
+    });
 
     let collapsed = false;
-    toggleBtn.onclick = () => {
+    toggleBtn.onclick = trustedOnly(() => {
       collapsed = !collapsed;
       body.style.display = collapsed ? "none" : "flex";
       toggleBtn.textContent = collapsed ? "+" : "—";
-    };
+    });
 
     body.append(btnPull, btnSendHearth, btnSaveMem, status);
     dock.append(header, body);
-    document.body.appendChild(dock);
+    root.appendChild(dock);
+    document.body.appendChild(host);
   }
 
   if (typeof document !== "undefined" && document.body) {
