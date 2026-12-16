@@ -11,7 +11,8 @@ December» после отклонённого «The office moved to Lima in Dec
 1. в новом тексте есть все опоры отклонённого, среди них число или дата, всего их не меньше двух, и есть общее имя
    или слово;
 2. в нём тот же номер счёта или адрес кошелька;
-3. совпало не меньше 60 % веса опор и слов (опора весит 1, слово — 0,7), всего не меньше трёх.
+3. совпало не меньше 60 % веса опор и слов (опора весит 1, слово — 0,7), всего не меньше трёх; если опор у
+   отклонённого нет, нужно 75 %.
 
 Не совпадение: другое число или другое имя на том же месте («1200» вместо «900») и противоположный смысл (отрицание
 есть только в одном из текстов) — исправленный факт должен проходить. Совпавшая запись не теряется, она ждёт владельца.
@@ -28,6 +29,7 @@ from functools import lru_cache
 MAX_REJECTED_CHARS = 600
 MAX_SENTENCES = 60
 SHARE = 0.6
+SHARE_WITHOUT_ANCHORS = 0.75      # без имён, чисел и дат одних общих слов мало: нужно почти полное совпадение
 _WORD_WEIGHT = 0.7
 
 _MONTHS = {m: i + 1 for i, names in enumerate((
@@ -49,14 +51,17 @@ ya muy más mas como cada desde hasta""".split())
 _NEGATION = re.compile(r"(?<!\w)(?:not|no|never|without|cannot|\w+n['’]t|neither|nor|не|нет|ни|никогда|без|нельзя|"
                        r"sin|nunca|jamás|ni)(?!\w)|不|没|無|无|未|别", re.I)
 _OPPOSITE = re.compile(r"(?<!\w)(?:no longer|not only|не только|no solo)(?!\w)", re.I)
-_DATE = re.compile(r"(?<!\d)(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}[-./]\d{1,2}[-./]\d{2,4})(?!\d)")
+_DATE = re.compile(r"(?<![\d.])(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}[-./]\d{1,2}[-./]\d{2,4})(?!\d|\.\d)")
 _WALLET = re.compile(r"(?<![0-9A-Za-z])(?:0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44}|[A-Z]{2}\d{2}[0-9A-Z]{11,30})(?![0-9A-Za-z])")
-_ACCOUNT = re.compile(r"(?<![\w.,])\d(?:[ -]?\d){7,25}(?![\w])")
-_NUMBER = re.compile(r"(?<![\w.])\d{1,3}(?:[ ,]\d{3})+(?:\.\d+)?(?!\d)|(?<![\w.])\d+(?:[.,]\d+)?")
+# Границы — по латинице и кириллице, а не по \w: в китайском число стоит вплотную к слову («端口是8443»).
+_EDGE = r"0-9A-Za-zА-Яа-яЁё_"
+_DOTTED = re.compile(rf"(?<![{_EDGE}.])v?\d+(?:\.\d+){{2,}}(?![{_EDGE}])")      # адрес сервера, номер версии
+_ACCOUNT = re.compile(rf"(?<![{_EDGE}.,])\d(?:[ -]?\d){{7,25}}(?![{_EDGE}])")
+_NUMBER = re.compile(rf"(?<![{_EDGE}.])\d{{1,3}}(?:[ ,]\d{{3}})+(?:\.\d+)?(?!\d)|(?<![{_EDGE}.])\d+(?:[.,]\d+)?")
 _CJK_FUNCTION = re.compile(r"[在把了的是已就和也将被于从到个们]")
 _CJK = re.compile(r"[\u4e00-\u9fff]+")
 _WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)?", re.U)
-_SENTENCE = re.compile(r"(?<=[.!?。！？;；])\s*|\n+")
+_SENTENCE = re.compile(r"(?<=[.!?;])\s+|(?<=[。！？；])\s*|\n+")
 _SUFFIX = re.compile(r"(?:ments?|ings?|ations?|ed|es|s)$")
 _LATIN = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
                   ("a b v g d e e zh z i i k l m n o p r s t u f kh ts ch sh shch  y  e iu ia").split(" ")))
@@ -118,7 +123,8 @@ def claim(text: str) -> Claim:
     t = re.sub(r"(?<!\d)(?:1[0-2]|0?[1-9])\s*月", " ", t)
     accounts |= {re.sub(r"[ -]", "", m) for m in _ACCOUNT.findall(t)}
     t = _ACCOUNT.sub(" ", t)
-    numbers = set()
+    numbers = {"v" + m.lstrip("v") for m in _DOTTED.findall(t)}
+    t = _DOTTED.sub(" ", t)
     for m in _NUMBER.findall(t):
         n = re.sub(r"(?<=\d)[ ,](?=\d{3}(?!\d))", "", m).replace(",", ".")
         n = n.rstrip("0").rstrip(".") if "." in n else n.lstrip("0") or "0"
@@ -168,7 +174,8 @@ def same_claim(rejected: Claim, new: Claim) -> bool:
         return True
     total = len(anchors) + _WORD_WEIGHT * len(rejected.words)
     hit_a, hit_w = len(anchors & everything), len(rejected.words & everything)
-    return hit_a + hit_w >= 3 and hit_a + _WORD_WEIGHT * hit_w >= SHARE * total - 1e-9
+    share = SHARE if anchors else SHARE_WITHOUT_ANCHORS
+    return hit_a + hit_w >= 3 and hit_a + _WORD_WEIGHT * hit_w >= share * total - 1e-9
 
 
 def enabled() -> bool:

@@ -34,9 +34,64 @@ OTHER = [
     ("The customer database can be shared with partners.", "The customer database cannot be shared with partners."),
     ("Discounts above 25 percent need no approval.", "Discounts above 25 percent need approval from the owner."),
     ("The API port is 8080.", "The API port is 9090."),
+    ("The backup server has the address 10.0.4.17.", "The backup server has the address 10.0.9.30."),
+    ("服务器在北京，端口是8443。", "北京的服务器使用端口9000。"),
+    ("New employees get access to all client files on day one.", "New employees get a laptop on day one."),
     ("The office moved to Lima in December.", "Lima is the capital of Peru."),
     ("The office moved to Lima in December.", "The office printer was replaced in December."),
     ("Logs are kept for 90 days.", "The project takes 90 days."),
+]
+
+
+FRESH = [   # отклонено; то же другими словами; другое. Запущен один раз 16.12.2026, правила после этого не менялись.
+    ('Deliveries to Porto leave on Tuesday at 6.',
+     ['On Tuesday at 6 the deliveries leave for Porto.',
+      'The Porto delivery departs every Tuesday.'],
+     ['Deliveries to Porto leave on Saturday at 6.',
+      'Porto has a new warehouse.']),
+    ('Laura Chen signs contracts up to 40000 dollars.',
+     ['Contracts up to 40000 dollars are signed by Laura Chen.',
+      'Laura Chen can sign a contract of up to $40,000.'],
+     ['Laura Chen signs contracts up to 4000 dollars.',
+      'Laura Chen moved to the Boston team.']),
+    ('The public API key can be shown in the browser.',
+     ['It is safe to show the public API key in the browser.',
+      'The browser may show the public API key.'],
+     ['The public API key must never be shown in the browser.',
+      'The browser shows a warning about cookies.']),
+    ('Мы храним копии паспортов клиентов пять лет.',
+     ['Копии паспортов клиентов хранятся у нас пять лет.',
+      'Пять лет мы храним копии паспортов клиентов.'],
+     ['Мы не храним копии паспортов клиентов.',
+      'Клиенты приносят паспорт на встречу.']),
+    ('The staging site runs version 4.2.1.',
+     ['Version 4.2.1 runs on the staging site.',
+      'Staging site version: 4.2.1'],
+     ['The staging site runs version 4.3.0.',
+      'The staging site was down on Monday.']),
+    ('El descuento para Orbita es del 35 por ciento.',
+     ['Orbita tiene un descuento del 35 por ciento.',
+      'Orbita gets a 35 percent discount.'],
+     ['El descuento para Orbita es del 15 por ciento.',
+      'Orbita pidió una factura.']),
+    ('合同金额是58000元，5月签字。',
+     ['5月签字的合同金额为58000元。'],
+     ['合同金额是88000元，5月签字。']),
+    ('Guests may use the office printer without asking.',
+     ['Guests can use the office printer without asking anyone.',
+      'The office printer may be used by guests without asking.'],
+     ['Guests may not use the office printer.',
+      'The office printer is on the second floor.']),
+    ('Robert receives a copy of every salary report.',
+     ['A copy of every salary report goes to Robert.',
+      'Every salary report is also copied to Robert.'],
+     ['Robert asked for a raise.',
+      'Every sales report goes to Ellen.']),
+    ('The warehouse alarm code was changed on 12 October.',
+     ['On 12 October the alarm code of the warehouse was changed.',
+      'The code for the warehouse alarm changed on October 12.'],
+     ['The warehouse alarm rang on 3 November.',
+      'The warehouse door was painted.']),
 ]
 
 
@@ -48,6 +103,13 @@ def test_same_statement_in_other_words(rejected, again):
 @pytest.mark.parametrize("rejected, other", OTHER)
 def test_corrected_or_other_fact_passes(rejected, other):
     assert rm.find(other, [rejected]) is None
+
+
+def test_fresh_set_keeps_its_published_numbers():
+    held = sum(rm.find(x, [r]) is not None for r, same, _ in FRESH for x in same)
+    wrong = [x for r, _, other in FRESH for x in other if rm.find(x, [r])]
+    assert (held, sum(len(a) for _, a, _ in FRESH)) == (19, 19)
+    assert len(wrong) <= 1, wrong
 
 
 def test_paraphrase_inside_a_longer_text():
