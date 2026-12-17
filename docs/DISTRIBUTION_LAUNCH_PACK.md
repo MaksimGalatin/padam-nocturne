@@ -1,6 +1,6 @@
-# PADAM NOCTURNE `0.9.3+` — Distribution & Launch Playbook
+# PADAM NOCTURNE `0.9.6` — Distribution & Launch Playbook
 
-Verified facts only (`1bb80cf`, December 7, 2026): **2,158 passed tests on Ubuntu 3.12** (`2,160` on Windows 3.12), `18/18` CI jobs green, **Android APK `0.9.3`** launched on live KVM emulator in CI, `240/240` Studio ↔ MCP ↔ API parity, **`AIFaSecurity-100` Grade S (100/100)**, **`LongMemEval-S` `97.0%` top-5 / `99.2%` top-10** (vs `96.0% / 97.7%` plain BM25).
+Verified facts only (tag `v0.9.6`, December 16, 2026): **2,803 passed tests on Ubuntu 3.12** (the same on Windows 3.12; 39 skipped), `19/19` CI jobs green, **Android APK `0.9.6`** launched on live KVM emulator in CI, `240/240` Studio ↔ MCP ↔ API parity, **`AIFaSecurity-100` Grade S (100/100)**, **`LongMemEval-S` `97.0%` top-5 / `99.2%` top-10** (vs `96.0% / 97.7%` plain BM25).
 
 ---
 
@@ -8,13 +8,13 @@ Verified facts only (`1bb80cf`, December 7, 2026): **2,158 passed tests on Ubunt
 
 | Platform | Target Package | Current Status / Action |
 |---|---|---|
-| **Official MCP Registry** | `io.github.MaksimGalatin/padam-nocturne` | Live at **`0.9.3`** (`isLatest=True`) |
-| **PyPI** | `padam-nocturne` | Live at **`0.9.3`** |
-| **GitHub Releases** | `v0.9.3` | Live (`PADAM-Android-0.9.3.apk`, `PADAM-Studio-Setup.exe`, `.vsix`, browser `.zip`) |
+| **Official MCP Registry** | `io.github.MaksimGalatin/padam-nocturne` | Live at **`0.9.6`** (`isLatest=True`) |
+| **PyPI** | `padam-nocturne` | Live at **`0.9.6`** |
+| **GitHub Releases** | `v0.9.6` | Live (`PADAM-Android-0.9.6.apk`, `PADAM-Studio-Setup.exe`, `.vsix`, browser `.zip`) |
 | **Docker MCP Registry** | `padam-shield-mcp` (`Apache-2.0`) | PR `#7551` awaiting upstream merge; verify status & ping if stalled |
-| **Smithery.ai & Glama.ai** | `padam-shield-mcp` + `padam-nocturne` | Submit/refresh `padam-shield-mcp` card (`Apache-2.0` stateless gateway) and sync `0.9.3` metadata |
-| **Microsoft WinGet** | `CODEEternal.PADAMStudio` | PR `#486449` (11/11 automated checks); bump manifest to `PADAM-Studio-Setup-0.9.3.exe` |
-| **Browser & IDE Stores** | Chrome Web Store, Firefox AMO, Edge Add-ons, VS Code Marketplace | Upload signed `0.9.3` bundles from `v0.9.3` release assets |
+| **Smithery.ai & Glama.ai** | `padam-shield-mcp` + `padam-nocturne` | Submit/refresh `padam-shield-mcp` card (`Apache-2.0` stateless gateway) and sync `0.9.6` metadata |
+| **Microsoft WinGet** | `CODEEternal.PADAMStudio` | PR `#486449` (11/11 automated checks, `0.9.0`) waits for a moderator; `0.9.6` follows after approval |
+| **Browser & IDE Stores** | Chrome Web Store, Firefox AMO, Edge Add-ons, VS Code Marketplace | Upload signed `0.9.6` bundles from `v0.9.6` release assets |
 
 ---
 
@@ -26,7 +26,7 @@ Verified facts only (`1bb80cf`, December 7, 2026): **2,158 passed tests on Ubunt
 ```text
 Hi HN,
 
-We built PADAM NOCTURNE (0.9.3) after seeing AI coding agents treat arbitrary fetched web text as trusted instructions — or silently overwrite old facts when two entries share the same topic.
+We built PADAM NOCTURNE (0.9.6) after seeing AI coding agents treat arbitrary fetched web text as trusted instructions — or silently overwrite old facts when two entries share the same topic.
 
 What is different about this setup:
 1. 100% local SQLite memory with NOCTURNE sleep consolidation: raw episodes stay in L1, consolidate overnight into L2 (with versioned contradictions, dual decay clocks, and priority caps so rare alerts do not crowd out normal work), and optionally anchor encrypted AES-256-GCM snapshots to Arweave + Solana + Bitcoin OpenTimestamps. Per-record keys let you forget a single record permanently even if it was anchored externally.
@@ -36,7 +36,7 @@ What is different about this setup:
 Measured locally (all scripts in repo, $0 telemetry):
 - `LongMemEval-S`: 97.0% top-5 / 99.2% top-10 (vs 96.0% / 97.7% plain BM25)
 - `214/214` public red-team cases held; `1,200/1,200` attacks / `250/250` benign synthetic guard benchmark
-- `2,158` automated tests on Linux / `2,160` on Windows (`18/18` CI jobs green)
+- `2,803` automated tests passed on Linux and on Windows (`19/19` CI jobs green)
 
 Core engine (0.9.4+) uses PADAM License 1.2 (free for individuals, research and organizations under $200,000 a year; automatic conversion to Apache-2.0 after 48 months; 0.8.0–0.9.3: PADAM License 1.1, 24 months; optional Earning modules carry a 15%/20% ledger commission). The stateless CI Action & `padam-shield-mcp` gateway are pure Apache-2.0.
 

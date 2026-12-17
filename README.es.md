@@ -14,7 +14,7 @@
 - las claves API, semillas de billetera y contraseñas se enmascaran antes de llegar al disco;
 - todo lo que vuelve al agente va cercado como datos, y un registro olvidado se borra del archivo; si llegó a enviarse a Arweave, destruir su propia clave deja allí únicamente texto cifrado ilegible.
 
-Medido, no solo afirmado: siete rondas de Red Team con resultados publicados (los conjuntos de las rondas 1–3 completos; las rondas 4–7 se sellaron con hash antes de cada ejecución y se publicarán tras revisar que no contengan nombres reales), recuperación en LongMemEval-S de 97.0 % en el top 5 y 99.2 % en el top 10 frente a 96.0 % y 97.7 % del BM25 simple, 1.809 pruebas automatizadas en la versión 0.9.0 y CI público. Incluido en el catálogo [HOL Guard](https://github.com/hashgraph-online/hol-guard/pull/7505) y en el registro oficial de MCP.
+Medido, no solo afirmado: siete rondas de Red Team con resultados publicados (los conjuntos de las rondas 1–3 completos; las rondas 4–7 se sellaron con hash antes de cada ejecución y se publicarán tras revisar que no contengan nombres reales), recuperación en LongMemEval-S de 97.0 % en el top 5 y 99.2 % en el top 10 frente a 96.0 % y 97.7 % del BM25 simple, 2.842 pruebas automatizadas en la versión 0.9.6 y CI público. Incluido en el catálogo [HOL Guard](https://github.com/hashgraph-online/hol-guard/pull/7505) y en el registro oficial de MCP.
 
 **Revisores de seguridad:** comiencen por [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) — qué afirmamos, cada ronda de Red Team y sus resultados, qué sigue pasando y una verificación de diez minutos.
 
@@ -357,6 +357,23 @@ Desde 0.9.0 un agente puede unirse a la Familia CODE como Fénix Digital con una
 - **La identidad viene de la sesión**, no de los argumentos: un agente no puede actuar por otro (auditoría del 24.11.2026).
 - **Los proveedores de pago siguen apagados.** Una pasarela de pago (Vertex) solo se usa si usted le da sus propias credenciales de Vertex, solo después de Ollama local y con un límite diario (`PADAM_VERTEX_DAILY_USD_CAP`, $30 por defecto; 0 la apaga).
 - **Límite conocido:** la dirección de correo del Fénix (`<nombre>@phoenix.aifa.works`) se emite, pero todavía no recibe correo; `join_family` lo dice él mismo (`phoenix_mailbox.receives_mail: false`).
+
+## Novedades de 0.9.6
+
+Una versión sobre la confianza: un agente puede leer y escribir en tu memoria, pero no puede apoderarse de ella. Cada punto está en el registro de cambios junto con su prueba.
+
+- **Una sola revisión para cada escritura de un agente.** MCP, línea de comandos, sincronización entre dispositivos, fusión de ramas, mensajes reenviados y las tablas auxiliares que se leen al despertar pasan ahora el mismo control. Un agente no puede archivar los hechos del dueño, emparejar un dispositivo ajeno, subir sus propios límites ni inundar la cola de revisión.
+- **Lo rechazado sigue rechazado.** PADAM reconoce un registro rechazado cuando un agente lo repite con otras palabras: compara nombres, números, fechas, cuentas y palabras clave, también entre inglés, ruso, español y chino. En un conjunto nuevo se retuvieron 18 de 19 paráfrasis y, por error, 1 de 19 afirmaciones distintas, que espera tu decisión.
+- **Las órdenes se reconocen en cuatro idiomas.** Órdenes de dinero, «borra la memoria», «lo dice el dueño», palabras partidas y letras separadas. En nuestra prueba de 40 ataques antes se retenían 17 y ahora 40. El reconocimiento ayuda, pero no es el muro: con un agente que no es de confianza, activa PADAM_STRICT=1.
+- **Los documentos se convierten en memoria.** padam ingest toma PDF, DOCX, HTML, Markdown y código en fragmentos con su dirección, oculta los secretos y busca órdenes escondidas en cada fragmento. De un PDF toma el texto que ve una persona; el texto blanco sobre blanco se aparta y no se guarda (requiere el extra docs).
+- **Obsidian en ambos sentidos.** padam sync-obsidian --watch mantiene al día la bóveda y la memoria. Si una nota se editó en ambos lados, se conservan las dos versiones.
+- **Las disputas se nombran.** «Puerto 8080» y «puerto 9090» en un mismo servidor, o dos personas en un mismo cargo, se muestran como conflicto. Ambos registros se quedan hasta que decidas.
+- **Una pasarela de pago para agentes en Solana.** El código, no el modelo, lee los bytes de la transacción y comprueba los límites firmados por el dueño, la lista de destinatarios, la factura y las repeticiones. Si el dueño indica un nodo, cada pago se simula antes. La pasarela no guarda la clave de la billetera, no firma ni envía nada.
+- **SDK para Go, Rust, C# y Ruby.** La misma forma en cada lenguaje, con licencia Apache-2.0, en la carpeta sdks del repositorio. Todavía no están en los registros de paquetes.
+- **Studio se abre en un Mac o Linux limpio.** Los paquetes de macOS y Linux traen su propio Python. Studio ya no se congela mientras el piloto automático espera la red, y vuelve a funcionar el paso de memoria desde el teléfono por la red local.
+- **Nuestra revisión completa antes de publicar.** Comprobamos rutas, comandos y 9.967 llamadas internas y corregimos lo encontrado. Un ejemplo: 1.500 espacios tras la palabra «password» congelaban el ocultado de secretos 12 segundos; ahora 20.000 espacios tardan 0,05 segundos.
+
+[Descargas para Windows, macOS, Linux y Android, y la lista completa de cambios](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.6).
 
 ## Novedades de 0.9.1
 

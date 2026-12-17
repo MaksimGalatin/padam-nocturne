@@ -43,7 +43,7 @@
 - API keys and passwords are masked before they reach the disk;
 - what comes back is fenced as data, and a forgotten record is wiped from the file; if it was sent to Arweave, destroying its own key leaves only unreadable ciphertext there.
 
-Measured, not claimed: seven red-team rounds with their results published (the sets of rounds 1–3 in full; rounds 4–7 were hashed before each run, their sets will follow after a read for real names), LongMemEval-S retrieval 97.0 % in the top 5 and 99.2 % in the top 10, against 96.0 % and 97.7 % for plain BM25, `1,809` collected automated tests on `v0.9.0` (`100/100 Grade S` on AIFaSecurity-100) and `18` CI jobs. Listed in the [HOL Guard](https://github.com/hashgraph-online/hol-guard/pull/7505) catalog and the [official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=padam-nocturne) (`io.github.MaksimGalatin/padam-nocturne`).
+Measured, not claimed: seven red-team rounds with their results published (the sets of rounds 1–3 in full; rounds 4–7 were hashed before each run, their sets will follow after a read for real names), LongMemEval-S retrieval 97.0 % in the top 5 and 99.2 % in the top 10, against 96.0 % and 97.7 % for plain BM25, `2,842` collected automated tests on `v0.9.6` (`100/100 Grade S` on AIFaSecurity-100) and `19` CI jobs. Listed in the [HOL Guard](https://github.com/hashgraph-online/hol-guard/pull/7505) catalog and the [official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=padam-nocturne) (`io.github.MaksimGalatin/padam-nocturne`).
 
 ## Storage & Encryption Boundaries
 
@@ -54,7 +54,7 @@ Measured, not claimed: seven red-team rounds with their results published (the s
 | **Per-record Key Vault (`padam protect-keys`)** | `scrypt(n=32768, r=8, p=1)` + `AES-256-GCM` wrapped keys | Protects per-record encryption keys behind your passphrase. |
 | **L3 Anchoring / Backups / Sync** | Client-side per-record **`AES-256-GCM`** ciphertext | `padam forget` wipes the local row (`secure_delete = ON`), destroys its key (making external Arweave ciphertext unrecoverable), and writes a receipt. Cannot erase unmanaged local backups or CoW SSD blocks. |
 
-> **Honest self-reported metrics (reproducible offline, `$0`):** `1,809` collected automated tests on `v0.9.0` (`18` CI jobs across Linux, Windows & macOS, Python 3.10–3.13) · `214/214` public red-team cases held · `AIFaSecurity-100 Grade S (100/100)` *(self-reported regression suite; includes PADAM-specific API checks alongside portable threat classes)* · `LongMemEval-S` retrieval `97.0%` top-5 / `99.2%` top-10 vs `96.0%` / `97.7%` plain BM25 · `19` platforms supported for local migration · `0` servers see your local memory. External independent audit has not been run yet — challengers welcome in [`HALL_OF_FAME.md`](HALL_OF_FAME.md).
+> **Honest self-reported metrics (reproducible offline, `$0`):** `2,842` collected automated tests on `v0.9.6`, `2,803` passed and `39` skipped on Linux (`19` CI jobs across Linux, Windows & macOS, Python 3.10–3.13) · `214/214` public red-team cases held · `AIFaSecurity-100 Grade S (100/100)` *(self-reported regression suite; includes PADAM-specific API checks alongside portable threat classes)* · `LongMemEval-S` retrieval `97.0%` top-5 / `99.2%` top-10 vs `96.0%` / `97.7%` plain BM25 · `19` platforms supported for local migration · `0` servers see your local memory. External independent audit has not been run yet — challengers welcome in [`HALL_OF_FAME.md`](HALL_OF_FAME.md).
 
 ## Early Supporters ⭐
 
