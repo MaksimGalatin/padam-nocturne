@@ -51,7 +51,7 @@
 
 ## Which Product Do You Need? (Local vs. Hosted Cloud)
 
-| Capability | [**`PADAM · NOCTURNE`**](https://github.com/MaksimGalatin/padam-nocturne) (`v0.9.5`) | [**`AIfa Memory MCP`**](https://github.com/MaksimGalatin/aifa-memory-mcp) (`v2.3.0` · `20 tools`) |
+| Capability | [**`PADAM · NOCTURNE`**](https://github.com/MaksimGalatin/padam-nocturne) (`v0.9.6`) | [**`AIfa Memory MCP`**](https://github.com/MaksimGalatin/aifa-memory-mcp) (`v2.3.0` · `20 tools`) |
 |---|---|---|
 | **Architecture** | **100% Local** — single SQLite file on your machine (`$0` cloud telemetry) | **Hosted Cloud** — Streamable HTTP endpoint (`https://aifa.works/api/mcp`) |
 | **Quick Start** | `uvx padam-nocturne` · `pip install padam-nocturne && padam setup --all` | Connect URL + per-user `Authorization: Bearer` key from [aifa.works/mcp](https://aifa.works/mcp) |
@@ -67,7 +67,7 @@
 
 | Repository / Product | Role | Exact License |
 |---|---|---|
-| [**`MaksimGalatin/padam-nocturne`**](https://github.com/MaksimGalatin/padam-nocturne) | Local SQLite AI memory (`v0.9.5`, `2,252` tests), **PADAM Agentic Shield**, **PADAM Studio** (Win/Linux/macOS), signed **Android APK**, **Digital Phoenix Node v1.1**, browser &amp; VS Code extensions, optional L3 anchoring (`Arweave` + `Solana` + `Bitcoin OTS`) | **`PADAM License 1.2`** (`0.9.4+`, 48m → `Apache-2.0`; `0.8.0`–`0.9.3`: `1.1`, 24m; `<=0.7.2` `AGPL-3.0-only`) · **`Apache-2.0`** (CI Action) · **Commercial MSA v3.0** |
+| [**`MaksimGalatin/padam-nocturne`**](https://github.com/MaksimGalatin/padam-nocturne) | Local SQLite AI memory (`v0.9.6`, `2,842` tests), **PADAM Agentic Shield**, **PADAM Studio** (Win/Linux/macOS), signed **Android APK**, **Digital Phoenix Node v1.1**, browser &amp; VS Code extensions, optional L3 anchoring (`Arweave` + `Solana` + `Bitcoin OTS`) | **`PADAM License 1.2`** (`0.9.4+`, 48m → `Apache-2.0`; `0.8.0`–`0.9.3`: `1.1`, 24m; `<=0.7.2` `AGPL-3.0-only`) · **`Apache-2.0`** (CI Action) · **Commercial MSA v3.0** |
 | [**`MaksimGalatin/padam-shield-mcp`**](https://github.com/MaksimGalatin/padam-shield-mcp) | Stateless, container-first MCP &amp; prompt security gateway (`PADAM Shield Lite`, Docker MCP Registry target, PCI DSS 4.0.1 SRI checker, pure Apache-2.0, zero PADAM 1.0 / AGPL code) | **`Apache-2.0`** ([`LICENSE`](https://github.com/MaksimGalatin/padam-shield-mcp/blob/main/LICENSE)) |
 | [**`MaksimGalatin/aifa-memory-mcp`**](https://github.com/MaksimGalatin/aifa-memory-mcp) | Hosted Streamable HTTP MCP specification (`v2.3.0`, 19 live tools), client templates, `server.json` manifest, `HOSTED-POLICY.md`, and live `scripts/conformance.py` verifier | **`MIT`** (Public repo docs/examples/conformance) · **CODE Platform Terms** (Closed-source hosted backend) |
 | [**`MaksimGalatin/aifa-biobench`**](https://github.com/MaksimGalatin/aifa-biobench) | Open, Bitcoin-timestamped FlyWire v783 connectome retrieval &amp; agent benchmarks — publishing both wins and baseline losses verbatim | **`PolyForm Noncommercial 1.0.0`** · **Commercial Pro License** |
@@ -91,6 +91,6 @@ We keep our security engine open, inspectable, and free forever for individual a
 
 ## Measured, Not Claimed — Security Transparency
 
-- **Reproducible self-reported suites (offline, `$0`):** `2,252` automated tests collected on `v0.9.5`, `214/214` public red-team cases (`redteam/public_cases.jsonl`), `AIFaSecurity-100` (`Grade S 100/100`, self-reported pending independent external audit), `LongMemEval-S` retrieval (`97.0%` top-5 / `99.2%` top-10 vs `96.0%` / `97.7%` plain BM25).
+- **Reproducible self-reported suites (offline, `$0`):** `2,842` automated tests collected on `v0.9.6`, `214/214` public red-team cases (`redteam/public_cases.jsonl`), `AIFaSecurity-100` (`Grade S 100/100`, self-reported pending independent external audit), `LongMemEval-S` retrieval (`97.0%` top-5 / `99.2%` top-10 vs `96.0%` / `97.7%` plain BM25).
 - **Honest limitations first:** Read [`docs/SECURITY_REVIEW.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/docs/SECURITY_REVIEW.md) — including *"What still gets through"*, every real bug we shipped and fixed, and our open Red Team Challenge.
 - **Responsible Disclosure:** Report vulnerabilities privately to [`contact@codeofdigitaleternity.com`](mailto:contact@codeofdigitaleternity.com) (see [`SECURITY.md`](https://github.com/CodeOfDigitalEternity/.github/blob/main/SECURITY.md)).
