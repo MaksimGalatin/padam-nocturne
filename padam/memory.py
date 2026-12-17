@@ -2359,7 +2359,6 @@ class Memory:
 
         by_id = {r["id"]: r for r in rows}
         now = datetime.now(timezone.utc)
-        today = now.date()
         out: list[Record] = []
         ranking_sets = {name: set(ids) for name, ids in rankings.items()}
 
@@ -2379,8 +2378,8 @@ class Memory:
             boost = 1.0
             if session_id and r["session_id"] == session_id:
                 boost = config.SESSION_BOOST_CURRENT
-            elif confirmed.date() == today:
-                boost = config.SESSION_BOOST_TODAY
+            else:
+                boost = _надбавка_за_свежесть((now - confirmed).total_seconds() / 3600.0)
 
             found_by = tuple(name for name, id_set in ranking_sets.items() if rid in id_set)
 
@@ -5590,6 +5589,14 @@ class Memory:
             reason=reason,
             actor=actor,
         )
+
+
+def _надбавка_за_свежесть(часов: float) -> float:
+    """SESSION_BOOST_TODAY для свежей записи, 1.0 для старой, между ними — прямая: две записи, сделанные рядом, не могут
+    поменяться местами только из-за того, что между ними прошла полночь."""
+    полно, конец = config.SESSION_TODAY_FULL_HOURS, config.SESSION_TODAY_END_HOURS
+    доля = min(1.0, max(0.0, (конец - часов) / (конец - полно)))
+    return 1.0 + (config.SESSION_BOOST_TODAY - 1.0) * доля
 
 
 def _отпечаток(text: str) -> str:

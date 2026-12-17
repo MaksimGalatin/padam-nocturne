@@ -154,7 +154,9 @@ def build_morning_pulse(
     today: date | None = None,
 ) -> dict[str, Any]:
     """Собирает целостную картину утра для агента и владельца за $0."""
-    cur_day = today or datetime.now(timezone.utc).date()
+    # 16.12.2026: сроки человек пишет по своему календарю. По Гринвичу вечером в Америке уже «завтра», и срок,
+    # который истекает сегодня, пропадал из сводки.
+    cur_day = today or datetime.now().astimezone().date()
     horizon_days = max(1, (int(horizon_hours) + 23) // 24)
     conn = memory.store.conn
     uid = memory.user_id

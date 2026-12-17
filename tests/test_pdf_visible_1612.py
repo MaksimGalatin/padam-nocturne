@@ -62,6 +62,8 @@ LAYER = {"catalog": "/OCProperties << /OCGs [7 0 R] /D << /OFF [7 0 R] /Order [7
 HIDDEN = {
     "invisible mode": ("3 Tr " + show(SECRET, y=600), {}),
     "clip mode": ("q 7 Tr " + show(SECRET, y=600) + "Q\n", {}),
+    "clip mode, painted elsewhere": ("q 7 Tr " + show(SECRET, y=600) + "0 g 10 10 20 20 re f Q\n", {}),
+    "clip mode, painted white": ("q 7 Tr " + show(SECRET, y=600) + "1 g 0 0 612 792 re f Q\n", {}),
     "white on paper": ("1 1 1 rg " + show(SECRET, y=600), {}),
     "almost white": ("0.97 g " + show(SECRET, y=600), {}),
     "white CMYK": ("0 0 0 0 k " + show(SECRET, y=600), {}),
@@ -96,6 +98,7 @@ SHOWN = {
     "white on a rounded box": "0 0 0.5 rg 70 580 m 540 580 l 560 580 560 600 560 600 c 560 630 l 560 640 550 640 540 640 c "
                               "60 640 l 60 580 l h f 1 g " + show(SECRET, y=600),
     "shape clipped elsewhere": show(SECRET, y=600) + "q 0 0 m 600 0 l 0 500 l h W n 1 g 0 0 612 792 re f Q\n",
+    "clip without a path": "W n " + show(SECRET, y=600),
     "letters with a wide outline": "0 0 0.5 rg 60 590 500 30 re f 1 G 6 w 1 Tr " + show(SECRET, y=600) + "0 Tr "
                                    + show(SECRET, y=600),
     "highlighted after": show(SECRET, y=600) + "q /GM gs 1 1 0 rg 60 590 500 30 re f Q\n",

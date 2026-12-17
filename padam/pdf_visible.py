@@ -203,6 +203,7 @@ class PageView:
         self.paints: list[_Paint] = []
         self._parsed: dict[int, list] = {}
         self._widths: dict[int, Callable[[int], float]] = {}
+        self._alive: list = []
         media = self._page_box("mediabox", (0.0, 0.0, 612.0, 792.0))
         self.box = _meet(media, self._page_box("cropbox", media))
         if self.box[0] >= self.box[2] or self.box[1] >= self.box[3]:
@@ -273,6 +274,7 @@ class PageView:
         if ops is None:
             ops = list(ContentStream(content, self.reader, "bytes").operations) if content is not None else []
             self._parsed[key] = ops
+            self._alive.append(content)                    # id() верен, пока объект жив
         self.operations += len(ops)
         if self.operations > MAX_OPERATIONS:
             raise TooComplex("operations")
@@ -312,11 +314,12 @@ class PageView:
 
     def _paint(self, st: _State, box: Box, color: Any, covers: bool, image: bool = False, shape: tuple | None = None,
                even_odd: bool = False, alpha: float | None = None) -> None:
-        for show in st.clip_shows:                         # текст-обрезка, который чем-то залили, виден
-            if show.reason == "clip only":
-                show.reason = ""
         box = _meet(box, st.clip)
         alpha = (st.ca if alpha is None else alpha) * st.group_alpha
+        for show in st.clip_shows:
+            # Буквы-обрезка видны, только если залили именно их место; цвет букв — цвет этой заливки.
+            if show.reason in ("clip only", "") and alpha >= MIN_OPACITY and not _apart(box, show.box):
+                show.reason, show.color, show.seq = "", color, self.seq
         if box[2] - box[0] < 0.5 or box[3] - box[1] < 0.5 or alpha < 0.02:
             return
         self.weight += 1 + (sum(map(len, shape)) if shape else 0) + sum(len(q) for c, _ in st.clip_shapes for q in c)
@@ -389,7 +392,7 @@ class PageView:
             table, default = {}, 0.5
         got = lambda code, t=table, d=default: t.get(code, d)      # noqa: E731
         self._widths[id(font)] = got
-        self._fonts_alive = getattr(self, "_fonts_alive", []) + [font]      # id() верен, пока объект жив
+        self._alive.append(font)
         return got
 
     def _show(self, node: _Node, i: int, args: list, st: _State, tm: tuple, start: tuple, layer_off: bool) -> tuple:
@@ -586,8 +589,8 @@ class PageView:
                         st.clip = _meet(st.clip, _bbox([q for poly in shape for q in poly]))
                         if not (len(shape) == 1 and self._is_rect(shape[0])):
                             st.clip_shapes = st.clip_shapes + ((shape, clip_next == b"W*"),)
-                    else:
-                        st.clip = (0.0, 0.0, -1.0, -1.0)   # пустая обрезка: дальше не видно ничего
+                    elif path:
+                        st.clip = (0.0, 0.0, -1.0, -1.0)   # фигура без площади: дальше не видно ничего
                 path, closed, clip_next = [], [], b""
             elif op == b"sh" and not off:
                 self._paint(st, st.clip, None, False)

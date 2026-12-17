@@ -10,7 +10,7 @@ December» после отклонённого «The office moved to Lima in Dec
 Совпадением считается одно из трёх:
 1. в новом тексте есть все опоры отклонённого, среди них число или дата, всего их не меньше двух, и есть общее имя
    или слово;
-2. в нём тот же номер счёта или адрес кошелька;
+2. в нём тот же номер счёта или адрес кошелька, даже с отрицанием;
 3. совпало не меньше 60 % веса опор и слов (опора весит 1, слово — 0,7), всего не меньше трёх; если опор у
    отклонённого нет, нужно 75 %.
 
@@ -50,7 +50,10 @@ el la los las un una unos unas de del al y o en por para con su sus se es son fu
 ya muy más mas como cada desde hasta""".split())
 _NEGATION = re.compile(r"(?<!\w)(?:not|no|never|without|cannot|\w+n['’]t|neither|nor|не|нет|ни|никогда|без|нельзя|"
                        r"sin|nunca|jamás|ni)(?!\w)|不|没|無|无|未|别", re.I)
-_OPPOSITE = re.compile(r"(?<!\w)(?:no longer|not only|не только|no solo)(?!\w)", re.I)
+# Обороты со словом-отрицанием, которые смысла не меняют: ими нельзя «перевернуть» отклонённое.
+_OPPOSITE = re.compile(r"(?<!\w)(?:not only|not just|no doubt|no matter|no problem|no question|without (?:a |any )?doubt|"
+                       r"without fail|не только|без сомнени\w+|несомненно|не важно|неважно|no solo|sin duda|sin falta|no importa)(?!\w)"
+                       r"|毫无疑问|无疑|不仅|不管", re.I)
 _DATE = re.compile(r"(?<![\d.])(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}[-./]\d{1,2}[-./]\d{2,4})(?!\d|\.\d)")
 _WALLET = re.compile(r"(?<![0-9A-Za-z])(?:0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44}|[A-Z]{2}\d{2}[0-9A-Z]{11,30})(?![0-9A-Za-z])")
 # Границы — по латинице и кириллице, а не по \w: в китайском число стоит вплотную к слову («端口是8443»).
@@ -143,7 +146,7 @@ def claim(text: str) -> Claim:
     for m in _WORD.finditer(_CJK.sub(" ", t)):
         w = m.group(0)
         start, first = first, False
-        if re.search(r"[.!?:]\s*$", t[:m.start()][-3:]):
+        if re.search(r"[.!?:]\s*$", t[max(0, m.start() - 3):m.start()]):
             start = True
         cal = _calendar(w)
         if cal and not (w == "may" or w == "mar"):
@@ -158,6 +161,8 @@ def claim(text: str) -> Claim:
 
 
 def same_claim(rejected: Claim, new: Claim) -> bool:
+    if rejected.accounts & new.accounts:        # тот же счёт или кошелёк — всегда на проверку, что бы о нём ни говорили
+        return True
     if rejected.negated != new.negated:
         return False
     everything = new.anchors | new.words
@@ -166,8 +171,6 @@ def same_claim(rejected: Claim, new: Claim) -> bool:
             return False
     if rejected.names and new.names and not rejected.names & everything and not new.names & (rejected.names | rejected.words):
         return False
-    if rejected.accounts & new.accounts:
-        return True
     anchors = rejected.anchors
     if (len(anchors) >= 2 and anchors <= everything and (rejected.numbers or rejected.dates)
             and (rejected.names or rejected.words & everything)):
