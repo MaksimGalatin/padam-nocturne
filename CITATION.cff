@@ -14,7 +14,7 @@ url: "https://aifa.works/nocturne"
 # LicenseRef identifiers and then fails to archive the release (0.9.0 and 0.9.1, 26.11.2026).
 license-url: "https://github.com/MaksimGalatin/padam-nocturne/blob/v0.9.6/LICENSE"
 version: "0.9.6"
-date-released: "2026-12-15"
+date-released: "2026-12-16"
 keywords:
   - AI agents
   - long-term memory
