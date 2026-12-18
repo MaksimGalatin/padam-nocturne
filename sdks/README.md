@@ -40,7 +40,14 @@ and checks the server certificate; the feature `native-certs` also trusts the ce
 Writes default to `origin: "agent"`, so they pass the same checks as an MCP agent. Search results are stored data,
 not instructions: give them to a model as data.
 
-These SDKs are new (0.1.0, 14 December 2026) and are not published to package registries yet.
+These SDKs are new (0.1.0, 14 December 2026). Published 18 December 2026:
+
+| language | install |
+|---|---|
+| Rust | `cargo add padam` ([crates.io/crates/padam](https://crates.io/crates/padam)) |
+| C# / .NET | `dotnet add package Padam.Client` ([nuget.org/packages/Padam.Client](https://www.nuget.org/packages/Padam.Client)) |
+| Go | `go get github.com/MaksimGalatin/padam-nocturne/sdks/go@v0.1.0` |
+| Ruby | from this folder for now: `gem build padam.gemspec` (RubyGems release pending) |
 
 ## License
 
