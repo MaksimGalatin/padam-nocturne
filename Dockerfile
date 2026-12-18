@@ -19,6 +19,8 @@ RUN groupadd --gid 10001 padam \
 
 COPY pyproject.toml README.md README.ru.md LICENSE requirements.lock ./
 COPY padam ./padam
+# pyproject.toml ставит padam.aifa_security из benchmarks/aifa_security: без этой папки `pip install -e .` падает.
+COPY benchmarks/aifa_security ./benchmarks/aifa_security
 
 # Фаза 2 аудита GLM, CI-01: зависимости — строго по хешам из requirements.lock (подменённое колесо pip
 # отвергнет), сам пакет — без подтягивания зависимостей, чтобы мимо lock-файла не прошло ничего.
