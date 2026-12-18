@@ -1,0 +1,70 @@
+name: sdk-publish
+# Выкладка SDK в реестры пакетов (18.12.2026). Запускается только руками (workflow_dispatch), после тех же
+# живых тестов, что в sdks.yml. NuGet — доверенная публикация по OIDC (без ключа в секретах), crates.io —
+# секрет CARGO_REGISTRY_TOKEN до первой выкладки, дальше доверенная публикация.
+on:
+  workflow_dispatch:
+    inputs:
+      registry:
+        description: "crates | nuget | all"
+        required: true
+        default: all
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      PADAM_URL: http://127.0.0.1:8077
+      PADAM_TOKEN: ci-sdk-token-not-a-secret
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e .
+      - name: Start a real PADAM REST server from this commit
+        run: |
+          export PADAM_DB="$RUNNER_TEMP/sdk.db"
+          nohup padam api --port 8077 --token "$PADAM_TOKEN" > "$RUNNER_TEMP/api.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fs "$PADAM_URL/health" && break; sleep 1; done
+          curl -fs "$PADAM_URL/health"
+      - name: Rust tests and package check
+        working-directory: sdks/rust
+        run: cargo test && cargo package --allow-dirty --list && cargo package --allow-dirty
+      - name: .NET tests and pack
+        working-directory: sdks/dotnet
+        run: dotnet run --project Padam.Tests && dotnet pack Padam/Padam.csproj -c Release -o "$RUNNER_TEMP/nupkg"
+
+  crates:
+    needs: test
+    if: inputs.registry == 'crates' || inputs.registry == 'all'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Publish padam to crates.io
+        working-directory: sdks/rust
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish
+
+  nuget:
+    needs: test
+    if: inputs.registry == 'nuget' || inputs.registry == 'all'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Pack Padam.Client
+        working-directory: sdks/dotnet
+        run: dotnet pack Padam/Padam.csproj -c Release -o "$RUNNER_TEMP/nupkg"
+      - name: NuGet login (OIDC trusted publishing)
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: CodeEternal
+      - name: Push to nuget.org
+        run: dotnet nuget push "$RUNNER_TEMP/nupkg/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json

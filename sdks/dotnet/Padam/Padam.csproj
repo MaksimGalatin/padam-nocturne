@@ -7,6 +7,18 @@
     <Version>0.1.0</Version>
     <Description>C# client for the PADAM NOCTURNE local REST API</Description>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
-    <IsPackable>false</IsPackable>
+    <IsPackable>true</IsPackable>
+    <Authors>Maksim Halatsin</Authors>
+    <Company>CODE Eternal LLC</Company>
+    <Copyright>Copyright 2026 Maksim Halatsin; exclusively licensed to CODE Eternal LLC</Copyright>
+    <PackageProjectUrl>https://github.com/MaksimGalatin/padam-nocturne/tree/main/sdks/dotnet</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/MaksimGalatin/padam-nocturne</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>padam;mcp;ai-memory;agents;llm</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="NOTICE" Pack="true" PackagePath="\" />
+  </ItemGroup>
 </Project>
