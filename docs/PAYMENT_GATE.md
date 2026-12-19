@@ -3,6 +3,39 @@
 An agent may ask to pay; code decides whether a Solana transaction may be signed. The gate signs and sends nothing:
 the key and the sending stay with the owner (a hardware wallet, a multisig or a separate signer).
 
+## Separate Treasury Guard authority
+
+The signed owner policy can set `payment_authority` to `treasury`. The default is `local`, including for existing
+policies. Entering treasury mode requires an authenticated policy with a positive epoch higher than the previously
+recorded epoch. The gate records the epoch and authority together in its persistent payment database and refuses
+local payment authorization with `treasury_required`. Changing the recorded authority again requires an authenticated
+policy at a strictly greater epoch. Existing databases are migrated when the policy epoch is checked.
+
+The financial boundary is as follows.
+
+| Responsibility | NOCTURNE | Treasury Guard 0.7.1 |
+| --- | --- | --- |
+| Agent task, context and payment intent | Authoritative | Receives an independently approved request |
+| Owner policy, approved invoice and limits | Local mode only | Authoritative in treasury mode |
+| Reservation, replay prevention and spending ledger | Local mode only | Authoritative in treasury mode |
+| Network validation | Optional owner-pinned RPC in local mode | Two pinned RPCs for devnet verification |
+| Signing keys and transaction submission | Outside the agent and payment gate | Separate operator-controlled signer and transaction lifecycle |
+| Finality, financial recovery and provider evidence | Local reservation outcome | Verified devnet settlement and recovery procedures |
+
+Before an operator changes authority, resolve outstanding local reservations, stop any legacy local payment
+execution, and preserve the local ledger for reconciliation. Use one authoritative ledger and an isolated
+owner-controlled payment account. The separate financial service must enforce its own policy, limits, approvals
+and finality checks. A text response or process status supplied by an agent is insufficient payment authorization.
+The integration boundary does not transfer credentials, sign transactions, submit payments or create financial
+entries in the Treasury Guard ledger. Record settlement only after independently verified financial evidence.
+
+Use the same persistent payment database across restarts and keep both its files and the owner's policy under
+operator control. Enforce the authority in every external signer and payment entry point. Application-level
+authority persistence alone cannot establish isolation from processes that share the owner's operating-system
+privileges or from legacy executors. A production rollout requires separate operator privileges, reviewed
+configuration, independent security review and live acceptance in a dedicated test environment before real funds
+are enabled.
+
 ## Owner setup
 
 ```bash

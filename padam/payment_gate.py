@@ -357,6 +357,7 @@ class Policy:
     # False — неподписанный файл, принятый по явному разрешению PADAM_PAYMENT_ALLOW_UNSIGNED=1. Эпоху (защиту от отката)
     # сохраняет только подлинная политика: иначе агент записал бы эпоху 999 и запер бы настоящую политику владельца.
     authenticated: bool = True
+    payment_authority: str = "local"                  # "local" | "treasury"
 
     @classmethod
     def load(cls, path: str | Path | None = None, key: bytes | None = None, *, require_signed: bool = False) -> "Policy":
@@ -399,6 +400,12 @@ class Policy:
             assert_pubkey(a)
         if d.get("memo_mode", "hash") not in ("none", "hash", "any"):
             raise GateError("policy_value", "memo_mode must be none, hash or any")
+        payment_authority = d.get("payment_authority", "local")
+        if payment_authority not in ("local", "treasury"):
+            raise GateError("policy_value", "payment_authority must be local or treasury")
+        if payment_authority == "treasury" and (not signed or "epoch" not in d or
+                                                 not 0 < _int_field(d, "epoch") < 2 ** 63):
+            raise GateError("policy_authority", "treasury authority requires a signed policy with a positive epoch")
         allowed_mints = frozenset(d.get("allowed_mints", []))
         return cls(
             allowed_destinations=frozenset(d.get("allowed_destinations", [])),
@@ -410,6 +417,7 @@ class Policy:
             rpc_url=_rpc_url(d.get("rpc_url", "")),
             mint_caps=_mint_caps(d.get("mint_caps", {}), allowed_mints),
             authenticated=signed,
+            payment_authority=payment_authority,
             **{k: _int_field(d, k) for k in ("per_tx_cap", "daily_cap", "monthly_cap", "min_interval_s",
                                              "max_tx_per_hour", "max_priority_fee_lamports", "max_fee_bps",
                                              "reservation_ttl_s", "max_price_spread_bps", "hourly_cap", "min_amount", "amount_step",
@@ -791,6 +799,14 @@ def check(memory, raw_tx: bytes | str, invoice: dict[str, Any], *, policy: Polic
         from . import agentic_shield
         if agentic_shield.is_lockdown_active(memory):
             raise GateError("kill_switch", "PADAM kill switch or PADAM_STRICT=1 is active: payments are refused")
+        if policy.payment_authority not in ("local", "treasury"):
+            raise GateError("policy_value", "payment_authority must be local or treasury")
+        if policy.payment_authority == "treasury":
+            if not policy.authenticated or not 0 < policy.epoch < 2 ** 63:
+                raise GateError("policy_authority", "treasury authority requires an authenticated positive epoch")
+            with _gate_lock(memory.store):
+                _check_policy_epoch(memory, policy)
+            raise GateError("treasury_required", "the owner has designated Treasury Guard as the payment authority")
         verify_invoice(invoice, invoice_key, now)
         amount_raw = invoice.get("amount")
         if isinstance(amount_raw, bool) or not isinstance(amount_raw, int) or not 0 < amount_raw < 2 ** 64:
@@ -927,18 +943,26 @@ def _check_atas(created: list[tuple[str, ...]], t: Transfer, invoice: dict[str, 
 
 
 def _check_policy_epoch(memory, policy: Policy) -> None:
-    """Защита от отката политики: эпоха не может стать меньше уже виденной (Anti-Rollback Monotonic Epoch)."""
+    """Persist the owner-selected authority together with the monotonic policy epoch."""
     store = memory.store
-    store.execute("CREATE TABLE IF NOT EXISTS payment_gate_epoch (id INTEGER PRIMARY KEY CHECK (id = 1), epoch INTEGER NOT NULL)")
-    row = store.one("SELECT epoch FROM payment_gate_epoch WHERE id = 1")
+    store.execute("CREATE TABLE IF NOT EXISTS payment_gate_epoch (id INTEGER PRIMARY KEY CHECK (id = 1), "
+                  "epoch INTEGER NOT NULL, payment_authority TEXT NOT NULL DEFAULT 'local')")
+    if "payment_authority" not in {row["name"] for row in store.query("PRAGMA table_info(payment_gate_epoch)")}:
+        store.execute("ALTER TABLE payment_gate_epoch ADD COLUMN payment_authority TEXT NOT NULL DEFAULT 'local'")
+    row = store.one("SELECT epoch, payment_authority FROM payment_gate_epoch WHERE id = 1")
     seen = int(row["epoch"]) if row else 0
     if policy.epoch < seen:
         raise GateError("policy_rollback", f"policy epoch {policy.epoch} is older than the one already seen ({seen})")
+    current_authority = row["payment_authority"] if row else "local"
+    if policy.payment_authority != current_authority:
+        if not policy.authenticated or policy.epoch <= seen:
+            raise GateError("policy_authority", "changing payment authority requires an authenticated newer policy")
     # 16.12.2026 (аудит Анкаа, PG-3): эпоху сохраняет только подлинная (подписанная) политика. Неподписанный файл с
     # эпохой 999 иначе запер бы настоящую политику владельца отказом policy_rollback.
     if policy.authenticated and (policy.epoch > seen or row is None):
-        store.execute("INSERT INTO payment_gate_epoch (id, epoch) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET epoch = excluded.epoch",
-                      (policy.epoch,))
+        store.execute("INSERT INTO payment_gate_epoch (id, epoch, payment_authority) VALUES (1, ?, ?) "
+                      "ON CONFLICT(id) DO UPDATE SET epoch = excluded.epoch, "
+                      "payment_authority = excluded.payment_authority", (policy.epoch, policy.payment_authority))
 
 
 # 16.12.2026 (ревью PG-5): ключи, которые safety.redact не узнаёт. Ed25519-ключ Solana — 32 или 64 байта: в hex это

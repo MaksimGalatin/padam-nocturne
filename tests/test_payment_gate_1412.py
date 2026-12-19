@@ -366,6 +366,64 @@ def test_policy_file_signed_strict_and_anti_rollback(mem, tmp_path):
                    now=1_000_000_001.0) == "policy_rollback"
 
 
+def test_treasury_authority_preserves_existing_epoch_and_refuses_local_payment(mem):
+    mem.store.execute("CREATE TABLE payment_gate_epoch (id INTEGER PRIMARY KEY, epoch INTEGER NOT NULL)")
+    mem.store.execute("INSERT INTO payment_gate_epoch VALUES (1, 3)")
+    tx = build([sol(PAYER, SHOP, 1)], [PAYER])
+    inv = invoice(amount=1, inv_id="authority")
+    treasury = _pol(epoch=4, payment_authority="treasury")
+    assert code_of(mem, tx, inv, treasury) == "treasury_required"
+    row = mem.store.one("SELECT epoch, payment_authority FROM payment_gate_epoch WHERE id = 1")
+    assert tuple(row) == (4, "treasury")
+    assert code_of(mem, tx, inv, _pol(epoch=3)) == "policy_rollback"
+    assert code_of(mem, tx, inv, _pol(epoch=4)) == "policy_authority"
+    assert code_of(mem, tx, inv, _pol(epoch=5, authenticated=False)) == "policy_authority"
+    assert code_of(mem, tx, inv, treasury) == "treasury_required"
+    assert run(mem, tx, inv, _pol(epoch=5))["allowed"]
+
+
+@pytest.mark.parametrize("epoch", [None, 0, 2 ** 63])
+def test_treasury_policy_requires_valid_epoch(tmp_path, epoch):
+    owner_key = b"test-owner-key"
+    body = {"allowed_destinations": [], "payment_authority": "treasury"}
+    if epoch is not None:
+        body["epoch"] = epoch
+    path = tmp_path / "owner-policy.json"
+    path.write_text(json.dumps(pg.seal_policy(body, owner_key)), encoding="utf-8")
+    with pytest.raises(pg.GateError, match="positive epoch"):
+        pg.Policy.load(path, key=owner_key)
+
+
+def test_treasury_policy_loads_authenticated_authority(tmp_path):
+    owner_key = b"test-owner-key"
+    path = tmp_path / "owner-policy.json"
+    body = {"allowed_destinations": [], "payment_authority": "treasury", "epoch": 1}
+    path.write_text(json.dumps(pg.seal_policy(body, owner_key)), encoding="utf-8")
+    policy = pg.Policy.load(path, key=owner_key)
+    assert policy.authenticated and policy.payment_authority == "treasury" and policy.epoch == 1
+
+
+def test_treasury_authority_persists_across_restart(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "STRICT", False)
+    database = tmp_path / "authority.db"
+    tx = build([sol(PAYER, SHOP, 1)], [PAYER])
+    inv = invoice(amount=1, inv_id="restart")
+    with_authority = Memory(user_id="u", store=Store(database))
+    try:
+        assert code_of(with_authority, tx, inv, _pol(epoch=1, payment_authority="treasury")) == "treasury_required"
+    finally:
+        with_authority.close()
+    reopened = Memory(user_id="u", store=Store(database))
+    try:
+        assert code_of(reopened, tx, inv, _pol(epoch=1)) == "policy_authority"
+        row = reopened.store.one("SELECT epoch, payment_authority FROM payment_gate_epoch WHERE id = 1")
+        assert tuple(row) == (1, "treasury")
+        assert reopened.store.one("SELECT name FROM sqlite_master WHERE name = 'payment_gate_ledger'") is not None
+        assert reopened.store.one("SELECT COUNT(*) AS count FROM payment_gate_ledger")["count"] == 0
+    finally:
+        reopened.close()
+
+
 def test_strict_json_depth_and_size():
     with pytest.raises(pg.GateError) as e:
         pg.strict_json_loads("[" * 40 + "]" * 40)
