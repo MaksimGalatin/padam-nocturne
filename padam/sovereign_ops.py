@@ -172,11 +172,26 @@ class TreasuryComputeManager:
         amount_usdt: float,
         idempotency_key: str,
         owner_confirmed: bool = False,
+        memory=None,
     ) -> dict[str, Any]:
         if locks_status()["treasury_autopay_locked"] or not owner_confirmed:
             raise SovereignLockError(
                 "Treasury autopay is locked by default (requires PADAM_TREASURY_AUTOPAY=1 and owner_confirmed=True)"
             )
+        if memory is not None:
+            from . import agentic_shield as _ash
+            if _ash.is_lockdown_active(memory):
+                raise SovereignLockError("PADAM emergency lockdown is active: treasury topup refused")
+            if getattr(memory, "store", None) is not None and memory.store.one(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='payment_gate_epoch'"
+            ):
+                cols = {r["name"] for r in memory.store.query("PRAGMA table_info(payment_gate_epoch)", ())}
+                if "payment_authority" in cols:
+                    row = memory.store.one("SELECT payment_authority FROM payment_gate_epoch WHERE id = 1", ())
+                    if row and str(row["payment_authority"]) == "treasury":
+                        raise SovereignLockError(
+                            "payment_authority is delegated to Treasury Guard: local topup is refused"
+                        )
         key = str(idempotency_key or "").strip()
         if not key:
             raise ValueError("idempotency_key is required")

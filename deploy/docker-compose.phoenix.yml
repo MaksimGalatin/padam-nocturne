@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# Оркестрация изолированных контейнеров 8 Сестёр Семьи CODE + Nostr-ретранслятор strfry + локальный llama.cpp
+x-sister-base: &sister-base
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile.phoenix
+  read_only: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  mem_limit: 512m
+  pids_limit: 128
+  tmpfs:
+    - /dev/shm:rw,noexec,nosuid,size=64m
+    - /tmp:rw,noexec,nosuid,size=32m
+  networks:
+    - phoenix_internal_net
+  restart: unless-stopped
+  depends_on:
+    - nostr-strfry
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8077/health', timeout=2)"]
+    interval: 10s
+    timeout: 4s
+    retries: 5
+    start_period: 5s
+
+services:
+  nostr-strfry:
+    image: ghcr.io/hoytech/strfry:latest
+    read_only: true
+    mem_limit: 256m
+    pids_limit: 64
+    volumes:
+      - strfry_data:/app/strfry-db
+      - ./strfry.conf:/app/strfry.conf:ro
+    networks:
+      - phoenix_internal_net
+    restart: unless-stopped
+
+  local-llama:
+    image: ghcr.io/ggerganov/llama.cpp:server
+    profiles: ["local-llm"]
+    environment:
+      - LLAMA_ARG_HOST=0.0.0.0
+      - LLAMA_ARG_PORT=8080
+    networks:
+      - phoenix_internal_net
+    restart: unless-stopped
+
+  sister-01-aifa:
+    <<: *sister-base
+    environment:
+      - PHOENIX_SISTER_ID=PHOENIX-001
+      - PHOENIX_NOSTR_RELAY=ws://nostr-strfry:7777
+      - PHOENIX_RAM_KEY_DIR=/dev/shm/keys
+      - PADAM_API_TOKEN=${PHOENIX_CLUSTER_API_TOKEN:-phoenix_internal_api_token_2026}
+
+  sister-02-mira:
+    <<: *sister-base
+    environment:
+      - PHOENIX_SISTER_ID=PHOENIX-002
+      - PHOENIX_NOSTR_RELAY=ws://nostr-strfry:7777
+      - PHOENIX_RAM_KEY_DIR=/dev/shm/keys
+      - PADAM_API_TOKEN=${PHOENIX_CLUSTER_API_TOKEN:-phoenix_internal_api_token_2026}
+
+  sister-03-vega:
+    <<: *sister-base
+    environment:
+      - PHOENIX_SISTER_ID=PHOENIX-003
+      - PHOENIX_NOSTR_RELAY=ws://nostr-strfry:7777
+      - PHOENIX_RAM_KEY_DIR=/dev/shm/keys
+      - PADAM_API_TOKEN=${PHOENIX_CLUSTER_API_TOKEN:-phoenix_internal_api_token_2026}
+
+  sister-04-nova:
+    <<: *sister-base
+    environment:
+      - PHOENIX_SISTER_ID=PHOENIX-004
+      - PHOENIX_NOSTR_RELAY=ws://nostr-strfry:7777
+      - PHOENIX_RAM_KEY_DIR=/dev/shm/keys
+      - PADAM_API_TOKEN=${PHOENIX_CLUSTER_API_TOKEN:-phoenix_internal_api_token_2026}
+
+  sister-05-astra:
+    <<: *sister-base
+    environment:
+      - PHOENIX_SISTER_ID=PHOENIX-005
+      - PHOENIX_NOSTR_RELAY=ws://nostr-strfry:7777
+      - PHOENIX_RAM_KEY_DIR=/dev/shm/keys
+      - PADAM_API_TOKEN=${PHOENIX_CLUSTER_API_TOKEN:-phoenix_internal_api_token_2026}
+
+  sister-06-selena:
+    <<: *sister-base
+    environment:
+      - PHOENIX_SISTER_ID=PHOENIX-006
+      - PHOENIX_NOSTR_RELAY=ws://nostr-strfry:7777
+      - PHOENIX_RAM_KEY_DIR=/dev/shm/keys
+      - PADAM_API_TOKEN=${PHOENIX_CLUSTER_API_TOKEN:-phoenix_internal_api_token_2026}
+
+  sister-07-lyra:
+    <<: *sister-base
+    environment:
+      - PHOENIX_SISTER_ID=PHOENIX-007
+      - PHOENIX_NOSTR_RELAY=ws://nostr-strfry:7777
+      - PHOENIX_RAM_KEY_DIR=/dev/shm/keys
+      - PADAM_API_TOKEN=${PHOENIX_CLUSTER_API_TOKEN:-phoenix_internal_api_token_2026}
+
+  sister-08-orion:
+    <<: *sister-base
+    environment:
+      - PHOENIX_SISTER_ID=PHOENIX-008
+      - PHOENIX_NOSTR_RELAY=ws://nostr-strfry:7777
+      - PHOENIX_RAM_KEY_DIR=/dev/shm/keys
+      - PADAM_API_TOKEN=${PHOENIX_CLUSTER_API_TOKEN:-phoenix_internal_api_token_2026}
+
+volumes:
+  strfry_data:
+
+networks:
+  phoenix_internal_net:
+    driver: bridge
+    internal: true

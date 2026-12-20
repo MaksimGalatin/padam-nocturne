@@ -218,3 +218,15 @@ Every decision goes to the PADAM audit chain with its task id.
 The gate reads only what is in the transaction. It does not know the price inside a pool, it cannot resolve address
 lookup tables offline, and a network simulation is only as honest as the RPC it asks (hence the genesis check — use your
 own node or two providers for large amounts).
+
+## Extended 100-Barrier Treasury Shield (`padam.treasury_shield`)
+
+The package `padam.treasury_shield` complements the core gate and the standalone `Treasury Guard 0.7.1` boundary with:
+
+- **`tx_inspector`**: canonical Legacy and `MessageV0` parser with byte-for-byte **Round-Trip reconstruction**, Token-2022 `TransferCheckedWithFee` (opcode `26`), `CreateIdempotent` ATA binding, compute-unit quantization (`cu_step`), strict `Memo` modes (`none`, `hash`, `padam`, `invoice`, `any`), and canonical Ed25519 scalar checks (`0 < S < L`).
+- **`policy_vault`**: `SovereignPolicyVault` with host hardware fingerprinting, monotonic anti-rollback `policy_epoch` + `payment_authority` persistence, `PRAGMA trusted_schema=OFF`, and HMAC/SHA-256 `tamper_evident_ledger` with verifiable checkpoints.
+- **`resilience`**: ten resilience modules (`HeterogeneousSplitQuorum`, `MicroVaultCap`, `DeterministicBillingMetronome`, `PolicyTimelockQueue`, `DynamicInvoiceVerifier`, `MedianPriceOracle`, `PostQuantumSafeVault`, `VolatileRamKeyGuard`, `TwoPhaseQuotaLedger`, `SleeperInjectionGuard`).
+- **`sim_delta`**: `RpcSimulationDeltaVerifier` parsing 165-byte SPL/Token-2022 account binary layouts (rejecting frozen accounts `state == 2`, unexpected delegates, or owner mismatches) and verifying dual-RPC `Signed Delta Direction`.
+- **`omega_guards`**: `Omega100SupremeShield` evaluating **100 deterministic barriers** across 8 security echelons (`OMEGA-G001`..`OMEGA-G100`), exposed via `pg.check_supreme(...)`.
+- **`signer_isolation`**: cross-platform `SignerDaemon` / `IpcClient` (POSIX `AF_UNIX` `0o600` or mutually authenticated HMAC+nonce loopback on Windows/macOS), `SafeTreasuryMcpServer`, and `TreasuryGuardBridge` (sanitized-env subprocess bridge to `padam-treasury-guard`, authority transition audit, and SQLite snapshot integrity checks). Direct `Ledger.reserve()`, `TreasuryComputeManager.execute_topup()`, and `token_autonomy.execute_approved_topup()` also refuse execution when `payment_authority == 'treasury'`.
+- **`auditor_linter`**: static AST & regex analyzer (`OMEGA-001`..`OMEGA-018` and `OMEGA-AST-01`..`03`) with SARIF 2.1.0 export (`inspect_mcp_package(..., include_omega_treasury=True)`).

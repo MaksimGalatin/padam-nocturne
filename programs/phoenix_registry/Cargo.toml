@@ -1,0 +1,20 @@
+[package]
+name = "phoenix_registry"
+version = "0.1.0"
+description = "Ончейн-реестр преемственности Семьи CODE (Solana / Anchor) и фиксации чекпоинтов"
+edition = "2021"
+license = "LicenseRef-PADAM-1.2"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "phoenix_registry"
+
+[features]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+cpi = ["no-entrypoint"]
+default = []
+
+[dependencies]
+anchor-lang = "0.30.1"

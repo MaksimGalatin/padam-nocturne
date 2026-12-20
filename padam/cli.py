@@ -2318,6 +2318,67 @@ def main(argv=None) -> int:
             rep = _phx.pack_phoenix_capsule(m.store.path, args.out, lora_path=args.lora)
         elif args.phoenix_cmd == "drill":
             rep = _phx.run_phoenix_drill(m.store.path)
+        elif args.phoenix_cmd == "autonomy":
+            import tempfile
+            from .phoenix_autonomy.cold_start import run_chaos_drill, run_cold_start_cycle
+            from .phoenix_autonomy.life_capsule import ArweaveL3BundlePipeline
+            from .phoenix_autonomy.shamir_vss_mitosis import FeldmanVSS
+            from .pqc_mlkem import generate_xwing_keypair
+            with tempfile.TemporaryDirectory(prefix="padam_phoenix_autonomy_") as tmp:
+                rep = run_cold_start_cycle(Path(tmp))
+            if getattr(args, "chaos", False):
+                rep["chaos_drill"] = run_chaos_drill()
+                rep["ok"] = bool(rep["ok"] and rep["chaos_drill"]["ok"])
+            export_path = getattr(args, "export_bundle", None)
+            if export_path:
+                xw = generate_xwing_keypair()
+                key = bytearray(32)
+                key[0] = 0x11
+                shards = FeldmanVSS.split_verifiable(bytes(key), threshold=2, total_shares=3, epoch=1)
+                bundle = ArweaveL3BundlePipeline.build_l3_bundle(
+                    files={"report.json": json.dumps(rep, ensure_ascii=False, sort_keys=True).encode("utf-8")},
+                    active_leaves=[f"sister:{rep['anchor_sister_id']}", f"sha:{rep['master_kek_snapshot_sha']}"],
+                    tombstone_hashes=[rep["tombstone_hash"]],
+                    mlkem_public=bytes(xw["mlkem_public"]),
+                    x25519_public=bytes(xw["x25519_public"]),
+                    shard_passports=[s.to_passport_string() for s in shards],
+                )
+                out_p = Path(export_path)
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                out_p.write_text(json.dumps(bundle, ensure_ascii=False, indent=2), encoding="utf-8")
+                rep["exported_bundle_path"] = str(out_p)
+                rep["exported_merkle_root"] = bundle["merkle_root"]
+        elif args.phoenix_cmd == "registry":
+            from .phoenix_autonomy.solana_registry import (
+                DEFAULT_PHOENIX_PROGRAM_ID,
+                SolanaPhoenixRegistryClient,
+            )
+            client = SolanaPhoenixRegistryClient(
+                program_id=args.program_id or DEFAULT_PHOENIX_PROGRAM_ID,
+                rpc_url=args.rpc_url,
+            )
+            reg_pda, reg_bump = client.derive_family_pda(args.architect)
+            cp_pda, cp_bump = client.derive_checkpoint_pda(reg_pda, args.epoch)
+            rep = {
+                "program_id": client.program_id,
+                "rpc_url": client.rpc_url,
+                "architect": args.architect,
+                "family_pda": reg_pda,
+                "family_bump": reg_bump,
+                "checkpoint_epoch": args.epoch,
+                "checkpoint_pda": cp_pda,
+                "checkpoint_bump": cp_bump,
+            }
+            if getattr(args, "fetch", False):
+                onchain = client.fetch_family_registry(args.architect)
+                rep["onchain"] = None if onchain is None else {
+                    "architect": onchain.architect,
+                    "epoch": onchain.epoch,
+                    "quorum_threshold": onchain.quorum_threshold,
+                    "succession_mode": onchain.succession_mode,
+                    "sisters_count": len(onchain.sisters),
+                    "sisters": list(onchain.sisters),
+                }
         else:
             target = args.target_db or str(m.store.path)
             rep = _phx.unpack_phoenix_capsule(args.capsule, target,
@@ -2325,8 +2386,8 @@ def main(argv=None) -> int:
         print(json.dumps(rep, ensure_ascii=False, indent=2))
         return 0
 
-    sphx = sub.add_parser("phoenix", help=t("единая «Феникс-Капсула» личности и памяти (pack / unpack / drill)",
-                                            "unified Phoenix Capsule for memory & identity (pack / unpack / drill)"))
+    sphx = sub.add_parser("phoenix", help=t("единая «Феникс-Капсула» личности и памяти (pack / unpack / drill / autonomy / registry)",
+                                            "unified Phoenix Capsule for memory & identity (pack / unpack / drill / autonomy / registry)"))
     psub = sphx.add_subparsers(dest="phoenix_cmd", required=True)
     ppk = psub.add_parser("pack", help=t("упаковать память, ключи и манифесты в капсулу", "pack memory, keys and manifests"))
     ppk.add_argument("out", help="Output .phoenix.zip path")
@@ -2341,6 +2402,19 @@ def main(argv=None) -> int:
     pup.set_defaults(fn=cmd_phoenix)
     pdr = psub.add_parser("drill", help=t("учебная тревога Феникса ($0 симуляция восстановления)", "Phoenix recovery drill ($0)"))
     pdr.set_defaults(fn=cmd_phoenix)
+    pau = psub.add_parser("autonomy", help=t("сквозная проверка Feldman VSS, X-Wing, MDS Коши и забвения",
+                                             "full E2E autonomy verification (Feldman VSS, X-Wing, Cauchy MDS, Honest Forgetting)"))
+    pau.add_argument("--chaos", action="store_true", help="Run Chaos Engineering resilience drill")
+    pau.add_argument("--export-bundle", default=None, help="Export JSON bundle for l3-verify-web.html")
+    pau.set_defaults(fn=cmd_phoenix)
+    preg = psub.add_parser("registry", help=t("PDA и состояние реестра Семьи в Solana phoenix_registry",
+                                              "Solana phoenix_registry PDA derivation and on-chain state"))
+    preg.add_argument("--architect", required=True, help="Architect Base58 Solana public key")
+    preg.add_argument("--epoch", type=int, default=1, help="Checkpoint epoch for PDA derivation")
+    preg.add_argument("--program-id", default=None, help="Optional override for phoenix_registry program ID")
+    preg.add_argument("--rpc-url", default="http://127.0.0.1:8899", help="Solana RPC URL")
+    preg.add_argument("--fetch", action="store_true", help="Fetch live FamilyRegistry account from RPC")
+    preg.set_defaults(fn=cmd_phoenix)
 
     def cmd_brain_probe(m: Memory, args) -> int:
         from . import router as _router, sovereign_ops as _sops

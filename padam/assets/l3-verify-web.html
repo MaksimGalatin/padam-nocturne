@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PADAM NOCTURNE · Автономный верификатор L3 Merkle &amp; Tombstone</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b101b;
+      --panel: #131b2e;
+      --border: #27344f;
+      --text: #e6edf7;
+      --muted: #93a4c3;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --err: #ef4444;
+      --mono: "JetBrains Mono", "Fira Code", Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 18px;
+    }
+    h1 { margin: 0 0 8px; font-size: 1.45rem; }
+    p.sub { margin: 0; color: var(--muted); font-size: 0.92rem; }
+    label { display: block; margin: 12px 0 6px; font-weight: 600; font-size: 0.9rem; }
+    textarea, input[type="text"] {
+      width: 100%;
+      background: #0a0f1a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 0.85rem;
+    }
+    textarea { min-height: 130px; resize: vertical; }
+    .row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; align-items: center; }
+    button {
+      background: var(--accent);
+      color: #06121f;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .out {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: #090e18;
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 0.84rem;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .status-ok { border-color: var(--ok); color: #86efac; }
+    .status-err { border-color: var(--err); color: #fca5a5; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>PADAM NOCTURNE · Автономный оффлайн-верификатор L3</h1>
+      <p class="sub">
+        Работает полностью локально в браузере через WebCrypto SHA-256 без внешних CDN и сетевых запросов.
+        Дерево Solana (по умолчанию): <code>5tmheRrio6aKKHVMqsALB6KG3bWDSL2b991A9ntREiVq</code>
+      </p>
+    </div>
+
+    <div class="card">
+      <label for="leavesInput">Листья чекпоинта (JSON-массив строк/хэшей или по одному на строку):</label>
+      <textarea id="leavesInput" placeholder='["record-alpha", "record-beta"]'></textarea>
+
+      <label for="expectedRoot">Ожидаемый Merkle Root (SHA-256 hex, 64 символа — опционально):</label>
+      <input id="expectedRoot" type="text" placeholder="Оставьте пустым для вычисления корня или вставьте эталонный hex" />
+
+      <label for="tombstoneInput">Квитанция забывания (Tombstone — JSON из EncryptedDiskFlyOnnxIndex.forget() или tombstone_hash):</label>
+      <textarea id="tombstoneInput" placeholder='{"record_id": "...", "tombstone_hash": "..."}'></textarea>
+
+      <div class="row">
+        <button id="verifyBtn" type="button">Проверить Merkle Root и Tombstone</button>
+        <button id="sampleBtn" type="button" class="secondary">Загрузить тестовый пример</button>
+      </div>
+
+      <div id="resultBox" class="out">Ожидание данных для проверки…</div>
+    </div>
+
+    <div class="card">
+      <label for="bundleInput">JSON-бандл L3 / Капсула Феникса (PHOENIX-L3-BUNDLE-v1 или PHOENIX-CAPSULE-v1):</label>
+      <textarea id="bundleInput" placeholder='{"schema":"PHOENIX-L3-BUNDLE-v1","merkle_root":"...","capsule_header":{...}}'></textarea>
+
+      <label for="shardInput">Паспорт доли (PHOENIX-SHARD-v2:... или PHOENIX-VSS-v1:...):</label>
+      <input id="shardInput" type="text" placeholder="PHOENIX-VSS-v1:1:1:3:..." />
+
+      <div class="row">
+        <button id="verifyBundleBtn" type="button">Проверить бандл и паспорт</button>
+      </div>
+      <div id="bundleResultBox" class="out">Ожидание бандла или паспорта…</div>
+    </div>
+  </div>
+
+  <script>
+    "use strict";
+
+    function bufToHex(buffer) {
+      const bytes = new Uint8Array(buffer);
+      let hex = "";
+      for (let i = 0; i < bytes.length; i++) {
+        hex += bytes[i].toString(16).padStart(2, "0");
+      }
+      return hex;
+    }
+
+    async function sha256Text(text) {
+      const enc = new TextEncoder();
+      const digest = await crypto.subtle.digest("SHA-256", enc.encode(text));
+      return bufToHex(digest);
+    }
+
+    async function sha256HexPair(leftHex, rightHex) {
+      return await sha256Text(leftHex + ":" + rightHex);
+    }
+
+    function parseLeaves(raw) {
+      const trimmed = raw.trim();
+      if (!trimmed) return [];
+      if (trimmed.startsWith("[")) {
+        const parsed = JSON.parse(trimmed);
+        if (!Array.isArray(parsed)) throw new Error("JSON листьев должен быть массивом");
+        return parsed.map((x) => String(x));
+      }
+      return trimmed.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    }
+
+    async function computeMerkleRoot(items) {
+      if (items.length === 0) {
+        return await sha256Text("EMPTY-MERKLE-TREE");
+      }
+      let level = [];
+      for (const item of items) {
+        if (/^[0-9a-fA-F]{64}$/.test(item)) {
+          level.push(item.toLowerCase());
+        } else {
+          level.push(await sha256Text(item));
+        }
+      }
+      while (level.length > 1) {
+        const nextLevel = [];
+        for (let i = 0; i < level.length; i += 2) {
+          const left = level[i];
+          const right = (i + 1 < level.length) ? level[i + 1] : left;
+          nextLevel.push(await sha256HexPair(left, right));
+        }
+        level = nextLevel;
+      }
+      return level[0];
+    }
+
+    async function runVerification() {
+      const resultBox = document.getElementById("resultBox");
+      resultBox.className = "out";
+      try {
+        const leavesRaw = document.getElementById("leavesInput").value;
+        const expectedRoot = document.getElementById("expectedRoot").value.trim().toLowerCase();
+        const tombstoneRaw = document.getElementById("tombstoneInput").value.trim();
+
+        const leaves = parseLeaves(leavesRaw);
+        const computedRoot = await computeMerkleRoot(leaves);
+
+        const report = [
+          "Листьев в дереве: " + leaves.length,
+          "Вычисленный Merkle Root (SHA-256): " + computedRoot
+        ];
+        let allOk = true;
+
+        if (expectedRoot) {
+          const matches = (computedRoot === expectedRoot);
+          allOk = allOk && matches;
+          report.push("Сверка с эталонным корнем: " + (matches ? "СОВПАДАЕТ" : "НЕСОВПАДЕНИЕ (" + expectedRoot + ")"));
+        }
+
+        if (tombstoneRaw) {
+          let tombHash = tombstoneRaw;
+          let tombId = "";
+          if (tombstoneRaw.startsWith("{")) {
+            const parsedTomb = JSON.parse(tombstoneRaw);
+            tombHash = String(parsedTomb.tombstone_hash || "").toLowerCase();
+            tombId = String(parsedTomb.record_id || "");
+          } else {
+            tombHash = tombstoneRaw.toLowerCase();
+          }
+          if (!/^[0-9a-f]{64}$/.test(tombHash)) {
+            throw new Error("Некорректный SHA-256 tombstone_hash в квитанции забывания");
+          }
+          const leafDigests = [];
+          for (const item of leaves) {
+            leafDigests.push(/^[0-9a-fA-F]{64}$/.test(item) ? item.toLowerCase() : await sha256Text(item));
+          }
+          const presentInActiveTree = leafDigests.includes(tombHash) || (tombId && leaves.includes(tombId));
+          allOk = allOk && !presentInActiveTree;
+          report.push("Tombstone Hash: " + tombHash);
+          report.push("Отсутствие забытой записи в живом наборе: " + (!presentInActiveTree ? "ПОДТВЕРЖДЕНО" : "НАРУШЕНО"));
+        }
+
+        resultBox.className = "out " + (allOk ? "status-ok" : "status-err");
+        resultBox.textContent = report.join("\n");
+      } catch (err) {
+        resultBox.className = "out status-err";
+        resultBox.textContent = "Ошибка проверки: " + (err && err.message ? err.message : String(err));
+      }
+    }
+
+    document.getElementById("verifyBtn").addEventListener("click", runVerification);
+    document.getElementById("sampleBtn").addEventListener("click", async () => {
+      const sampleLeaves = ["phoenix-active-fact-1", "phoenix-active-fact-2"];
+      document.getElementById("leavesInput").value = JSON.stringify(sampleLeaves, null, 2);
+      const root = await computeMerkleRoot(sampleLeaves);
+      document.getElementById("expectedRoot").value = root;
+      const forgottenDigest = await sha256Text("forgotten-temp-secret");
+      document.getElementById("tombstoneInput").value = JSON.stringify({
+        record_id: "rec-forgotten-01",
+        tombstone_hash: forgottenDigest
+      }, null, 2);
+      await runVerification();
+    });
+
+    async function sha256Bytes(uint8arr) {
+      const digest = await crypto.subtle.digest("SHA-256", uint8arr);
+      return bufToHex(digest);
+    }
+
+    function base64UrlToBytes(b64u) {
+      let b64 = b64u.replace(/-/g, "+").replace(/_/g, "/");
+      while (b64.length % 4 !== 0) b64 += "=";
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    async function verifyPhoenixBundleAndShard() {
+      const box = document.getElementById("bundleResultBox");
+      box.className = "out";
+      const lines = [];
+      let allOk = true;
+      try {
+        const bundleRaw = document.getElementById("bundleInput").value.trim();
+        const shardRaw = document.getElementById("shardInput").value.trim();
+        if (!bundleRaw && !shardRaw) {
+          throw new Error("Вставьте JSON бандла/капсулы или паспорт доли");
+        }
+        if (bundleRaw) {
+          const obj = JSON.parse(bundleRaw);
+          if (obj.schema === "PHOENIX-L3-BUNDLE-v1") {
+            const leaves = Array.isArray(obj.active_leaves) ? obj.active_leaves : [];
+            const tombs = Array.isArray(obj.tombstones) ? obj.tombstones : [];
+            const calcMerkle = await computeMerkleRoot(leaves);
+            const calcTomb = await computeMerkleRoot(tombs);
+            const mOk = calcMerkle === String(obj.merkle_root || "").toLowerCase();
+            const tOk = calcTomb === String(obj.tombstone_root || "").toLowerCase();
+            allOk = allOk && mOk && tOk;
+            lines.push("Схема: PHOENIX-L3-BUNDLE-v1 (эпоха " + obj.created_epoch + ")");
+            lines.push("Merkle Root бандла: " + calcMerkle + " [" + (mOk ? "OK" : "НЕСОВПАДЕНИЕ") + "]");
+            lines.push("Tombstone Root бандла: " + calcTomb + " [" + (tOk ? "OK" : "НЕСОВПАДЕНИЕ") + "]");
+            if (obj.capsule_header && obj.capsule_header.files_sha256) {
+              const filesCount = Object.keys(obj.capsule_header.files_sha256).length;
+              lines.push("Файлов в заголовке капсулы: " + filesCount + " (archive_sha256=" + obj.capsule_header.archive_sha256 + ")");
+            }
+          } else if (obj.schema === "PHOENIX-CAPSULE-v1") {
+            const filesCount = Object.keys(obj.files_sha256 || {}).length;
+            lines.push("Схема: PHOENIX-CAPSULE-v1 (эпоха " + obj.created_epoch + ", режим " + (obj.key_wrap_mode || "n/a") + ")");
+            lines.push("Файлов в инвентаре: " + filesCount + ", archive_sha256=" + obj.archive_sha256);
+          } else {
+            throw new Error("Неподдерживаемая схема JSON: " + obj.schema);
+          }
+        }
+        if (shardRaw) {
+          if (shardRaw.startsWith("PHOENIX-VSS-v1:")) {
+            const parts = shardRaw.split(":");
+            if (parts.length !== 6) throw new Error("Неверный формат PHOENIX-VSS-v1");
+            const rawBytes = base64UrlToBytes(parts[5]);
+            const digest = (await sha256Bytes(rawBytes)).slice(0, 8);
+            const sumOk = digest === parts[4];
+            allOk = allOk && sumOk;
+            const parsed = JSON.parse(new TextDecoder().decode(rawBytes));
+            lines.push("Паспорт Feldman VSS: index=" + parsed.index + ", threshold=" + parsed.threshold + ", epoch=" + parsed.epoch + " [SHA256=" + (sumOk ? "OK" : "ОШИБКА") + "]");
+          } else if (shardRaw.startsWith("PHOENIX-SHARD-v2:")) {
+            const parts = shardRaw.split(":");
+            if (parts.length !== 5) throw new Error("Неверный формат PHOENIX-SHARD-v2");
+            const decoded = base64UrlToBytes(parts[4]);
+            if (decoded.length <= 10) throw new Error("Повреждённый payload паспорта PHOENIX-SHARD-v2");
+            const body = decoded.slice(0, decoded.length - 4);
+            const csum = bufToHex(decoded.slice(decoded.length - 4));
+            const calc = (await sha256Bytes(body)).slice(0, 8);
+            const sumOk = calc === csum;
+            allOk = allOk && sumOk;
+            lines.push("Паспорт Shamir v2: epoch=" + parts[1] + ", index=" + parts[2] + ", threshold=" + parts[3] + " [SHA256=" + (sumOk ? "OK" : "ОШИБКА") + "]");
+          } else {
+            throw new Error("Неизвестный префикс паспорта доли");
+          }
+        }
+        box.className = "out " + (allOk ? "status-ok" : "status-err");
+        box.textContent = lines.join("\n");
+      } catch (err) {
+        box.className = "out status-err";
+        box.textContent = "Ошибка проверки бандла/паспорта: " + (err && err.message ? err.message : String(err));
+      }
+    }
+    document.getElementById("verifyBundleBtn").addEventListener("click", verifyPhoenixBundleAndShard);
+  </script>
+</body>
+</html>

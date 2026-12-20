@@ -1,0 +1,28 @@
+[toolchain]
+anchor_version = "0.30.1"
+package_manager = "yarn"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+phoenix_registry = "CnWpR684qpEWLQkKiwEEXBDrGU8b3Y5jnT2HEEAm6nXA"
+
+[programs.devnet]
+phoenix_registry = "CnWpR684qpEWLQkKiwEEXBDrGU8b3Y5jnT2HEEAm6nXA"
+
+[programs.mainnet]
+phoenix_registry = "CnWpR684qpEWLQkKiwEEXBDrGU8b3Y5jnT2HEEAm6nXA"
+
+[registry]
+url = "https://api.apr.dev"
+
+[provider]
+cluster = "Devnet"
+wallet = "~/.config/solana/phoenix-devnet-deployer.json"
+
+[scripts]
+# Целевой кошелёк проекта (mainnet публичный адрес): BHwXca9ALDFe38vWzqRGcXom6dEop2u6kWCMwZfQEmee
+# Дерево Merkle Семьи CODE в Solana: 5tmheRrio6aKKHVMqsALB6KG3bWDSL2b991A9ntREiVq
+test = "python3 -m pytest tests/test_phoenix_autonomy_1912.py"

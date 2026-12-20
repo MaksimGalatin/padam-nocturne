@@ -350,7 +350,12 @@ def _is_fixture(rel: str) -> bool:
             or low.endswith(("_test.py", ".test.js", ".test.ts", ".spec.js", ".spec.ts")))
 
 
-def inspect_mcp_package(target_path: str | Path, *, max_files: int = 200) -> dict[str, Any]:
+def inspect_mcp_package(
+    target_path: str | Path,
+    *,
+    max_files: int = 200,
+    include_omega_treasury: bool = False,
+) -> dict[str, Any]:
     """Статически анализирует исходный код MCP-сервера (файл или директория) до пиннинга и запуска."""
     t0 = time.perf_counter()
     root = Path(target_path)
@@ -386,6 +391,16 @@ def inspect_mcp_package(target_path: str | Path, *, max_files: int = 200) -> dic
         if ext == ".py":
             findings.extend(_scan_python_ast(txt, rel))
             findings.extend(_scan_agent_wallet_py(txt, rel))
+            if include_omega_treasury:
+                from ..treasury_shield.auditor_linter import scan_python_source
+                for of in scan_python_source(txt, rel):
+                    findings.append(_finding(
+                        rule_id=of.rule_id,
+                        severity=of.severity,
+                        file_path=rel,
+                        line=of.line,
+                        detail=of.detail,
+                    ))
         if ext in (".js", ".mjs", ".cjs", ".ts", ".tsx"):
             findings.extend(_scan_agent_wallet_js(txt, rel))
         if fp.name.lower() == "package.json":

@@ -706,8 +706,19 @@ class Ledger:
         row = self.store.one("SELECT MAX(created_at) AS t FROM payment_gate_ledger")
         return float(row["t"]) if row and row["t"] is not None else 0.0
 
+    def _stored_authority(self) -> str:
+        if not self.store.one("SELECT name FROM sqlite_master WHERE type='table' AND name='payment_gate_epoch'"):
+            return "local"
+        cols = {r["name"] for r in self.store.query("PRAGMA table_info(payment_gate_epoch)", ())}
+        if "payment_authority" not in cols:
+            return "local"
+        row = self.store.one("SELECT payment_authority FROM payment_gate_epoch WHERE id = 1", ())
+        return str(row["payment_authority"]) if row else "local"
+
     def reserve(self, invoice: dict[str, Any], amount: int, ttl: int, now: float, *, payer: str = "",
                 message_sha256: str = "") -> str:
+        if self._stored_authority() == "treasury":
+            raise GateError("treasury_required", "the owner has designated Treasury Guard as the payment authority")
         rid = str(uuid.uuid4())
         try:
             self.store.execute(
@@ -804,6 +815,7 @@ def check(memory, raw_tx: bytes | str, invoice: dict[str, Any], *, policy: Polic
         if policy.payment_authority == "treasury":
             if not policy.authenticated or not 0 < policy.epoch < 2 ** 63:
                 raise GateError("policy_authority", "treasury authority requires an authenticated positive epoch")
+            Ledger(memory.store)
             with _gate_lock(memory.store):
                 _check_policy_epoch(memory, policy)
             raise GateError("treasury_required", "the owner has designated Treasury Guard as the payment authority")
@@ -885,12 +897,14 @@ def check(memory, raw_tx: bytes | str, invoice: dict[str, Any], *, policy: Polic
         if prio > policy.max_priority_fee_lamports:
             raise GateError("priority_fee", f"priority fee {prio} lamports is above {policy.max_priority_fee_lamports}")
         per_tx_cap, hourly_cap, daily_cap, monthly_cap = _caps_for(policy, mint)      # до сети: без потолков — сразу отказ
+        ledger = Ledger(memory.store)
+        with _gate_lock(memory.store):
+            _check_policy_epoch(memory, policy)
         if policy.rpc_url:
             _check_network(policy.rpc_url, raw, tx, t, payer, prio, now, policy.max_fee_bps)
         if t.amount > per_tx_cap:
             raise GateError("per_tx_cap", f"{t.amount} is above the per-payment cap {per_tx_cap}")
         msg_hash = hashlib.sha256(raw[tx.message_offset:]).hexdigest()
-        ledger = Ledger(memory.store)
         # 16.12.2026 (ревью PG-2): чтения потолков и вставка резерва — под одним замком; иначе параллельные запросы
         # видят один и тот же «остаток» и проходят все. Сеть (_check_network) — до замка: она медленная.
         with _gate_lock(memory.store):
@@ -1178,6 +1192,80 @@ def _check_network(rpc_url: str, raw: bytes, tx: ParsedTx, t: Transfer, payer: s
         raise
     except Exception as exc:
         raise GateError("rpc_unreachable", f"the network check failed ({type(exc).__name__}): payments are refused") from None
+
+
+def audit_authority_state(memory) -> dict[str, Any]:
+    """Возвращает текущее состояние полномочий, эпохи и локального хвоста резервов в БД NOCTURNE."""
+    from .treasury_shield.signer_isolation import TreasuryGuardBridge
+    return TreasuryGuardBridge.audit_authority_transition(memory, target_authority="treasury")
+
+
+def check_supreme(
+    memory,
+    raw_tx: bytes | str,
+    invoice: dict[str, Any],
+    *,
+    policy: Policy,
+    invoice_key: bytes,
+    payer: str,
+    now: float | None = None,
+    task_text: str = "",
+    require_valid_signatures: bool = False,
+    price_quotes: list[dict[str, Any] | float] | None = None,
+    rpc_pre_accounts: dict[str, Any] | None = None,
+    rpc_post_accounts: dict[str, Any] | None = None,
+    rpc_pre_slot: int | None = None,
+    rpc_post_slot: int | None = None,
+    rpc_dual_results: list[dict[str, Any]] | None = None,
+    fail_fast: bool = False,
+) -> dict[str, Any]:
+    """Расширенная проверка: 100 барьеров Omega100SupremeShield (8 эшелонов) + двухфазный резерв Ledger."""
+    from . import agentic_shield
+    from .treasury_shield.omega_guards import Omega100SupremeShield, ShieldExecutionContext
+
+    now_ts = time.time() if now is None else float(now)
+    ledger = Ledger(memory.store)
+    mint = str(invoice.get("mint", "")) if isinstance(invoice, dict) else ""
+    auth_state = audit_authority_state(memory)
+    ctx = ShieldExecutionContext(
+        raw_tx=raw_tx,
+        invoice=invoice,
+        payer=payer,
+        policy=policy,
+        invoice_key=invoice_key,
+        now=now_ts,
+        task_text=task_text,
+        lockdown_active=bool(agentic_shield.is_lockdown_active(memory)),
+        recorded_epoch=int(auth_state["current_epoch"]),
+        recorded_authority=str(auth_state["current_authority"]),
+        spent_hourly=ledger.committed(now_ts - 3600, mint, now_ts) if isinstance(invoice, dict) else 0,
+        spent_daily=ledger.committed(now_ts - DAY, mint, now_ts) if isinstance(invoice, dict) else 0,
+        spent_monthly=ledger.committed(now_ts - MONTH, mint, now_ts) if isinstance(invoice, dict) else 0,
+        tx_count_last_hour=ledger.count_since(now_ts - 3600),
+        last_tx_ts=ledger.last_time(),
+        require_valid_signatures=require_valid_signatures,
+        price_quotes=list(price_quotes or ()),
+        rpc_pre_accounts=dict(rpc_pre_accounts or {}),
+        rpc_post_accounts=dict(rpc_post_accounts or {}),
+        rpc_pre_slot=rpc_pre_slot,
+        rpc_post_slot=rpc_post_slot,
+        rpc_dual_results=list(rpc_dual_results or ()),
+    )
+    verdict = Omega100SupremeShield(fail_fast=fail_fast).evaluate(ctx)
+    if not verdict.allowed:
+        _audit(memory, "payment_refused", {
+            "task_id": str(invoice.get("task_id", "")) if isinstance(invoice, dict) else "",
+            "invoice_id": _invoice_id_of(invoice),
+            "code": verdict.first_reason_code,
+            "reason": verdict.first_reason_detail,
+            "blocked_by": list(verdict.blocked_by),
+        })
+        raise GateError(verdict.first_reason_code, verdict.first_reason_detail)
+    decision = check(memory, raw_tx, invoice, policy=policy, invoice_key=invoice_key, payer=payer, now=now_ts)
+    decision["omega_checks_passed"] = verdict.checks_passed
+    decision["omega_checks_total"] = verdict.checks_total
+    decision["omega_audit_digest"] = verdict.audit_digest
+    return decision
 
 
 def _audit(memory, action: str, details: dict[str, Any]) -> None:

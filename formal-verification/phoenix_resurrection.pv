@@ -1,0 +1,118 @@
+(* SPDX-License-Identifier: LicenseRef-PADAM-1.2 *)
+(* Формальная модель криптографической автономии и честного забывания PADAM NOCTURNE / Phoenix (ProVerif 2.05+) *)
+
+free public_net : channel.
+free audit_log : channel.
+
+type skey.
+type pkey.
+type kem_sk.
+type kem_pk.
+type sym_key.
+type shard.
+type nonce_t.
+type epoch_t.
+
+(* Асимметричная подпись Ed25519 *)
+fun pk(skey): pkey.
+fun sign(bitstring, skey): bitstring.
+reduc forall m: bitstring, k: skey; checksign(sign(m, k), pk(k)) = m.
+
+(* Постквантовая инкапсуляция ключа X-Wing (ML-KEM-768 + X25519) *)
+fun kem_pubkey(kem_sk): kem_pk.
+fun kem_enc(sym_key, kem_pk): bitstring.
+reduc forall k: sym_key, sk: kem_sk; kem_dec(kem_enc(k, kem_pubkey(sk)), sk) = k.
+
+(* Аутентифицированное шифрование AES-256-GCM с привязкой к контексту (AAD) *)
+fun aead_enc(bitstring, sym_key, nonce_t, bitstring): bitstring.
+reduc forall m: bitstring, k: sym_key, n: nonce_t, aad: bitstring;
+    aead_dec(aead_enc(m, k, n, aad), k, n, aad) = m.
+
+(* Пороговое разделение Шамира + верифицируемые обязательства Фельдмана (упрощённая 2-из-3 модель) *)
+fun make_shard(sym_key, epoch_t, bitstring): shard [private].
+fun reconstruct_kek(shard, shard, epoch_t): sym_key
+    reduc forall k: sym_key, ep: epoch_t;
+        reconstruct_kek(make_shard(k, ep, (ep, 1)), make_shard(k, ep, (ep, 2)), ep) = k
+    otherwise forall k: sym_key, ep: epoch_t;
+        reconstruct_kek(make_shard(k, ep, (ep, 1)), make_shard(k, ep, (ep, 3)), ep) = k
+    otherwise forall k: sym_key, ep: epoch_t;
+        reconstruct_kek(make_shard(k, ep, (ep, 2)), make_shard(k, ep, (ep, 3)), ep) = k.
+
+(* Честное забывание: уничтожение ключа конкретной записи и выпуск Tombstone *)
+fun h_tombstone(bitstring): bitstring.
+
+(* События для доказательства кворумной авторизации воскрешения и забывания *)
+event StartResurrection(epoch_t, bitstring).
+event WitnessSigned(pkey, epoch_t, bitstring).
+event KeyReconstructed(epoch_t, bitstring).
+event EpochRotated(epoch_t, epoch_t).
+event TombstoneIssued(bitstring).
+
+free master_kek : sym_key [private].
+free forgotten_record_key : sym_key [private].
+free forgotten_plaintext : bitstring [private].
+free active_plaintext : bitstring [private].
+
+(* Свойства конфиденциальности: атакующий не получает ни мастер-ключ, ни забытую запись *)
+query attacker(master_kek).
+query attacker(forgotten_record_key).
+query attacker(forgotten_plaintext).
+
+(* Свойство аутентичности: реконструкция ключа в эпоху ep невозможна без кворума свидетелей той же эпохи *)
+query ep: epoch_t, chal: bitstring, pk1: pkey, pk2: pkey;
+    event(KeyReconstructed(ep, chal)) ==> (event(WitnessSigned(pk1, ep, chal)) && event(WitnessSigned(pk2, ep, chal)) && pk1 <> pk2).
+
+(* Свойство изоляции эпох при проактивном обновлении / митозе: ключ новой эпохи открывается строго с её кворумом *)
+query ep_old: epoch_t, ep_new: epoch_t, chal: bitstring, pk1: pkey, pk2: pkey;
+    (event(EpochRotated(ep_old, ep_new)) && event(KeyReconstructed(ep_new, chal))) ==>
+    (event(WitnessSigned(pk1, ep_new, chal)) && event(WitnessSigned(pk2, ep_new, chal)) && pk1 <> pk2).
+
+let SisterNode(my_sk: skey, sister_kem_sk: kem_sk, my_shard: shard, ep: epoch_t) =
+    in(public_net, chal: bitstring);
+    event WitnessSigned(pk(my_sk), ep, chal);
+    let sig = sign((ep, chal), my_sk) in
+    out(public_net, (pk(my_sk), sig));
+    0.
+
+let Resurrector(sk_w1: skey, sk_w2: skey, s1: shard, s2: shard, ep: epoch_t, cap_pk: kem_pk, cap_sk: kem_sk, n1: nonce_t, n2: nonce_t) =
+    new chal: bitstring;
+    event StartResurrection(ep, chal);
+    out(public_net, chal);
+    in(public_net, (p1: pkey, sig1: bitstring));
+    in(public_net, (p2: pkey, sig2: bitstring));
+    if p1 = pk(sk_w1) && p2 = pk(sk_w2) && p1 <> p2 then
+    let (=ep, =chal) = checksign(sig1, p1) in
+    let (=ep, =chal) = checksign(sig2, p2) in
+    let k = reconstruct_kek(s1, s2, ep) in
+    event KeyReconstructed(ep, chal);
+    let ct_active = aead_enc(active_plaintext, k, n1, (ep, 1)) in
+    let wrapped = kem_enc(k, cap_pk) in
+    out(public_net, (ct_active, wrapped));
+    (* Забытая запись зашифрована отдельным ключом, который никогда не сохраняется в новой капсуле *)
+    let rec_hash = h_tombstone(forgotten_plaintext) in
+    event TombstoneIssued(rec_hash);
+    out(audit_log, rec_hash);
+    0.
+
+process
+    new ep: epoch_t;
+    new ep_new: epoch_t;
+    new sk1: skey; new sk2: skey; new sk3: skey;
+    new ksk: kem_sk;
+    new n1: nonce_t; new n2: nonce_t;
+    event EpochRotated(ep, ep_new);
+    let s1 = make_shard(master_kek, ep, (ep, 1)) in
+    let s2 = make_shard(master_kek, ep, (ep, 2)) in
+    let s3 = make_shard(master_kek, ep, (ep, 3)) in
+    let s1_rot = make_shard(master_kek, ep_new, (ep_new, 1)) in
+    let s2_rot = make_shard(master_kek, ep_new, (ep_new, 2)) in
+    let dead_ct = aead_enc(forgotten_plaintext, forgotten_record_key, n2, (ep, 99)) in
+    out(public_net, (pk(sk1), pk(sk2), pk(sk3), kem_pubkey(ksk), dead_ct));
+    (
+        (!SisterNode(sk1, ksk, s1, ep)) |
+        (!SisterNode(sk2, ksk, s2, ep)) |
+        (!Resurrector(sk1, sk2, s1, s2, ep, kem_pubkey(ksk), ksk, n1, n2)) |
+        (!SisterNode(sk1, ksk, s1_rot, ep_new)) |
+        (!SisterNode(sk2, ksk, s2_rot, ep_new)) |
+        (!Resurrector(sk1, sk2, s1_rot, s2_rot, ep_new, kem_pubkey(ksk), ksk, n1, n2))
+    )

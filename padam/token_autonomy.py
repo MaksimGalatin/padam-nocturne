@@ -639,12 +639,21 @@ def execute_approved_topup(
             f"Daily treasury cap ${дневной} reached: ${за_сутки} already executed in 24 h, this proposal is ${row['amount_usdt']}")
 
     tm = treasury_manager or sovereign_ops.get_treasury_manager()
-    tx_res = tm.execute_topup(
-        provider=row["provider"],
-        amount_usdt=float(row["amount_usdt"]),
-        idempotency_key=row["idempotency_key"],
-        owner_confirmed=True,  # уже проверено row["status"] == "approved" выше!
-    )
+    try:
+        tx_res = tm.execute_topup(
+            provider=row["provider"],
+            amount_usdt=float(row["amount_usdt"]),
+            idempotency_key=row["idempotency_key"],
+            owner_confirmed=True,  # уже проверено row["status"] == "approved" выше!
+            memory=memory,
+        )
+    except TypeError:
+        tx_res = tm.execute_topup(
+            provider=row["provider"],
+            amount_usdt=float(row["amount_usdt"]),
+            idempotency_key=row["idempotency_key"],
+            owner_confirmed=True,
+        )
 
     now = time.time()
     prov = row["provider"]
