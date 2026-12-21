@@ -2863,6 +2863,22 @@ def main(argv=None) -> int:
                 _P(args.out_sarif).write_text(json.dumps(_im.inspect_report_to_sarif(res), ensure_ascii=False, indent=2), encoding="utf-8")
             print(json.dumps(res, ensure_ascii=False, indent=2))
             return 2 if res.get("block_install") else 0
+        elif act == "web-checklist":
+            from .shield import web_checklist as _wc
+            try:
+                res = _wc.run(args.path, online_deps=bool(args.online_deps), lang=t("ru", "en"))
+            except (OSError, ValueError) as exc:
+                print(f"web-checklist: {exc}", file=sys.stderr)
+                return 1
+            if args.json:
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+                return 0
+            for p in res["points"]:
+                print(f"{p['number']:>2}. {p['title']}: {p['status']}")
+            for f in res["findings"]:
+                print(f"  [{f['severity']}] {f['rule_id']} {f['file']}:{f['line']} {f['message']}")
+            print(res["note"])
+            return 0
         elif act == "pentest":
             from .shield import pentest as _pt
             res = _pt.run_local_pentest(max_vectors=getattr(args, "max_vectors", None))
@@ -3251,6 +3267,12 @@ def main(argv=None) -> int:
     p_lrn.add_argument("--out", default="")
     p_lrn.add_argument("--apply", default="")
     p_lrn.set_defaults(fn=_mk_top_shield("learn"))
+
+    p_wc = sub.add_parser("web-checklist", help=t("проверить сайт или приложение по 23 пунктам базовой защиты", "check a website or app against 23 basic protection points"))
+    p_wc.add_argument("path")
+    p_wc.add_argument("--online-deps", action="store_true", help=t("сверить версии npm-пакетов с базой OSV (наружу уходят имена и версии пакетов)", "check npm package versions against OSV (package names and versions leave this machine)"))
+    p_wc.add_argument("--json", action="store_true")
+    p_wc.set_defaults(fn=_mk_top_shield("web-checklist"))
 
     p_ins = sub.add_parser("inspect", help=t("AST-сканер исходного кода MCP-сервера до установки", "Static AST scanner for MCP server source code"))
     p_ins.add_argument("path")
