@@ -2435,6 +2435,10 @@ def main(argv=None) -> int:
             from .phoenix_autonomy.wave3_resilience_and_security import PhoenixWave3HealthGate
             gate = PhoenixWave3HealthGate.evaluate()
             rep = {"ok": gate["overall_ok"], **gate}
+        elif args.phoenix_cmd == "fortress-gate":
+            from .phoenix_autonomy.wave4_autonomy_fortress import PhoenixWave4FortressGate
+            gate = PhoenixWave4FortressGate.evaluate()
+            rep = {"ok": gate["overall_ok"], **gate}
         else:
             target = args.target_db or str(m.store.path)
             rep = _phx.unpack_phoenix_capsule(args.capsule, target,
@@ -2496,6 +2500,8 @@ def main(argv=None) -> int:
     pms.set_defaults(fn=cmd_phoenix)
     phg = psub.add_parser("health-gate", help=t("проверка всех 20 инвариантов устойчивости Волны 3 (0.9.6)", "run Wave-3 resilience & security health-gate"))
     phg.set_defaults(fn=cmd_phoenix)
+    pfg = psub.add_parser("fortress-gate", help=t("проверка всех 20 инвариантов крепости Волны 4 (0.9.6)", "run Wave-4 autonomy fortress gate"))
+    pfg.set_defaults(fn=cmd_phoenix)
 
     def cmd_brain_probe(m: Memory, args) -> int:
         from . import router as _router, sovereign_ops as _sops
