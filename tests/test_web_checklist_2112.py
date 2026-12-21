@@ -109,3 +109,22 @@ def test_cli_prints_all_points(tmp_path, capsys):
     assert cli.main(["--db", str(tmp_path / "m.db"), "web-checklist", str(project), "--json"]) == 0
     assert len(json.loads(capsys.readouterr().out)["points"]) == 23
     assert cli.main(["--db", str(tmp_path / "m.db"), "web-checklist", str(tmp_path / "no")]) == 1
+
+
+def test_writing_under_auth_is_not_excused_by_the_word_auth():
+    source = "export async function POST(req) {\nawait db.user.update({ id: 1 }) }"
+    assert "OMEGA-CHK-01" in {f["rule_id"] for f in wc.scan_web_file(source, "app/api/auth/update-profile/route.ts")}
+    assert "OMEGA-CHK-01" not in {f["rule_id"] for f in wc.scan_web_file(source, "app/api/auth/callback/route.ts")}
+
+
+def test_unreadable_versions_are_not_called_clean(tmp_path):
+    (tmp_path / "pnpm-lock.yaml").write_text("lockfileVersion: 9", encoding="utf-8")
+    point = next(p for p in wc.run(tmp_path, online_deps=True, lang="en", query=lambda body: {})["points"] if p["number"] == 18)
+    assert point["state"] == "not_checked"
+
+
+def test_pinned_python_versions_are_checked(tmp_path):
+    (tmp_path / "requirements.txt").write_text("flask==1.0\nrequests>=2\nuvicorn[standard]==0.30.1\n", encoding="utf-8")
+    assert wc.python_packages(tmp_path) == [("flask", "1.0"), ("uvicorn", "0.30.1")]
+    found = wc.known_vulnerabilities(tmp_path, lambda body: {"results": [{"vulns": [{"id": "PYSEC-test"}]}, {}]})
+    assert [f["rule_id"] for f in found] == ["OMEGA-CHK-18"]

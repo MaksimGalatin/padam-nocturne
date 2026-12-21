@@ -133,7 +133,7 @@ _AUTH_RE = re.compile(r"session|authoriz|authentic|verify\w*\(|requireUser|requi
 _MUTATES_RE = re.compile(r"\.(?:create|insert|update|upsert|delete|deleteMany|save|findOneAndUpdate|updateOne|insertOne|deleteOne)\s*\(|\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b")
 _JS_HANDLER_RE = re.compile(r"export\s+(?:async\s+function|const)\s+(?:POST|PUT|PATCH|DELETE)\b|\b(?:app|router|server)\.(?:post|put|patch|delete)\s*\(\s*['\"`]")
 _PY_HANDLER_RE = re.compile(r"@\w+\.(?:post|put|patch|delete)\s*\(|@\w+\.route\([^)]*methods\s*=\s*\[[^\]]*(?:POST|PUT|DELETE)")
-_PUBLIC_RE = re.compile(r"login|signin|sign-in|register|signup|sign-up|webhook|ipn|health|contact|subscribe|newsletter|auth|oauth|callback|reset|forgot|logout|track|analytics|scan|public", _I)
+_PUBLIC_RE = re.compile(r"login|signin|sign-in|register|signup|sign-up|webhook|ipn|health|contact|subscribe|newsletter|oauth|/auth/(?:callback|session|csrf|\[)|callback|reset-?password|password-?reset|forgot|logout|track|analytics|scan|public", _I)
 _AUTH_PATH_RE = re.compile(r"(?:^|/)(?:[\w.-]*)(?:login|signin|sign-in|register|signup|sign-up|forgot|reset-password|resetpassword|send-code|otp)[\w.-]*(?:/|\.)", _I)
 _ADMIN_PATH_RE = re.compile(r"(?:^|/)(?:api|routes?|pages)/(?:[^/]+/)*admin(?:/|\.)", _I)
 _RATE_RE = re.compile(r"rate.?limit|limiter|throttle|slowapi|429|too many|captcha|лимит|предел", _I)
@@ -169,6 +169,7 @@ _DB_OPEN = (
 _DB_FILES = (".rules", ".sql", "pg_hba.conf", "docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml", "database.rules.json")
 _LEAK_NAME_RE = re.compile(r"^(?:\.env(?:\.(?:local|production|prod|staging))?|id_rsa|id_ed25519|.*\.(?:pem|p12|pfx|keystore|jks)|(?:dump|backup|db|database)[\w.-]*\.(?:sql|sqlite|db|zip|tar|gz|bak)|serviceAccount(?:Key)?\.json)$", _I)
 _SKIP = frozenset({"node_modules", ".git", "dist", "build", ".next", "venv", ".venv", "vendor", "__pycache__", "coverage", "target"})
+_PIN_RE = re.compile(r"^\s*([A-Za-z0-9][\w.-]*)(?:\[[^\]]*\])?==([A-Za-z0-9][\w.!+-]*)")
 _TOOL_PKG_RE = re.compile(r"^@types/|eslint|prettier|typescript|babel|webpack|vite|jest|vitest|mocha|tailwind|postcss|autoprefixer|husky|lint|ts-node|tsx|nodemon|rimraf|turbo|sass|sharp|encoding|bufferutil|react-dom|-loader$|plugin|preset|^pg$|core-js")
 
 
@@ -276,17 +277,39 @@ def installed_packages(root: Path) -> list[tuple[str, str]]:
     return sorted(found)
 
 
+def python_packages(root: Path) -> list[tuple[str, str]]:
+    """Точно закреплённые версии (имя==версия) из requirements*.txt в корне проекта."""
+    found = set()
+    for path in sorted(root.glob("requirements*.txt")):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            m = _PIN_RE.match(line)
+            if m:
+                found.add((m.group(1), m.group(2)))
+    return sorted(found)
+
+
+def versions_readable(root) -> bool:
+    """Есть ли файл версий, который проверка умеет читать. Без него пункт 18 не проверен, а не чист."""
+    root = Path(root)
+    return bool(installed_packages(root) or python_packages(root))
+
+
 def known_vulnerabilities(root: Path, query) -> list[dict]:
     """Сверить версии с базой OSV. query получает тело запроса и возвращает ответ; наружу уходят только имена и версии пакетов."""
-    packages = installed_packages(root)
+    packages = [("npm", n, v, "package-lock.json") for n, v in installed_packages(root)]
+    packages += [("PyPI", n, v, "requirements.txt") for n, v in python_packages(root)]
     out: list[dict] = []
     for start in range(0, len(packages), 500):
         part = packages[start:start + 500]
-        answer = query({"queries": [{"package": {"name": n, "ecosystem": "npm"}, "version": v} for n, v in part]})
-        for (name, version), result in zip(part, answer.get("results") or [], strict=False):
+        answer = query({"queries": [{"package": {"name": n, "ecosystem": eco}, "version": v} for eco, n, v, _ in part]})
+        for (_, name, version, where), result in zip(part, answer.get("results") or [], strict=False):
             ids = [v["id"] for v in (result or {}).get("vulns") or []]
             if ids:
-                out.append(_finding("OMEGA-CHK-18", str(root / "package-lock.json"), 1, f"{name} {version}: {', '.join(ids[:4])}"))
+                out.append(_finding("OMEGA-CHK-18", str(root / where), 1, f"{name} {version}: {', '.join(ids[:4])}"))
     return out
 
 
@@ -334,7 +357,7 @@ def scan_web_project(root: Path, *, online_deps: bool = False, query=osv_query) 
     return out
 
 
-def checklist_report(findings: list[dict], *, online_deps: bool, lang: str = "ru") -> list[dict]:
+def checklist_report(findings: list[dict], *, online_deps: bool, lang: str = "ru", versions_read: bool = True) -> list[dict]:
     """Свести находки в 23 пункта. Непроверенное и проверенное частично так и называется."""
     ru = lang == "ru"
     rows = []
@@ -347,6 +370,8 @@ def checklist_report(findings: list[dict], *, online_deps: bool, lang: str = "ru
             state, status = "manual", "отчёт создан, вывод делает человек" if ru else "the report is ready, the conclusion is up to a person"
         elif hits:
             state, status = "look", f"посмотреть: {len(hits)}" if ru else f"look at: {len(hits)}"
+        elif number == 18 and online_deps and not versions_read:
+            state, status = "not_checked", "не проверялось: нет package-lock.json или requirements.txt с точными версиями" if ru else "not checked: no package-lock.json or requirements.txt with exact versions"
         elif number == 18 and not online_deps:
             state, status = "not_checked", "не проверялось: нужен ключ --online-deps" if ru else "not checked: add --online-deps"
         elif number == 21 or len(missing) == len(rules):
@@ -388,7 +413,7 @@ def run(target, *, online_deps: bool = False, lang: str = "ru", query=osv_query)
                 f["message"], f["remediation"] = EN[f["rule_id"]]
     return {
         "target": str(root),
-        "points": checklist_report(found, online_deps=online_deps, lang=lang),
+        "points": checklist_report(found, online_deps=online_deps, lang=lang, versions_read=versions_readable(root)),
         "findings": found,
         "set_aside": len(aside),
         "note": "Правило указывает место для чтения человеком и не доказывает уязвимость." if lang == "ru" else "A rule points to a place for a person to read; it does not prove a vulnerability.",
