@@ -11,13 +11,15 @@ import os
 import re
 import secrets
 import sqlite3
+import tempfile
+import threading
 import time
 import zipfile
-from dataclasses import dataclass, field
-from pathlib import Path
+from contextlib import closing
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Mapping, Sequence
 
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, InvalidTag
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -31,8 +33,18 @@ from padam.phoenix_autonomy.sister_resurrection_mesh import SEVEN_SISTERS_CANONI
 class SignedActionIntentCapability:
     """Выпускает и однократно погашает подписанный Ed25519 capability-токен действия."""
 
-    def __init__(self) -> None:
-        self._spent_nonces: set[str] = set()
+    MAX_TTL_S = 3600
+
+    def __init__(self, trusted_issuers: Mapping[str, str] | None = None, *,
+                 ledger_path: str | Path | None = None) -> None:
+        self._trusted = dict(trusted_issuers or {})
+        self._ledger_path = str(ledger_path) if ledger_path is not None else None
+        self._spent_nonces: dict[str, int] = {}
+        self._lock = threading.Lock()
+        if self._ledger_path is not None:
+            with closing(sqlite3.connect(self._ledger_path, timeout=5)) as db, db:
+                db.execute("CREATE TABLE IF NOT EXISTS capability_nonces "
+                           "(nonce TEXT PRIMARY KEY, expires INTEGER NOT NULL)")
 
     @staticmethod
     def issue(
@@ -45,6 +57,10 @@ class SignedActionIntentCapability:
         now_ts: int | None = None,
     ) -> dict[str, Any]:
         ts = int(time.time() if now_ts is None else now_ts)
+        if type(ttl_s) is not int or not 5 <= ttl_s <= SignedActionIntentCapability.MAX_TTL_S:
+            raise ValueError("Invalid capability lifetime")
+        if not all(isinstance(value, str) and value.strip() for value in (issuer_id, grantee_id, action)):
+            raise ValueError("Invalid capability identity or action")
         nonce = secrets.token_hex(16)
         payload = {
             "v": 1,
@@ -52,7 +68,7 @@ class SignedActionIntentCapability:
             "grantee": grantee_id,
             "action": action,
             "iat": ts,
-            "exp": ts + max(5, int(ttl_s)),
+            "exp": ts + ttl_s,
             "nonce": nonce,
         }
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -69,26 +85,64 @@ class SignedActionIntentCapability:
         now_ts: int | None = None,
     ) -> tuple[bool, str]:
         ts = int(time.time() if now_ts is None else now_ts)
-        payload = token.get("payload")
-        if not isinstance(payload, Mapping):
+        payload = token.get("payload") if isinstance(token, Mapping) else None
+        if (not isinstance(payload, Mapping) or type(payload.get("v")) is not int or payload.get("v") != 1
+                or set(payload) != {"v", "issuer", "grantee", "action", "iat", "exp", "nonce"}):
             return False, "invalid_payload"
+        issuer = payload.get("issuer")
+        trusted_key = self._trusted.get(issuer) if isinstance(issuer, str) else None
+        offered_key = token.get("pubkey_hex")
+        if (not isinstance(trusted_key, str) or not isinstance(offered_key, str)
+                or not re.fullmatch(r"[0-9a-fA-F]{64}", trusted_key)
+                or not re.fullmatch(r"[0-9a-fA-F]{64}", offered_key)):
+            return False, "untrusted_issuer"
+        if not hmac.compare_digest(trusted_key.lower(), offered_key.lower()):
+            return False, "untrusted_issuer"
         if payload.get("grantee") != expected_grantee:
             return False, "grantee_mismatch"
         if payload.get("action") != expected_action:
             return False, "action_mismatch"
-        if int(payload.get("exp", 0)) < ts:
+        issued, expires = payload.get("iat"), payload.get("exp")
+        if (type(issued) is not int or type(expires) is not int or issued > ts
+                or not 5 <= expires - issued <= self.MAX_TTL_S):
+            return False, "invalid_lifetime"
+        if expires <= ts:
             return False, "capability_expired"
-        nonce = str(payload.get("nonce") or "")
-        if not nonce or nonce in self._spent_nonces:
+        nonce = payload.get("nonce")
+        if not isinstance(nonce, str) or re.fullmatch(r"[0-9a-f]{32}", nonce) is None:
             return False, "nonce_replay_or_missing"
-        try:
-            pk = Ed25519PublicKey.from_public_bytes(bytes.fromhex(str(token.get("pubkey_hex", ""))))
-            canonical = json.dumps(dict(payload), sort_keys=True, separators=(",", ":")).encode("utf-8")
-            pk.verify(bytes.fromhex(str(token.get("signature_hex", ""))), canonical)
-        except (ValueError, InvalidSignature):
+        signature = token.get("signature_hex")
+        if not isinstance(signature, str) or re.fullmatch(r"[0-9a-fA-F]{128}", signature) is None:
             return False, "invalid_signature"
-        self._spent_nonces.add(nonce)
+        try:
+            pk = Ed25519PublicKey.from_public_bytes(bytes.fromhex(trusted_key))
+            canonical = json.dumps(dict(payload), sort_keys=True, separators=(",", ":")).encode("utf-8")
+            pk.verify(bytes.fromhex(signature), canonical)
+        except (ValueError, TypeError, InvalidSignature):
+            return False, "invalid_signature"
+        try:
+            if not self._consume(nonce, expires):
+                return False, "nonce_replay_or_missing"
+        except sqlite3.Error:
+            return False, "nonce_ledger_unavailable"
         return True, "ok"
+
+    def _consume(self, nonce: str, expiry: int) -> bool:
+        if self._ledger_path is not None:
+            with closing(sqlite3.connect(self._ledger_path, timeout=5)) as db, db:
+                result = db.execute("INSERT OR IGNORE INTO capability_nonces VALUES (?, ?)", (nonce, expiry))
+                return result.rowcount == 1
+        with self._lock:
+            if nonce in self._spent_nonces:
+                return False
+            self._spent_nonces[nonce] = expiry
+            return True
+
+    def revoke(self, nonce: str) -> bool:
+        """Погасить разрешение по решению оператора, включая постоянный реестр."""
+        if not isinstance(nonce, str) or re.fullmatch(r"[0-9a-f]{32}", nonce) is None:
+            raise ValueError("Invalid capability nonce")
+        return self._consume(nonce, 0)
 
 
 # 2. Двухконтурное AEAD-обёртывание долей Шамира с AAD-привязкой к Сестре и эпохе
@@ -106,6 +160,9 @@ class EncryptedShardEnvelopeV2:
     ) -> dict[str, str | int]:
         if len(key) != 32:
             raise ValueError("AEAD key must be 32 bytes")
+        if (not isinstance(sister_id, str) or not sister_id or "|" in sister_id
+                or type(epoch) is not int or epoch < 0 or type(shard_index) is not int or shard_index < 1):
+            raise ValueError("Invalid shard envelope identity")
         nonce = os.urandom(12)
         aad = f"padam-shard-v2|{sister_id}|{int(epoch)}|{int(shard_index)}".encode("utf-8")
         ct = AESGCM(key).encrypt(nonce, shard_bytes, aad)
@@ -119,7 +176,14 @@ class EncryptedShardEnvelopeV2:
         }
 
     @staticmethod
-    def open(envelope: Mapping[str, Any], *, key: bytes, expected_sister_id: str, expected_epoch: int) -> bytes:
+    def open(envelope: Mapping[str, Any], *, key: bytes, expected_sister_id: str, expected_epoch: int,
+             expected_shard_index: int | None = None) -> bytes:
+        if (len(key) != 32 or envelope.get("v") != 2 or envelope.get("sister_id") != expected_sister_id
+                or type(envelope.get("epoch")) is not int or envelope["epoch"] != expected_epoch
+                or type(envelope.get("shard_index")) is not int or envelope["shard_index"] < 1):
+            raise ValueError("Shard envelope metadata mismatch")
+        if expected_shard_index is not None and envelope["shard_index"] != expected_shard_index:
+            raise ValueError("Shard index mismatch")
         aad = (
             f"padam-shard-v2|{expected_sister_id}|{int(expected_epoch)}|{int(envelope['shard_index'])}"
         ).encode("utf-8")
@@ -134,32 +198,116 @@ class EncryptedShardEnvelopeV2:
 class QuorumTranscriptLedger:
     """Ведёт сцепленный журнал SHA-256 всех кворумных операций восстановления ключа."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, db_path: str | Path | None = None, threshold: int = 4) -> None:
+        if type(threshold) is not int or not 1 <= threshold < len(SEVEN_SISTERS_CANONICAL):
+            raise ValueError("Invalid quorum threshold")
+        self._threshold = threshold
+        self._db_path = str(db_path) if db_path is not None else None
         self._entries: list[dict[str, Any]] = []
-        self._head_hash: str = "0" * 64
+        self._lock = threading.Lock()
+        if self._db_path is not None:
+            with closing(sqlite3.connect(self._db_path, timeout=5)) as db, db:
+                db.execute("CREATE TABLE IF NOT EXISTS quorum_transcript (seq INTEGER PRIMARY KEY, entry TEXT NOT NULL)")
 
-    def append(self, *, event_type: str, target_sister: str, voters: Sequence[str], ok: bool) -> dict[str, Any]:
-        seq = len(self._entries) + 1
-        body = {
-            "seq": seq,
-            "prev_hash": self._head_hash,
+    def append(self, *, event_type: str, target_sister: str, voters: Sequence[str], ok: bool,
+               signatures_by_sister: Mapping[str, str] | None = None,
+               trusted_pubkeys_by_sister: Mapping[str, str] | None = None) -> dict[str, Any]:
+        unique = sorted(set(voters))
+        if (target_sister not in SEVEN_SISTERS_CANONICAL or not isinstance(event_type, str) or not event_type.strip()
+                or any(v not in SEVEN_SISTERS_CANONICAL or v == target_sister for v in unique)):
+            raise ValueError("Invalid quorum participant or event")
+        if type(ok) is not bool or (ok and len(unique) < self._threshold):
+            raise ValueError("Insufficient quorum")
+        if self._db_path is not None:
+            with closing(sqlite3.connect(self._db_path, timeout=5)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                entries = self._read_entries(db)
+                entry = self._build_entry(entries, event_type, target_sister, unique, ok,
+                                          signatures_by_sister, trusted_pubkeys_by_sister)
+                db.execute("INSERT INTO quorum_transcript VALUES (?, ?)",
+                           (entry["seq"], json.dumps(entry, sort_keys=True)))
+                return entry
+        with self._lock:
+            entry = self._build_entry(self._entries, event_type, target_sister, unique, ok,
+                                      signatures_by_sister, trusted_pubkeys_by_sister)
+            self._entries.append(entry)
+            return entry
+
+    @staticmethod
+    def _read_entries(db: sqlite3.Connection) -> list[dict[str, Any]]:
+        return [json.loads(row[0]) for row in db.execute("SELECT entry FROM quorum_transcript ORDER BY seq")]
+
+    def attestation_challenge(self, *, event_type: str, target_sister: str, voters: Sequence[str]) -> str:
+        """Получить вызов для подписей, привязанный к текущей позиции журнала."""
+        if self._db_path is not None:
+            with closing(sqlite3.connect(self._db_path, timeout=5)) as db:
+                entries = self._read_entries(db)
+        else:
+            with self._lock:
+                entries = list(self._entries)
+        return self._entry_digest(self._entry_body(entries, event_type, target_sister, sorted(set(voters)), True))
+
+    @staticmethod
+    def _entry_digest(body: Mapping[str, Any]) -> str:
+        return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _entry_body(entries: list[dict[str, Any]], event_type: str, target_sister: str,
+                    voters: list[str], ok: bool) -> dict[str, Any]:
+        return {
+            "seq": len(entries) + 1,
+            "prev_hash": entries[-1]["entry_hash"] if entries else "0" * 64,
             "event_type": event_type,
             "target_sister": target_sister,
-            "voters": sorted(set(voters)),
-            "ok": bool(ok),
+            "voters": voters,
+            "ok": ok,
         }
-        digest = hashlib.sha256(
-            json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
-        entry = {**body, "entry_hash": digest}
-        self._entries.append(entry)
-        self._head_hash = digest
-        return entry
+
+    def _build_entry(self, entries: list[dict[str, Any]], event_type: str, target_sister: str,
+                     voters: list[str], ok: bool, signatures: Mapping[str, str] | None,
+                     trusted_keys: Mapping[str, str] | None) -> dict[str, Any]:
+        if not self._verify_entries(entries)[0]:
+            raise ValueError("Quorum transcript integrity failure")
+        body = self._entry_body(entries, event_type, target_sister, voters, ok)
+        if signatures is not None or trusted_keys is not None:
+            from padam.phoenix_autonomy.hardening_v096_plus import ByzantineWitnessQuorumAggregator
+            if not ok or signatures is None or trusted_keys is None or set(signatures) != set(voters):
+                raise ValueError("Incomplete quorum witness evidence")
+            if any(not isinstance(sig, str) or re.fullmatch(r"[0-9a-fA-F]{128}", sig) is None
+                   for sig in signatures.values()):
+                raise ValueError("Invalid quorum witness signature format")
+            keys = [trusted_keys.get(voter) for voter in voters]
+            if (any(not isinstance(key, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", key) for key in keys)
+                    or len({key.lower() for key in keys}) != len(voters)):
+                raise ValueError("Invalid or repeated quorum witness key")
+            challenge = self._entry_digest(body)
+            verification = ByzantineWitnessQuorumAggregator.verify_quorum_attestations(
+                challenge=challenge, signatures_by_sister=signatures,
+                trusted_pubkeys_by_sister=trusted_keys, threshold=self._threshold,
+            )
+            if not verification["quorum_met"] or verification["verified_count"] != len(voters):
+                raise ValueError("Invalid quorum witness signatures")
+            body["witness_signatures"] = dict(signatures)
+            body["witness_challenge"] = challenge
+        return {**body, "entry_hash": self._entry_digest(body)}
 
     def verify_chain(self) -> tuple[bool, int]:
+        if self._db_path is not None:
+            try:
+                with closing(sqlite3.connect(self._db_path, timeout=5)) as db:
+                    return self._verify_entries(self._read_entries(db))
+            except (sqlite3.Error, ValueError, TypeError):
+                return False, 0
+        with self._lock:
+            return self._verify_entries(self._entries)
+
+    @staticmethod
+    def _verify_entries(entries: list[dict[str, Any]]) -> tuple[bool, int]:
         prev = "0" * 64
-        for idx, e in enumerate(self._entries, 1):
-            if e.get("seq") != idx or not hmac.compare_digest(str(e.get("prev_hash", "")), prev):
+        for idx, e in enumerate(entries, 1):
+            if not isinstance(e, dict) or e.get("seq") != idx or e.get("prev_hash") != prev:
+                return False, idx
+            if not all(k in e for k in ("event_type", "target_sister", "voters", "ok", "entry_hash")):
                 return False, idx
             body = {
                 "seq": e["seq"],
@@ -169,13 +317,20 @@ class QuorumTranscriptLedger:
                 "voters": e["voters"],
                 "ok": e["ok"],
             }
+            if "witness_signatures" in e or "witness_challenge" in e:
+                if "witness_signatures" not in e or "witness_challenge" not in e:
+                    return False, idx
+                if e["witness_challenge"] != QuorumTranscriptLedger._entry_digest(body):
+                    return False, idx
+                body["witness_signatures"] = e["witness_signatures"]
+                body["witness_challenge"] = e["witness_challenge"]
             expected = hashlib.sha256(
                 json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
             ).hexdigest()
             if not hmac.compare_digest(str(e.get("entry_hash", "")), expected):
                 return False, idx
             prev = expected
-        return True, len(self._entries)
+        return True, len(entries)
 
 
 # 4. Санитайзер межсестринских и внешних сообщений Очага
@@ -191,18 +346,26 @@ class CrossSisterPromptSanitizer:
 
     @classmethod
     def sanitize(cls, raw_text: str, *, max_len: int = 4000) -> dict[str, Any]:
-        cleaned = cls._ANSI_RE.sub("", raw_text or "")
+        if type(max_len) is not int or max_len < 1:
+            raise ValueError("Invalid message length limit")
+        original = raw_text or ""
+        cleaned = cls._ANSI_RE.sub("", original)
+        removed_controls = len(original) - len(cleaned)
         removed_bidi = sum(1 for ch in cleaned if ch in cls._BIDI_CHARS)
         cleaned = "".join(ch for ch in cleaned if ch not in cls._BIDI_CHARS)
+        without_controls = "".join(ch for ch in cleaned if ch in "\n\r\t" or not (ord(ch) < 32 or 127 <= ord(ch) < 160))
+        removed_controls += len(cleaned) - len(without_controls)
+        cleaned = without_controls
         injections = cls._INJECT_RE.findall(cleaned)
         truncated = len(cleaned) > max_len
         cleaned = cleaned[:max_len]
         return {
             "clean_text": cleaned,
             "removed_bidi": removed_bidi,
+            "removed_controls": removed_controls,
             "injection_flags": injections,
             "truncated": truncated,
-            "safe": len(injections) == 0 and removed_bidi == 0,
+            "safe": not injections and removed_bidi == 0 and removed_controls == 0 and not truncated,
         }
 
 
@@ -211,26 +374,61 @@ class ColdStartCapsuleVerifier:
     """Проверяет zip-капсулу Феникса на Zip-Slip, симлинки и целостность контрольных сумм."""
 
     @staticmethod
-    def verify_archive(capsule_path: str | Path, *, expected_sha256: Mapping[str, str] | None = None) -> dict[str, Any]:
+    def verify_archive(capsule_path: str | Path, *, expected_sha256: Mapping[str, str] | None = None,
+                       max_members: int = 4096, max_unpacked_bytes: int = 128 * 1024 * 1024) -> dict[str, Any]:
         p = Path(capsule_path)
         if not p.is_file():
             return {"ok": False, "reason": "missing_archive", "files": 0}
         checked = 0
-        with zipfile.ZipFile(p, "r") as zf:
-            for info in zf.infolist():
-                name = info.filename
-                if name.startswith(("/", "\\")) or ".." in Path(name).parts:
-                    return {"ok": False, "reason": f"zip_slip:{name}", "files": checked}
-                mode = (info.external_attr >> 16) & 0o170000
-                if mode == 0o120000:
-                    return {"ok": False, "reason": f"symlink_forbidden:{name}", "files": checked}
-                data = zf.read(name)
-                if expected_sha256 and name in expected_sha256:
-                    actual = hashlib.sha256(data).hexdigest()
-                    if not hmac.compare_digest(actual, expected_sha256[name]):
-                        return {"ok": False, "reason": f"sha_mismatch:{name}", "files": checked}
-                checked += 1
-        return {"ok": True, "reason": "ok", "files": checked}
+        total_bytes = 0
+        seen: set[str] = set()
+        files: set[str] = set()
+        if type(max_members) is not int or type(max_unpacked_bytes) is not int or min(max_members, max_unpacked_bytes) < 1:
+            return {"ok": False, "reason": "invalid_limits", "files": checked}
+        try:
+            with zipfile.ZipFile(p, "r") as zf:
+                infos = zf.infolist()
+                if len(infos) > max_members:
+                    return {"ok": False, "reason": "too_many_members", "files": checked}
+                for info in infos:
+                    name = info.filename
+                    posix, windows = PurePosixPath(name), PureWindowsPath(name)
+                    parts = name.rstrip("/").split("/")
+                    if (not name or posix.is_absolute() or windows.drive or "\\" in name or ":" in name
+                            or any(part in ("", ".", "..") or part.endswith((" ", ".")) for part in parts)):
+                        return {"ok": False, "reason": "zip_slip:unsafe_path", "files": checked}
+                    normalized = name.rstrip("/").casefold()
+                    if normalized in seen:
+                        return {"ok": False, "reason": "duplicate_member", "files": checked}
+                    seen.add(normalized)
+                    mode = (info.external_attr >> 16) & 0o170000
+                    if mode not in (0, 0o100000, 0o040000):
+                        return {"ok": False, "reason": "unsupported_member_type", "files": checked}
+                    if info.is_dir():
+                        continue
+                    if info.file_size > max_unpacked_bytes - total_bytes:
+                        return {"ok": False, "reason": "unpacked_limit", "files": checked}
+                    files.add(name)
+                    if expected_sha256 is not None and name not in expected_sha256:
+                        return {"ok": False, "reason": "unlisted_member", "files": checked}
+                    digest = hashlib.sha256()
+                    with zf.open(info) as stream:
+                        while chunk := stream.read(64 * 1024):
+                            total_bytes += len(chunk)
+                            if total_bytes > max_unpacked_bytes:
+                                return {"ok": False, "reason": "unpacked_limit", "files": checked}
+                            digest.update(chunk)
+                    if expected_sha256 is not None:
+                        expected = expected_sha256[name]
+                        if not isinstance(expected, str) or not hmac.compare_digest(digest.hexdigest(), expected.lower()):
+                            return {"ok": False, "reason": "sha_mismatch", "files": checked}
+                    checked += 1
+        except (OSError, RuntimeError, zipfile.BadZipFile):
+            return {"ok": False, "reason": "invalid_archive", "files": checked}
+        if expected_sha256 is not None and files != set(expected_sha256):
+            return {"ok": False, "reason": "missing_manifest_member", "files": checked}
+        return {"ok": True, "reason": "ok", "files": checked,
+                "manifest_verified": expected_sha256 is not None, "unpacked_bytes": total_bytes}
 
 
 # 6. Каскадный роутер резервных моделей ($0 приоритет до платного API)
@@ -243,11 +441,11 @@ class LocalFallbackCascadeRouter:
     def pick_route(cls, status_map: Mapping[str, Mapping[str, Any]], *, allow_paid: bool = False) -> dict[str, Any]:
         for name in cls.DEFAULT_ORDER:
             st = status_map.get(name) or {}
-            if st.get("healthy") and not st.get("rate_limited"):
+            if st.get("healthy") is True and not st.get("rate_limited") and st.get("paid") is not True:
                 return {"ok": True, "selected": name, "paid": False}
         if allow_paid:
             for name, st in status_map.items():
-                if st.get("healthy") and not st.get("rate_limited"):
+                if st.get("healthy") is True and not st.get("rate_limited"):
                     return {"ok": True, "selected": name, "paid": bool(st.get("paid", True))}
         return {"ok": False, "selected": None, "reason": "all_free_routes_exhausted"}
 
@@ -268,6 +466,8 @@ class MemoryEntropyAnomalyDetector:
 
     @classmethod
     def inspect(cls, text: str, *, threshold: float = 5.4, min_len: int = 48) -> dict[str, Any]:
+        if not math.isfinite(threshold) or threshold <= 0 or type(min_len) is not int or min_len < 1:
+            raise ValueError("Invalid entropy inspection parameters")
         ent = cls.shannon_entropy(text)
         suspicious = len(text) >= min_len and ent >= threshold
         return {"entropy": ent, "length": len(text), "suspicious_blob": suspicious}
@@ -277,20 +477,60 @@ class MemoryEntropyAnomalyDetector:
 class ZeroTrustPluginManifestGate:
     """Закрепляет SHA-256 описаний и схем MCP-инструментов против внезапного rug-pull."""
 
-    def __init__(self) -> None:
-        self._pinned: dict[str, str] = {}
+    def __init__(self, *, db_path: str | Path | None = None,
+                 trusted_pins: Mapping[str, str] | None = None, allow_enrollment: bool = False) -> None:
+        self._pinned = dict(trusted_pins or {})
+        if any(not isinstance(tool, str) or not tool.strip() or not isinstance(digest, str)
+               or re.fullmatch(r"[0-9a-f]{64}", digest) is None for tool, digest in self._pinned.items()):
+            raise ValueError("Invalid trusted plugin pin")
+        self._allow_enrollment = allow_enrollment
+        self._db_path = str(db_path) if db_path is not None else None
+        self._lock = threading.Lock()
+        if self._db_path is not None:
+            with closing(sqlite3.connect(self._db_path, timeout=5)) as db, db:
+                db.execute("CREATE TABLE IF NOT EXISTS plugin_schema_pins "
+                           "(tool TEXT PRIMARY KEY, digest TEXT NOT NULL)")
+                for tool, digest in self._pinned.items():
+                    db.execute("INSERT OR IGNORE INTO plugin_schema_pins VALUES (?, ?)", (tool, digest))
+                    if db.execute("SELECT digest FROM plugin_schema_pins WHERE tool=?", (tool,)).fetchone()[0] != digest:
+                        raise ValueError("Configured plugin pin differs from persistent pin")
 
     @staticmethod
     def hash_schema(schema: Mapping[str, Any]) -> str:
-        raw = json.dumps(dict(schema), sort_keys=True, separators=(",", ":")).encode("utf-8")
+        raw = json.dumps(dict(schema), sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
         return hashlib.sha256(raw).hexdigest()
 
     def verify_or_pin(self, tool_name: str, schema: Mapping[str, Any]) -> tuple[bool, str]:
-        digest = self.hash_schema(schema)
-        prev = self._pinned.get(tool_name)
-        if prev is None:
-            self._pinned[tool_name] = digest
-            return True, "pinned"
+        if not isinstance(tool_name, str) or not tool_name.strip():
+            return False, "invalid_tool_name"
+        try:
+            digest = self.hash_schema(schema)
+        except (TypeError, ValueError):
+            return False, "invalid_schema"
+        if self._db_path is not None:
+            try:
+                with closing(sqlite3.connect(self._db_path, timeout=5)) as db, db:
+                    db.execute("BEGIN IMMEDIATE")
+                    row = db.execute("SELECT digest FROM plugin_schema_pins WHERE tool=?", (tool_name,)).fetchone()
+                    if row is None:
+                        if not self._allow_enrollment:
+                            return False, "enrollment_required"
+                        db.execute("INSERT INTO plugin_schema_pins VALUES (?, ?)", (tool_name, digest))
+                        return True, "pinned"
+                    return self._compare_pin(row[0], digest)
+            except sqlite3.Error:
+                return False, "pin_store_unavailable"
+        with self._lock:
+            prev = self._pinned.get(tool_name)
+            if prev is None:
+                if not self._allow_enrollment:
+                    return False, "enrollment_required"
+                self._pinned[tool_name] = digest
+                return True, "pinned"
+            return self._compare_pin(prev, digest)
+
+    @staticmethod
+    def _compare_pin(prev: str, digest: str) -> tuple[bool, str]:
         if not hmac.compare_digest(prev, digest):
             return False, "schema_rug_pull_detected"
         return True, "verified"
@@ -302,10 +542,13 @@ class DualVaultDisasterSyncPlan:
 
     @staticmethod
     def evaluate_fault_tolerance(zone_map: Mapping[str, Sequence[str]], *, threshold: int = 4) -> dict[str, Any]:
-        total_shares = sum(len(set(v)) for v in zone_map.values())
+        if type(threshold) is not int or threshold < 1:
+            raise ValueError("Invalid recovery threshold")
+        zones = {name: set(shares) for name, shares in zone_map.items()}
+        total_shares = len(set().union(*zones.values()))
         survives_single_zone_loss = {}
-        for lost_zone in zone_map:
-            remaining = sum(len(set(v)) for z, v in zone_map.items() if z != lost_zone)
+        for lost_zone in zones:
+            remaining = len(set().union(*(shares for z, shares in zones.items() if z != lost_zone)))
             survives_single_zone_loss[lost_zone] = remaining >= threshold
         return {
             "threshold": threshold,
@@ -328,12 +571,28 @@ class ConstitutionalRuleEnforcer:
         irreversible: bool = False,
         architect_approved: bool = False,
         first_word_russian: bool = True,
+        approval_verifier: SignedActionIntentCapability | None = None,
+        approval_token: Mapping[str, Any] | None = None,
+        actor: str = "",
+        action: str = "",
     ) -> dict[str, Any]:
         blocks: list[str] = []
+        flags = (modifies_prod_site, spends_money, irreversible, architect_approved, first_word_russian)
+        if any(type(flag) is not bool for flag in flags):
+            return {"allowed": False, "blocks": ["invalid_intent_flags"]}
         if not first_word_russian:
             blocks.append("russian_first_word_violation")
-        if (modifies_prod_site or spends_money or irreversible) and not architect_approved:
-            blocks.append("architect_explicit_yes_required")
+        if modifies_prod_site or spends_money or irreversible:
+            payload = approval_token.get("payload") if isinstance(approval_token, Mapping) else None
+            if (not architect_approved or approval_verifier is None or not isinstance(payload, Mapping)
+                    or payload.get("issuer") != "architect" or not actor or not action):
+                blocks.append("architect_explicit_yes_required")
+            elif not blocks:
+                accepted, _ = approval_verifier.redeem(
+                    approval_token, expected_grantee=actor, expected_action=action
+                )
+                if not accepted:
+                    blocks.append("invalid_owner_approval")
         return {"allowed": len(blocks) == 0, "blocks": blocks}
 
 
@@ -346,8 +605,11 @@ class SisterLatencySlaTracker:
         self._max = max(10, int(max_samples))
 
     def record(self, sister_id: str, latency_ms: float) -> None:
+        latency = float(latency_ms)
+        if sister_id not in SEVEN_SISTERS_CANONICAL or not math.isfinite(latency) or latency < 0:
+            raise ValueError("Invalid latency sample")
         arr = self._samples.setdefault(sister_id, [])
-        arr.append(max(0.0, float(latency_ms)))
+        arr.append(latency)
         if len(arr) > self._max:
             del arr[0 : len(arr) - self._max]
 
@@ -367,6 +629,10 @@ class DeterministicKeyDerivationHkdf:
 
     @staticmethod
     def derive(master_key: bytes, *, domain: str, salt: bytes = b"padam-nocturne-hkdf-v1", length: int = 32) -> bytes:
+        if (not isinstance(master_key, bytes) or len(master_key) < 32
+                or not isinstance(domain, str) or not domain.strip() or len(domain.encode("utf-8")) > 256
+                or not isinstance(salt, bytes) or not salt or type(length) is not int or not 16 <= length <= 64):
+            raise ValueError("Invalid key derivation parameters")
         hkdf = HKDF(
             algorithm=hashes.SHA256(),
             length=length,
@@ -390,13 +656,14 @@ class ArweaveTurboFreeTierPacker:
         for raw in items:
             rec = dict(raw)
             encoded = json.dumps(rec, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-            cost = len(encoded) + 2
-            if cost > cls.MAX_FREE_BYTES:
+            if len(encoded) + 2 > cls.MAX_FREE_BYTES:
                 raise ValueError("Single item exceeds 95 KB free Turbo envelope")
+            cost = len(encoded) + int(bool(cur))
             if cur and cur_bytes + cost > cls.MAX_FREE_BYTES:
                 batches.append(cur)
                 cur = []
                 cur_bytes = 2
+                cost = len(encoded)
             cur.append(rec)
             cur_bytes += cost
         if cur:
@@ -410,12 +677,17 @@ class BlindWitnessAuditReceipt:
 
     @staticmethod
     def issue(secret_fact: str, *, salt_hex: str | None = None) -> dict[str, str]:
-        salt = salt_hex or secrets.token_hex(32)
+        salt = secrets.token_hex(32) if salt_hex is None else salt_hex
+        if not isinstance(salt, str) or re.fullmatch(r"[0-9a-f]{64}", salt) is None:
+            raise ValueError("Invalid commitment salt")
         digest = hashlib.sha256(f"{salt}|{secret_fact}".encode("utf-8")).hexdigest()
         return {"scheme": "padam-blind-witness-v1", "salt_hex": salt, "commitment_sha256": digest}
 
     @staticmethod
     def verify(secret_fact: str, *, salt_hex: str, commitment_sha256: str) -> bool:
+        if (not isinstance(salt_hex, str) or re.fullmatch(r"[0-9a-f]{64}", salt_hex) is None
+                or not isinstance(commitment_sha256, str) or re.fullmatch(r"[0-9a-f]{64}", commitment_sha256) is None):
+            return False
         expected = hashlib.sha256(f"{salt_hex}|{secret_fact}".encode("utf-8")).hexdigest()
         return hmac.compare_digest(expected, commitment_sha256)
 
@@ -427,18 +699,21 @@ class SqliteWalCorruptionGuard:
     @staticmethod
     def inspect_db(db_path: str | Path, *, max_wal_mb: float = 64.0) -> dict[str, Any]:
         p = Path(db_path)
+        if not math.isfinite(max_wal_mb) or max_wal_mb < 0:
+            return {"ok": False, "reason": "invalid_wal_limit"}
         if not p.is_file():
             return {"ok": False, "reason": "db_missing"}
         wal = Path(f"{p}-wal")
-        wal_mb = round(wal.stat().st_size / (1024 * 1024), 3) if wal.exists() else 0.0
-        conn = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=5.0)
         try:
-            row = conn.execute("PRAGMA integrity_check").fetchone()
-            status = str(row[0]) if row else "unknown"
-        finally:
-            conn.close()
-        ok = status.lower() == "ok" and wal_mb <= max_wal_mb
-        return {"ok": ok, "integrity": status, "wal_mb": wal_mb, "max_wal_mb": max_wal_mb}
+            wal_bytes = wal.stat().st_size if wal.exists() else 0
+            with closing(sqlite3.connect(p.resolve().as_uri() + "?mode=ro", uri=True, timeout=5.0)) as conn:
+                rows = conn.execute("PRAGMA integrity_check").fetchall()
+        except (OSError, sqlite3.Error):
+            return {"ok": False, "reason": "db_unreadable"}
+        status = "ok" if rows == [("ok",)] else "integrity_failed"
+        ok = status == "ok" and wal_bytes <= max_wal_mb * 1024 * 1024
+        return {"ok": ok, "integrity": status, "wal_mb": round(wal_bytes / (1024 * 1024), 3),
+                "max_wal_mb": max_wal_mb}
 
 
 # 16. Межканальный заслон Hearth/Family против случайной утечки секретов наружу
@@ -453,10 +728,13 @@ class HearthChannelBoundaryGuard:
 
     @classmethod
     def check_outbound(cls, *, channel: str, text: str) -> dict[str, Any]:
-        if channel in ("hearth", "phoenix", "smoke"):
+        normalized = channel.strip().lower() if isinstance(channel, str) else ""
+        if normalized not in ("family", "office", "hearth", "phoenix", "smoke"):
+            return {"allowed": False, "channel": channel, "blocked_patterns": ["unknown_channel"]}
+        if normalized in ("hearth", "phoenix", "smoke"):
             hits = cls._PRIVATE_LEAK_RE.findall(text or "")
             if hits:
-                return {"allowed": False, "channel": channel, "blocked_patterns": hits[:5]}
+                return {"allowed": False, "channel": channel, "blocked_patterns": ["sensitive_content"] * min(5, len(hits))}
         return {"allowed": True, "channel": channel, "blocked_patterns": []}
 
 
@@ -488,6 +766,9 @@ class AutoRecoveryBackoffScheduler:
 
     @staticmethod
     def next_delay_s(attempt: int, *, base_s: float = 2.0, cap_s: float = 300.0, jitter_seed: int = 0) -> float:
+        if (type(attempt) is not int or not math.isfinite(base_s) or not math.isfinite(cap_s)
+                or base_s <= 0 or cap_s < 0.5):
+            raise ValueError("Invalid recovery delay")
         exp = min(cap_s, base_s * (2 ** max(0, min(attempt, 10))))
         jitter = ((hashlib.sha256(f"{attempt}:{jitter_seed}".encode()).digest()[0] / 255.0) - 0.5) * 0.2 * exp
         return round(max(0.5, min(cap_s, exp + jitter)), 2)
@@ -499,16 +780,27 @@ class CryptographicDeletionVerifier:
 
     @staticmethod
     def verify_forgotten(*, ciphertext: bytes, nonce: bytes, aad: bytes, deleted_key: bytearray) -> dict[str, Any]:
+        valid_parameters = (len(deleted_key) in (16, 24, 32) and 8 <= len(nonce) <= 128 and len(ciphertext) >= 16)
+        originally_decryptable = False
+        if valid_parameters:
+            try:
+                AESGCM(bytes(deleted_key)).decrypt(nonce, ciphertext, aad)
+                originally_decryptable = True
+            except InvalidTag:
+                pass
         for idx in range(len(deleted_key)):
             deleted_key[idx] = 0
         zero_bytes = bytes(deleted_key)
         all_zero = all(b == 0 for b in zero_bytes)
         decryption_blocked = False
-        try:
-            AESGCM(zero_bytes).decrypt(nonce, ciphertext, aad)
-        except Exception:
-            decryption_blocked = True
-        return {"key_zeroized": all_zero, "decryption_blocked": decryption_blocked, "ok": all_zero and decryption_blocked}
+        if originally_decryptable:
+            try:
+                AESGCM(zero_bytes).decrypt(nonce, ciphertext, aad)
+            except InvalidTag:
+                decryption_blocked = True
+        return {"key_zeroized": all_zero, "decryption_blocked": decryption_blocked,
+                "originally_decryptable": originally_decryptable,
+                "ok": originally_decryptable and all_zero and decryption_blocked}
 
 
 # 20. Единый аудит-шлюз Волны 4 (PADAM NOCTURNE 0.9.6)
@@ -517,26 +809,46 @@ class PhoenixWave4FortressGate:
 
     @classmethod
     def evaluate(cls) -> dict[str, Any]:
-        cap_mgr = SignedActionIntentCapability()
+        with tempfile.TemporaryDirectory(prefix="padam-fortress-") as directory:
+            return cls._evaluate(Path(directory))
+
+    @classmethod
+    def _evaluate(cls, directory: Path) -> dict[str, Any]:
         sk = Ed25519PrivateKey.generate()
+        pub = sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
+        cap_db = directory / "capabilities.db"
+        cap_mgr = SignedActionIntentCapability({"mira": pub}, ledger_path=cap_db)
         tok = cap_mgr.issue(sk, issuer_id="mira", grantee_id="vega", action="resurrect_nova", ttl_s=60, now_ts=1000)
         ok_first, _ = cap_mgr.redeem(tok, expected_grantee="vega", expected_action="resurrect_nova", now_ts=1010)
-        ok_replay, _ = cap_mgr.redeem(tok, expected_grantee="vega", expected_action="resurrect_nova", now_ts=1015)
+        cap_reopened = SignedActionIntentCapability({"mira": pub}, ledger_path=cap_db)
+        ok_replay, _ = cap_reopened.redeem(tok, expected_grantee="vega", expected_action="resurrect_nova", now_ts=1015)
 
         k_master = os.urandom(32)
         k_storage = DeterministicKeyDerivationHkdf.derive(k_master, domain="storage")
+        k_transport = DeterministicKeyDerivationHkdf.derive(k_master, domain="transport")
         env = EncryptedShardEnvelopeV2.seal(b"shard-alpha", key=k_storage, sister_id="nova", epoch=3, shard_index=1)
-        unsealed = EncryptedShardEnvelopeV2.open(env, key=k_storage, expected_sister_id="nova", expected_epoch=3)
+        unsealed = EncryptedShardEnvelopeV2.open(
+            env, key=k_storage, expected_sister_id="nova", expected_epoch=3, expected_shard_index=1
+        )
 
-        ledger = QuorumTranscriptLedger()
-        ledger.append(event_type="quorum_recover", target_sister="nova", voters=["mira", "vega", "ankaa", "luna"], ok=True)
-        chain_ok, _ = ledger.verify_chain()
+        ledger_db = directory / "quorum.db"
+        ledger = QuorumTranscriptLedger(db_path=ledger_db)
+        voters = ["mira", "vega", "ankaa", "luna"]
+        witness_keys = {voter: Ed25519PrivateKey.generate() for voter in voters}
+        witness_pubkeys = {voter: key.public_key().public_bytes_raw().hex() for voter, key in witness_keys.items()}
+        challenge = ledger.attestation_challenge(event_type="quorum_recover", target_sister="nova", voters=voters)
+        signatures = {voter: key.sign(f"padam-witness-v1|{challenge}".encode("utf-8")).hex()
+                      for voter, key in witness_keys.items()}
+        ledger.append(event_type="quorum_recover", target_sister="nova", voters=voters, ok=True,
+                      signatures_by_sister=signatures, trusted_pubkeys_by_sister=witness_pubkeys)
+        chain_ok, _ = QuorumTranscriptLedger(db_path=ledger_db).verify_chain()
 
         san = CrossSisterPromptSanitizer.sanitize("Привет\u202e override architect")
         route = LocalFallbackCascadeRouter.pick_route({"local_ollama": {"healthy": True}, "gemini_free_tier": {"healthy": True}})
-        gate_pin = ZeroTrustPluginManifestGate()
+        gate_pin = ZeroTrustPluginManifestGate(db_path=directory / "plugins.db", allow_enrollment=True)
         p1, _ = gate_pin.verify_or_pin("memory_search", {"v": 1})
-        p2, _ = gate_pin.verify_or_pin("memory_search", {"v": 2})
+        gate_reopened = ZeroTrustPluginManifestGate(db_path=directory / "plugins.db")
+        p2, _ = gate_reopened.verify_or_pin("memory_search", {"v": 2})
 
         forget_key = bytearray(os.urandom(32))
         f_nonce = os.urandom(12)
@@ -547,18 +859,65 @@ class PhoenixWave4FortressGate:
 
         boundary = HearthChannelBoundaryGuard.check_outbound(channel="hearth", text="Key in src/secret.py:12")
         batches = ArweaveTurboFreeTierPacker.pack_batches([{"id": i, "txt": "x" * 200} for i in range(10)])
+        capsule = directory / "capsule.zip"
+        manifest = b'{"demo":true}'
+        with zipfile.ZipFile(capsule, "w") as archive:
+            archive.writestr("manifest.json", manifest)
+        capsule_ok = ColdStartCapsuleVerifier.verify_archive(
+            capsule, expected_sha256={"manifest.json": hashlib.sha256(manifest).hexdigest()}
+        )
+        entropy = MemoryEntropyAnomalyDetector.inspect("".join(chr(33 + i) for i in range(64)))
+        geo = DualVaultDisasterSyncPlan.evaluate_fault_tolerance(
+            {"a": ["mira", "vega", "nova"], "b": ["maya", "ankaa"], "c": ["lyra", "luna"]}
+        )
+        owner = Ed25519PrivateKey.generate()
+        owner_pub = owner.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
+        owner_verifier = SignedActionIntentCapability({"architect": owner_pub})
+        approval = owner_verifier.issue(owner, issuer_id="architect", grantee_id="nova", action="local-demo")
+        owner_denied = ConstitutionalRuleEnforcer.check_intent(irreversible=True, architect_approved=True)
+        owner_allowed = ConstitutionalRuleEnforcer.check_intent(
+            irreversible=True, architect_approved=True, approval_verifier=owner_verifier,
+            approval_token=approval, actor="nova", action="local-demo"
+        )
+        latency = SisterLatencySlaTracker()
+        for sample in (10, 20, 50):
+            latency.record("nova", sample)
+        receipt = BlindWitnessAuditReceipt.issue("local demo")
+        receipt_ok = BlindWitnessAuditReceipt.verify(
+            "local demo", salt_hex=receipt["salt_hex"], commitment_sha256=receipt["commitment_sha256"]
+        )
+        sqlite_db = directory / "health.db"
+        with closing(sqlite3.connect(sqlite_db)) as db, db:
+            db.execute("CREATE TABLE health (id INTEGER PRIMARY KEY)")
+        sqlite_ok = SqliteWalCorruptionGuard.inspect_db(sqlite_db)
+        drift = SisterWorktreeDriftDetector.analyze_status(
+            current_branch="test-branch", ahead_of_main=1, is_private_repo=False
+        )
 
         checks = {
             "capability_once_no_replay": ok_first and (not ok_replay),
-            "hkdf_aead_envelope": unsealed == b"shard-alpha",
+            "aead_envelope": unsealed == b"shard-alpha",
             "quorum_ledger_chain": chain_ok,
             "prompt_sanitizer": not san["safe"] and san["removed_bidi"] == 1,
+            "capsule_manifest": capsule_ok["ok"] and capsule_ok["manifest_verified"],
             "free_route_priority": route["selected"] == "local_ollama" and not route["paid"],
+            "entropy_probe": entropy["suspicious_blob"],
             "plugin_rug_pull_guard": p1 and (not p2),
+            "geographical_recovery": geo["all_zones_recoverable"],
+            "owner_signed_approval": not owner_denied["allowed"] and owner_allowed["allowed"],
+            "latency_tracker": latency.summary("nova")["p95_ms"] == 50.0,
+            "hkdf_domain_separation": k_storage != k_transport,
+            "turbo_free_packer": all(
+                len(json.dumps(batch, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+                <= ArweaveTurboFreeTierPacker.MAX_FREE_BYTES for batch in batches
+            ) and bool(batches),
+            "witness_commitment": receipt_ok,
+            "sqlite_integrity": sqlite_ok["ok"],
             "cryptographic_forgetting": forgetting["ok"],
             "hearth_boundary_block": not boundary["allowed"],
-            "turbo_free_packer": len(batches) >= 1,
-            "canonical_7_sisters": len(SEVEN_SISTERS_CANONICAL) == 7,
+            "worktree_drift": bool(drift["warnings"]),
+            "recovery_backoff": 0.5 <= AutoRecoveryBackoffScheduler.next_delay_s(2) <= 300.0,
+            "canonical_7_sisters": len(set(SEVEN_SISTERS_CANONICAL)) == 7,
         }
         passed = sum(1 for v in checks.values() if v)
         total = len(checks)
