@@ -108,7 +108,7 @@ def combine_shares(shares: list[str]) -> bytes:
     if len(parsed) < k_req:
         raise ValueError(f"Need at least {k_req} shares, got {len(parsed)}")
     for k_i, _, dig_i, data_i in parsed:
-        if k_i != k_req or dig_i != exp_digest or len(data_i) != secret_len:
+        if k_i != k_req or not hmac.compare_digest(dig_i, exp_digest) or len(data_i) != secret_len:
             raise ValueError("Incompatible shares from different splits")
 
     used = parsed[:k_req]

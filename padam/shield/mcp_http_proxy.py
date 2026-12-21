@@ -35,6 +35,14 @@ from ..i18n import t as _msg
 _INLINE_URL_RE = re.compile(r"(?i)\b(?:https?|file|gopher|dict|ftp|javascript)://[^\s\"'<>`]+")
 
 
+class _NoRedirectHandler(_urlreq.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise HTTPError(newurl, code, f"Upstream redirect blocked ({code})", headers, fp)
+
+
+_PROXY_OPENER = _urlreq.build_opener(_urlreq.ProxyHandler({}), _NoRedirectHandler())
+
+
 def _extract_urls_and_paths(obj: Any, urls: List[str], paths: List[str]) -> None:
     if isinstance(obj, dict):
         for k, v in obj.items():
@@ -341,7 +349,7 @@ class McpHttpShieldGateway:
                     method="POST",
                 )
                 try:
-                    with _urlreq.urlopen(req, timeout=15) as resp:
+                    with _PROXY_OPENER.open(req, timeout=15) as resp:
                         resp_bytes = resp.read()
                         resp_ct = resp.headers.get("Content-Type", "application/json")
                         resp_code = resp.status
