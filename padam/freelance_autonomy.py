@@ -105,7 +105,12 @@ def resolve_treasury_solana_wallet(memory=None) -> str:
     env_addr = str(os.environ.get("PADAM_TREASURY_SOLANA_WALLET") or "").strip()
     if env_addr:
         if is_compromised_legacy_wallet(env_addr):
-            raise ValueError("compromised_legacy_wallet_blocked: укажите новый чистый кошелёк вместо BHwXca...")
+            raise ValueError(
+                _msg(
+                    "compromised_legacy_wallet_blocked: укажите новый чистый кошелёк вместо устаревшего BHwXca...",
+                    "compromised_legacy_wallet_blocked: configure a new clean wallet instead of legacy BHwXca...",
+                )
+            )
         return env_addr
     if memory is not None and getattr(memory, "store", None) is not None:
         try:
@@ -3138,10 +3143,19 @@ def run_autopilot_cycle(memory, *, allow_localhost: bool = False) -> dict[str, A
                 title_txt = str(wrow["title"] or "")
                 brief_txt = str(wrow["brief_redacted"] or "")
                 combo = f"{title_txt}\n{brief_txt}"
-                is_sec = any(k in combo.lower() for k in ("security", "web-checklist", "checklist", "защит", "уязвим", "headers", "tls", "repo"))
-                is_wcag = any(k in combo.lower() for k in ("wcag", "audit", "аудит", "доступн", "accessib", "scan"))
+                combo_low = combo.lower()
+                is_explicit_wcag = bool(
+                    re.search(r"\b(wcag|accessibility|accessible|доступност\w*|доступн\w*)\b", combo_low)
+                )
+                is_sec = bool(
+                    re.search(
+                        r"\b(security|web-checklist|checklist|headers|tls|repo|repository|защит\w*|уязвим\w*)\b",
+                        combo_low,
+                    )
+                )
+                is_wcag = bool(is_explicit_wcag or re.search(r"\b(audit|scan|аудит)\b", combo_low))
                 m_url = re.search(r"https?://[^\s<>'\"\)\]]+", combo, flags=re.IGNORECASE)
-                if is_sec and m_url:
+                if is_sec and m_url and not is_explicit_wcag:
                     target_url = m_url.group(0).rstrip(".,;:")
                     try:
                         from . import security_sales as _sec_sales
@@ -3151,18 +3165,19 @@ def run_autopilot_cycle(memory, *, allow_localhost: bool = False) -> dict[str, A
                             max_pages=5,
                             allow_localhost=allow_localhost,
                         )
-                        hdr_notes = []
-                        if hasattr(_sec_sales, "audit_site_headers"):
-                            try:
-                                hdr_notes.append(str(_sec_sales.audit_site_headers(target_url, allow_localhost=allow_localhost)))
-                            except Exception:
-                                pass
+                        target_host = (urllib.parse.urlsplit(target_url).hostname or "").strip().lower()
+                        hdr_line = _sec_sales.audit_site_headers(
+                            target_url,
+                            allow_localhost=allow_localhost,
+                            owner_consent=True,
+                            allowed_domains={target_host} if target_host else (),
+                        )
                         sec_report = (
                             f"Security & Web-Checklist Pre-Audit: {target_url}\n"
                             f"Pages checked: {int((scan_res or {}).get('pages_scanned') or 1)} | "
-                            f"Checklist scope: HTTPS, CORS, headers, forms, auth-paths, WCAG baseline\n"
+                            f"Checklist scope: WCAG & DOM baseline + HTTP security headers\n"
                             f"Summary: {str((scan_res or {}).get('text_summary') or (scan_res or {}).get('summary_ru') or 'Pre-audit ready.')}\n"
-                            + ("\n".join(hdr_notes) if hdr_notes else "")
+                            f"{hdr_line}"
                         )
                         pkg_res = package_safe_delivery(
                             memory,
