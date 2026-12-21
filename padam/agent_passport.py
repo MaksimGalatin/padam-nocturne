@@ -10,7 +10,7 @@
     - Пилотное дерево #1 (создано на mainnet-beta 11.09.2026): `5tmheRrio6aKKHVMqsALB6KG3bWDSL2b991A9ntREiVq`
       (глубина 10, буфер 32, 1024 места);
     - Шардирование: при заполнении шарда автоматически открывается следующий шард (`T0002`, глубина 14/20).
-    - Казначейский кошелёк протокола: `BHwXca9ALDFe38vWzqRGcXom6dEop2u6kWCMwZfQEmee`.
+    - Казначейский кошелёк протокола: настраивается через `PADAM_TREASURY_SOLANA_WALLET` (прежний `BHwXca9A...` выведен из эксплуатации).
 - Права и цены (без самовольных трат агента; любые оплаты проходят через ЛК/подтверждение владельца):
   * Бесплатный 1-й паспорт-слот со случайно сгенерированным именем вида `Netbot452` / `PulseCore817`.
   * Выбор/смена свободного кастомного имени: **$10** (`CUSTOM_NAME_PRICE_USDT = 10.0`).
@@ -34,6 +34,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 import time
@@ -46,11 +47,15 @@ from typing import Any
 from . import ark, audit_chain, integrity, safety, sibling_registry
 from .i18n import t as _msg
 
-# Существующее дерево Merkle на Solana mainnet-beta (создано 11.09.2026) и кошелёк проекта.
+# Существующее дерево Merkle на Solana mainnet-beta (создано 11.09.2026).
+# Старый адрес BHwXca9A... скомпрометирован утечкой сид-фразы в старых стенограммах и заблокирован для новых платежей.
 PRIMARY_SOLANA_TREE_ADDRESS = "5tmheRrio6aKKHVMqsALB6KG3bWDSL2b991A9ntREiVq"
 PRIMARY_SOLANA_TREE_CAPACITY = 1024
 PRIMARY_SOLANA_TREE_DEPTH = 10
-PRIMARY_SOLANA_WALLET = "BHwXca9ALDFe38vWzqRGcXom6dEop2u6kWCMwZfQEmee"
+LEGACY_COMPROMISED_SOLANA_WALLET = "BHwXca9ALDFe38vWzqRGcXom6dEop2u6kWCMwZfQEmee"
+PRIMARY_SOLANA_WALLET = (os.environ.get("PADAM_TREASURY_SOLANA_WALLET") or "").strip() or "TREASURY_WALLET_NOT_CONFIGURED"
+if PRIMARY_SOLANA_WALLET == LEGACY_COMPROMISED_SOLANA_WALLET:
+    PRIMARY_SOLANA_WALLET = "TREASURY_WALLET_NOT_CONFIGURED"
 
 CUSTOM_NAME_PRICE_USDT = 10.0
 EXTRA_AGENT_PRICE_USDT = 20.0

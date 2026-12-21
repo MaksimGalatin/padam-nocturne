@@ -221,10 +221,10 @@ def test_exchange_automation_11_to_20(tmp_path: Path):
     lst = exchange_automation.generate_store_listing_pack("PADAM Shield Pro", base_price_usdt=49.0)
     assert lst["stores_count"] == 8
 
-    # 18. Escrow инвойс + Payee-Swap блок
-    family_admin.add_wallet(m, network="SOLANA", address=agent_passport.PRIMARY_SOLANA_WALLET, label="Main Sol", is_primary=True)
+    # 18. Escrow инвойс + Payee-Swap блок (с чистым свежесгенерированным кошельком вместо устаревшего)
+    clean_sol = family_admin.generate_offline_wallet(m, network="SOLANA", label="Main Sol", is_primary=True)["address"]
     inv_ok = exchange_automation.build_escrow_invoice_and_wallet_check(
-        m, order_id="ord-demo-1", gross_usdt=200.0, network="SOLANA", target_wallet=agent_passport.PRIMARY_SOLANA_WALLET
+        m, order_id="ord-demo-1", gross_usdt=200.0, network="SOLANA", target_wallet=clean_sol
     )
     assert inv_ok["ok"] is True and len(inv_ok["invoice"]["invoice_hmac"]) == 64
 

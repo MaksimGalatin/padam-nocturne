@@ -1368,7 +1368,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {
                     "invoices": _fa.list_code_fee_invoices(mem()),
                     "arrears": _fa.fee_arrears_guard(mem()),
-                    "treasury_wallet": _fa.CODE_TREASURY_WALLET_SOLANA,
+                    "treasury_wallet": _fa.resolve_treasury_solana_wallet(mem()),
                 })
             if путь.path == "/api/v2/shield/agent-budget":
                 roles.require_owner(actor, "agentic_shield")
