@@ -25,10 +25,13 @@ jobs:
           pip install -e ".[test]" cryptography numpy pytest
       - name: Run Phoenix Autonomy, Treasury Shield & License Audit tests
         run: |
-          python -X utf8 -m pytest tests/test_phoenix_autonomy_1912.py tests/test_treasury_shield_omega_1912.py tests/test_license_audit_094.py tests/test_readme_matches_code_1811.py -v
-      - name: Run Cold-Start E2E CLI Demo
+          python -X utf8 -m pytest tests/test_phoenix_autonomy_1912.py tests/test_phoenix_autonomy_top20_2112.py tests/test_treasury_shield_omega_1912.py tests/test_license_audit_094.py tests/test_readme_matches_code_1811.py -v
+      - name: Run Cold-Start E2E CLI Demo & Chaos Matrix
         run: |
-          python -X utf8 scripts/cold_start_demo.py --json
+          python -X utf8 scripts/cold_start_demo.py --chaos --chaos-matrix --bench-erasure --json
+      - name: Audit Solana Anchor Contract & ProVerif Model
+        run: |
+          python -X utf8 -c "from padam.phoenix_autonomy import RustAnchorSyntaxAndLayoutGate, ProVerifModelVerifier; a=RustAnchorSyntaxAndLayoutGate.audit_anchor_contract('programs/phoenix_registry/src/lib.rs'); p=ProVerifModelVerifier.verify_model('formal-verification/phoenix_resurrection.pv'); print(a, p); assert a['ok'] and p['ok']"
       - name: Run OMEGA AST Linter on Phoenix Autonomy
         run: |
           python -X utf8 -c "from padam.treasury_shield.auditor_linter import scan_directory; res = scan_directory('padam/phoenix_autonomy'); print(res); assert res['counts'] == {'critical': 0, 'high': 0, 'medium': 0}"

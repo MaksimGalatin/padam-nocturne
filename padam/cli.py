@@ -2379,12 +2379,44 @@ def main(argv=None) -> int:
                     "sisters_count": len(onchain.sisters),
                     "sisters": list(onchain.sisters),
                 }
+        elif args.phoenix_cmd == "bench-erasure":
+            from .phoenix_autonomy.ecosystem_suite import HolographicBenchmarkRunner
+            rep = HolographicBenchmarkRunner.run_profile(payload_bytes=args.bytes, k=args.k, m=args.m)
+        elif args.phoenix_cmd == "audit-anchor":
+            from .phoenix_autonomy.ecosystem_suite import RustAnchorSyntaxAndLayoutGate
+            root_dir = Path(__file__).resolve().parent.parent
+            rep = RustAnchorSyntaxAndLayoutGate.audit_anchor_contract(
+                args.path or (root_dir / "programs" / "phoenix_registry" / "src" / "lib.rs")
+            )
+        elif args.phoenix_cmd == "audit-pv":
+            from .phoenix_autonomy.ecosystem_suite import ProVerifModelVerifier
+            root_dir = Path(__file__).resolve().parent.parent
+            rep = ProVerifModelVerifier.verify_model(
+                args.path or (root_dir / "formal-verification" / "phoenix_resurrection.pv"),
+                run_binary_if_available=True,
+            )
+        elif args.phoenix_cmd == "chaos-matrix":
+            from .phoenix_autonomy.ecosystem_suite import ChaosFaultInjectionMatrix
+            rep = ChaosFaultInjectionMatrix.run_all_scenarios()
+        elif args.phoenix_cmd == "verify-web":
+            from .phoenix_autonomy.ecosystem_suite import L3VerifyWebContractTester
+            root_dir = Path(__file__).resolve().parent.parent
+            rep = L3VerifyWebContractTester.verify_contract(
+                args.path or (root_dir / "docs" / "l3-verify-web.html")
+            )
+        elif args.phoenix_cmd == "export-tombstone":
+            from .phoenix_autonomy.ecosystem_suite import TombstoneReceiptExporter
+            rep = TombstoneReceiptExporter.export_receipts(
+                sister_id=args.sister_id,
+                tombstone_hashes=args.hashes,
+                out_path=args.out or None,
+            )
         else:
             target = args.target_db or str(m.store.path)
             rep = _phx.unpack_phoenix_capsule(args.capsule, target,
                                               accept_key_rotation=bool(getattr(args, "accept_key_rotation", False)))
         print(json.dumps(rep, ensure_ascii=False, indent=2))
-        return 0
+        return 0 if rep.get("ok", True) else 1
 
     sphx = sub.add_parser("phoenix", help=t("единая «Феникс-Капсула» личности и памяти (pack / unpack / drill / autonomy / registry)",
                                             "unified Phoenix Capsule for memory & identity (pack / unpack / drill / autonomy / registry)"))
@@ -2415,6 +2447,27 @@ def main(argv=None) -> int:
     preg.add_argument("--rpc-url", default="http://127.0.0.1:8899", help="Solana RPC URL")
     preg.add_argument("--fetch", action="store_true", help="Fetch live FamilyRegistry account from RPC")
     preg.set_defaults(fn=cmd_phoenix)
+    pbe = psub.add_parser("bench-erasure", help=t("бенчмарк MDS Коши GF(256)", "run Cauchy MDS GF(256) benchmark"))
+    pbe.add_argument("--bytes", type=int, default=32768)
+    pbe.add_argument("--k", type=int, default=8)
+    pbe.add_argument("--m", type=int, default=4)
+    pbe.set_defaults(fn=cmd_phoenix)
+    paa = psub.add_parser("audit-anchor", help=t("проверка Rust Anchor контракта", "audit Rust Anchor contract"))
+    paa.add_argument("--path", default="")
+    paa.set_defaults(fn=cmd_phoenix)
+    ppv = psub.add_parser("audit-pv", help=t("проверка формальной модели ProVerif", "audit ProVerif formal model"))
+    ppv.add_argument("--path", default="")
+    ppv.set_defaults(fn=cmd_phoenix)
+    pcm = psub.add_parser("chaos-matrix", help=t("7-векторная матрица сбоев Chaos", "run 7-vector Chaos fault injection matrix"))
+    pcm.set_defaults(fn=cmd_phoenix)
+    pvw = psub.add_parser("verify-web", help=t("проверка оффлайн HTML верификатора L3", "verify offline HTML L3 verifier contract"))
+    pvw.add_argument("--path", default="")
+    pvw.set_defaults(fn=cmd_phoenix)
+    pet = psub.add_parser("export-tombstone", help=t("экспорт JSON-квитанций Tombstone", "export padam-tombstone-v1 JSON receipts"))
+    pet.add_argument("--sister-id", default="mira")
+    pet.add_argument("--hashes", nargs="+", required=True)
+    pet.add_argument("--out", default="")
+    pet.set_defaults(fn=cmd_phoenix)
 
     def cmd_brain_probe(m: Memory, args) -> int:
         from . import router as _router, sovereign_ops as _sops
