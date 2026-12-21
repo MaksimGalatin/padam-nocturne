@@ -36,8 +36,8 @@ from padam.phoenix_autonomy.wave4_autonomy_fortress import (
 
 
 def test_wave4_capability_aead_hkdf_and_forgetting():
-    cap = SignedActionIntentCapability()
     sk = Ed25519PrivateKey.generate()
+    cap = SignedActionIntentCapability({"mira": sk.public_key().public_bytes_raw().hex()})
     tok = cap.issue(sk, issuer_id="mira", grantee_id="vega", action="sync", ttl_s=30, now_ts=100)
     assert cap.redeem(tok, expected_grantee="vega", expected_action="sync", now_ts=110) == (True, "ok")
     assert cap.redeem(tok, expected_grantee="vega", expected_action="sync", now_ts=115) == (False, "nonce_replay_or_missing")
@@ -102,12 +102,18 @@ def test_wave4_routing_boundaries_sla_drift_and_fortress_gate():
     ent = MemoryEntropyAnomalyDetector.inspect("".join(chr(33 + (i * 17) % 88) for i in range(64)))
     assert ent["entropy"] > 5.0
 
-    gate_pin = ZeroTrustPluginManifestGate()
+    gate_pin = ZeroTrustPluginManifestGate(allow_enrollment=True)
     assert gate_pin.verify_or_pin("padam_write", {"required": ["text"]}) == (True, "pinned")
     assert gate_pin.verify_or_pin("padam_write", {"required": ["text", "exec"]}) == (False, "schema_rug_pull_detected")
 
     assert ConstitutionalRuleEnforcer.check_intent(spends_money=True, architect_approved=False)["allowed"] is False
-    assert ConstitutionalRuleEnforcer.check_intent(spends_money=True, architect_approved=True)["allowed"] is True
+    owner = Ed25519PrivateKey.generate()
+    verifier = SignedActionIntentCapability({"architect": owner.public_key().public_bytes_raw().hex()})
+    approval = verifier.issue(owner, issuer_id="architect", grantee_id="nova", action="test")
+    assert ConstitutionalRuleEnforcer.check_intent(
+        spends_money=True, architect_approved=True, approval_verifier=verifier,
+        approval_token=approval, actor="nova", action="test",
+    )["allowed"] is True
 
     sla = SisterLatencySlaTracker()
     for ms in (12.0, 18.0, 22.0, 140.0):
@@ -126,4 +132,4 @@ def test_wave4_routing_boundaries_sla_drift_and_fortress_gate():
     assert AutoRecoveryBackoffScheduler.next_delay_s(3, jitter_seed=7) >= 12.0
 
     fg = PhoenixWave4FortressGate.evaluate()
-    assert fg["overall_ok"] is True and fg["score_out_of_10"] == 10.0 and fg["passed"] == 10
+    assert fg["overall_ok"] is True and fg["score_out_of_10"] == 10.0 and fg["passed"] == 20
