@@ -945,7 +945,11 @@ def test_b5_typescript_padam_client_against_live_api(tmp_path):
         root = Path(__file__).resolve().parents[1]
         pkg_index = (root / "packages" / "padam-client" / "src" / "index.js").as_uri()
         pkg_json = json.loads((root / "packages" / "padam-client" / "package.json").read_text(encoding="utf-8"))
-        assert pkg_json["private"] is True
+        # 21.12.2026: пакет готов к публикации в npm и JSR — отметки private нет, версии двух описаний совпадают.
+        assert "private" not in pkg_json and pkg_json["publishConfig"] == {"access": "public"}
+        assert {"src", "README.md", "LICENSE"} <= set(pkg_json["files"])
+        jsr = json.loads((root / "packages" / "padam-client" / "jsr.json").read_text(encoding="utf-8"))
+        assert jsr["version"] == pkg_json["version"]
 
         node_script = f"""
 import {{ PadamRestClient, createVercelAiTools, createMastraMemoryTools }} from {json.dumps(pkg_index)};
