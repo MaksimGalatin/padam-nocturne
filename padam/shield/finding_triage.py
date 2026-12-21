@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import re
 
+from ..i18n import t
+
 _TEST_RE = re.compile(
     r"(?:^|/)(?:tests?|__tests__|specs?|e2e|examples?|docs?|fixtures|mocks?|demos?|benchmarks?)/|[._-](?:test|spec|mock|проверка)s?\.|(?:^|/)test_|(?:^|/)conftest\.",
     re.I,
@@ -154,6 +156,6 @@ def triage(findings: list[dict], source: str, path: str) -> tuple[list[dict], li
             keep.append({**item, "context": context})
     if unwraps:
         first = unwraps[0]
-        keep.append({**first, "severity": "medium", "context": context, "message": f"{first['message']} — всего в файле: {len(unwraps)}"})
+        keep.append({**first, "severity": "medium", "context": context, "message": first["message"] + t(f" — всего в файле: {len(unwraps)}", f" — {len(unwraps)} in this file")})
         aside.extend({**u, "context": context, "triage_reason": "T17: повтор .unwrap()/.expect() в том же файле"} for u in unwraps[1:])
     return keep, aside
