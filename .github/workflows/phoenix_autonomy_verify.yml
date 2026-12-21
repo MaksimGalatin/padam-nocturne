@@ -25,7 +25,7 @@ jobs:
           pip install -e ".[test]" cryptography numpy pytest
       - name: Run Phoenix Autonomy, Treasury Shield & License Audit tests
         run: |
-          python -X utf8 -m pytest tests/test_phoenix_autonomy_1912.py tests/test_phoenix_autonomy_top20_2112.py tests/test_treasury_shield_omega_1912.py tests/test_license_audit_094.py tests/test_readme_matches_code_1811.py -v
+          python -X utf8 -m pytest tests/test_phoenix_autonomy_1912.py tests/test_phoenix_autonomy_top20_2112.py tests/test_phoenix_autonomy_wave2_2112.py tests/test_treasury_shield_omega_1912.py tests/test_license_audit_094.py tests/test_readme_matches_code_1811.py -v
       - name: Run Cold-Start E2E CLI Demo & Chaos Matrix
         run: |
           python -X utf8 scripts/cold_start_demo.py --chaos --chaos-matrix --bench-erasure --json
