@@ -18147,11 +18147,15 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
             <div id="earn-accounts-list" class="earn-stack"></div>
             <div class="toolbar">
               <select id="earn-platform" aria-label="Exchange platform">
-                <option value="fiverr_desk">fiverr_desk</option>
-                <option value="upwork_api">upwork_api</option>
-                <option value="freelancer_api">freelancer_api</option>
+                <option value="worqen_api">worqen_api (USDC/USDT/SOL, 0%)</option>
+                <option value="superteam_api">superteam_api (USDC, 0%)</option>
+                <option value="laborx_desk">laborx_desk (USDT/USDC, 10%)</option>
                 <option value="kwork_desk">kwork_desk</option>
+                <option value="direct_b2b">direct_b2b (Ruul / NOWPayments / lava.top)</option>
                 <option value="custom_webhook">custom_webhook</option>
+                <option value="freelancer_api">freelancer_api</option>
+                <option value="upwork_api">upwork_api</option>
+                <option value="fiverr_desk">fiverr_desk</option>
               </select>
               <select id="earn-mode" aria-label="Connection mode">
                 <option value="desk">desk</option>

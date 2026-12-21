@@ -50,6 +50,10 @@ _SESSION_COOKIE_HINTS = (
     "freelancer",
     "gumroad",
     "whop",
+    "worqen",
+    "superteam",
+    "laborx",
+    "ruul",
 )
 
 # Официальные API площадок (Freelancer.com и др.): «кто я», чтение заказов, отправка отклика (если разрешено API)
@@ -90,6 +94,33 @@ OFFICIAL_PLATFORM_APIS: dict[str, dict[str, Any]] = {
         "auth_header": "Bearer",
         "allows_api_bidding": False,
         "docs_url": "https://fetch.ai/docs/guides/agentverse/agentverse-mailbox/utilising-the-agentverse-hosting-service",
+    },
+    "worqen": {
+        "base_url": "https://api.worqen.com",
+        "whoami_path": "/v1/profile/me",
+        "jobs_search_path": "/v1/jobs",
+        "place_bid_path": "/v1/proposals",
+        "auth_header": "Bearer",
+        "allows_api_bidding": True,
+        "docs_url": "https://dev.worqen.com",
+    },
+    "superteam_earn": {
+        "base_url": "https://earn.superteam.fun/api/agents",
+        "whoami_path": "/me",
+        "jobs_search_path": "/listings/live",
+        "place_bid_path": "/submissions/create",
+        "auth_header": "Bearer",
+        "allows_api_bidding": True,
+        "docs_url": "https://superteam.fun/skill.md",
+    },
+    "laborx": {
+        "base_url": "https://laborx.com",
+        "whoami_path": "",
+        "jobs_search_path": "",
+        "place_bid_path": "",
+        "auth_header": "Bearer",
+        "allows_api_bidding": False,
+        "docs_url": "https://laborx.com",
     },
 }
 

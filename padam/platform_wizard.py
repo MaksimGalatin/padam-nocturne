@@ -773,20 +773,139 @@ def _ensure_wizard_schema(memory) -> None:
         memory.store.__dict__["_padam_wiz_schema_ok"] = True
 
 
+ACTIVE_EXCHANGES_2026: tuple[dict[str, Any], ...] = (
+    {
+        "num": 35,
+        "platform_id": "worqen",
+        "title": "Worqen",
+        "category": "crypto_freelance",
+        "score": 9.3,
+        "automation_tier": "autopilot",
+        "automation_label_ru": "автопилот",
+        "work_mode": "autopilot",
+        "auth_method": "api_key",
+        "auth_hint_ru": "Worqen API / MCP токен (dev.worqen.com). Выплаты в USDC, USDT, SOL на кошелёк, комиссия биржи 0% исполнителю.",
+        "reason_ru": "Проверено 21.12.2026: официальный Agent API и MCP (dev.worqen.com), эскроу на Solana в USDC/USDT/SOL, 0% исполнителю (5% платит клиент), ограничений по паспорту РБ нет (блок только IP из РБ).",
+        "url": "https://worqen.com",
+        "docs_url": "https://dev.worqen.com",
+        "default_fee_pct": 0.0,
+    },
+    {
+        "num": 36,
+        "platform_id": "superteam_earn",
+        "title": "Superteam Earn",
+        "category": "crypto_freelance",
+        "score": 9.1,
+        "automation_tier": "autopilot",
+        "automation_label_ru": "автопилот",
+        "work_mode": "autopilot",
+        "auth_method": "api_key",
+        "auth_hint_ru": "Bearer токен Agent API (superteam.fun/skill.md): задания AGENT_ALLOWED / AGENT_ONLY, выплаты в USDC (0%).",
+        "reason_ru": "Проверено 21.12.2026: официальный Agent API (/api/agents/listings/live и /submissions/create), 0% комиссии площадки, выплата в USDC на кошелёк; для отдельных баунти возможен KYC.",
+        "url": "https://earn.superteam.fun",
+        "docs_url": "https://superteam.fun/skill.md",
+        "default_fee_pct": 0.0,
+    },
+    {
+        "num": 37,
+        "platform_id": "laborx",
+        "title": "LaborX",
+        "category": "crypto_freelance",
+        "score": 8.9,
+        "automation_tier": "assisted_button",
+        "automation_label_ru": "черновик и кнопка",
+        "work_mode": "assisted",
+        "auth_method": "browser_session",
+        "auth_hint_ru": "Вход через окно браузера (зашифрованная сессия без пароля). Вывод USDT/USDC напрямую на криптокошелёк.",
+        "reason_ru": "Проверено 21.12.2026: прямой криптовывод USDT/USDC, комиссия биржи 10%, в условиях запрета стран нет, но боты/автоотклики запрещены ToS — агент готовит отклик и решение заказа, отправка кнопкой владельца (15%).",
+        "url": "https://laborx.com",
+        "docs_url": "https://laborx.com",
+        "default_fee_pct": 10.0,
+    },
+    {
+        "num": 38,
+        "platform_id": "ruul",
+        "title": "Ruul (Direct B2B Invoice -> USDC)",
+        "category": "b2b_direct",
+        "score": 8.8,
+        "automation_tier": "assisted_button",
+        "automation_label_ru": "инвойс и кнопка",
+        "work_mode": "assisted",
+        "auth_method": "browser_session",
+        "auth_hint_ru": "Регистрация по паспорту; клиент платит картой/счётом, выплата в USDC (комиссия 5% + 1.5% вывод).",
+        "reason_ru": "Проверено 21.12.2026: официальный B2B-инвойс без банковского счёта на своё имя, клиент платит картой или счётом, выплата приходит в USDC.",
+        "url": "https://ruul.io",
+        "docs_url": "https://ruul.io/pricing",
+        "default_fee_pct": 6.5,
+    },
+    {
+        "num": 39,
+        "platform_id": "nowpayments",
+        "title": "NOWPayments (aifa.digital/api/pay)",
+        "category": "b2b_direct",
+        "score": 9.4,
+        "automation_tier": "autopilot",
+        "automation_label_ru": "автопилот",
+        "work_mode": "autopilot",
+        "auth_method": "api_key",
+        "auth_hint_ru": "API-ключ NOWPayments + IPN HMAC-SHA512 на нашем шлюзе (работает с августа).",
+        "reason_ru": "Проверено 21.12.2026: действующий криптошлюз /v1/status OK на aifa.digital с автоматической сверкой заказов.",
+        "url": "https://nowpayments.io",
+        "docs_url": "https://www.aifa.digital/api/pay/service",
+        "default_fee_pct": 0.5,
+    },
+    {
+        "num": 40,
+        "platform_id": "lava_top",
+        "title": "lava.top",
+        "category": "b2b_direct",
+        "score": 8.5,
+        "automation_tier": "autopilot",
+        "automation_label_ru": "автопилот",
+        "work_mode": "autopilot",
+        "auth_method": "api_key",
+        "auth_hint_ru": "Верифицированный кабинет lava.top (верификация пройдена 16.12.2026).",
+        "reason_ru": "Проверено 21.12.2026: карточная оплата услуг (страница $50 отвечает 200); вывод открывается после 3 продаж.",
+        "url": "https://lava.top",
+        "docs_url": "https://lava.top",
+        "default_fee_pct": 8.0,
+    },
+)
+
+ACTIVE_2026_BY_ID: dict[str, dict[str, Any]] = {item["platform_id"]: item for item in ACTIVE_EXCHANGES_2026}
+
+
+def list_2026_ready_platforms() -> dict[str, Any]:
+    """Возвращает актуальную линейку криптобирж и B2B-платёжных каналов (21.12.2026)."""
+    enriched = [_enrich_platform_entry(p) for p in ACTIVE_EXCHANGES_2026]
+    return {
+        "ok": True,
+        "count": len(enriched),
+        "autopilot_ids": [p["platform_id"] for p in ACTIVE_EXCHANGES_2026 if p["automation_tier"] == "autopilot"],
+        "assisted_ids": [p["platform_id"] for p in ACTIVE_EXCHANGES_2026 if p["automation_tier"] == "assisted_button"],
+        "platforms": enriched,
+    }
+
+
 def get_platform_spec(platform_id: str) -> dict[str, Any]:
     pid = str(platform_id or "").strip().lower()
     # 09.12.2026 (обход всех кнопок Студии): вкладка «Заработок» хранит способ подключения
     # («fiverr_desk», «upwork_api»), а каталог — площадку («fiverr», «upwork»); сверка выплат падала
     # на «Неизвестная площадка». Способ подключения сводится к площадке.
-    if pid not in CATALOG_BY_ID:
-        for хвост in ("_desk", "_api", "_oauth", "_browser"):
-            if pid.endswith(хвост) and pid[: -len(хвост)] in CATALOG_BY_ID:
-                pid = pid[: -len(хвост)]
-                break
-    if pid not in CATALOG_BY_ID:
-        raise ValueError(_msg(f"Неизвестная площадка: {platform_id!r}. Доступно площадок: {len(PLATFORM_CATALOG)}",
-            f"Unknown platform: {platform_id!r}. Platforms available: {len(PLATFORM_CATALOG)}"))
-    return dict(CATALOG_BY_ID[pid], **_adapter_capabilities(pid))
+    all_specs = {**CATALOG_BY_ID, **ACTIVE_2026_BY_ID}
+    aliases = {"superteam": "superteam_earn", "ruul_invoice": "ruul", "direct_b2b": "ruul"}
+    pid = aliases.get(pid, pid)
+    if pid not in all_specs:
+        for хвост in ("_desk", "_api", "_oauth", "_browser", "_invoice"):
+            if pid.endswith(хвост):
+                cand = aliases.get(pid[: -len(хвост)], pid[: -len(хвост)])
+                if cand in all_specs:
+                    pid = cand
+                    break
+    if pid not in all_specs:
+        raise ValueError(_msg(f"Неизвестная площадка: {platform_id!r}. Доступно площадок: {len(all_specs)}",
+            f"Unknown platform: {platform_id!r}. Platforms available: {len(all_specs)}"))
+    return dict(all_specs[pid], **_adapter_capabilities(pid))
 
 
 # Grok-аудит 18.11, пп. 3/9: у каждой площадки — статус и следующий шаг понятным языком, а не только automation_tier.

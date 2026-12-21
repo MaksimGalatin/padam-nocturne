@@ -22,6 +22,7 @@ from . import (
     aifa_sec_bridge,
     audit_chain,
     integrity,
+    net_guard,
     safety,
     siem_webhook,
     solana_crypto_shield,
@@ -863,3 +864,58 @@ def export_vendor_trust_pack(
     }
     pack["trust_pack_hmac"] = _hmac_sign(memory, pack)
     return {"ok": True, "trust_pack": pack}
+
+
+_REQUIRED_SITE_HEADERS = (
+    "strict-transport-security",
+    "content-security-policy",
+    "x-frame-options",
+    "x-content-type-options",
+    "referrer-policy",
+)
+
+
+def audit_site_headers(
+    url: str,
+    *,
+    allow_localhost: bool = False,
+    timeout: float = 5.0,
+    owner_consent: bool = False,
+    allowed_domains: set[str] | list[str] | tuple[str, ...] | None = None,
+) -> str:
+    """Выполняет безопасную проверку HTTP-заголовков в пределах site scope и при согласии владельца."""
+    target = str(url or "").strip()
+    if not target:
+        return "HTTP headers audit skipped: empty URL."
+    if not owner_consent:
+        return "HTTP headers audit skipped: owner consent required."
+    if os.environ.get("PYTEST_CURRENT_TEST") and not allow_localhost:
+        return "HTTP headers audit skipped: pytest network blocked."
+    host = (urllib.parse.urlsplit(target).hostname or "").strip().lower()
+    if not host:
+        return "HTTP headers audit skipped: invalid host."
+    if allowed_domains is not None:
+        norm_scope = {str(d or "").strip().lower().lstrip(".") for d in allowed_domains if str(d or "").strip()}
+        if not norm_scope or not any(host == d or host.endswith("." + d) for d in norm_scope):
+            return "HTTP headers audit blocked: target outside site scope."
+    try:
+        with net_guard.safe_urlopen(
+            target,
+            method="GET",
+            timeout=float(timeout),
+            max_redirects=0,
+            allow_localhost=allow_localhost,
+            allow_http_localhost=allow_localhost,
+            require_https=not allow_localhost,
+        ) as resp:
+            raw_headers = {str(k).lower(): str(v) for k, v in (resp.headers.items() if resp.headers else [])}
+            status_code = getattr(resp, "status", 200)
+    except Exception as exc:
+        return f"HTTP headers audit unavailable: {type(exc).__name__}"
+    present = [h for h in _REQUIRED_SITE_HEADERS if h in raw_headers]
+    missing = [h for h in _REQUIRED_SITE_HEADERS if h not in raw_headers]
+    return (
+        f"HTTP headers audit (status={status_code}): "
+        f"present={', '.join(present) or 'none'}; "
+        f"missing={', '.join(missing) or 'none'}"
+    )

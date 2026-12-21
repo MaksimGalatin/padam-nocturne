@@ -68,10 +68,17 @@ CLIENT_LOCK_DAYS = 90
 CLIENT_LOCK_SECONDS = CLIENT_LOCK_DAYS * 86400
 
 SUPPORTED_PLATFORMS = (
+    "worqen_api",
+    "superteam_api",
+    "laborx_desk",
+    "kwork_desk",
+    "direct_b2b",
+    "nowpayments",
+    "ruul_invoice",
+    "lava_top",
     "upwork_api",
     "freelancer_api",
     "fiverr_desk",
-    "kwork_desk",
     "custom_webhook",
 )
 DIGITAL_STORE_PLATFORMS = (
@@ -84,8 +91,42 @@ DIGITAL_STORE_PLATFORMS = (
 
 SUPPORTED_MODES = ("oauth_api", "desk", "webhook")
 SUPPORTED_CURRENCIES = ("USDT_TRC20", "AIFA")
-CODE_TREASURY_WALLET_SOLANA = "BHwXca9ALDFe38vWzqRGcXom6dEop2u6kWCMwZfQEmee"
-AUTO_SPLIT_PLATFORMS = frozenset({"aifafocus_mcp", "partner_bridge", "code_direct", "lemonsqueezy"})
+LEGACY_COMPROMISED_SOLANA_WALLET = "BHwXca9ALDFe38vWzqRGcXom6dEop2u6kWCMwZfQEmee"
+DEPRECATED_COMPROMISED_SOLANA_WALLETS = frozenset({LEGACY_COMPROMISED_SOLANA_WALLET})
+
+
+def is_compromised_legacy_wallet(address: str) -> bool:
+    """Проверяет, не относится ли адрес к скомпрометированным устаревшим кошелькам."""
+    return str(address or "").strip() in DEPRECATED_COMPROMISED_SOLANA_WALLETS
+
+
+def resolve_treasury_solana_wallet(memory=None) -> str:
+    """Возвращает чистый казначейский кошелёк Solana из окружения или защищённой заглушки (без утёкшего BHwXca...)."""
+    env_addr = str(os.environ.get("PADAM_TREASURY_SOLANA_WALLET") or "").strip()
+    if env_addr:
+        if is_compromised_legacy_wallet(env_addr):
+            raise ValueError(
+                _msg(
+                    "compromised_legacy_wallet_blocked: укажите новый чистый кошелёк вместо устаревшего BHwXca...",
+                    "compromised_legacy_wallet_blocked: configure a new clean wallet instead of legacy BHwXca...",
+                )
+            )
+        return env_addr
+    if memory is not None and getattr(memory, "store", None) is not None:
+        try:
+            row = memory.store.conn.execute(
+                "SELECT address FROM owner_wallets WHERE user_id = ? AND network = 'SOLANA' AND is_primary = 1 LIMIT 1",
+                (memory.user_id,),
+            ).fetchone()
+            if row and row["address"] and not is_compromised_legacy_wallet(str(row["address"])):
+                return str(row["address"])
+        except Exception:
+            pass
+    return "TREASURY_WALLET_NOT_CONFIGURED"
+
+
+CODE_TREASURY_WALLET_SOLANA = resolve_treasury_solana_wallet()
+AUTO_SPLIT_PLATFORMS = frozenset({"aifafocus_mcp", "partner_bridge", "code_direct", "nowpayments", "lava_top", "lemonsqueezy"})
 
 _LOCAL_PATH_RE = re.compile(
     r"(?:[A-Za-z]:\\[^\s\"'<>|]+|/(?:Users|home|var|etc|opt|mnt)/[^\s\"'<>|]+)"
@@ -542,7 +583,7 @@ def freelance_locks_status() -> dict[str, Any]:
 def _clean_platform(raw: str) -> str:
     val = str(raw or "fiverr_desk").strip().lower()
     from . import platform_wizard as _pw
-    if val not in SUPPORTED_PLATFORMS and val not in DIGITAL_STORE_PLATFORMS and val not in _pw.CATALOG_BY_ID:
+    if val not in SUPPORTED_PLATFORMS and val not in DIGITAL_STORE_PLATFORMS and val not in _pw.CATALOG_BY_ID and val not in _pw.ACTIVE_2026_BY_ID:
         raise ValueError(
             _msg(f"Неподдерживаемая площадка: {val}. Доступны: {', '.join(SUPPORTED_PLATFORMS + DIGITAL_STORE_PLATFORMS)}",
                 f"Unsupported platform: {val}. Available: {', '.join(SUPPORTED_PLATFORMS + DIGITAL_STORE_PLATFORMS)}")
@@ -638,9 +679,14 @@ def fee_arrears_guard(memory, *, now_ts: float | None = None) -> dict[str, Any]:
     overdue: list[dict[str, Any]] = []
     tampered: list[str] = []
     due_total = 0.0
+    resolved_wallet = resolve_treasury_solana_wallet(memory)
     for r in rows:
         exp_sig = _sign_fee_invoice(memory, str(r["invoice_id"]), str(r["order_id"]), float(r["fee_usdt"]), str(r["treasury_wallet"]))
-        if not hmac.compare_digest(exp_sig, str(r["hmac_sig"] or "")) or str(r["treasury_wallet"]) != CODE_TREASURY_WALLET_SOLANA:
+        if (
+            not hmac.compare_digest(exp_sig, str(r["hmac_sig"] or ""))
+            or is_compromised_legacy_wallet(str(r["treasury_wallet"] or ""))
+            or str(r["treasury_wallet"]) not in (resolved_wallet, CODE_TREASURY_WALLET_SOLANA)
+        ):
             tampered.append(str(r["invoice_id"]))
         if str(r["status"]) == "invoice_due":
             due_total += float(r["fee_usdt"] or 0.0)
@@ -654,7 +700,8 @@ def fee_arrears_guard(memory, *, now_ts: float | None = None) -> dict[str, Any]:
         "overdue_count": len(overdue),
         "overdue": overdue,
         "tampered_invoices": tampered,
-        "treasury_wallet": CODE_TREASURY_WALLET_SOLANA,
+        "treasury_wallet": resolved_wallet,
+        "wallet_replacement_required": resolved_wallet == "TREASURY_WALLET_NOT_CONFIGURED",
     }
 
 
@@ -2104,7 +2151,8 @@ def settle_paid_order(
         rail = "auto_split" if plat_l in AUTO_SPLIT_PLATFORMS else "manual_exchange_remit"
         inv_status = "auto_split_settled" if rail == "auto_split" else "invoice_due"
         inv_paid_at = now_s if rail == "auto_split" else None
-        inv_sig = _sign_fee_invoice(memory, inv_id, order_id, float(split["platform_fee_usdt"]), CODE_TREASURY_WALLET_SOLANA)
+        resolved_wallet = resolve_treasury_solana_wallet(memory)
+        inv_sig = _sign_fee_invoice(memory, inv_id, order_id, float(split["platform_fee_usdt"]), resolved_wallet)
         conn.execute(
             "INSERT OR IGNORE INTO ark_code_fee_invoice "
             "(invoice_id, user_id, order_id, platform, gross_usdt, fee_pct, fee_usdt, treasury_wallet, settlement_rail, status, auto_split_tx, due_ts, paid_at, hmac_sig, created_at) "
@@ -2117,7 +2165,7 @@ def settle_paid_order(
                 gross,
                 float(split["platform_fee_pct"]),
                 float(split["platform_fee_usdt"]),
-                CODE_TREASURY_WALLET_SOLANA,
+                resolved_wallet,
                 rail,
                 inv_status,
                 (f"auto-split:{inv_id}" if rail == "auto_split" else ""),
@@ -2216,7 +2264,7 @@ def settle_paid_order(
         "code_fee_invoice": {
             "invoice_id": inv_id,
             "fee_usdt": float(split["platform_fee_usdt"]),
-            "treasury_wallet": CODE_TREASURY_WALLET_SOLANA,
+            "treasury_wallet": resolved_wallet,
             "settlement_rail": rail,
             "status": inv_status,
         },
@@ -3095,9 +3143,53 @@ def run_autopilot_cycle(memory, *, allow_localhost: bool = False) -> dict[str, A
                 title_txt = str(wrow["title"] or "")
                 brief_txt = str(wrow["brief_redacted"] or "")
                 combo = f"{title_txt}\n{brief_txt}"
-                is_audit = any(k in combo.lower() for k in ("wcag", "audit", "аудит", "доступн", "accessib", "scan"))
+                combo_low = combo.lower()
+                is_explicit_wcag = bool(
+                    re.search(r"\b(wcag|accessibility|accessible|доступност\w*|доступн\w*)\b", combo_low)
+                )
+                is_sec = bool(
+                    re.search(
+                        r"\b(security|web-checklist|checklist|headers|tls|repo|repository|защит\w*|уязвим\w*)\b",
+                        combo_low,
+                    )
+                )
+                is_wcag = bool(is_explicit_wcag or re.search(r"\b(audit|scan|аудит)\b", combo_low))
                 m_url = re.search(r"https?://[^\s<>'\"\)\]]+", combo, flags=re.IGNORECASE)
-                if is_audit and m_url:
+                if is_sec and m_url and not is_explicit_wcag:
+                    target_url = m_url.group(0).rstrip(".,;:")
+                    try:
+                        from . import security_sales as _sec_sales
+                        from . import site_scanner as _ss
+                        scan_res = _ss.scan_website_accessibility(
+                            target_url,
+                            max_pages=5,
+                            allow_localhost=allow_localhost,
+                        )
+                        target_host = (urllib.parse.urlsplit(target_url).hostname or "").strip().lower()
+                        hdr_line = _sec_sales.audit_site_headers(
+                            target_url,
+                            allow_localhost=allow_localhost,
+                            owner_consent=True,
+                            allowed_domains={target_host} if target_host else (),
+                        )
+                        sec_report = (
+                            f"Security & Web-Checklist Pre-Audit: {target_url}\n"
+                            f"Pages checked: {int((scan_res or {}).get('pages_scanned') or 1)} | "
+                            f"Checklist scope: WCAG & DOM baseline + HTTP security headers\n"
+                            f"Summary: {str((scan_res or {}).get('text_summary') or (scan_res or {}).get('summary_ru') or 'Pre-audit ready.')}\n"
+                            f"{hdr_line}"
+                        )
+                        pkg_res = package_safe_delivery(
+                            memory,
+                            oid,
+                            deliverable_text=sec_report,
+                            agent_id=aid,
+                        )
+                        if pkg_res.get("ok"):
+                            deliveries_packaged += 1
+                    except Exception:
+                        pass
+                elif is_wcag and m_url:
                     target_url = m_url.group(0).rstrip(".,;:")
                     try:
                         from . import site_scanner as _ss
