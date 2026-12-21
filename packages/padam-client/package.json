@@ -1,7 +1,6 @@
 {
   "name": "padam-client",
   "version": "0.9.6",
-  "private": true,
   "description": "TypeScript & JavaScript client for PADAM NOCTURNE local REST API and AIfa Memory Cloud MCP (with Vercel AI SDK & Mastra adapters)",
   "type": "module",
   "main": "./src/index.js",
@@ -19,5 +18,30 @@
     "LICENSE"
   ],
   "license": "SEE LICENSE IN LICENSE",
-  "author": "CODE Eternal LLC <contact@codeofdigitaleternity.com>"
+  "author": "CODE Eternal LLC <contact@codeofdigitaleternity.com>",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MaksimGalatin/padam-nocturne.git",
+    "directory": "packages/padam-client"
+  },
+  "homepage": "https://aifa.works/nocturne",
+  "bugs": {
+    "url": "https://github.com/MaksimGalatin/padam-nocturne/issues"
+  },
+  "keywords": [
+    "padam",
+    "ai-memory",
+    "agent-memory",
+    "mcp",
+    "vercel-ai-sdk",
+    "mastra",
+    "local-first",
+    "typescript"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
 }

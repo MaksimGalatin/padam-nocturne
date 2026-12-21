@@ -2,11 +2,14 @@ name: sdk-publish
 # Выкладка SDK в реестры пакетов (18.12.2026). Запускается только руками (workflow_dispatch), после тех же
 # живых тестов, что в sdks.yml. NuGet — доверенная публикация по OIDC (без ключа в секретах), crates.io —
 # секрет CARGO_REGISTRY_TOKEN до первой выкладки, дальше доверенная публикация.
+# 21.12.2026: RubyGems и JSR — доверенная публикация по OIDC (в RubyGems до первой выкладки создаётся pending
+# trusted publisher, в JSR пакет связывается с этим репозиторием). npm — доверенная публикация, но самая первая
+# версия каждого пакета ставится руками. Open VSX — секрет OVSX_PAT. Эти четыре запускаются только по имени.
 on:
   workflow_dispatch:
     inputs:
       registry:
-        description: "crates | nuget | all"
+        description: "crates | nuget | rubygems | jsr | npm | openvsx | all (crates + nuget)"
         required: true
         default: all
 permissions:
@@ -68,3 +71,76 @@ jobs:
           user: CodeEternal
       - name: Push to nuget.org
         run: dotnet nuget push "$RUNNER_TEMP/nupkg/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json
+
+  rubygems:
+    needs: test
+    if: inputs.registry == 'rubygems'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "3.4"
+      - name: RubyGems login (OIDC trusted publishing)
+        uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
+      - name: Build and push padam
+        working-directory: sdks/ruby
+        run: gem build padam.gemspec -o padam.gem && gem push padam.gem
+
+  jsr:
+    needs: test
+    if: inputs.registry == 'jsr'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Publish @codeeternal/padam-client to JSR (OIDC)
+        working-directory: packages/padam-client
+        run: npx --yes jsr@0.16.1 publish
+
+  npm:
+    needs: test
+    if: inputs.registry == 'npm'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+      - name: Test the shield package
+        working-directory: packages/padam-shield-js
+        run: npm test
+      - name: Publish every npm package whose version is not in the registry yet (OIDC)
+        run: |
+          for dir in packages/padam-client packages/npm-padam-mcp packages/padam-shield-js; do
+            id="$(node -p "const p=require('./$dir/package.json'); p.name+'@'+p.version")"
+            if npm view "$id" version >/dev/null 2>&1; then echo "$id is already published"; continue; fi
+            (cd "$dir" && npm publish)
+          done
+
+  openvsx:
+    needs: test
+    if: inputs.registry == 'openvsx'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Package and publish the editor extension
+        working-directory: extensions/vscode-padam
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: npx --yes @vscode/vsce@4 package --no-dependencies -o padam.vsix && npx --yes ovsx@1 publish padam.vsix

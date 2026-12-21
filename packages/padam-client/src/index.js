@@ -1,3 +1,4 @@
+/* @ts-self-types="./index.d.ts" */
 // SPDX-License-Identifier: LicenseRef-PADAM-1.2
 /**
  * PADAM · NOCTURNE TypeScript/JavaScript Client (Б5)
