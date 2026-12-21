@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **`padam web-checklist` checks a website or app against 23 basic protection points (21 Dec 2026).** 16 new rules cover login checks, open databases, plain-text passwords, admin endpoints, secrets with a fallback value, rate limits, CORS, reset links, uploads, prices taken from the request, source maps, unused packages and exposed files. `--online-deps` compares npm versions with OSV; only package names and versions leave the machine, and without the flag nothing does. A point the command has no rule for is reported as "not checked", never as clean. `finding_triage` puts test, vendored and minified code aside with a reason.
+
 ## 0.9.6 — 16 December 2026 — guarded agent writes, document memory, payment gate for agents
 
 - **CLI write with an agent identity is guarded (external test by BJ Beyond, 12 Dec 2026).** `padam remember --agent X` used to be trusted like the owner's own words, and `PADAM_STRICT=1` did not stop it, so an agent with shell access could store a planted instruction directly. Now a CLI write that carries an agent identity, and any CLI write under `PADAM_STRICT=1`, goes through the same review queue as MCP and the API. The owner's plain `padam remember` stays trusted, as documented.

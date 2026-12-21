@@ -8,8 +8,8 @@
 
 ## 1. Exact Metric Definitions (No Ambiguity)
 
-- **Isolated Shield modules on disk (`padam/shield/*.py`, excluding `__init__.py`):** **`56`**
-- **Total lines of Python code inside `padam/shield/*.py`:** **`15,450`** lines (does *not* count tests, `padam/api.py`, `padam/cli.py`, `padam/studio.py`, `packages/padam-shield-js/`, Helm charts, or generated `docs/site/`).
+- **Isolated Shield modules on disk (`padam/shield/*.py`, excluding `__init__.py`):** **`58`**
+- **Total lines of Python code inside `padam/shield/*.py`:** **`16,664`** lines (does *not* count tests, `padam/api.py`, `padam/cli.py`, `padam/studio.py`, `packages/padam-shield-js/`, Helm charts, or generated `docs/site/`).
 - **Test suites vs. built-in benchmark:**
   - `pytest` unit & integration suites (`tests/test_agentic_shield_*.py` + `tests/test_memory_rules_guard_outside_set_2611.py` + `packages/padam-shield-js/test.mjs`) verify API contracts, Fail-Closed enforcement, SQLite concurrency, OS Key Vault (DPAPI), Helm IaC, Ed25519 ONNX verification, and 20-agent stress behavior.
   - `padam shield benchmark` is a **built-in deterministic self-check** (1,200 attacks + 250 benign developer tasks). External researchers can audit every vector via `--export-corpus` and run their own unseen datasets via `--custom-attacks` / `--custom-benign`.
@@ -102,3 +102,5 @@ A security platform is itself a high-value target. Below are the concrete attack
 | 54 | `padam/shield/timelock_quorum.py` | 206 | Time-Lock (задержка охлаждения) и M-of-N кворум для критических операций агентов. |
 | 55 | `padam/shield/voice_guard.py` | 175 | Защита голосовых и аудио-агентов (Voice / Audio & Transcript Injection Guard). |
 | 56 | `padam/shield/web3_abi.py` | 343 | Локальный декодер смарт-контрактов EVM ABI и инструкций Solana для Кольца 3 (Payee-Swap). |
+| 57 | `padam/shield/web_checklist.py` | 420 | `padam web-checklist`: проверка сайта или приложения по 23 пунктам базовой защиты, 16 правил OMEGA-CHK, сверка версий npm с OSV по ключу. |
+| 58 | `padam/shield/finding_triage.py` | 161 | Разбор срабатываний: тесты, чужие библиотеки и сжатые файлы откладываются с названной причиной. |
