@@ -1131,19 +1131,37 @@ def fetch_jobs_from_exchange(
         if refreshed:
             token = refreshed
     adapter = ExchangeHttpAdapter(base_url, token, allow_localhost=allow_localhost)
-    status, payload = adapter.request_json("GET", "/jobs")
+    plat_key = str(acc.get("platform") or "").strip().lower()
+    if plat_key in ("worqen", "worqen_api") and "/api/v1" not in base_url.rstrip("/"):
+        jobs_path = "/api/v1/jobs"
+    elif plat_key in ("superteam", "superteam_earn", "superteam_api") and "/listings/live" not in base_url.rstrip("/"):
+        jobs_path = "/listings/live"
+    else:
+        jobs_path = "/jobs"
+    status, payload = adapter.request_json("GET", jobs_path)
     if status == 401:
         refreshed = _try_refresh_oauth_token(memory, acc, allow_localhost=allow_localhost)
         if refreshed:
             adapter = ExchangeHttpAdapter(base_url, refreshed, allow_localhost=allow_localhost)
-            status, payload = adapter.request_json("GET", "/jobs")
+            status, payload = adapter.request_json("GET", jobs_path)
     if status == 401:
         return {"ok": False, "http_status": 401, "error": _msg("OAuth токен отклонён биржей (401 Unauthorized). Требуется обновить сессию.",
             "The platform refused the OAuth token (401 Unauthorized). The session must be renewed.")}
     if not (200 <= status < 300):
-        return {"ok": False, "http_status": status, "error": payload.get("error", f"HTTP {status}")}
+        return {"ok": False, "http_status": status, "error": (payload.get("error") if isinstance(payload, dict) else None) or f"HTTP {status}"}
 
-    raw_jobs = payload.get("jobs") if isinstance(payload, dict) else []
+    if isinstance(payload, list):
+        raw_jobs = payload
+    elif isinstance(payload, dict):
+        raw_jobs = None
+        for key in ("jobs", "items", "listings", "data", "results"):
+            if key in payload:
+                raw_jobs = payload[key]
+                break
+        if raw_jobs is None:
+            raw_jobs = []
+    else:
+        raw_jobs = []
     if not isinstance(raw_jobs, list):
         return {"ok": False, "error": _msg("Биржа вернула некорректный формат поля jobs.", "The platform returned a malformed jobs field.")}
 
@@ -1162,15 +1180,27 @@ def fetch_jobs_from_exchange(
         if done_24h + len(ingested) >= cap:
             cap_reached = True
             break
+        raw_budget = (
+            j.get("budget_usdt")
+            or j.get("rewardAmount")
+            or j.get("usdValue")
+            or j.get("rate")
+            or j.get("max_rate")
+            or 0.0
+        )
+        try:
+            budget_val = float(raw_budget or 0.0)
+        except Exception:
+            budget_val = 0.0
         res = evaluate_and_ingest_job(
             memory,
             platform=acc["platform"],
-            title=str(j.get("title") or "Untitled job"),
-            brief=str(j.get("brief") or j.get("description") or "No brief"),
-            budget_usdt=float(j.get("budget_usdt") or 0.0),
+            title=str(j.get("title") or j.get("name") or "Untitled job"),
+            brief=str(j.get("brief") or j.get("description") or j.get("requirements") or "No brief"),
+            budget_usdt=budget_val,
             estimated_tokens=int(j.get("estimated_tokens") or 25000),
             account_id=account_id,
-            external_job_id=str(j.get("id") or j.get("external_job_id") or ""),
+            external_job_id=str(j.get("id") or j.get("external_job_id") or j.get("listingId") or ""),
             assigned_agent=acc["agent_id"],
             client_email=str(j.get("client_email") or ""),
             client_domain=str(j.get("client_domain") or ""),
