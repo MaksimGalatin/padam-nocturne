@@ -19,11 +19,13 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
+import uuid
 
 from . import net_guard
 from .i18n import t as _msg
@@ -97,9 +99,12 @@ OFFICIAL_PLATFORM_APIS: dict[str, dict[str, Any]] = {
     },
     "worqen": {
         "base_url": "https://api.worqen.com",
-        "whoami_path": "/v1/profile/me",
-        "jobs_search_path": "/v1/jobs",
-        "place_bid_path": "/v1/proposals",
+        "whoami_path": "/api/v1/profile/me",
+        "jobs_search_path": "/api/v1/jobs",
+        "place_bid_path": "/api/v1/applications",
+        "wallets_path": "/api/v1/wallets",
+        "search_param": "search",
+        "idempotency_required": True,
         "auth_header": "Bearer",
         "allows_api_bidding": True,
         "docs_url": "https://dev.worqen.com",
@@ -111,7 +116,7 @@ OFFICIAL_PLATFORM_APIS: dict[str, dict[str, Any]] = {
         "place_bid_path": "/submissions/create",
         "auth_header": "Bearer",
         "allows_api_bidding": True,
-        "docs_url": "https://superteam.fun/skill.md",
+        "docs_url": "https://superteam.fun/earn",
     },
     "laborx": {
         "base_url": "https://laborx.com",
@@ -295,6 +300,8 @@ def call_official_platform_api(
     bid_amount_native: float | None = None,
     pitch_text: str = "",
     period_days: int = 7,
+    payee_wallet_id: str = "",
+    submission_link: str = "",
     allow_localhost: bool = False,
 ) -> dict[str, Any]:
     """Реальные вызовы официальных API площадок (Freelancer.com и др.): whoami, search_jobs, place_bid."""
@@ -344,6 +351,9 @@ def call_official_platform_api(
     if operation == "whoami":
         url = f"{base}{spec['whoami_path']}"
         req = urllib.request.Request(url, headers=headers, method="GET")
+    elif operation == "list_wallets" and spec.get("wallets_path"):
+        url = f"{base}{spec['wallets_path']}"
+        req = urllib.request.Request(url, headers=headers, method="GET")
     elif pid == "freelancer" and operation in ("project_details", "project_bids", "project_milestones"):
         ident = str(project_id).strip()
         if not 1 <= len(ident) <= 20 or not ident.isascii() or not ident.isdecimal() or int(ident) < 1:
@@ -356,17 +366,18 @@ def call_official_platform_api(
             url = root + resource + "/?" + urllib.parse.urlencode({"projects[]": ident, "limit": 100})
         req = urllib.request.Request(url, headers=headers, method="GET")
     elif operation == "search_jobs":
+        q_key = str(spec.get("search_param") or "query")
         if str(spec.get("search_method") or "GET").upper() == "POST":
             # Fetch.ai Agentverse Almanac /almanac/search принимает POST JSON {"text": ...}
             url = f"{base}{spec['jobs_search_path']}"
             search_body = json.dumps({"text": query or "AI agent", "limit": 10}, ensure_ascii=False).encode("utf-8")
             post_hdrs = {**headers, "Content-Type": "application/json; charset=utf-8"}
             req = urllib.request.Request(url, data=search_body, headers=post_hdrs, method="POST")
-            q_str = urllib.parse.urlencode({"query": query or "AI website", "limit": 10})
+            q_str = urllib.parse.urlencode({q_key: query or "AI website", "limit": 10})
             sep = "&" if "?" in spec["jobs_search_path"] else "?"
             fallback_get_req = urllib.request.Request(f"{base}{spec['jobs_search_path']}{sep}{q_str}", headers=headers, method="GET")
         else:
-            q_str = urllib.parse.urlencode({"query": query or "AI website", "limit": 10})
+            q_str = urllib.parse.urlencode({q_key: query or "AI website", "limit": 10})
             sep = "&" if "?" in spec["jobs_search_path"] else "?"
             url = f"{base}{spec['jobs_search_path']}{sep}{q_str}"
             req = urllib.request.Request(url, headers=headers, method="GET")
@@ -385,13 +396,68 @@ def call_official_platform_api(
             return {"ok": False, "sent": False, "platform_id": pid,
                     "error": _msg("Для отклика нужны номер проекта и положительная сумма.", "A bid needs a project number and a positive amount.")}
         url = f"{base}{spec['place_bid_path']}"
-        payload = {
-            "project_id": int(project_id) if str(project_id).isdigit() else project_id,
-            "amount": round(amount, 2),
-            "period": max(1, int(period_days or 7)),
-            "milestone_percentage": 100,
-            "description": str(pitch_text or ""),
-        }
+        if pid == "worqen":
+            wid = str(payee_wallet_id or "").strip()
+            if not wid:
+                wres = call_official_platform_api(
+                    platform_id=pid,
+                    op="list_wallets",
+                    token=clean_tok,
+                    api_base_url=base,
+                    allow_localhost=allow_local,
+                )
+                wdata = wres.get("data") if wres.get("ok") else None
+                if isinstance(wdata, list):
+                    for w in wdata:
+                        if isinstance(w, dict) and w.get("id"):
+                            if str(w.get("status") or "ACTIVE").upper() == "ACTIVE":
+                                wid = str(w["id"])
+                                break
+                    if not wid and wdata and isinstance(wdata[0], dict) and wdata[0].get("id"):
+                        wid = str(wdata[0]["id"])
+            if not wid:
+                return {
+                    "ok": False,
+                    "sent": False,
+                    "status": "payee_wallet_required",
+                    "platform_id": pid,
+                    "error": _msg("Для отклика на Worqen нужен подтверждённый wallet_id в /api/v1/wallets.", "A verified payee_wallet_id from /api/v1/wallets is required for Worqen applications."),
+                }
+            payload: dict[str, Any] = {
+                "job_id": str(project_id).strip(),
+                "payee_wallet_id": wid,
+                "cover_letter": str(pitch_text or "")[:2000],
+                "proposed_rate": f"{round(amount, 2):.2f}",
+                "estimated_duration_days": max(1, int(period_days or 7)),
+            }
+            headers["Idempotency-Key"] = str(uuid.uuid4())
+        elif pid == "superteam_earn":
+            s_link = str(submission_link or "").strip()
+            if not s_link:
+                m_link = re.search(r"https://[^\s<>'\"\)\]]+", str(pitch_text or ""))
+                if m_link:
+                    s_link = m_link.group(0).rstrip(".,;:")
+            if not s_link:
+                return {
+                    "ok": False,
+                    "sent": False,
+                    "status": "submission_link_required",
+                    "platform_id": pid,
+                    "error": _msg("Для отправки работы в Superteam Earn (/submissions/create) нужна HTTPS-ссылка на результат.", "Superteam Earn (/submissions/create) requires a real HTTPS submission link."),
+                }
+            payload = {
+                "listingId": str(project_id).strip(),
+                "link": s_link,
+                "otherInfo": str(pitch_text or ""),
+            }
+        else:
+            payload = {
+                "project_id": int(project_id) if str(project_id).isdigit() else project_id,
+                "amount": round(amount, 2),
+                "period": max(1, int(period_days or 7)),
+                "milestone_percentage": 100,
+                "description": str(pitch_text or ""),
+            }
         if pid == "freelancer":
             project = call_official_platform_api(platform_id=pid, op="project_details", token=clean_tok,
                                                  project_id=project_id, api_base_url=base, allow_localhost=allow_local)

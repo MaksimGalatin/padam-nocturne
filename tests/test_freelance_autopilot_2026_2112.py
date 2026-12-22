@@ -139,3 +139,153 @@ def test_security_audit_headers_and_word_boundary_routing(tmp_path: Path):
         srv.shutdown()
         srv.server_close()
         mem.close()
+
+
+def test_worqen_and_superteam_live_api_schemas(tmp_path: Path):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import json
+    import threading
+    import urllib.parse
+    from padam.memory import Memory
+    from padam.store import Store
+
+    captured: list[dict] = []
+
+    class _ExchangeHandler(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            return
+
+        def do_GET(self):
+            parsed = urllib.parse.urlsplit(self.path)
+            if parsed.path == "/api/v1/wallets":
+                data = [{"id": "wal-uuid-1", "status": "ACTIVE"}]
+            elif parsed.path == "/api/v1/jobs":
+                data = {
+                    "items": [
+                        {
+                            "id": "job-uuid-101",
+                            "title": "Build Solana AI Agent Guard",
+                            "description": "Audit and harden autonomous payment guard.",
+                            "rate": "450.00",
+                        }
+                    ],
+                    "total": 1,
+                }
+            elif parsed.path == "/listings/live":
+                data = [
+                    {
+                        "listingId": "st-bounty-77",
+                        "title": "Solana Agent Bounty",
+                        "requirements": "Deliver working repo link for Solana security toolkit.",
+                        "rewardAmount": 500,
+                    }
+                ]
+            else:
+                self.send_response(404)
+                self.end_headers()
+                return
+            raw = json.dumps(data).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_POST(self):
+            ln = int(self.headers.get("Content-Length") or "0")
+            body = json.loads(self.rfile.read(ln).decode("utf-8"))
+            captured.append(
+                {
+                    "path": self.path,
+                    "idempotency": self.headers.get("Idempotency-Key"),
+                    "body": body,
+                }
+            )
+            raw = json.dumps({"id": "receipt-ok-1", "status": "submitted"}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _ExchangeHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    mem = Memory(user_id="schema_u", store=Store(tmp_path / "schemas.db"))
+    try:
+        # Проверяем исправленные пути Worqen в таблице API
+        assert browser_session.OFFICIAL_PLATFORM_APIS["worqen"]["jobs_search_path"] == "/api/v1/jobs"
+        assert browser_session.OFFICIAL_PLATFORM_APIS["worqen"]["place_bid_path"] == "/api/v1/applications"
+
+        # 1. Worqen search + place_bid (wallets auto-lookup + Idempotency-Key)
+        w_search = browser_session.call_official_platform_api(
+            platform_id="worqen",
+            op="search_jobs",
+            token="tok_w",
+            api_base_url=base,
+            query="solana security",
+            allow_localhost=True,
+        )
+        assert w_search["ok"] is True
+        assert w_search["data"]["items"][0]["id"] == "job-uuid-101"
+
+        w_bid = browser_session.call_official_platform_api(
+            platform_id="worqen",
+            op="place_bid",
+            token="tok_w",
+            api_base_url=base,
+            project_id="job-uuid-101",
+            bid_amount_usdt=450.0,
+            pitch_text="Security review ready.",
+            allow_localhost=True,
+        )
+        assert w_bid["ok"] is True
+        assert captured[-1]["path"] == "/api/v1/applications"
+        assert captured[-1]["idempotency"]
+        assert captured[-1]["body"]["payee_wallet_id"] == "wal-uuid-1"
+        assert captured[-1]["body"]["job_id"] == "job-uuid-101"
+
+        # 2. Superteam Earn требует ссылку и отправляет listingId/link/otherInfo
+        st_missing = browser_session.call_official_platform_api(
+            platform_id="superteam_earn",
+            op="place_bid",
+            token="tok_s",
+            api_base_url=base,
+            project_id="st-bounty-77",
+            bid_amount_usdt=500.0,
+            pitch_text="No link provided yet.",
+            allow_localhost=True,
+        )
+        assert st_missing["ok"] is False
+        assert st_missing["status"] == "submission_link_required"
+
+        st_ok = browser_session.call_official_platform_api(
+            platform_id="superteam_earn",
+            op="place_bid",
+            token="tok_s",
+            api_base_url=base,
+            project_id="st-bounty-77",
+            bid_amount_usdt=500.0,
+            pitch_text="Done: https://github.com/MaksimGalatin/padam-nocturne",
+            allow_localhost=True,
+        )
+        assert st_ok["ok"] is True
+        assert captured[-1]["path"] == "/submissions/create"
+        assert captured[-1]["body"]["listingId"] == "st-bounty-77"
+        assert captured[-1]["body"]["link"] == "https://github.com/MaksimGalatin/padam-nocturne"
+
+        # 3. fetch_jobs_from_exchange понимает формат Worqen (items) и Superteam Earn (list + listings/live)
+        acc_w = freelance_autonomy.connect_exchange_account(
+            mem, platform="worqen_api", account_label="Worqen Live", api_base_url=base, oauth_token="tok_w", allow_localhost=True
+        )
+        acc_s = freelance_autonomy.connect_exchange_account(
+            mem, platform="superteam_api", account_label="Superteam Live", api_base_url=base, oauth_token="tok_s", allow_localhost=True
+        )
+        res_w = freelance_autonomy.fetch_jobs_from_exchange(mem, acc_w["account_id"], allow_localhost=True)
+        res_s = freelance_autonomy.fetch_jobs_from_exchange(mem, acc_s["account_id"], allow_localhost=True)
+        assert res_w["ok"] is True and res_w["fetched_count"] == 1
+        assert res_s["ok"] is True and res_s["fetched_count"] == 1
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        mem.close()
