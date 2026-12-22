@@ -46,6 +46,7 @@ def _read_version_markers(root: Path = ROOT) -> dict[str, str]:
         "extensions/vscode-padam/package.json",
         "packages/npm-padam-mcp/package.json",
         "packages/padam-client/package.json",
+        "packages/padam-client/jsr.json",
         # 10.12.2026: плагины Claude Code, Cursor и Gemini CLI стояли на 0.9.2 при пакете 0.9.3 — проверка их не видела.
         ".claude-plugin/plugin.json",
         "plugins/cursor/.cursor-plugin/plugin.json",

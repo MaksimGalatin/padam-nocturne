@@ -8,5 +8,38 @@
   "license": "Apache-2.0",
   "scripts": {
     "test": "node ./test.mjs"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MaksimGalatin/padam-nocturne.git",
+    "directory": "packages/padam-shield-js"
+  },
+  "homepage": "https://aifa.works/nocturne",
+  "bugs": {
+    "url": "https://github.com/MaksimGalatin/padam-nocturne/issues"
+  },
+  "keywords": [
+    "ai-agents",
+    "security",
+    "prompt-injection",
+    "taint-tracking",
+    "dlp",
+    "langchain",
+    "vercel-ai-sdk",
+    "mcp"
+  ],
+  "author": "CODE Eternal LLC <contact@codeofdigitaleternity.com>",
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -32,6 +32,7 @@ JSON_FILES = (
     "extensions/vscode-padam/package.json",
     "packages/npm-padam-mcp/package.json",
     "packages/padam-client/package.json",
+    "packages/padam-client/jsr.json",
     ".claude-plugin/plugin.json",
     "plugins/cursor/.cursor-plugin/plugin.json",
     "plugins/gemini-cli/gemini-extension.json",

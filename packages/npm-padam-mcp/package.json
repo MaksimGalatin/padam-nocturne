@@ -9,5 +9,32 @@
   "engines": {
     "node": ">=18.0.0"
   },
-  "keywords": ["mcp", "memory", "ai", "padam", "local-first"]
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "memory",
+    "ai-memory",
+    "padam",
+    "local-first",
+    "claude",
+    "cursor"
+  ],
+  "files": [
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MaksimGalatin/padam-nocturne.git",
+    "directory": "packages/npm-padam-mcp"
+  },
+  "homepage": "https://aifa.works/nocturne",
+  "bugs": {
+    "url": "https://github.com/MaksimGalatin/padam-nocturne/issues"
+  },
+  "author": "CODE Eternal LLC <contact@codeofdigitaleternity.com>",
+  "publishConfig": {
+    "access": "public"
+  }
 }

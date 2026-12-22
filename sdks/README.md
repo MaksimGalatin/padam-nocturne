@@ -18,8 +18,8 @@ commit, writes a fact, finds it by meaning, checks that an agent's planted instr
 and erases the fact with a deletion receipt. Run it yourself:
 
 ```bash
-padam api --token test-token &
-export PADAM_URL=http://127.0.0.1:8077 PADAM_TOKEN=test-token
+padam api --token "local-test-token-not-a-secret" &
+export PADAM_URL=http://127.0.0.1:8077 PADAM_TOKEN=local-test-token-not-a-secret
 cd sdks/go && go test ./...
 cd sdks/rust && cargo test
 cd sdks/dotnet && dotnet run --project Padam.Tests
