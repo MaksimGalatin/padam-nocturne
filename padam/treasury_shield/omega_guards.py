@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: LicenseRef-PADAM-1.2
 # -*- coding: utf-8 -*-
-"""Конвейер из 100 детерминированных барьеров защиты казначейства в 8 эшелонах (`Omega100SupremeShield`).
+"""Конвейер из 100 именованных проверок казначейства в 8 эшелонах (`Omega100SupremeShield`).
 
-Каждый барьер `OMEGA-G001`..`OMEGA-G100` имеет уникальный ID, номер эшелона (1..8), осмысленное название
-и реальную детерминированную функцию проверки поверх контекста `ShieldExecutionContext`. Ни один
-барьер не является заглушкой: при передаче вредоносного или несогласованного параметра срабатывает
-конкретный детерминированный эшелон с точным `reason_code`.
+Каждая проверка `OMEGA-G001`..`OMEGA-G100` имеет свой ID, номер эшелона (1..8) и код отказа. Честная граница:
+это 100 точек отказа, а не 100 независимых алгоритмов. G077–G083 читают один общий результат симуляции, а
+G085, G086 и G092–G099 проверяют признаки, которые сообщает вызывающий код (`ShieldExecutionContext`), и сами
+окружение не измеряют.
 """
 from __future__ import annotations
 
@@ -378,7 +378,7 @@ def _g029_reservation_ttl_bounded(c: ShieldExecutionContext) -> tuple[bool, str]
 
 
 def _g030_memo_mode_supported(c: ShieldExecutionContext) -> tuple[bool, str]:
-    if c.policy.memo_mode not in ("none", "hash", "padam", "invoice", "any"):
+    if c.policy.memo_mode not in ("none", "hash", "any"):
         return _fail(f"memo_mode: unsupported mode {c.policy.memo_mode!r}")
     return _ok()
 

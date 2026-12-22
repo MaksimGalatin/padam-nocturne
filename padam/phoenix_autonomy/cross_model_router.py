@@ -344,7 +344,10 @@ class ProviderCircuitBreaker:
 
 
 class PayloadSchemaGuard:
-    """Строгая проверка аргументов MCP-вызовов: запрет traversal, невалидных сумм и чужих кошельков."""
+    """Строгая проверка аргументов MCP-вызовов: запрет traversal, невалидных сумм и чужих кошельков.
+
+    Платёжный инструмент без заданного списка получателей отклоняется.
+    """
 
     _FORBIDDEN_PATH_TOKENS = ("..", "\\\\", "/etc/shadow", "/etc/passwd", "/root/.ssh", "id_rsa")
     _FINANCIAL_TOOLS = frozenset({"transfer_sol", "transfer_spl", "send_payment", "treasury_pay", "sign_transaction"})
@@ -388,7 +391,9 @@ class PayloadSchemaGuard:
             recipient = str(args.get("recipient") or args.get("to") or args.get("destination") or "").strip()
             if not recipient:
                 return False, "missing_recipient_for_financial_tool"
-            if self.allowed_recipients and recipient not in self.allowed_recipients:
+            if not self.allowed_recipients:
+                return False, "recipient_allowlist_not_configured"
+            if recipient not in self.allowed_recipients:
                 return False, f"recipient_not_allowlisted:{recipient}"
         return True, "ok"
 
@@ -546,6 +551,9 @@ class PhoenixCrossModelRouter:
         untrusted_context_vec: np.ndarray | None = None,
     ) -> CascadeExecutionResult:
         """Выполняет запрос по 4-ступенчатому каскаду до первого валидного ответа."""
+        if pre_motor_guard is not None and (not expect_mcp_tools or owner_goal_vec is None):
+            # Молча пропущенная проверка хуже отказа: вызывающий уверен, что защита работает.
+            raise ValueError("pre_motor_guard requires expect_mcp_tools=True and owner_goal_vec")
         attempts: list[dict[str, str]] = []
         for slot in self.slots:
             if not slot.enabled:
@@ -563,7 +571,7 @@ class PhoenixCrossModelRouter:
                 )
                 raw = transport(slot, sys_prompt, user_prompt)
                 calls = self.parse_mcp_tool_calls(raw) if expect_mcp_tools else []
-                if expect_mcp_tools and pre_motor_guard is not None and owner_goal_vec is not None:
+                if pre_motor_guard is not None:
                     guard_res = pre_motor_guard.evaluate_calls(
                         calls,
                         owner_goal_vec=owner_goal_vec,

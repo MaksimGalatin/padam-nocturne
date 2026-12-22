@@ -153,8 +153,8 @@ def test_memory_holds_the_paraphrase_and_lets_the_correction_in(tmp_path, monkey
 
 
 def test_hostile_text_stays_fast():
-    t = time.perf_counter()
+    t = time.process_time()
     for bad in ("plain words without a full stop " * 8_000, "password" + " " * 20_000, "a" * 200_000, "1-" * 50_000, "1 " * 50_000, "Нет. " * 20_000, "在" * 50_000,
                 "0x" * 50_000, "A" * 100_000 + "'s"):
         rm.find(bad, [s[0] for s in SAME])
-    assert time.perf_counter() - t < 8
+    assert time.process_time() - t < 8

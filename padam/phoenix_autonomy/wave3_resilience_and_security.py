@@ -504,9 +504,9 @@ class DeadManSwitchEscalator:
         return {"stage": "stage_3_architect_alert", "action": "notify_architect_and_prepare_resurrection", "silence_seconds": s}
 
 
-# 20. Сводный health-gate по всем 20 инвариантам Волны 3
+# 20. Сводный health-gate по 6 сквозным проверкам Волны 3
 class PhoenixWave3HealthGate:
-    """Выполняет холодную сквозную проверку всех 20 инвариантов Волны 3 (0 внешних вызовов)."""
+    """Выполняет 6 сквозных проверок Волны 3 (0 внешних вызовов)."""
 
     @classmethod
     def evaluate(cls) -> dict[str, Any]:

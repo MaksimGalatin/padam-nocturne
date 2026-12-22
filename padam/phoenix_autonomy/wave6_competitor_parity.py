@@ -16,6 +16,8 @@ from typing import Any, Mapping, Sequence
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from .. import __version__ as _PADAM_VERSION
+
 
 # 1. Би-темпоральный граф фактов (в духе Zep / Graphiti: время события vs время записи + история версий)
 class BiTemporalFactGraph:
@@ -255,7 +257,7 @@ class OcsfSiemAuditExporter:
             "time": int(time.time() * 1000 if ts_ms is None else ts_ms),
             "finding_info": {"uid": event_id, "title": message[:180]},
             "actor": {"user": {"name": actor}},
-            "metadata": {"product": {"name": "PADAM NOCTURNE", "vendor_name": "CODE Eternal LLC", "version": "0.9.6"}},
+            "metadata": {"product": {"name": "PADAM NOCTURNE", "vendor_name": "CODE Eternal LLC", "version": _PADAM_VERSION}},
         }
 
 
@@ -432,7 +434,7 @@ class AdaptiveRecallConfidenceCalibrator:
 
 # 20. Сводный гейт паритета с лучшими конкурентами (Волна 6)
 class PhoenixWave6CompetitorParityGate:
-    """Проверяет все 20 конкурентных улучшений Волны 6 одной командой padam phoenix parity-gate."""
+    """Прогоняет 11 проверок Волны 6 одной командой padam phoenix parity-gate."""
 
     @classmethod
     def evaluate(cls) -> dict[str, Any]:

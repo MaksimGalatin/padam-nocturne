@@ -389,7 +389,7 @@ class LicenseSpdxHeaderValidator:
 
 # 20. Сводный суверенный шлюз Волны 5
 class PhoenixWave5SovereignGate:
-    """Прогоняет сквозную проверку всех 20 суверенных инвариантов Волны 5."""
+    """Прогоняет 12 сквозных проверок Волны 5."""
 
     @classmethod
     def evaluate(cls) -> dict[str, Any]:

@@ -13083,7 +13083,8 @@ function _renderEarningDashboard(snap, sibData, coopData) {
     }
     const apCfgs = pw.autopilot_configs || {};
     const curAp = (curSpec && apCfgs[curSpec.platform_id]) || {};
-    if ($('earn-wiz-autopilot-chk')) {
+    // 21.12.2026: пока выбор владельца сохраняется, прежний снимок не возвращает галочку назад.
+    if ($('earn-wiz-autopilot-chk') && !window._earnApPending) {
       $('earn-wiz-autopilot-chk').checked = Boolean(curAp.autopilot_enabled);
     }
     if ($('earn-wiz-daily-limit') && curAp.daily_bid_limit) {
@@ -13820,6 +13821,13 @@ if ($('earn-wiz-filter')) {
 }
 if ($('earn-wiz-platform')) {
   $('earn-wiz-platform').onchange = () => {
+    // 21.12.2026: автопилот и лимиты показываются для выбранной площадки. Раньше галочка оставалась от прежней,
+    // и «сохранить лимиты» включала автопилот там, где владелец его не включал.
+    if (window._lastEarnSnap) {
+      if ($('earn-wiz-daily-limit')) $('earn-wiz-daily-limit').value = '8';
+      if ($('earn-wiz-max-bid')) $('earn-wiz-max-bid').value = '500';
+      _renderEarningDashboard(window._lastEarnSnap, window._lastEarnSibs || {}, window._lastEarnCoop || {});
+    }
     const pw = (window._lastEarnSnap && window._lastEarnSnap.platform_wizard) || {};
     const plats = pw.platforms || [];
     const curSpec = plats.find(p => p.platform_id === $('earn-wiz-platform').value);
@@ -13861,15 +13869,18 @@ if ($('earn-wiz-login-btn')) {
 }
 if ($('earn-wiz-autopilot-chk')) {
   $('earn-wiz-autopilot-chk').onchange = async () => {
+    const wanted = Boolean($('earn-wiz-autopilot-chk').checked);
+    window._earnApPending = true;
     try {
       const pid = ($('earn-wiz-platform') && $('earn-wiz-platform').value) || 'upwork';
       const r = await api('/api/v2/ark/wizard/action', {
         action: 'set_autopilot',
         platform_id: pid,
-        autopilot_enabled: Boolean($('earn-wiz-autopilot-chk').checked),
+        autopilot_enabled: wanted,
         daily_bid_limit: Number(($('earn-wiz-daily-limit') && $('earn-wiz-daily-limit').value) || 8),
         min_pause_s: 180,
       });
+      window._earnApPending = false;
       if (r && r.blocked_forbids_bots) {
         $('earn-wiz-autopilot-chk').checked = false;
         say(String(r.error || S.earn_wiz_bot_warn_lbl || 'Blocked'), false);
@@ -13878,7 +13889,9 @@ if ($('earn-wiz-autopilot-chk')) {
       say(S.done);
       await loadEarning();
     } catch (e) {
-      $('earn-wiz-autopilot-chk').checked = false;
+      // Не сохранилось — действует прежнее состояние: сбой при выключении не должен выглядеть как «выключено».
+      window._earnApPending = false;
+      $('earn-wiz-autopilot-chk').checked = !wanted;
       say(String(e.message || e), false);
     }
   };
