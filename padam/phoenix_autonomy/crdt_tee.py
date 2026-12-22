@@ -6,8 +6,9 @@
   разными узлами/роботами одной Сестры или Семьи без Split-Brain, с приоритетом
   квитанций честного забывания (Tombstone) и семантическим контролем через
   BilateralCrossInhibitionVerifier.
-- TeeAttestationQuote и TeeEnclaveAttestor: проверка аппаратной аттестации анклава
-  (AMD SEV-SNP / Intel TDX / AWS Nitro / RAM Guard) перед выдачей доли Шамира.
+- TeeAttestationQuote и TeeEnclaveAttestor: проверка Ed25519-подписи доверенного аттестатора
+  о среде узла (AMD SEV-SNP / Intel TDX / AWS Nitro / RAM Guard) перед выдачей доли Шамира.
+  Аппаратный отчёт процессора модуль сам НЕ проверяет: это делает аттестатор.
 - MultiLedgerErasureRouter: раскладка MDS-фрагментов Коши по 4 независимым сетям
   (Arweave, IPFS/Filecoin, Nostr, холодные носители) и проверка отказоустойчивости
   при падении целых сетей.
@@ -122,9 +123,9 @@ class CRDTMemoryReplica:
     def forget(self, record_id: str, *, now_ms: int | None = None) -> CRDTMemoryRecord:
         """Фиксирует криптографический Tombstone — при слиянии удаление всегда защищено от отката."""
         self.clock = self.clock.tick(now_ms=now_ms)
-        prev = self.records.get(record_id)
-        source_text = prev.content if prev is not None else record_id
-        tomb_hash = hashlib.sha256(f"TOMBSTONE|{record_id}|{source_text}".encode("utf-8")).hexdigest()
+        # Содержание в квитанцию не входит: по его хешу забытый короткий текст можно подобрать.
+        stamp = f"{self.clock.physical_ms}|{self.clock.logical}|{self.clock.node_id}"
+        tomb_hash = hashlib.sha256(f"TOMBSTONE|{record_id}|{stamp}".encode("utf-8")).hexdigest()
         rec = CRDTMemoryRecord(
             record_id=record_id,
             content="",

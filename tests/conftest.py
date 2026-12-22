@@ -55,6 +55,10 @@ def _без_настроек_компьютера(tmp_path_factory, monkeypatch)
     monkeypatch.setattr(config, "DB_PATH", home / "memory.db")
     monkeypatch.delenv("PADAM_CPU_GGUF_PATH", raising=False)
     monkeypatch.delenv("PADAM_CPU_POWER", raising=False)
+    # 21.12.2026: ссылка отписки и её ключ на рабочем компьютере настоящие — тест не должен ни зависеть
+    # от них, ни обращаться по ним. Кому нужна настройка, задаёт её сам.
+    for имя in ("PADAM_UNSUB_LIST_URL", "PADAM_UNSUB_SERVICE_KEY", "PADAM_UNSUB_SECRET", "PADAM_UNSUB_BASE_URL"):
+        monkeypatch.delenv(имя, raising=False)
     yield
 
 

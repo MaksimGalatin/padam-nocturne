@@ -248,7 +248,7 @@ def test_wave2_11_to_20_hardening_and_cli(tmp_path: Path) -> None:
     assert wh["pid_files_present"] == 1
 
     cli_proc = subprocess.run(
-        [sys.executable, "-m", "padam.cli", "phoenix", "mesh-status"],
+        [sys.executable, "-m", "padam.cli", "phoenix", "mesh-status", "--simulate"],
         cwd=str(ROOT),
         capture_output=True,
         text=True,

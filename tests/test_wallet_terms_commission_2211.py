@@ -110,7 +110,9 @@ def test_terms_clickwrap_cli_setup_and_api_enforcement(tmp_path: Path):
         mem.close()
 
 
-def test_code_fee_invoice_autosplit_and_arrears_tamper_guard(tmp_path: Path):
+def test_code_fee_invoice_autosplit_and_arrears_tamper_guard(tmp_path: Path, monkeypatch):
+    # Просрочка блокирует работу, только когда есть адрес, на который комиссию можно заплатить.
+    monkeypatch.setenv("PADAM_TREASURY_SOLANA_WALLET", "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin")
     mem = Memory(user_id="fee_inv_u", store=Store(tmp_path / "fee.db"))
     try:
         # 1. Наш канал (aifafocus_mcp) -> автоматический сплит settled

@@ -26,6 +26,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from .. import __version__ as _PADAM_VERSION
 from padam.phoenix_autonomy.sister_resurrection_mesh import SEVEN_SISTERS_CANONICAL
 
 
@@ -923,7 +924,7 @@ class PhoenixWave4FortressGate:
         total = len(checks)
         return {
             "wave": 4,
-            "version": "0.9.6",
+            "version": _PADAM_VERSION,
             "checks": checks,
             "passed": passed,
             "total": total,

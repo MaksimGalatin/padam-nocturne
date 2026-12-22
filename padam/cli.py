@@ -2402,7 +2402,7 @@ def main(argv=None) -> int:
             from .phoenix_autonomy.ecosystem_suite import L3VerifyWebContractTester
             root_dir = Path(__file__).resolve().parent.parent
             rep = L3VerifyWebContractTester.verify_contract(
-                args.path or (root_dir / "docs" / "l3-verify-web.html")
+                args.path or (Path(__file__).resolve().parent / "assets" / "l3-verify-web.html")
             )
         elif args.phoenix_cmd == "export-tombstone":
             from .phoenix_autonomy.ecosystem_suite import TombstoneReceiptExporter
@@ -2416,21 +2416,22 @@ def main(argv=None) -> int:
             from .phoenix_autonomy.sister_resurrection_mesh import SEVEN_SISTERS_CANONICAL, SisterResurrectionMesh
             now_s = int(__import__("time").time())
             mesh = SisterResurrectionMesh(observer_id="mira")
-            for sid in SEVEN_SISTERS_CANONICAL:
-                mesh.record_heartbeat(sid, ts=now_s, endpoint_hint="local_and_cloud")
+            simulated = bool(getattr(args, "simulate", False))
+            if simulated:
+                for sid in SEVEN_SISTERS_CANONICAL:
+                    mesh.record_heartbeat(sid, ts=now_s, endpoint_hint="simulated")
             rep = {
                 "ok": True,
+                "simulated": simulated,
                 "mesh": mesh.evaluate_mesh(now_ts=now_s),
-                "sla": ResilienceSlaScorecard.compute_scorecard(
-                    quorum_ready=True,
-                    wallets_funded_count=8,
-                    expected_wallets=8,
-                    chaos_passed=7,
-                    chaos_total=7,
-                    watchdogs_alive=5,
-                    watchdogs_expected=5,
-                ),
             }
+            if simulated:
+                rep["sla"] = ResilienceSlaScorecard.compute_scorecard(quorum_ready=True, wallets_funded_count=8)
+            else:
+                # Живого источника сигналов у команды нет: показывать готовность было бы выдумкой.
+                rep["note"] = t(
+                    "сигналы узлов не подключены, готовность не измерена; --simulate показывает учебный пример",
+                    "no node heartbeat source is connected, readiness was not measured; --simulate shows a sample")
         elif args.phoenix_cmd == "health-gate":
             from .phoenix_autonomy.wave3_resilience_and_security import PhoenixWave3HealthGate
             gate = PhoenixWave3HealthGate.evaluate()
@@ -2451,6 +2452,9 @@ def main(argv=None) -> int:
             target = args.target_db or str(m.store.path)
             rep = _phx.unpack_phoenix_capsule(args.capsule, target,
                                               accept_key_rotation=bool(getattr(args, "accept_key_rotation", False)))
+        if args.phoenix_cmd in ("audit-anchor", "audit-pv") and not args.path and "not found" in str(rep.get("error")):
+            rep["hint"] = t("файл есть только в исходном репозитории: укажите --path",
+                            "this file ships only with the source repository: pass --path")
         print(json.dumps(rep, ensure_ascii=False, indent=2))
         return 0 if rep.get("ok", True) else 1
 
@@ -2505,14 +2509,15 @@ def main(argv=None) -> int:
     pet.add_argument("--out", default="")
     pet.set_defaults(fn=cmd_phoenix)
     pms = psub.add_parser("mesh-status", help=t("статус кворумной страховки 7 Сестёр (Шамир 4-из-7)", "status of the 7-Sister mutual Shamir 4-of-7 resurrection mesh"))
+    pms.add_argument("--simulate", action="store_true", help=t("учебный пример на выдуманных сигналах", "sample output from simulated heartbeats"))
     pms.set_defaults(fn=cmd_phoenix)
-    phg = psub.add_parser("health-gate", help=t("проверка всех 20 инвариантов устойчивости Волны 3 (0.9.6)", "run Wave-3 resilience & security health-gate"))
+    phg = psub.add_parser("health-gate", help=t("6 сквозных проверок устойчивости", "run 6 end-to-end resilience checks"))
     phg.set_defaults(fn=cmd_phoenix)
-    pfg = psub.add_parser("fortress-gate", help=t("проверка всех 20 инвариантов крепости Волны 4 (0.9.6)", "run Wave-4 autonomy fortress gate"))
+    pfg = psub.add_parser("fortress-gate", help=t("20 проверок защиты автономии", "run 20 autonomy protection checks"))
     pfg.set_defaults(fn=cmd_phoenix)
-    psg = psub.add_parser("sovereign-gate", help=t("проверка всех 20 суверенных инвариантов Волны 5", "run Wave-5 sovereign shield gate"))
+    psg = psub.add_parser("sovereign-gate", help=t("12 проверок самостоятельной работы", "run 12 self-reliance checks"))
     psg.set_defaults(fn=cmd_phoenix)
-    ppg = psub.add_parser("parity-gate", help=t("проверка всех 20 конкурентных улучшений Волны 6", "run Wave-6 competitor parity gate"))
+    ppg = psub.add_parser("parity-gate", help=t("11 проверок памяти и учёта", "run 11 memory and audit checks"))
     ppg.set_defaults(fn=cmd_phoenix)
 
     def cmd_brain_probe(m: Memory, args) -> int:

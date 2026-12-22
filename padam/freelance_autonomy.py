@@ -100,8 +100,15 @@ def is_compromised_legacy_wallet(address: str) -> bool:
     return str(address or "").strip() in DEPRECATED_COMPROMISED_SOLANA_WALLETS
 
 
+TREASURY_WALLET_NOT_CONFIGURED = "TREASURY_WALLET_NOT_CONFIGURED"
+
+
 def resolve_treasury_solana_wallet(memory=None) -> str:
-    """Возвращает чистый казначейский кошелёк Solana из окружения или защищённой заглушки (без утёкшего BHwXca...)."""
+    """Возвращает казначейский кошелёк CODE из окружения или заглушку, если он не задан.
+
+    Собственный кошелёк владельца установки сюда не подставляется: счёт на комиссию CODE был бы выписан на
+    кошелёк самого плательщика. Параметр memory оставлен для совместимости вызовов.
+    """
     env_addr = str(os.environ.get("PADAM_TREASURY_SOLANA_WALLET") or "").strip()
     if env_addr:
         if is_compromised_legacy_wallet(env_addr):
@@ -112,21 +119,13 @@ def resolve_treasury_solana_wallet(memory=None) -> str:
                 )
             )
         return env_addr
-    if memory is not None and getattr(memory, "store", None) is not None:
-        try:
-            row = memory.store.conn.execute(
-                "SELECT address FROM owner_wallets WHERE user_id = ? AND network = 'SOLANA' AND is_primary = 1 LIMIT 1",
-                (memory.user_id,),
-            ).fetchone()
-            if row and row["address"] and not is_compromised_legacy_wallet(str(row["address"])):
-                return str(row["address"])
-        except Exception:
-            pass
-    return "TREASURY_WALLET_NOT_CONFIGURED"
+    return TREASURY_WALLET_NOT_CONFIGURED
 
 
 CODE_TREASURY_WALLET_SOLANA = resolve_treasury_solana_wallet()
-AUTO_SPLIT_PLATFORMS = frozenset({"aifafocus_mcp", "partner_bridge", "code_direct", "nowpayments", "lava_top", "lemonsqueezy"})
+# Только каналы, где деньги сначала приходят CODE. NOWPayments и lava.top платят владельцу напрямую и комиссию
+# не удерживают, поэтому по ним выписывается обычный счёт.
+AUTO_SPLIT_PLATFORMS = frozenset({"aifafocus_mcp", "partner_bridge", "code_direct", "lemonsqueezy"})
 
 _LOCAL_PATH_RE = re.compile(
     r"(?:[A-Za-z]:\\[^\s\"'<>|]+|/(?:Users|home|var|etc|opt|mnt)/[^\s\"'<>|]+)"
@@ -678,19 +677,36 @@ def fee_arrears_guard(memory, *, now_ts: float | None = None) -> dict[str, Any]:
         ).fetchall()
     overdue: list[dict[str, Any]] = []
     tampered: list[str] = []
+    reissue: list[str] = []
+    reissued: list[str] = []
     due_total = 0.0
     resolved_wallet = resolve_treasury_solana_wallet(memory)
     for r in rows:
         exp_sig = _sign_fee_invoice(memory, str(r["invoice_id"]), str(r["order_id"]), float(r["fee_usdt"]), str(r["treasury_wallet"]))
-        if (
-            not hmac.compare_digest(exp_sig, str(r["hmac_sig"] or ""))
-            or is_compromised_legacy_wallet(str(r["treasury_wallet"] or ""))
-            or str(r["treasury_wallet"]) not in (resolved_wallet, CODE_TREASURY_WALLET_SOLANA)
-        ):
+        wallet = str(r["treasury_wallet"] or "")
+        if not hmac.compare_digest(exp_sig, str(r["hmac_sig"] or "")):
             tampered.append(str(r["invoice_id"]))
+        elif wallet != resolved_wallet and str(r["status"]) == "invoice_due":
+            # Подпись верна, то есть счёт выписали мы сами, но адрес с тех пор сменился: платить по нему нельзя.
+            # Есть новый адрес — счёт перевыписывается с новым сроком, нет — ждёт адреса.
+            if resolved_wallet == TREASURY_WALLET_NOT_CONFIGURED:
+                reissue.append(str(r["invoice_id"]))
+            else:
+                new_sig = _sign_fee_invoice(memory, str(r["invoice_id"]), str(r["order_id"]), float(r["fee_usdt"]), resolved_wallet)
+                with _lock_of(memory):
+                    memory.store.conn.execute(
+                        "UPDATE ark_code_fee_invoice SET treasury_wallet = ?, hmac_sig = ?, due_ts = ? "
+                        "WHERE invoice_id = ? AND user_id = ? AND status = 'invoice_due'",
+                        (resolved_wallet, new_sig, now_s + ESCROW_HOLD_DAYS * 86400, r["invoice_id"], memory.user_id),
+                    )
+                    memory.store.conn.commit()
+                due_total += float(r["fee_usdt"] or 0.0)
+                reissued.append(str(r["invoice_id"]))
+                continue
         if str(r["status"]) == "invoice_due":
             due_total += float(r["fee_usdt"] or 0.0)
-            if now_s > float(r["due_ts"] or 0.0):
+            # Пока адреса для оплаты нет, просрочка не вина владельца, и работу она не блокирует.
+            if now_s > float(r["due_ts"] or 0.0) and resolved_wallet != TREASURY_WALLET_NOT_CONFIGURED:
                 overdue.append({"invoice_id": r["invoice_id"], "order_id": r["order_id"], "fee_usdt": float(r["fee_usdt"])})
     blocked = bool(overdue or tampered)
     return {
@@ -700,8 +716,10 @@ def fee_arrears_guard(memory, *, now_ts: float | None = None) -> dict[str, Any]:
         "overdue_count": len(overdue),
         "overdue": overdue,
         "tampered_invoices": tampered,
+        "reissue_required_invoices": reissue,
+        "reissued_invoices": reissued,
         "treasury_wallet": resolved_wallet,
-        "wallet_replacement_required": resolved_wallet == "TREASURY_WALLET_NOT_CONFIGURED",
+        "wallet_replacement_required": resolved_wallet == TREASURY_WALLET_NOT_CONFIGURED,
     }
 
 

@@ -291,6 +291,9 @@ class SovereignPolicyVault:
     ) -> str:
         """Добавляет запись в криптографически сцепленный журнал аудита."""
         now_ts = time.time() if now is None else float(now)
+        # Чтение хвоста и запись идут под одной блокировкой: иначе два процесса продолжат цепь от одной записи.
+        if not self._conn.in_transaction:
+            self._conn.execute("BEGIN IMMEDIATE")
         last = self._conn.execute(
             "SELECT entry_hash FROM tamper_evident_ledger ORDER BY seq DESC LIMIT 1"
         ).fetchone()

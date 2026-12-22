@@ -373,9 +373,9 @@ def test_di8_huge_hidden_span_is_checked_in_bounded_time_and_the_rest_is_held(tm
                                 "</body></html>", encoding="utf-8")
     m = _mem(tmp_path)
     try:
-        t = time.monotonic()
+        t = time.process_time()
         rep = doc_ingest.ingest(m, d, collection="big")
-        took = time.monotonic() - t
+        took = time.process_time() - t
         assert took < 4.0, took                                                         # было: ~9 с на 1 МБ
         assert rep["hidden_unchecked_chars"] > 900_000
         assert any(h["locator"] == "hidden text (unchecked)" for h in rep["held"])

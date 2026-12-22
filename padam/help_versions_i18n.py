@@ -7,6 +7,11 @@
 from __future__ import annotations
 
 TRANSLATIONS: dict[str, dict[str, str]] = {
+    "0.9.7": {
+        "ru": "Денежные приказы в обход владельца задерживаются на восьми языках; команда web-checklist проверяет сайт по 23 пунктам; старый адрес комиссии заблокирован, а без нового счёт ждёт и никого не блокирует; платёж выполняется один раз; новые площадки Worqen и Superteam Earn; платежи можно передать отдельному стражу",
+        "es": "Las órdenes de pago que evitan al dueño se retienen en ocho idiomas; el comando web-checklist revisa un sitio en 23 puntos; la antigua dirección de comisión está bloqueada y sin una nueva la factura espera sin bloquear a nadie; cada pago se intenta una sola vez; nuevas plataformas Worqen y Superteam Earn; los pagos se pueden delegar en un guardián aparte",
+        "zh": "以八种语言拦下绕过所有者的付款指令；web-checklist 命令按 23 个要点检查网站；旧佣金地址已封锁，未配置新地址时账单等待且不会限制任何人；每笔付款只尝试一次；新增 Worqen 和 Superteam Earn 平台；付款可交给独立的守卫",
+    },
     "0.9.6": {
         "ru": "Все пути, по которым агент может писать в память, идут через проверку владельца; приказы распознаются на четырёх языках; память документов и живая связь с Obsidian; платёжный шлюз для агентов с пробой перевода в сети; память называет споры о значении; SDK для Go, Rust, C# и Ruby; Studio не зависает, пока автопилот ждёт сеть",
         "es": "Todas las vías por las que un agente puede escribir en la memoria pasan por la revisión del propietario; las órdenes se reconocen en cuatro idiomas; memoria de documentos y sincronización en vivo con Obsidian; control de pagos para agentes con simulación en la red; la memoria señala valores en disputa; SDK para Go, Rust, C# y Ruby; Studio no se bloquea mientras el piloto automático espera la red",

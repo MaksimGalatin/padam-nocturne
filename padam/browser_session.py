@@ -410,11 +410,9 @@ def call_official_platform_api(
                 if isinstance(wdata, list):
                     for w in wdata:
                         if isinstance(w, dict) and w.get("id"):
-                            if str(w.get("status") or "ACTIVE").upper() == "ACTIVE":
+                            if str(w.get("status") or "").upper() == "ACTIVE":
                                 wid = str(w["id"])
                                 break
-                    if not wid and wdata and isinstance(wdata[0], dict) and wdata[0].get("id"):
-                        wid = str(wdata[0]["id"])
             if not wid:
                 return {
                     "ok": False,

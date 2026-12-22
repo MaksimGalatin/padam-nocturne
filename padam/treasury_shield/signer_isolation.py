@@ -122,7 +122,10 @@ def _recv_frame(sock: socket.socket) -> dict[str, Any]:
 
 
 class SignerDaemon:
-    """Изолированный локальный демон подписания Solana с собственным 100-барьерным аудитом.
+    """Локальный демон подписания Solana с собственной повторной проверкой каждого платежа.
+
+    Честная граница: демон работает потоком того процесса, который его запустил. Настоящая изоляция ключа есть
+    только тогда, когда его запускают отдельным процессом под другой учётной записью.
 
     Хранит Ed25519 ключ только внутри `VolatileRamKeyGuard`, принимает запросы по аутентифицированному
     каналу (`127.0.0.1` loopback + HMAC-SHA256 + nonce, либо `AF_UNIX` на POSIX), сам перепроверяет
@@ -150,14 +153,17 @@ class SignerDaemon:
         self.payer_pubkey: str = _pg.b58encode(priv.public_key().public_bytes_raw())
         self.policy = policy
         self._invoice_key_guard = _res.VolatileRamKeyGuard(invoice_key)
+        if host not in ("127.0.0.1", "::1", "localhost"):
+            raise IsolationError("ipc_host", "signer daemon binds to loopback only")
         self._host = host
         self._port = port
         self._unix_path = Path(unix_socket_path) if unix_socket_path else None
         self._sock: socket.socket | None = None
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
-        self._used_nonces: set[str] = set()
+        self._used_nonces: dict[str, float] = {}
         self._lock = threading.Lock()
+        self._signed: list[tuple[float, str, int]] = []  # (время, монета, сумма) подписанного этим демоном
         self.bound_address: str = ""
 
     def start(self) -> str:
@@ -234,17 +240,19 @@ class SignerDaemon:
             raise IsolationError("ipc_nonce", "missing or weak IPC nonce")
         if isinstance(ts, bool) or not isinstance(ts, (int, float)) or abs(time.time() - float(ts)) > 60:
             raise IsolationError("ipc_stale", "IPC request timestamp expired")
-        with self._lock:
-            if nonce in self._used_nonces:
-                raise IsolationError("ipc_replay", "IPC nonce replay detected")
-            self._used_nonces.add(nonce)
-            if len(self._used_nonces) > 4096:
-                self._used_nonces = set(list(self._used_nonces)[-1024:])
         body = {k: v for k, v in req.items() if k != "mac"}
         msg = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         expected = self._ipc_guard.sign_hmac_sha256(msg)
-        if not hmac.compare_digest(mac, expected):
+        if not hmac.compare_digest(mac.encode("utf-8"), expected.encode("utf-8")):
             raise IsolationError("ipc_auth", "IPC HMAC authentication failed")
+        # Номер запоминается только после проверки подписи и живёт дольше окна времени запроса (±60 с),
+        # поэтому чужие запросы не вытесняют настоящие, а повтор внутри окна невозможен.
+        now_ts = time.time()
+        with self._lock:
+            if nonce in self._used_nonces:
+                raise IsolationError("ipc_replay", "IPC nonce replay detected")
+            self._used_nonces = {n: seen for n, seen in self._used_nonces.items() if now_ts - seen <= 180}
+            self._used_nonces[nonce] = now_ts
 
     def _handle_request(self, req: dict[str, Any]) -> dict[str, Any]:
         self._verify_auth(req)
@@ -271,14 +279,27 @@ class SignerDaemon:
             raise IsolationError("message_hash", "expected_message_sha256 does not match transaction payload")
 
         inv_key = self._invoice_key_guard.as_bytes()
+        now_ts = time.time()
+        mint = str(invoice.get("mint", ""))
+        self._signed = [s for s in self._signed if now_ts - s[0] < 30 * 86_400]
+
+        def spent(window_s: float) -> int:
+            return sum(a for ts, m, a in self._signed if m == mint and now_ts - ts < window_s)
+
         ctx = _omega.ShieldExecutionContext(
             raw_tx=raw_tx,
             invoice=invoice,
             payer=self.payer_pubkey,
             policy=self.policy,
             invoice_key=inv_key,
+            now=now_ts,
             task_text=task_text,
             actor_role="treasury_bridge",
+            spent_hourly=spent(3600),
+            spent_daily=spent(86_400),
+            spent_monthly=spent(30 * 86_400),
+            tx_count_last_hour=sum(1 for s in self._signed if now_ts - s[0] < 3600),
+            last_tx_ts=max((s[0] for s in self._signed), default=0.0),
             signer_isolated=True,
             ipc_authenticated=True,
             env_sanitized=True,
@@ -298,6 +319,7 @@ class SignerDaemon:
         sig = priv.sign(env.message_bytes)
         if not _tx.is_canonical_ed25519_sig(sig):
             raise IsolationError("tx_signature", "generated signature failed canonicality check")
+        self._signed.append((now_ts, mint, int(invoice["amount"])))
 
         # Подставляем подпись в первый слот подписанта (single payer).
         n_sig_bytes, msg_off = _tx.decode_compact_u16(env.raw_bytes, 0)

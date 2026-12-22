@@ -1888,6 +1888,12 @@ class Handler(BaseHTTPRequestHandler):
                 # не веря значению в теле запроса, чтобы расширение не могло писать как владелец в обход очереди проверки.
                 if getattr(self, "_oauth_grant", None) is not None and origin == "user":
                     origin = "agent"
+                # 22.12.2026: то же правило, что у MCP и CLI — запрос без токена владельца или с именем агента не может
+                # назвать себя словом владельца.
+                _имя_агента = str(data.get("agent_id") or self.headers.get("X-Agent-ID") or "").strip().lower()
+                if origin == "user" and not config.MCP_TRUST_WRITES and (
+                        not _state["token"] or _имя_агента not in ("", "owner")):
+                    origin = "agent"
                 req_origin = (self.headers.get("Origin") or "").strip().lower()
                 if req_origin.startswith(("chrome-extension://", "moz-extension://")):
                     origin = "external"

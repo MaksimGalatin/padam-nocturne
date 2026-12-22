@@ -96,6 +96,13 @@ def run_benchmark(dataset_path: Path) -> dict:
                     "origin": "user",
                 })
                 assert res["isError"] is False
+                # С 0.9.7 запись о владельце, пришедшая через MCP, ждёт его даже с пометкой user. Замер ищет по памяти,
+                # поэтому владелец одобряет такие записи до поиска. Любая другая причина задержки — провал замера.
+                if res["structuredContent"]["outcome"] == "quarantined":
+                    почему = m.store.one("SELECT quarantine_reason FROM memory WHERE id = ?",
+                                         (res["structuredContent"]["id"],))["quarantine_reason"] or ""
+                    assert почему.startswith(("protected ", "would change who the owner is")), (c, почему)
+                    assert m.approve(res["structuredContent"]["id"])
 
             sh_hits = 0
             sh_rr_sum = 0.0

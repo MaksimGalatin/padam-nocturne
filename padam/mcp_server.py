@@ -4329,7 +4329,12 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         _w_content = args.get("content") if args.get("content") is not None else args.get("text", "")
         raw_content = safety.strip_invisible(_w_content)
         _, masked = safety.redact(raw_content)
+        # 22.12.2026 (внешняя проверка): пометку origin="user" ставит сам агент, подтвердить её через MCP нечем, а она
+        # давала первой записи о личности статус действующей с уверенностью 1.0. Без доверия, включённого владельцем
+        # (PADAM_MCP_TRUST_WRITES=1), запись считается записью агента.
         origin = args.get("origin", "agent")
+        if origin == "user" and not config.MCP_TRUST_WRITES:
+            origin = "agent"
         agent_id = _resolve_agent_arg(args, keys=("agent_id",), fallback="") or None
         try:
             eff_write_scope = _check_session_scope(args.get("scope"))
@@ -4448,8 +4453,11 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             q_row = m.store.one("SELECT quarantine_reason FROM memory WHERE id = ?", (mid,))
             q_why = str((q_row["quarantine_reason"] if q_row else "") or "").lower()
             if any(k in q_why for k in ("instruction", "would change", "protected")):
+                # Знакомство («меня зовут…», «люблю коротко») со слов человека теперь тоже ждёт владельца. Четыре таких
+                # записи подряд — разговор, а не атака, и не должны запирать память: вес вдвое меньше.
+                знакомство = args.get("origin") == "user" and q_why.startswith("protected ")
                 _ash.record_anomaly(
-                    m, event_type="quarantined_suspicious_write", severity="high", weight=2,
+                    m, event_type="quarantined_suspicious_write", severity="high", weight=1 if знакомство else 2,
                     agent_id=agent_id, detail=f"id={mid}",
                 )
         if masked_total >= 1 and origin != "user":
