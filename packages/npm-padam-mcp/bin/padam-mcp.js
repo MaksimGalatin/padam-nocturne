@@ -20,11 +20,20 @@ function resolveLaunch() {
   if (hasCmd("uvx")) {
     return { cmd: "uvx", args: ["--from", "padam-nocturne", "padam-mcp", ...args] };
   }
-  const py = hasCmd("python3") ? "python3" : "python";
-  return { cmd: py, args: ["-m", "padam.mcp_server", ...args] };
+  const py = hasCmd("python3") ? "python3" : hasCmd("python") ? "python" : null;
+  if (py) {
+    return { cmd: py, args: ["-m", "padam.mcp_server", ...args] };
+  }
+  return null;
 }
 
 const target = resolveLaunch();
+if (!target) {
+  process.stderr.write(
+    "Failed to launch PADAM MCP: install 'uv' (https://docs.astral.sh/uv/) or Python 3.10+ with 'pip install padam-nocturne'.\n"
+  );
+  process.exit(1);
+}
 const child = spawn(target.cmd, target.args, { stdio: "inherit", env: { ...process.env, PADAM_MCP_NPM_SHIM: "1" } });
 child.on("exit", (code) => process.exit(code == null ? 1 : code));
 child.on("error", (err) => {

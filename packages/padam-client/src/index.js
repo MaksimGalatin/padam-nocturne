@@ -108,8 +108,8 @@ export class PadamRestClient {
     if (!res.ok) throw new Error(`PADAM SSE HTTP ${res.status}`);
     const text = await res.text();
     const out = [];
-    for (const block of text.split("\n\n")) {
-      const lines = block.trim().split("\n");
+    for (const block of text.split(/\r?\n\r?\n/)) {
+      const lines = block.trim().split(/\r?\n/);
       const evLine = lines.find((l) => l.startsWith("event:"));
       const dataLine = lines.find((l) => l.startsWith("data:"));
       if (!dataLine) continue;
@@ -254,6 +254,13 @@ export function createMastraMemoryTools(client) {
     id,
     description: def.description,
     inputSchema: def.parameters,
-    execute: async ({ context }) => def.execute(context || {}),
+    // Поддержка обоих форматов вызова инструментов Mastra: `{ context: args }` и прямой объект параметров.
+    execute: async (input = {}) => {
+      const payload =
+        input && typeof input === "object" && "context" in input && input.context != null
+          ? input.context
+          : input || {};
+      return def.execute(payload);
+    },
   }));
 }

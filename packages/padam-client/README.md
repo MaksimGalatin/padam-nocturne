@@ -5,6 +5,14 @@ Zero-dependency TypeScript/ESM client for:
 2. **AIfa Memory Cloud MCP** (`https://aifa.works/api/mcp`) — JSON-RPC 2.0 client for `padam_write`, `padam_search`, `padam_profile`, and `padam_forget`.
 3. **Framework adapters** — `createVercelAiTools(client)` for **Vercel AI SDK** and `createMastraMemoryTools(client)` for **Mastra**.
 
+## Install
+
+```bash
+npm install padam-client
+# or via JSR:
+npx jsr add @codeeternal/padam-client
+```
+
 ## Usage (Local REST API)
 
 ```ts
@@ -46,4 +54,4 @@ const hits = await cloud.search({ query: "deployment checklist" });
 
 ## License
 
-- **PADAM NOCTURNE & Client SDK (`v0.9.4+`; `0.8.0`–`0.9.3`: `PADAM License 1.1`, 24 months):** [`PADAM License 1.2`](LICENSE) (`LicenseRef-PADAM-1.2`) — source-available with 48-month delayed conversion to `Apache-2.0`; copyright © 2026 **Maksim Valentinovich Galatin (Maksim Halatsin)**; exclusively licensed to **CODE Eternal LLC** (New Mexico, USA · Entity ID `0008138873`). Commercial MSA: [`COMMERCIAL-LICENSE.md`](../../COMMERCIAL-LICENSE.md).
+- **PADAM NOCTURNE & Client SDK (`v0.9.4+`; `0.8.0`–`0.9.3`: `PADAM License 1.1`, 24 months):** [`PADAM License 1.2`](LICENSE) (`LicenseRef-PADAM-1.2`) — source-available with 48-month delayed conversion to `Apache-2.0`; copyright © 2026 **Maksim Valentinovich Galatin (Maksim Halatsin)**; exclusively licensed to **CODE Eternal LLC** (New Mexico, USA · Entity ID `0008138873`). Commercial MSA: [`COMMERCIAL-LICENSE.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/COMMERCIAL-LICENSE.md).

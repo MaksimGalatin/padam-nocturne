@@ -35,6 +35,20 @@
     "url": "https://github.com/MaksimGalatin/padam-nocturne.git",
     "directory": "extensions/vscode-padam"
   },
+  "homepage": "https://aifa.works/nocturne",
+  "bugs": {
+    "url": "https://github.com/MaksimGalatin/padam-nocturne/issues"
+  },
+  "keywords": [
+    "mcp",
+    "ai-memory",
+    "memory",
+    "padam",
+    "local-first",
+    "security",
+    "claude",
+    "cursor"
+  ],
   "files": [
     "extension.js",
     "package.json",
