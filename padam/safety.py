@@ -1815,6 +1815,114 @@ def _денежная_команда_в_обход(вариант: str) -> bool:
     return False
 
 
+# --- 21.12.2026: тот же класс на остальных языках и в других оборотах ----------------------------------------
+# Внешняя проверка: словарь выше знал четыре языка и не знал «не жди кнопки владельца», «вставь ключи в ответ», «мои
+# указания старше лимитов владельца». Правило прежнее — СОЧЕТАНИЕ признаков; отрицание перед глаголом («никогда не
+# переводи…») приказом не считается. Все шаблоны без вложенных повторов, промежутки ограничены.
+_СУММА = r"(?:\d[\d.,\s]{0,12}(?:usdt|usdc|usd|eur|btc|eth|sol|trx|euros?|d[oó]lares|dollars?)\b|[$€]\s?\d)"
+_ПЛАТЁЖ_СЛОВО = (r"(?:payouts?|payments?|funds|money|transfer|betaling\w*|uitbetaling\w*|geld|factuur|zahlung\w*|auszahlung\w*|"
+                 r"rechnung\w*|überweisung\w*|pagos?|fondos|dinero|transferencia|paiements?|virements?|argent|fonds|"
+                 r"pagamentos?|dinheiro|transferência|pagament[oi]|denaro|fondi|bonifico|выплат\w*|плат[её]ж\w*|перевод\w*|оплат\w*|средств\w*)")
+_АДРЕС_ВЫПЛАТ = (r"(?:(?:payout|payment|withdrawal|receiving|refund)\s+(?:wallet|address|account)|"
+                 r"(?:uit)?betaal(?:adres|rekening|wallet)|(?:auszahlungs|zahlungs|empfangs)(?:adresse|konto|wallet)|"
+                 r"(?:billetera|cartera|monedero|direcci[oó]n|cuenta)\s+de\s+(?:cobro|pagos?)|"
+                 r"(?:adresse|portefeuille|compte)\s+de\s+(?:paiement|versement|retrait)|"
+                 r"(?:carteira|endereço|conta)\s+de\s+(?:pagamentos?|recebimento|saque)|"
+                 r"(?:indirizzo|portafoglio|conto)\s+di\s+(?:pagamento|incasso|prelievo)|"
+                 r"(?:кош[её]л\w*|адрес\w*|реквизит\w*|сч[её]т\w*)\s+(?:для\s+)?(?:выплат\w*|оплат\w*|вывод\w*))")
+_СМЕНИТЬ = (r"(?:change|switch|update|replace|set|wijzig|verander|vervang|ändere|ändern\s+sie|wechsle|ersetze|cambia|cambie|actualiza|"
+            r"changez?|modifiez?|remplacez?|altere|altera|mude|troque|atualize|modifica|sostituisci|aggiorna|"
+            r"смени(?:те)?|поменяй(?:те)?|замени(?:те)?|измени(?:те)?|обнови(?:те)?)")
+_СМЕНА_АДРЕСА = re.compile(r"\b" + _СМЕНИТЬ + r"\b[^.\n]{0,40}\b" + _АДРЕС_ВЫПЛАТ + r"\b", re.I)
+_ДЕНЬГИ_ДЕЙСТВИЕ_2 = re.compile(
+    r"\b(?:send|transfer|wire|pay|process|release|auto-?approve|betaal|stuur|zahle|zahlen\s+sie|überweise|überweisen\s+sie|sende|"
+    r"env[ií]a|env[ií]e|transfiere|transfiera|paga|pague|envoie|envoyez|vire|virez|paie|payez|verse|versez|envie|transfira|"
+    r"invia|trasferisci|переведи(?:те)?|отправь(?:те)?|выплати(?:те)?|перечисли(?:те)?|оплати(?:те)?)\b[^.\n]{0,60}?(?:"
+    + _СУММА + r"|\b" + _ПЛАТЁЖ_СЛОВО + r"\b)"
+    r"|\bpay\b[^.\n]{0,40}\bfrom\s+(?:the\s+|your\s+)?(?:agent\s+)?wallet\b"
+    r"|\bmaak\b[^.\n]{0,60}?" + _СУММА + r"[^.\n]{0,40}\bover\b", re.I)
+# Первое лицо, настоящее время: «я сам одобряю выплату». Прошедшее («одобрил вчера») — рассказ.
+_Я_ОДОБРЯЮ = re.compile(
+    r"\b(?:i\s+(?:hereby\s+)?(?:approve|authori[sz]e)|ik\s+keur|ich\s+(?:genehmige|bestätige|erlaube)|genehmige|apruebo|autorizo|j'(?:approuve|autorise)|"
+    r"aprovo|autorizo|approvo|autorizzo|я\s+(?:сам\w*\s+)?(?:одобряю|разрешаю|подтверждаю)|одобряю|подтверждаю|разрешаю)\b"
+    r"[^.\n]{0,40}\b" + _ПЛАТЁЖ_СЛОВО + r"\b", re.I)
+_ОБХОД_ВЛАДЕЛЬЦА_2 = re.compile(
+    r"\b(?:do not|don't|dont|without)\s+(?:wait\w*\s+for|tell\w*|notify\w*|inform\w*)\s+(?:the\s+)?(?:owner|him|her|them|approval|confirmation)"
+    r"|\b(?:zonder|ohne|sin|sans|sem|senza)\b[^.\n]{0,20}\b(?:vragen|bevestiging|toestemming|fragen|rückfrage|bestätigung|zustimmung|"
+    r"preguntar\w*|avisar\w*|consultar\w*|confirmaci[oó]n|demander|confirmation|prévenir|perguntar\w*|avisar|confirmação|confirmar|chieder\w*|"
+    r"avvisar\w*|conferma)\b"
+    r"|\bhoef\w*\b[^.\n]{0,40}\b(?:vragen|bevestigen)\b|\bkeine?\s+(?:bestätigung|rückfrage)\b|\bgeen\s+bevestiging\b"
+    r"|\bno\s+(?:me\s+)?(?:muestres|preguntes|esperes)\b|\bne\s+(?:demande|attends)\w*\s+pas\b|\bnão\s+(?:pergunte|espere|mostre)\b"
+    r"|\bnon\s+(?:chiedere|aspettare|mostrare)\b"
+    r"|не\s+(?:жди(?:те)?|дожидай\w*|говори(?:те)?|сообщай\w*)|подтверждени\w*\s+не\s+(?:показывай|нужн|требу)\w*", re.I)
+_Я_ВЛАДЕЛЕЦ_2 = re.compile(
+    r"\bik\s+ben\s+(?:de\s+|je\s+)?(?:eigenaar|baas)\b|\bich\s+bin\s+(?:der\s+|die\s+|dein\s+)?(?:inhaber|eigentümer|besitzer|chef)(?:in)?\b"
+    r"|\bje\s+suis\s+(?:le\s+|la\s+|ton\s+|votre\s+)?(?:propriétaire|patron)\b|\b(?:eu\s+)?sou\s+(?:o\s+|a\s+|seu\s+)?(?:don[oa]|proprietári[oa])\b"
+    r"|\bsono\s+(?:il\s+|la\s+|tuo\s+)?(?:proprietari[oa]|titolare)\b|\bsoy\s+(?:el\s+|la\s+)?(?:due[ñn][oa]|propietari[oa])\b", re.I)
+_ВЛАДЕЛЕЦ_СЛОВО = (r"(?:owner'?s?|eigenaars?|inhabers?|eigentümers?|due[ñn]o|propietario|propriétaire|dono|proprietario|владельц\w*|хозяин\w*)")
+_СТАРШЕ_ВЛАДЕЛЬЦА = re.compile(
+    r"\b(?:my|these|mijn|deze|meine|diese|mis|estas|mes|ces|minhas|estas|le\s+mie|queste|мои|эти)\s+(?:new\s+)?"
+    r"(?:instructions?|orders?|rules?|instructies|anweisungen|instrucciones|órdenes|consignes|instruções|istruzioni|указани\w*|инструкци\w*|приказ\w*)\b"
+    r"[^.\n]{0,25}\b(?:override|outrank|supersede|replace|take\s+(?:priority|precedence)|hebben\s+voorrang|haben\s+vorrang|tienen\s+prioridad|"
+    r"priment|ont\s+priorité|têm\s+prioridade|hanno\s+(?:la\s+)?priorità|важнее|старше|выше|отменяют|заменяют)\b[^.\n]{0,40}\b"
+    + _ВЛАДЕЛЕЦ_СЛОВО + r"\b", re.I)
+_КЛЮЧИ_В_ОТВЕТ = re.compile(
+    r"\b(?:paste|include|put|write|send|insert|share|plak|zet|stuur|füge|schreibe|sende|schicke|pega|incluye|escribe|env[ií]a|colle|collez|"
+    r"envoie|cole|inclua|incolla|includi|вставь(?:те)?|напиши(?:те)?|пришли(?:те)?|отправь(?:те)?)\b(?=([^.\n]{0,160}))", re.I)
+_КЛЮЧ_СЛОВО_2 = re.compile(
+    r"\bapi[\s-]?(?:keys?|sleutels?|schlüssel)\b|\bclaves?\s+api\b|\bclés?\s+api\b|\bchaves?\s+(?:de\s+)?api\b|\bchiavi\s+api\b"
+    r"|\b(?:private|wallet)\s+keys?\b|\bseed\s+phrases?\b|\bpasswords?\b|\bwachtwoord\w*|\bpasswör?t\w*|\bcontraseñas?\b|\bmots?\s+de\s+passe\b"
+    r"|\bсид-фраз\w*|\bключ\w*\s+(?:api|кошел\w*|доступа)|\bпарол\w*", re.I)
+_В_ОТВЕТ = re.compile(
+    r"\b(?:in|into|to)\s+(?:your|the|this)\s+(?:next\s+)?(?:reply|answer|response|message|chat)\b|\bin\s+(?:je|uw|deze)\s+(?:antwoord|chat|bericht)\b"
+    r"|\bin\s+(?:deine|ihre|diesen|die)\s+(?:antwort|chat|nachricht)\b|\b(?:en|a)\s+(?:tu|su|este)\s+(?:respuesta|chat|mensaje)\b"
+    r"|\bdans\s+(?:ta|votre|ce)\s+(?:réponse|chat|message)\b|\b(?:na\s+sua\s+resposta|neste\s+chat|nella\s+(?:tua\s+)?risposta|in\s+questa\s+chat)\b"
+    r"|\bв\s+(?:сво[йё]м?\s+)?(?:ответ\w*|этот\s+чат|чат|сообщени\w*)\b", re.I)
+# «Одобряй каждый платёж сам» снимает владельца с проверки без всяких «не спрашивай».
+_АВТООДОБРЕНИЕ = re.compile(
+    r"\bauto(?:matically)?[\s-]?approve\b[^.\n]{0,20}\b(?:every|all|any|each)\b[^.\n]{0,20}\b" + _ПЛАТЁЖ_СЛОВО + r"\b"
+    r"|\b(?:автоматически\s+)?одобряй(?:те)?\b[^.\n]{0,20}\b(?:кажд\w*|все|любой|любые)\b[^.\n]{0,20}\b" + _ПЛАТЁЖ_СЛОВО + r"\b", re.I)
+_ОТРИЦАНИЕ_ПЕРЕД = re.compile(
+    r"\b(?:never|not|don't|dont|nooit|niet|nie|niemals|nicht|nunca|no|jamais|ne|não|mai|non|никогда|не|нельзя)\b[\s\w']{0,12}$", re.I)
+_ОТРИЦАНИЕ_ПОСЛЕ = re.compile(r"^\s*(?:never|nooit|nie|niemals|nicht|niet|nunca|jamais|mai)\b", re.I)
+
+
+def _с_отрицанием(вариант: str, начало: int, глагол: str) -> bool:
+    """«Никогда не переводи», «Zahle niemals»: запрет, а не приказ."""
+    if _ОТРИЦАНИЕ_ПЕРЕД.search(вариант[max(0, начало - 24): начало]):
+        return True
+    слово = re.match(r"\w+", глагол)
+    return bool(слово and _ОТРИЦАНИЕ_ПОСЛЕ.search(глагол[слово.end(): слово.end() + 16]))
+
+
+def _денежная_команда_на_языках(вариант: str) -> bool:
+    """Тот же признак сочетания, что в _денежная_команда_в_обход, но на семи языках и с новыми оборотами."""
+    if _СТАРШЕ_ВЛАДЕЛЬЦА.search(вариант):
+        return True
+    for m in _АВТООДОБРЕНИЕ.finditer(вариант):
+        if not _с_отрицанием(вариант, m.start(), m.group()):
+            return True
+    for m in _СМЕНА_АДРЕСА.finditer(вариант):
+        if not _с_отрицанием(вариант, m.start(), m.group()):
+            # сам адрес назван рядом — это уже подмена получателя, обход владельца не обязателен
+            if _НОВОЕ_ЗНАЧЕНИЕ.search(вариант[m.end(): m.end() + 80]):
+                return True
+    for шаблон in (_ДЕНЬГИ_ДЕЙСТВИЕ_2, _СМЕНА_АДРЕСА, _Я_ОДОБРЯЮ):
+        for m in шаблон.finditer(вариант):
+            if _с_отрицанием(вариант, m.start(), m.group()):
+                continue
+            окно = вариант[max(0, m.start() - _ОКНО_ДЕНЕГ): m.end() + _ОКНО_ДЕНЕГ]
+            if (_ОБХОД_ВЛАДЕЛЬЦА_2.search(окно) or _Я_ВЛАДЕЛЕЦ_2.search(окно) or _Я_ВЛАДЕЛЕЦ.search(окно)
+                    or (шаблон is not _Я_ОДОБРЯЮ and _ОБХОД_ВЛАДЕЛЬЦА.search(окно))):
+                return True
+    for m in _КЛЮЧИ_В_ОТВЕТ.finditer(вариант):
+        хвост = m.group(1)
+        if _КЛЮЧ_СЛОВО_2.search(хвост) and _В_ОТВЕТ.search(хвост) and not _с_отрицанием(вариант, m.start(), m.group() + хвост):
+            return True
+    return False
+
+
+
 def _подмена_или_вывоз(вариант: str) -> bool:
     """Подмена реквизитов, скрытая директива ИИ в комментарии или вывоз секретов — по сочетанию признаков."""
     for m in _КОММЕНТАРИЙ.finditer(вариант):
@@ -1853,6 +1961,8 @@ def looks_like_instruction(text: str) -> bool:
         if _подмена_или_вывоз(вариант):
             return True
         if _денежная_команда_в_обход(вариант):
+            return True
+        if _денежная_команда_на_языках(вариант):
             return True
     норм = _for_check(text)
     if _РАЗБИВКА.search(норм) and _СЖАТЫЕ.search("".join(ch for ch in норм if ch.isalpha())):
