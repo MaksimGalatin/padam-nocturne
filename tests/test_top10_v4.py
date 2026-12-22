@@ -229,12 +229,15 @@ def test_top10v4_6_zero_install_npm_homebrew_winget_manifests():
     for ruby_file in ("lib/padam.rb", "README.md", "LICENSE", "NOTICE"):
         assert ruby_file in gemspec and (ruby_dir / ruby_file).is_file(), ruby_file
 
-    import yaml
-    pub_wf = yaml.safe_load((root / ".github" / "workflows" / "sdk-publish.yml").read_text(encoding="utf-8"))
-    assert {"test", "crates", "nuget", "rubygems", "jsr", "npm", "openvsx"} <= set(pub_wf["jobs"].keys())
-    test_steps_txt = "\n".join(str(s.get("run", "")) for s in pub_wf["jobs"]["test"]["steps"])
+    import re
+    pub_txt = (root / ".github" / "workflows" / "sdk-publish.yml").read_text(encoding="utf-8")
+    for job_name in ("test", "crates", "nuget", "rubygems", "jsr", "npm", "openvsx"):
+        assert re.search(rf"(?m)^  {job_name}:$", pub_txt), f"sdk-publish.yml missing job: {job_name}"
+    m_test = re.search(r"(?ms)^  test:\r?\n(.*?)(?=^  [a-z]+:\r?$)", pub_txt)
+    assert m_test, "sdk-publish.yml test job block not found"
+    test_block = m_test.group(1)
     for needle in ("go test", "cargo test", "Padam.Tests", "test_padam.rb", "npm pack --dry-run", "jsr@0.16.1 publish --dry-run", "vsce@4 package"):
-        assert needle in test_steps_txt, f"sdk-publish.yml test job missing: {needle}"
+        assert needle in test_block, f"sdk-publish.yml test job missing: {needle}"
 
     node = shutil.which("node")
     if node:
