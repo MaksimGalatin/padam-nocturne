@@ -390,6 +390,14 @@ def parse_as_of(value: str | datetime) -> datetime:
     return момент if момент.tzinfo else момент.replace(tzinfo=timezone.utc)
 
 
+class _УжеЗаписано(Exception):
+    """Ту же запись только что сохранил другой процесс. Наружу не выходит: remember() отвечает «duplicate»."""
+
+    def __init__(self, mid: str):
+        super().__init__(mid)
+        self.mid = mid
+
+
 def content_hash(text: str) -> bytes:
     return hashlib.sha256(text.encode("utf-8")).digest()
 
@@ -554,6 +562,10 @@ class Memory:
                     norm_agent, vf_str, vt_str, vis, ws_id, actor, ca_str,
                     document_chunk=bool(document_chunk) and str(scope).startswith("docs:")
                     and (actor is None or actor.is_owner))
+        except _УжеЗаписано as повтор:
+            исход, mid = "duplicate", повтор.mid
+            self.store.execute("UPDATE memory SET last_seen_at = ?, access_count = access_count + 1 WHERE id = ?",
+                               (now_iso(), mid))
         except PermissionError as exc:
             self._log_audit("write", None, actor=actor.role if actor else (origin or "user"),
                             agent_id=norm_agent, scope=scope, kind=kind,
@@ -755,7 +767,7 @@ class Memory:
                                        scope, source_episode_id, origin=origin, agent_id=agent_id,
                                        valid_from=valid_from, valid_to=valid_to,
                                        visibility=visibility, workspace_id=workspace_id,
-                                       created_at=created_at, embedding_model=emb_model)
+                                       created_at=created_at, embedding_model=emb_model, без_повтора=True)
                 self._autolink_on_write(new_cid, content, vec, scope, actor=actor)
                 return "created", new_cid
 
@@ -796,7 +808,7 @@ class Memory:
                                    scope, source_episode_id, origin=origin, agent_id=agent_id,
                                    valid_from=valid_from, valid_to=valid_to,
                                    visibility=visibility, workspace_id=workspace_id,
-                                   created_at=created_at, embedding_model=emb_model)
+                                   created_at=created_at, embedding_model=emb_model, без_повтора=True)
             self._autolink_on_write(new_xid, content, vec, scope, actor=actor)
             return "coexists", new_xid
 
@@ -831,7 +843,7 @@ class Memory:
                 new_cid = self._insert(content, kind, vec, importance, scope, source_episode_id,
                                        origin=origin, agent_id=agent_id, valid_from=valid_from, valid_to=valid_to,
                                        visibility=visibility, workspace_id=workspace_id,
-                                       created_at=created_at, embedding_model=emb_model)
+                                       created_at=created_at, embedding_model=emb_model, без_повтора=True)
                 self.store.execute(
                     "INSERT OR IGNORE INTO memory_link (src, dst, relation, created_at) VALUES (?,?,?,?)",
                     (old_id, new_cid, "contradiction", now_iso()))
@@ -843,7 +855,7 @@ class Memory:
         new_mid = self._insert(content, kind, vec, importance, scope,
                                source_episode_id, supersedes=old_id, origin=origin,
                                agent_id=agent_id, valid_from=valid_from, valid_to=valid_to,
-                               visibility=visibility, workspace_id=workspace_id, created_at=created_at, embedding_model=emb_model)
+                               visibility=visibility, workspace_id=workspace_id, created_at=created_at, embedding_model=emb_model, без_повтора=True)
         close_at = valid_from or now_iso()
         rel_type = "correction" if verdict == "refinement" else "contradiction"
         отметка_до = self.store.stamp()
@@ -1366,28 +1378,47 @@ class Memory:
                 visibility: str = "private",
                 workspace_id: str | None = None,
                 created_at: str | None = None,
-                embedding_model: str | None = None) -> str:
+                embedding_model: str | None = None,
+                без_повтора: bool = False) -> str:
         if status == "quarantined" and origin != "user":
             self._проверить_переполнение_карантина(agent_id)
         mid = new_id()
         ts_now = now_iso()
         ts = created_at or ts_now
+        # 22.12.2026 (внешняя проверка): два процесса проверяли «такой записи ещё нет» одновременно и оба вставляли её.
+        # Проверка и вставка — одна команда SQLite под замком записи, поэтому второй процесс уже видит запись первого.
+        без_повтора = без_повтора and status == "active" and valid_from is None and valid_to is None
         vf = valid_from or ts
         отметка_до = self.store.stamp()
-        self.store.execute(
+        cur = self.store.execute(
             """INSERT INTO memory
                (id, user_id, scope, kind, content, embedding, importance,
                 confidence, created_at, last_seen_at, last_confirmed_at,
                 valid_from, valid_to, expires_at, status, supersedes,
                 source_episode_id, content_hash, embedding_model, факт_ключ,
                 origin, quarantine_reason, agent_id, visibility, workspace_id)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?""" + (
+                """ WHERE NOT EXISTS (SELECT 1 FROM memory WHERE user_id = ? AND scope = ? AND kind = ?
+                    AND status = 'active' AND content_hash = ? AND visibility = ? AND workspace_id IS ?)"""
+                if без_повтора else ""),
             (mid, self.user_id, scope, kind, content, pack(vec),
              max(0.0, min(1.0, importance)), config.ORIGIN_CONFIDENCE.get(origin, 1.0),
              ts, ts, ts, vf, valid_to, expires_at, status,
              supersedes, source_episode_id, content_hash(content),
              (embedding_model or embeddings.метка_модели()), classify.разобрать_факт(content)[0],
-             origin, reason, agent_id, visibility, workspace_id))
+             origin, reason, agent_id, visibility, workspace_id)
+            + ((self.user_id, scope, kind, content_hash(content), visibility, workspace_id) if без_повтора else ()))
+        if без_повтора and cur.rowcount == 0:
+            прежняя = self.store.one(
+                """SELECT id FROM memory WHERE user_id = ? AND scope = ? AND kind = ? AND status = 'active'
+                   AND content_hash = ? AND visibility = ? AND workspace_id IS ? LIMIT 1""",
+                (self.user_id, scope, kind, content_hash(content), visibility, workspace_id))
+            if прежняя is not None:
+                raise _УжеЗаписано(прежняя["id"])
+            # запись первого процесса успели закрыть между двумя командами — вставляем свою
+            return self._insert(content, kind, vec, importance, scope, source_episode_id, supersedes, expires_at,
+                                origin, status, reason, agent_id, valid_from, valid_to, visibility, workspace_id,
+                                created_at, embedding_model)
         self._дописать_в_кэш(отметка_до, mid, scope, kind, vec, status, visibility=visibility, workspace_id=workspace_id)
         if status == "quarantined":
             # 16.11.2026: счётчик атак. След в журнале аудита остаётся и после решения владельца
