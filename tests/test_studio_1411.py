@@ -948,6 +948,10 @@ def test_b5_typescript_padam_client_against_live_api(tmp_path):
         # 21.12.2026: пакет готов к публикации в npm и JSR — отметки private нет, версии двух описаний совпадают.
         assert "private" not in pkg_json and pkg_json["publishConfig"] == {"access": "public"}
         assert {"src", "README.md", "LICENSE"} <= set(pkg_json["files"])
+        assert pkg_json["exports"]["."] == {"types": "./src/index.d.ts", "default": "./src/index.js"}
+        readme_txt = (root / "packages" / "padam-client" / "README.md").read_text(encoding="utf-8")
+        assert "../../COMMERCIAL-LICENSE.md" not in readme_txt
+        assert "https://github.com/MaksimGalatin/padam-nocturne/blob/main/COMMERCIAL-LICENSE.md" in readme_txt
         jsr = json.loads((root / "packages" / "padam-client" / "jsr.json").read_text(encoding="utf-8"))
         assert jsr["version"] == pkg_json["version"]
 
@@ -961,6 +965,9 @@ const p = await client.profile("global");
 const ev = await client.eventsSnapshot(5);
 const vTools = createVercelAiTools(client);
 const mTools = createMastraMemoryTools(client);
+const mSearch = mTools.find((t) => t.id === "padam_search");
+const msWrapped = await mSearch.execute({{ context: {{ query: "порт 6379", limit: 2 }} }});
+const msDirect = await mSearch.execute({{ query: "порт 6379", limit: 2 }});
 const fg = await client.forget(w.id);
 console.log(JSON.stringify({{
   status: h.status,
@@ -971,6 +978,8 @@ console.log(JSON.stringify({{
   eventsCount: ev.length,
   vercelTools: Object.keys(vTools),
   mastraCount: mTools.length,
+  mastraWrappedHits: msWrapped.results.length,
+  mastraDirectHits: msDirect.results.length,
   receiptDestroyed: fg.receipt?.key_destroyed
 }}));
 """
@@ -991,6 +1000,8 @@ console.log(JSON.stringify({{
         assert out["eventsCount"] >= 2
         assert set(out["vercelTools"]) == {"padam_profile", "padam_search", "padam_write"}
         assert out["mastraCount"] == 3
+        assert out["mastraWrappedHits"] >= 1
+        assert out["mastraDirectHits"] >= 1
         assert out["receiptDestroyed"] is True
     finally:
         srv.shutdown()

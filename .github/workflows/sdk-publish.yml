@@ -33,12 +33,44 @@ jobs:
           nohup padam api --port 8077 --token "$PADAM_TOKEN" > "$RUNNER_TEMP/api.log" 2>&1 &
           for i in $(seq 1 60); do curl -fs "$PADAM_URL/health" && break; sleep 1; done
           curl -fs "$PADAM_URL/health"
+      - name: Go tests
+        working-directory: sdks/go
+        run: go vet ./... && go test -v ./...
       - name: Rust tests and package check
         working-directory: sdks/rust
         run: cargo test && cargo package --allow-dirty --list && cargo package --allow-dirty
       - name: .NET tests and pack
         working-directory: sdks/dotnet
         run: dotnet run --project Padam.Tests && dotnet pack Padam/Padam.csproj -c Release -o "$RUNNER_TEMP/nupkg"
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "3.4"
+      - name: Ruby tests and gem build
+        working-directory: sdks/ruby
+        run: ruby -Ilib test/test_padam.rb && gem build padam.gemspec -o "$RUNNER_TEMP/padam.gem"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Node, npm, JSR and Open VSX package checks
+        run: |
+          set -e
+          (cd packages/padam-shield-js && npm test && npm pack --dry-run)
+          (cd packages/npm-padam-mcp && node --check ./bin/padam-mcp.js && node ./bin/padam-mcp.js --help >/dev/null && npm pack --dry-run)
+          (cd packages/padam-client && node --check ./src/index.js && npm pack --dry-run && npx --yes jsr@0.16.1 publish --dry-run)
+          node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import { PadamRestClient, createVercelAiTools, createMastraMemoryTools } from "./packages/padam-client/src/index.js";
+            const c = new PadamRestClient({ baseUrl: process.env.PADAM_URL, token: process.env.PADAM_TOKEN, agentId: "ci-ts-smoke" });
+            assert.equal((await c.health()).status, "ok");
+            const w = await c.write({ content: "TS SDK live CI smoke fact", kind: "fact" });
+            assert.ok(w.id);
+            const mt = createMastraMemoryTools(c).find((t) => t.id === "padam_search");
+            const sr = await mt.execute({ query: "live CI smoke fact", limit: 3 });
+            assert.ok(Array.isArray(sr.results) && sr.results.length >= 1);
+            assert.equal((await c.forget(w.id)).ok, true);
+            assert.equal(Object.keys(createVercelAiTools(c)).length, 3);
+          '
+          (cd extensions/vscode-padam && node --check ./extension.js && npx --yes @vscode/vsce@4 package --no-dependencies -o "$RUNNER_TEMP/padam.vsix")
 
   crates:
     needs: test

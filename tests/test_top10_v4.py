@@ -214,11 +214,37 @@ def test_top10v4_6_zero_install_npm_homebrew_winget_manifests():
 
     pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
     assert "bin" in pkg and ("padam-mcp" in pkg["bin"] or "@padam/mcp" in str(pkg.get("name", "")))
+    assert "private" not in pkg and pkg.get("publishConfig") == {"access": "public"}
+    for entry in pkg.get("files", []):
+        assert (pkg_path.parent / entry).exists(), f"missing npm-padam-mcp file: {entry}"
+
+    shield_dir = root / "packages" / "padam-shield-js"
+    shield_pkg = json.loads((shield_dir / "package.json").read_text(encoding="utf-8"))
+    assert "private" not in shield_pkg and shield_pkg.get("publishConfig") == {"access": "public"}
+    for entry in shield_pkg.get("files", []):
+        assert (shield_dir / entry).exists(), f"missing padam-shield-js file: {entry}"
+
+    ruby_dir = root / "sdks" / "ruby"
+    gemspec = (ruby_dir / "padam.gemspec").read_text(encoding="utf-8")
+    for ruby_file in ("lib/padam.rb", "README.md", "LICENSE", "NOTICE"):
+        assert ruby_file in gemspec and (ruby_dir / ruby_file).is_file(), ruby_file
+
+    import re
+    pub_txt = (root / ".github" / "workflows" / "sdk-publish.yml").read_text(encoding="utf-8")
+    for job_name in ("test", "crates", "nuget", "rubygems", "jsr", "npm", "openvsx"):
+        assert re.search(rf"(?m)^  {job_name}:$", pub_txt), f"sdk-publish.yml missing job: {job_name}"
+    m_test = re.search(r"(?ms)^  test:\r?\n(.*?)(?=^  [a-z]+:\r?$)", pub_txt)
+    assert m_test, "sdk-publish.yml test job block not found"
+    test_block = m_test.group(1)
+    for needle in ("go test", "cargo test", "Padam.Tests", "test_padam.rb", "npm pack --dry-run", "jsr@0.16.1 publish --dry-run", "vsce@4 package"):
+        assert needle in test_block, f"sdk-publish.yml test job missing: {needle}"
 
     node = shutil.which("node")
     if node:
         proc = subprocess.run([node, "--check", str(bin_path)], capture_output=True, text=True, check=False)
         assert proc.returncode == 0, proc.stderr
+        shield_proc = subprocess.run([node, str(shield_dir / "test.mjs")], capture_output=True, text=True, check=False)
+        assert shield_proc.returncode == 0, shield_proc.stderr
 
     brew_txt = brew_path.read_text(encoding="utf-8")
     assert "class PadamNocturne < Formula" in brew_txt
