@@ -891,6 +891,13 @@ def send_outreach_email(
         body = str(body or "").rstrip() + "\n\n" + compliance_footer(clean_to, domain)
     elif unsub and unsub not in str(body or ""):
         body = str(body or "").rstrip() + "\n\nUnsubscribe in one click: " + unsub
+    # 23.12.2026: Guard смотрит письмо ДО отправки — раньше почта автопилота файрвол не проходила вовсе.
+    from . import guard_runtime
+    try:
+        guard_runtime.check_outgoing(memory, action="email", target=clean_to, text=f"{subject}\n{body}", agent_id="mail_autopilot")
+    except guard_runtime.GuardBlocked as exc:
+        return {"ok": False, "blocked": True, "reason": "guard_held" if exc.needs_owner else "guard_blocked",
+                "gate_id": exc.gate_id, "domain": clean_dom, "error": str(exc)}
     try:
         res = _deliver_email_via_account(memory, acc, to_email=clean_to, subject=subject, body=body, html_body=html_body,
                                          html_attachment_name=html_attachment_name, unsub_url=unsub)

@@ -41,7 +41,7 @@ import threading
 import traceback
 from typing import Any
 
-from . import __version__, config, retrieval, safety
+from . import __version__, config, retrieval, safety, settings_store
 from .memory import Memory, parse_as_of, register_change_listener
 from .nocturne import Nocturne
 from .store import Store
@@ -973,6 +973,9 @@ SHIELD_TOOL_DEF = {
                     "acl_matrix",
                     "exec_report",
                     "pipeline_inspect",
+                    "guard_status",
+                    "payment_check",
+                    "payment_sign",
                 ],
                 "default": "status",
                 "description": "status|kill_switch_trip|outbound_check|outbound_list|allowlist_list|scan_supply_chain|scan_mcp_tools|scan_unicode|webhook_status|webhook_test|proof_pack|pipeline_inspect (unlock/approve/reject/allowlist_add/pin_mcp_tools are owner-only)",
@@ -4123,6 +4126,11 @@ _KILL_SWITCH_BLOCKED_ACTIONS: dict[str, frozenset[str]] = {
 }
 
 
+def _is_outgoing(name: str, action: str) -> bool:
+    """Уходит ли вызов за пределы компьютера — те же действия, которые останавливает стоп-кран."""
+    return name in _KILL_SWITCH_BLOCKED_TOOLS or action in _KILL_SWITCH_BLOCKED_ACTIONS.get(name, frozenset())
+
+
 def _run_shield_pipeline_gate(m: Memory, tool_name: str, args: dict, agent_id: str) -> dict:
     """Единый вызов ShieldPipeline для MCP-инструментов и действия `pipeline_inspect`."""
     from .shield.pipeline import ShieldPipeline as _ShieldPipeline
@@ -4149,6 +4157,7 @@ def _run_shield_pipeline_gate(m: Memory, tool_name: str, args: dict, agent_id: s
 
 def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
     m = mem()
+    settings_store.apply(m)      # выбор владельца в Студии действует на агента сразу, без перезапуска
     _флаг = _ФЛАГ_ИНСТРУМЕНТА.get(name)
     if _флаг and not _флаг[1]():
         raise ValueError(f"{name} is disabled by default; set {_флаг[0]}=1 to enable it")
@@ -4165,6 +4174,8 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
     if bool(_ash._default_state(m).get("lockdown")):
         if name in _KILL_SWITCH_BLOCKED_TOOLS or _sh_act in _KILL_SWITCH_BLOCKED_ACTIONS.get(name, frozenset()):
             raise PermissionError("PADAM_KILL_SWITCH_ACTIVE: external/outbound MCP tool blocked until owner unlock in Studio/CLI")
+    from . import guard_runtime as _guard
+    _guard.gate_tool_call(m, name, args, _sh_agent, outgoing=_is_outgoing(name, _sh_act))
     if config.mcp_shield_pipeline_enabled() and name != "padam_agentic_shield":
         if name in ("padam_write", "padam_batch", "padam_confirm", "padam_refute", "padam_family_relay", "padam_family_feed"):
             _ah = hashlib.sha256(json.dumps(args or {}, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()[:32]
@@ -6403,6 +6414,18 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             from . import studio_power as _spw
             payload = _spw.build_executive_report_html(m, kind=str(args.get("action_type") or "security_audit"), client_name=str(args.get("target") or "Client"))
             payload.pop("html", None)
+        elif act_sh == "guard_status":
+            from . import guard_runtime as _gr
+            payload = _gr.status(m)
+        elif act_sh in ("payment_check", "payment_sign"):
+            from . import guard_runtime as _gr, payment_gate as _pgate
+            _inv = args.get("invoice") if isinstance(args.get("invoice"), dict) else _pgate.strict_json_loads(str(args.get("invoice") or "{}"))
+            try:
+                payload = _gr.request_payment(m, raw_tx=str(args.get("raw_tx") or ""), invoice=_inv,
+                                              payer=str(args.get("payer") or ""), task_text=str(args.get("text") or ""),
+                                              sign=act_sh == "payment_sign")
+            except _pgate.GateError as exc:
+                payload = {"allowed": False, "code": exc.code, "reason": exc.message}
         elif act_sh == "pipeline_inspect":
             if str(args.get("action_type") or "") == "loop_check":
                 _lhash = hashlib.sha256(str(args.get("payload") or args.get("target") or "").encode("utf-8")).hexdigest()[:32]
@@ -8168,6 +8191,17 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
     return srv, f"http://{host}:{actual_port}/mcp", tok
 
 
+def _start_guard(where: str) -> None:
+    """Guard включается вместе с сервером; сообщение идёт в stderr — stdout занят протоколом."""
+    from . import guard_runtime
+    try:
+        m = mem()
+        settings_store.apply(m)
+        guard_runtime.start(m, where, say=lambda line: print(line, file=sys.stderr, flush=True))
+    except Exception as exc:
+        print(f"[padam] Guard did not start: {type(exc).__name__}", file=sys.stderr, flush=True)
+
+
 def main(argv: list[str] | None = None, memory: Memory | None = None) -> int:
     # MCP stdio — всегда UTF-8. Без этого на Windows (Python 3.10–3.13) поток в трубе получает cp1251/cp1252:
     # кириллица в памяти портится или сервер падает с UnicodeEncodeError на первом же ответе.
@@ -8247,6 +8281,7 @@ def main(argv: list[str] | None = None, memory: Memory | None = None) -> int:
                 },
             )
         print(f"PADAM MCP Streamable HTTP at {url} (local only, Bearer token required)", flush=True)
+        _start_guard("mcp-http")
         if not ha.token:
             print(f"Token for this run: {tok}", flush=True)
         try:
@@ -8283,6 +8318,7 @@ def main(argv: list[str] | None = None, memory: Memory | None = None) -> int:
             derive_scope_fn=derive_scope_from_roots,
         )
     async_stdio = True if "--async-stdio" in args else None
+    _start_guard("mcp")
     # 0.4.2: выключенная защита называется при каждом запуске — в stderr, stdout занят протоколом MCP.
     for имя, что in config.unsafe_settings():
         print(f"[padam] WARNING {имя}: {что}", file=sys.stderr)

@@ -563,6 +563,9 @@ def run_desktop_gui(memory: Memory, port: int = 0, self_test: bool = False) -> i
 
     server_thread = threading.Thread(target=srv.serve_forever, daemon=True)
     server_thread.start()
+    if not self_test:
+        from . import guard_runtime
+        guard_runtime.start(memory, "studio")
 
     try:
         snap = fetch_studio_snapshot(base_url, token)

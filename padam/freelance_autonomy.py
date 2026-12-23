@@ -1773,6 +1773,13 @@ def dispatch_bid_http(
         return {"ok": False, "order_id": order_id, "http_dispatched": False, "error": _msg("У аккаунта не задан api_base_url.", "The account has no api_base_url.")}
     token = _unseal_secret(memory, acc.get("token_enc") or "")
     adapter = ExchangeHttpAdapter(base_url, token, allow_localhost=allow_localhost)
+    from . import guard_runtime
+    try:      # 23.12.2026: текст заявки проверяет Guard до брони отправки, иначе заказ остался бы «в отправке»
+        guard_runtime.check_outgoing(memory, action="freelance_bid", target=str(order.get("platform") or ""),
+                                     text=str(res.get("bid_text") or ""), agent_id="freelance")
+    except guard_runtime.GuardBlocked as exc:
+        return {**res, "ok": False, "http_dispatched": False, "status": "guard_held" if exc.needs_owner else "guard_blocked",
+                "gate_id": exc.gate_id, "error": str(exc)}
     if not _claim_bid_dispatch(memory, order_id):
         return {**res, "http_dispatched": False, "status": "reconcile_bid"}
     st, body = adapter.request_json(

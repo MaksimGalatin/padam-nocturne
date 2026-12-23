@@ -325,6 +325,8 @@ def cmd_viewer(m: Memory, a) -> int:
     if not a.no_open:
         import webbrowser
         webbrowser.open(ссылка)
+    from . import guard_runtime
+    guard_runtime.start(m, "viewer", say=lambda line: print(line, flush=True))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
@@ -346,6 +348,8 @@ def cmd_studio(m: Memory, a) -> int:
     if not a.no_open:
         import webbrowser
         webbrowser.open(ссылка)
+    from . import guard_runtime
+    guard_runtime.start(m, "studio", say=lambda line: print(line, flush=True))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
@@ -524,6 +528,9 @@ def _invoice_key() -> bytes:
     import os
     k = os.environ.get("PADAM_INVOICE_KEY", "")
     if len(k) < 16:
+        from . import signer_service
+        if signer_service.is_set_up():      # ключ счетов лежит в хранилище Guard: переменная окружения не нужна
+            return signer_service._open_vault()["invoice_key"]
         raise SystemExit(t("Задайте PADAM_INVOICE_KEY (не короче 16 знаков): им владелец подписывает инвойсы.",
                            "Set PADAM_INVOICE_KEY (16+ characters): the owner signs invoices with it."))
     return k.encode()
@@ -573,6 +580,98 @@ def _no_owner_tty() -> int:
         "владелец не подтвердил на терминале (/dev/tty): ничего не сделано",
         "not confirmed by the owner at a terminal (/dev/tty): nothing was done")}, ensure_ascii=False))
     return 2
+
+
+def _owner_tty_say(lines: list[str]) -> bool:
+    """Показать владельцу то, чего не должно быть в выводе программы (ключ восстановления): только на терминал."""
+    try:
+        rd, wr = _open_owner_tty()
+    except OSError:
+        return False
+    try:
+        wr.write("\n".join(lines) + "\n")
+        wr.flush()
+        return True
+    except OSError:
+        return False
+    finally:
+        rd.close()
+        if wr is not rd:
+            wr.close()
+
+
+def cmd_guard(m: Memory, a) -> int:
+    """23.12.2026: Guard — состояние, проверка, выключатель и служба подписи. Выключить может только владелец."""
+    from . import guard_runtime as _gr, payment_gate, settings_store, signer_service
+    act = a.guard_cmd or "status"
+    out = lambda d: print(json.dumps(d, ensure_ascii=False, indent=2))  # noqa: E731
+    if act == "status":
+        st = _gr.status(m)
+        if a.json:
+            out(st)
+            return 0
+        print(("🛡️ " + t("Guard включён", "Guard is ON")) if st["on"] else ("⚠️ " + t("Guard ВЫКЛЮЧЕН", "Guard is OFF")))
+        lt = st["last_test"]
+        print("  " + (t(f"последняя самопроверка: {lt['passed']} из {lt['total']}, {lt['at']}",
+                        f"last self-test: {lt['passed']} of {lt['total']}, {lt['at']}") if lt
+                      else t("самопроверки ещё не было: padam guard test", "no self-test yet: padam guard test")))
+        w = st["week"]
+        print("  " + t(f"за 7 дней проверено {w['checked']}, остановлено {w['blocked']}; ждут решения: {st['waiting_for_owner']}",
+                       f"last 7 days: {w['checked']} checked, {w['blocked']} stopped; waiting for you: {st['waiting_for_owner']}"))
+        print("  " + t("платежи: ", "payments: ") + str(st["payments"]["detail"]))
+        return 0
+    if act == "test":
+        rep = _gr.run_test(m, where="cli")
+        if a.json:
+            out(rep)
+        else:
+            for c in rep["checks"]:
+                print(("  ok    " if c["ok"] else "  FAIL  ") + c["name"])
+            print(t(f"Пройдено {rep['passed']} из {rep['total']} за {rep['elapsed_ms']} мс",
+                    f"Passed {rep['passed']} of {rep['total']} in {rep['elapsed_ms']} ms"))
+        return 0 if rep["ok"] else 1
+    if act == "on":
+        settings_store.save(m, {"guard": True}, actor="cli")
+        print(t("Guard включён.", "Guard is on."))
+        return 0
+    if act == "off":
+        if settings_store.guard_state({"guard": "0"})[0]:
+            print(t("Guard включён переменной окружения или строгим режимом — выключите его там.",
+                    "Guard is held on by an environment variable or the strict mode: turn it off there."), file=sys.stderr)
+            return 2
+        if not _owner_tty_confirm([t("Выключить Guard: письма, заявки и публикации агентов перестанут проверяться.",
+                                     "Turn Guard off: the agents' letters, bids and posts will no longer be checked.")], "OFF"):
+            return _no_owner_tty()
+        settings_store.save(m, {"guard": False}, actor="cli")
+        print(t("Guard выключен. Включить: padam guard on", "Guard is off. Turn on: padam guard on"))
+        return 0
+    if act == "signer":
+        if a.op == "start":
+            ok = signer_service.ensure_running(m)
+        elif a.op == "stop":
+            ok = signer_service.stop()
+        else:
+            ok = True
+        out({"ok": ok, **signer_service.status()})
+        return 0 if ok else 1
+    try:      # setup
+        if not _owner_tty_confirm([
+                t("Создать отдельный кошелёк для платежей агента и политику к нему:",
+                  "Create a separate wallet for the agent's payments and its policy:"),
+                t(f"  получатели: {', '.join(a.payee)}", f"  payees: {', '.join(a.payee)}"),
+                t(f"  потолок одного платежа {a.per_tx}, в сутки {a.daily} (мельчайшие единицы, SOL — лампорты)",
+                  f"  cap per payment {a.per_tx}, per day {a.daily} (base units; lamports for SOL)")], str(a.daily)):
+            return _no_owner_tty()
+        res = signer_service.setup(payees=a.payee, per_tx_cap=a.per_tx, daily_cap=a.daily, monthly_cap=a.monthly,
+                                   rpc_url=a.rpc)
+    except (signer_service.IsolationError, payment_gate.GateError) as exc:
+        out({"ok": False, "code": exc.code, "reason": exc.message})
+        return 2
+    recovery = res.pop("recovery")
+    _owner_tty_say(["", t("Ключ восстановления кошелька. Запишите его на бумаге: второй раз он не показывается.",
+                          "Recovery key of the wallet. Write it down on paper: it is never shown again."), "  " + recovery, ""])
+    out({"ok": True, **res, "signer_started": signer_service.ensure_running(m)})
+    return 0
 
 
 def cmd_pay_sign(m, a) -> int:
@@ -1261,6 +1360,13 @@ def cmd_doctor(m: Memory, a) -> int:
         print(t(f"  info  {имя} отменён строгим профилем", f"  info  {имя} overridden by the strict profile"))
     for имя, что in config.unsafe_settings():
         строка(False, f"{имя}: {что}", f"{имя}: {что}")
+    from . import guard_runtime as _gr
+    _gs, _gt = _gr.status(m), _gr.run_test(m, where="doctor")
+    строка(_gs["on"], t("Guard включён: действия наружу проверяются до отправки", "Guard is on: outgoing actions are checked before they leave")
+           if _gs["on"] else t("Guard ВЫКЛЮЧЕН — включить: padam guard on", "Guard is OFF — turn on: padam guard on"),
+           "Guard is on: outgoing actions are checked before they leave" if _gs["on"] else "Guard is OFF — turn on: padam guard on")
+    строка(_gt["ok"], f"самопроверка Guard: {_gt['passed']} из {_gt['total']}", f"Guard self-test: {_gt['passed']} of {_gt['total']}")
+    print("  info  " + t("платежи: ", "payments: ") + str(_gs["payments"]["detail"]))
     строка(config.HOLD_EXTERNAL, _msg("внешний текст ждёт проверки владельцем (PADAM_HOLD_EXTERNAL)", "external text waits for the owner's review (PADAM_HOLD_EXTERNAL)"),
            "outside text waits for the owner's review (PADAM_HOLD_EXTERNAL)")
     print(t("  info  каждая запись агента ждёт владельца: ", "  info  every agent write waits for the owner: ")
@@ -3199,6 +3305,26 @@ def main(argv=None) -> int:
             res = _ash.get_shield_status(m)
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0
+
+    sg = sub.add_parser("guard", help=t("Guard: защита действий агента (включена с запуска)", "Guard: protection of agent actions (on from the start)"))
+    sg.add_argument("--json", action="store_true")
+    sg.set_defaults(fn=cmd_guard)
+    sgs = sg.add_subparsers(dest="guard_cmd")
+    for _n, _ru, _en in (("status", "состояние", "status"), ("test", "самопроверка", "self-test"), ("on", "включить", "turn on"),
+                         ("off", "выключить (подтверждение владельца в терминале)", "turn off (the owner confirms in the terminal)")):
+        _p = sgs.add_parser(_n, help=t(_ru, _en))
+        _p.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+        _p.set_defaults(fn=cmd_guard)
+    _p = sgs.add_parser("setup", help=t("завести отдельный кошелёк и политику платежей", "set up a separate wallet and payment policy"))
+    _p.add_argument("--payee", action="append", required=True, help=t("разрешённый получатель (можно несколько раз)", "allowed payee (repeatable)"))
+    _p.add_argument("--per-tx", type=int, required=True)
+    _p.add_argument("--daily", type=int, required=True)
+    _p.add_argument("--monthly", type=int, default=0)
+    _p.add_argument("--rpc", default="")
+    _p.set_defaults(fn=cmd_guard)
+    _p = sgs.add_parser("signer", help=t("служба подписи: status, start, stop", "signing service: status, start, stop"))
+    _p.add_argument("op", nargs="?", default="status", choices=["status", "start", "stop"])
+    _p.set_defaults(fn=cmd_guard)
 
     ssh = sub.add_parser("shield", help=t("активный Щит: Kill Switch, гейт исходящих, JS Supply-Chain чекап и Proof Pack", "Agentic Shield: Kill Switch, Outbound Gate, JS Supply-Chain audit & Proof Pack"))
     ssub = ssh.add_subparsers(dest="shield_cmd", required=True)

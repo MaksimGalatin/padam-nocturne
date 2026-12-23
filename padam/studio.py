@@ -781,6 +781,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "lm_builtin": "Работает встроенный режим",
         "lm_recommended": "Рекомендуем для этой мощности",
         "set_subtitle": "Безопасные режимы можно включить сразу. Опасные настройки, ослабляющие защиту, из браузера включить нельзя.",
+        "guard_title": "🛡️ Guard — защита действий агента",
+        "guard_desc": "Включён с первого запуска. Проверяет письма, заявки и публикации агентов до отправки: ключи и пароли, подмену получателя денег, опасные команды, чужие приказы. Платёж без вашей политики всегда получает отказ.",
+        "guard_test": "Проверить сейчас",
+        "guard_last": "Последняя самопроверка: {p} из {n}, {at}",
+        "guard_never": "Самопроверки ещё не было",
+        "guard_week": "За 7 дней проверено {c}, остановлено {b}, ждут вашего решения: {w}",
+        "guard_pay": "Платежи: ",
+        "guard_off": "Выключить Guard? Письма, заявки и публикации агентов перестанут проверяться перед отправкой.",
+        "guard_env": "Задано переменной окружения или строгим режимом — отсюда не выключается",
         "set_strict_name": "PADAM_STRICT — Строгий режим в один переключатель",
         "set_strict_desc": "Каждая запись агента и любой внешний текст ждут вашего одобрения. Ослабляющие флаги игнорируются.",
         "set_review_all_name": "PADAM_MCP_REVIEW_ALL — Проверять все записи агентов",
@@ -1609,6 +1618,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "lm_builtin": "Built-in mode is active",
         "lm_recommended": "Recommended for this power",
         "set_subtitle": "Protective switches can be enabled right here. Weakening switches are read-only from the browser.",
+        "guard_title": "🛡️ Guard — protection of agent actions",
+        "guard_desc": "On from the first start. Checks the agents' letters, bids and posts before they are sent: keys and passwords, a swapped payee, dangerous commands, planted orders. A payment without your policy is always refused.",
+        "guard_test": "Check now",
+        "guard_last": "Last self-test: {p} of {n}, {at}",
+        "guard_never": "No self-test yet",
+        "guard_week": "Last 7 days: {c} checked, {b} stopped, waiting for you: {w}",
+        "guard_pay": "Payments: ",
+        "guard_off": "Turn Guard off? The agents' letters, bids and posts will no longer be checked before they are sent.",
+        "guard_env": "Set by an environment variable or the strict mode: it cannot be turned off here",
         "set_strict_name": "PADAM_STRICT — One-switch strict security profile",
         "set_strict_desc": "Every agent write and all external text wait for your review. Weakening flags are ignored.",
         "set_review_all_name": "PADAM_MCP_REVIEW_ALL — Hold all agent writes for review",
@@ -2436,6 +2454,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "lm_builtin": "Modo integrado activo",
         "lm_recommended": "Recomendado para esta potencia",
         "set_subtitle": "Los modos de protección se pueden activar aquí. Los ajustes que debilitan la seguridad son de solo lectura.",
+        "guard_title": "🛡️ Guard — protección de las acciones del agente",
+        "guard_desc": "Activo desde el primer inicio. Revisa los correos, las ofertas y las publicaciones de los agentes antes de enviarlos: claves y contraseñas, cambio del destinatario del dinero, comandos peligrosos, órdenes ajenas. Un pago sin su política siempre se rechaza.",
+        "guard_test": "Comprobar ahora",
+        "guard_last": "Última autocomprobación: {p} de {n}, {at}",
+        "guard_never": "Aún no hay autocomprobación",
+        "guard_week": "Últimos 7 días: {c} revisadas, {b} detenidas, esperan su decisión: {w}",
+        "guard_pay": "Pagos: ",
+        "guard_off": "¿Desactivar Guard? Los correos, las ofertas y las publicaciones de los agentes dejarán de revisarse antes del envío.",
+        "guard_env": "Fijado por una variable de entorno o por el modo estricto: no se puede desactivar aquí",
         "set_strict_name": "PADAM_STRICT — Modo estricto en un solo interruptor",
         "set_strict_desc": "Toda escritura del agente y texto externo espera su revisión. Ignora indicadores débiles.",
         "set_review_all_name": "PADAM_MCP_REVIEW_ALL — Revisar todas las escrituras de agentes",
@@ -3263,6 +3290,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "lm_builtin": "内置模式运行中",
         "lm_recommended": "此功率推荐",
         "set_subtitle": "增强安全的开关可在此直接开启；削弱防护的危险开关在浏览器中为只读状态。",
+        "guard_title": "🛡️ Guard — 智能体操作防护",
+        "guard_desc": "首次启动即开启。在发送之前检查智能体的邮件、投标和发布内容：密钥与密码、被替换的收款人、危险命令、外来指令。没有您的策略，付款一律拒绝。",
+        "guard_test": "立即检查",
+        "guard_last": "上次自检：{n} 项通过 {p} 项，{at}",
+        "guard_never": "尚未自检",
+        "guard_week": "近 7 天：检查 {c} 次，拦截 {b} 次，等待您决定：{w}",
+        "guard_pay": "付款：",
+        "guard_off": "要关闭 Guard 吗？智能体的邮件、投标和发布内容在发送前将不再检查。",
+        "guard_env": "由环境变量或严格模式设定，无法在此关闭",
         "set_strict_name": "PADAM_STRICT — 一键严格安全模式",
         "set_strict_desc": "智能体的每次写入与所有外部文本均需您审核批准，自动忽略削弱安全的环境变量。",
         "set_review_all_name": "PADAM_MCP_REVIEW_ALL — 审核智能体的全部写入",
@@ -9604,7 +9640,48 @@ if ($('lm-save')) {
   };
 }
 
+function _guardPaint(g, locked) {
+  const box = $('guard-state'), btn = $('guard-toggle'), list = $('guard-checks');
+  if (!box || !btn || !list) return;
+  const fill = (tpl, o) => String(tpl || '').replace(/\{(\w+)\}/g, (_, k) => String(o[k] ?? ''));
+  const lt = g.last_test, w = g.week || {};
+  box.replaceChildren(
+    el('span', g.on ? 'badge badge-ok' : 'badge badge-danger', g.on ? S.set_state_on : S.set_state_off),
+    el('div', 'setting-desc', lt ? fill(S.guard_last, {p: lt.passed, n: lt.total, at: new Date(lt.at).toLocaleString()}) : S.guard_never),
+    el('div', 'setting-desc', fill(S.guard_week, {c: w.checked || 0, b: w.blocked || 0, w: g.waiting_for_owner || 0})),
+    el('div', 'setting-desc', S.guard_pay + ((g.payments || {}).detail || ''))
+  );
+  const held = g.on && locked;
+  btn.textContent = g.on ? S.set_btn_disable : S.set_btn_enable;
+  btn.className = g.on ? '' : 'btn-primary';
+  btn.disabled = held;
+  btn.title = held ? S.guard_env : '';
+  if (held) box.append(el('div', 'setting-desc', S.guard_env));
+  btn.onclick = async () => {
+    if (g.on && !window.confirm(S.guard_off)) return;
+    try { await api('/settings', {guard: !g.on}); say(S.done, true); loadGuard(); }
+    catch (e) { say(S.failed + ': ' + e.message, false); }
+  };
+  list.replaceChildren(...((lt && lt.checks) || []).map(c => el('li', '', (c.ok ? '✅ ' : '❌ ') + c.name)));
+}
+async function loadGuard() {
+  try {
+    const g = await api('/api/v2/guard/status');
+    _guardPaint(g, g.decided_by === 'environment' || g.decided_by === 'strict');
+  } catch (e) { const b = $('guard-state'); if (b) b.textContent = String(e.message || e); }
+}
+if ($('guard-test')) {
+  $('guard-test').onclick = async () => {
+    const b = $('guard-test');
+    b.disabled = true;
+    try { await api('/api/v2/guard/test', {}); await loadGuard(); say(S.done, true); }
+    catch (e) { say(S.failed + ': ' + e.message, false); }
+    finally { b.disabled = false; }
+  };
+}
+
 async function loadSettings() {
+  loadGuard();
   try {
     const s = await api('/settings');
     const safeBox = $('settings-safe-list');
@@ -17378,6 +17455,16 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
             <button id="lm-save" class="btn-primary" data-i18n="lm_save">{s['lm_save']}</button>
           </div>
           <p id="lm-out" class="panel-sub" aria-live="polite"></p>
+        </div>
+        <div class="box" id="guard-box">
+          <h3 class="box-title" id="guard-box-title" data-i18n="guard_title">{s['guard_title']}</h3>
+          <p class="panel-sub" data-i18n="guard_desc">{s['guard_desc']}</p>
+          <div id="guard-state" aria-live="polite"></div>
+          <div class="rec-actions" role="group" aria-labelledby="guard-box-title">
+            <button id="guard-toggle"></button>
+            <button id="guard-test" data-i18n="guard_test">{s['guard_test']}</button>
+          </div>
+          <ul id="guard-checks"></ul>
         </div>
         <div class="box">
           <div id="settings-safe-list"></div>

@@ -256,6 +256,10 @@ class SignerDaemon:
 
     def _handle_request(self, req: dict[str, Any]) -> dict[str, Any]:
         self._verify_auth(req)
+        return self._dispatch(req)
+
+    def _dispatch(self, req: dict[str, Any]) -> dict[str, Any]:
+        """Исполняет запрос с уже проверенной подписью канала."""
         action = str(req.get("action", ""))
         if action == "status":
             return {
@@ -266,40 +270,48 @@ class SignerDaemon:
             }
         if action != "sign_tx":
             raise IsolationError("ipc_action", f"unsupported signer action: {action!r}")
+        env, invoice, verdict, refusal = self._evaluate(req)
+        return refusal or self._sign(env, invoice, verdict)
 
+    # Траты этого подписанта: потоком — в памяти, отдельной службой — из общего реестра в базе (переживают перезапуск).
+    def _spent(self, mint: str, window_s: float, now_ts: float) -> int:
+        return sum(a for ts, m, a in self._signed if m == mint and now_ts - ts < window_s)
+
+    def _count_last_hour(self, now_ts: float) -> int:
+        return sum(1 for s in self._signed if now_ts - s[0] < 3600)
+
+    def _last_signed_ts(self) -> float:
+        return max((s[0] for s in self._signed), default=0.0)
+
+    def _evaluate(self, req: dict[str, Any]):
+        """Сто проверок до подписи. Возвращает (транзакция, инвойс, вердикт, отказ или None)."""
         raw_tx = str(req.get("raw_tx", ""))
         invoice = req.get("invoice")
         expected_sha = str(req.get("expected_message_sha256", ""))
-        task_text = str(req.get("task_text", ""))
         if not isinstance(invoice, dict):
             raise IsolationError("invoice_format", "invoice must be a JSON object")
 
         env = _tx.parse_and_reconstruct(raw_tx, allow_address_lookup_tables=False)
-        if expected_sha and not hmac.compare_digest(env.message_sha256, expected_sha):
+        if expected_sha and not hmac.compare_digest(env.message_sha256.encode("utf-8"), expected_sha.encode("utf-8")):
             raise IsolationError("message_hash", "expected_message_sha256 does not match transaction payload")
 
-        inv_key = self._invoice_key_guard.as_bytes()
         now_ts = time.time()
         mint = str(invoice.get("mint", ""))
         self._signed = [s for s in self._signed if now_ts - s[0] < 30 * 86_400]
-
-        def spent(window_s: float) -> int:
-            return sum(a for ts, m, a in self._signed if m == mint and now_ts - ts < window_s)
-
         ctx = _omega.ShieldExecutionContext(
             raw_tx=raw_tx,
             invoice=invoice,
             payer=self.payer_pubkey,
             policy=self.policy,
-            invoice_key=inv_key,
+            invoice_key=self._invoice_key_guard.as_bytes(),
             now=now_ts,
-            task_text=task_text,
+            task_text=str(req.get("task_text", "")),
             actor_role="treasury_bridge",
-            spent_hourly=spent(3600),
-            spent_daily=spent(86_400),
-            spent_monthly=spent(30 * 86_400),
-            tx_count_last_hour=sum(1 for s in self._signed if now_ts - s[0] < 3600),
-            last_tx_ts=max((s[0] for s in self._signed), default=0.0),
+            spent_hourly=self._spent(mint, 3600, now_ts),
+            spent_daily=self._spent(mint, 86_400, now_ts),
+            spent_monthly=self._spent(mint, 30 * 86_400, now_ts),
+            tx_count_last_hour=self._count_last_hour(now_ts),
+            last_tx_ts=self._last_signed_ts(),
             signer_isolated=True,
             ipc_authenticated=True,
             env_sanitized=True,
@@ -307,24 +319,26 @@ class SignerDaemon:
             allow_legacy_fallback_if_treasury=False,
         )
         verdict = _omega.Omega100SupremeShield(fail_fast=True).evaluate(ctx)
+        refusal = None
         if not verdict.allowed:
-            return {
+            refusal = {
                 "ok": False,
                 "code": verdict.first_reason_code,
                 "error": verdict.first_reason_detail,
                 "blocked_by": list(verdict.blocked_by),
             }
+        return env, invoice, verdict, refusal
 
+    def _sign(self, env, invoice: dict[str, Any], verdict) -> dict[str, Any]:
         priv = Ed25519PrivateKey.from_private_bytes(self._seed_guard.as_bytes())
         sig = priv.sign(env.message_bytes)
         if not _tx.is_canonical_ed25519_sig(sig):
             raise IsolationError("tx_signature", "generated signature failed canonicality check")
-        self._signed.append((now_ts, mint, int(invoice["amount"])))
-
         # Подставляем подпись в первый слот подписанта (single payer).
-        n_sig_bytes, msg_off = _tx.decode_compact_u16(env.raw_bytes, 0)
+        n_sig_bytes, _msg_off = _tx.decode_compact_u16(env.raw_bytes, 0)
         if n_sig_bytes != 1:
             raise IsolationError("signers", "isolated daemon signs single-payer transactions only")
+        self._signed.append((time.time(), str(invoice.get("mint", "")), int(invoice["amount"])))
         signed_bytes = _tx.encode_compact_u16(1) + sig + env.message_bytes
         return {
             "ok": True,

@@ -1007,6 +1007,26 @@ def _domain_allowed(host: str, allowed_domains: set[str]) -> bool:
     return any(h == d or h.endswith("." + d) for d in allowed_domains)
 
 
+def _take_owner_approval(memory: Any, action_type: str, payload_sha256: str, agent_id: str) -> str:
+    """Номер одобренного владельцем действия с тем же содержимым — и тут же гасит его: одно «да» — один раз.
+
+    Одобрение действует 24 часа и только для того же агента, действия и текста: изменённый хоть на знак вызов ждёт снова.
+    """
+    since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
+    store = memory.store
+    with store._lock:
+        row = store.one(
+            "SELECT id FROM shield_outbound_queue WHERE user_id = ? AND status = 'approved' AND payload_hash = ? "
+            "AND action_type = ? AND agent_id = ? AND decided_at >= ? ORDER BY decided_at LIMIT 1",
+            (memory.user_id, payload_sha256, action_type, agent_id, since))
+        if row is None:
+            return ""
+        cur = store.conn.execute(
+            "UPDATE shield_outbound_queue SET status = 'approved_used' WHERE id = ? AND status = 'approved'", (row["id"],))
+        store.conn.commit()
+        return str(row["id"]) if cur.rowcount == 1 else ""
+
+
 def inspect_outbound_action(
     memory: Any,
     *,
@@ -1015,8 +1035,13 @@ def inspect_outbound_action(
     payload: str = "",
     agent_id: str = "agent",
     origin: str = "agent",
+    new_domains_ok: bool = False,
 ) -> dict[str, Any]:
-    """Проверяет исходящее действие (платёж, кошелёк, URL, shell, письмо) до выполнения."""
+    """Проверяет исходящее действие (платёж, кошелёк, URL, shell, письмо) до выполнения.
+
+    new_domains_ok — ссылка на незнакомый, но безопасный домен только записывается, а не ждёт владельца: так Guard
+    проверяет письма и заявки, где ссылка — обычное дело. Строгий профиль paranoid_airgap это не смягчает.
+    """
     _ensure_tables(memory)
     act_type = re.sub(r"[^a-zA-Z0-9_.-]", "_", str(action_type or "action").strip().lower())[:48]
     raw_target = safety.strip_invisible(str(target or ""))
@@ -1326,7 +1351,18 @@ def inspect_outbound_action(
     except Exception:
         shadow_mode = False
 
+    approved_gate = ""
+    if reasons and not hard_block:
+        approved_gate = _take_owner_approval(memory, act_type, payload_sha256, clean_agent)
+
     if not reasons:
+        status = "allowed"
+        allowed = True
+    elif approved_gate:
+        # 23.12.2026: одобрение владельца раньше меняло только надпись в очереди — повтор снова упирался в запрет.
+        status = "allowed_by_owner"
+        allowed = True
+    elif new_domains_ok and not hard_block and all(r["code"] == "new_external_domain" for r in reasons):
         status = "allowed"
         allowed = True
     elif shadow_mode and not is_lockdown_active(memory):
@@ -1415,6 +1451,7 @@ def inspect_outbound_action(
         "reasons": reasons,
         "payload_sha256": payload_sha256,
         "requires_owner_approval": status == "pending_approval",
+        "approved_gate": approved_gate,
     }
 
 
