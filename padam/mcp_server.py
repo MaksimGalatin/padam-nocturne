@@ -104,6 +104,8 @@ from .memory import canonicalize_agent_id as _canon_agent
 from . import tool_guide as _tool_guide
 
 _client_agent_ctx: contextvars.ContextVar[str] = contextvars.ContextVar("padam_client_agent", default="")
+# Кого подтвердил HTTP-сервер: (client_id, client_name) выданного OAuth-доступа, () для токена владельца, None — stdio.
+_auth_client_ctx: contextvars.ContextVar[tuple[str, ...] | None] = contextvars.ContextVar("padam_auth_client", default=None)
 
 
 def _default_agent_id(fallback: str = "aifa") -> str:
@@ -122,6 +124,116 @@ def _resolve_agent_arg(args: dict | None, *, keys: tuple[str, ...] = ("agent_id"
             if v:
                 return v
     return _default_agent_id(fallback)
+
+
+
+def _caller_names(actor, args: dict | None) -> list[str]:
+    """Все имена вызывающего: что он назвал сам и что известно о соединении (22.12.2026, аудит Новы, PAD-01).
+
+    Раньше права приложения искались только по agent_id из аргументов, поэтому приостановленный клиент менял одно слово
+    в запросе и работал дальше. Теперь запрет на любом из имён действует на весь вызов.
+    """
+    имена: list[str] = []
+    if isinstance(args, dict):
+        имена += [str(args.get(k) or "") for k in ("agent_id", "agent", "from_agent", "author") if isinstance(args.get(k), str)]
+    if actor is not None and not actor.is_owner:
+        имена.append(str(actor.subject or ""))
+    подтверждён = _auth_client_ctx.get()
+    имена += list(подтверждён or ())
+    имена += [_client_agent_ctx.get(""), os.environ.get("PADAM_AGENT_ID") or ""]
+    if подтверждён is None:   # stdio: один процесс — один клиент; в HTTP это имя последнего подключившегося
+        имена.append(str(_SESSION_CLIENT.get("name") or ""))
+    чистые = [i.strip() for i in имена if i and i.strip()]
+    return list(dict.fromkeys([*чистые, *(c for c in (_canon_agent(i) for i in чистые) if c)])) or ["default"]
+
+
+# Инструменты, которые сами проверяют роль и видимость записей. Участнику команды, аудитору и гостю доступны только они:
+# остальные читают память, письма Семьи и казну целиком, как владелец.
+_MEMBER_TOOLS = frozenset({
+    "padam_search", "padam_write", "padam_confirm", "padam_refute", "padam_timeline", "padam_stats", "padam_sleep",
+    "padam_export", "padam_profile", "padam_recent", "padam_cabinet", "padam_mcp_telemetry", "padam_phoenix_family",
+    "padam_batch", "padam_rollback", "padam_graph", "padam_conflicts",
+})
+_MEMBER_RESOURCES = ("padam://stats", "padam://recent", "padam://reflect", "padam://mcp-telemetry")
+_MEMBER_RESOURCE_PREFIXES = (
+    "padam://record/", "padam://timeline/", "padam://scope/", "padam://asof/", "padam://asof-graph/", "padam://conflicts/",
+    "padam://graph/", "padam://help/", "padam://reflect?", "padam://swarm/feed", "ui://padam/graph/",
+    # эти отвечают своим отказом с понятной причиной
+    "padam://profile", "padam://review-queue", "padam://connectors/", "ui://padam/access-control", "ui://padam/review-queue",
+)
+# Какому инструменту равен ресурс: запрет инструмента для клиента действует и на его адрес.
+_RESOURCE_TOOL = {
+    "awakening": "padam_wake_up", "commitments": "padam_commitments", "family-relay": "padam_family_relay",
+    "brain-status": "padam_brain_status", "cabinet": "padam_cabinet", "snapshots": "padam_rollback",
+    "session-pack": "padam_session_pack", "token-budget": "padam_token_budget", "freelance": "padam_freelance_hub",
+    "mcp-telemetry": "padam_mcp_telemetry", "profile": "padam_profile", "stats": "padam_stats", "recent": "padam_recent",
+    "timeline": "padam_timeline", "swarm": "padam_coop_lock", "graph": "padam_search", "record": "padam_search",
+    "scope": "padam_search", "asof": "padam_search", "asof-graph": "padam_search", "conflicts": "padam_search",
+    "memories": "padam_search", "reflect": "padam_search", "communities": "padam_search", "briefing": "padam_search",
+}
+
+
+def _acl_scopes(m, name: str, args: dict) -> list[str]:
+    """Области, которых касается вызов: названные, область записи по id или область по умолчанию."""
+    if isinstance(args.get("scopes"), list) and args["scopes"]:
+        return [str(s) for s in args["scopes"]]
+    if str(args.get("scope") or "").strip():
+        return [str(args["scope"]).strip()]
+    for k in ("id", "memory_id", "record_id"):
+        if isinstance(args.get(k), str) and args[k].strip():
+            row = m.store.one("SELECT scope FROM memory WHERE id = ? AND user_id = ?", (args[k].strip(), m.user_id))
+            if row is not None:
+                return [str(row["scope"])]
+    схема = ((_ALL_TOOLS_BY_NAME.get(name) or {}).get("inputSchema") or {}).get("properties") or {}
+    return [_check_session_scope(None)] if "scope" in схема else []
+
+
+def _check_client_access(m, actor, name: str, args: dict | None, *, scopes: list[str] | None = None) -> None:
+    """Права приложений и запреты Studio для всех имён вызывающего. Проверка не удалась — отказ, а не пропуск."""
+    имена = _caller_names(actor, args)
+    from . import studio_power as _spw
+    for имя in имена:
+        try:
+            причина = _spw.is_tool_blocked_for_agent(m, имя, name)
+        except Exception as exc:
+            raise PermissionError(f"could not check the owner's limits for this agent ({type(exc).__name__})") from None
+        if причина:
+            raise PermissionError(причина)
+    if not config.mcp_app_acl_enabled():
+        return
+    from . import app_acl
+    allowed, reason = app_acl.check_and_log(
+        m.store, client_id=имена[0], also=имена[1:], tool_name=name,
+        scopes=scopes if scopes is not None else _acl_scopes(m, name, args or {}),
+        scope_checked_later=(name == "padam_batch"),
+    )
+    if not allowed:
+        raise PermissionError(f"App access denied for {имена[0]}: {reason}")
+
+
+def _check_resource_access(m, actor, uri: str) -> None:
+    """Те же права для чтения по адресу (PAD-01, PAD-02)."""
+    if actor is not None and not actor.is_owner and uri not in _MEMBER_RESOURCES \
+            and not uri.startswith(_MEMBER_RESOURCE_PREFIXES):
+        raise PermissionError("this resource requires the owner role")
+    if uri.startswith("padam://help/"):
+        return
+    from urllib.parse import parse_qs, urlsplit
+    путь, _, хвост = uri.split("://", 1)[-1].split("?", 1)[0].partition("/")
+    if путь == "padam":           # ui://padam/graph/<id>
+        путь, _, хвост = хвост.partition("/")
+    q = {k: v[0] for k, v in parse_qs(urlsplit(uri).query).items() if v}
+    args = {k: q[k] for k in ("agent_id", "scope") if q.get(k)}
+    if путь in ("record", "timeline", "graph") and хвост:
+        args["id"] = хвост
+    elif путь in ("scope", "conflicts", "communities", "briefing") and хвост:
+        args["scope"] = хвост
+    инструмент = _RESOURCE_TOOL.get(путь, f"resource:{путь}")
+    области = None
+    if путь in ("asof", "asof-graph", "recent", "snapshots", "memories") and not args.get("scope"):
+        области = [_session_scope_ctx.get() or "all"]
+    _check_client_access(m, actor, инструмент, args, scopes=области)
+
 
 _memory: Memory | None = None
 # Согласие проверяется в базе один раз; после «принято» повторный запрос к базе не нужен до перезапуска сервера.
@@ -2774,6 +2886,7 @@ def read_resource(uri: str) -> dict:
 
     m = mem()
     actor = _current_actor(m)
+    _check_resource_access(m, actor, uri)
 
     if uri == "padam://aifa-security":
         from . import aifa_sec_bridge as _asb
@@ -2939,6 +3052,7 @@ def read_resource(uri: str) -> dict:
             topic=(qs_sp.get("topic") or [""])[0],
             scope=_session_scope_ctx.get() or "global",
             max_tokens=int((qs_sp.get("max_tokens") or ["1200"])[0]),
+            touch_heartbeat=False,   # чтение адреса ничего не записывает (PAD-02)
         )
         return {
             "uri": uri,
@@ -3592,6 +3706,9 @@ def get_prompt(name: str, arguments: dict | None = None) -> dict:
         }
 
     if name in ("awaken_aifa", "handoff_family", "security_self_check"):
+        if actor is not None and not actor.is_owner:
+            raise PermissionError("this prompt requires the owner role")
+        _check_client_access(m, actor, "padam_wake_up", args)
         from . import ark as _ark
         agent = str(args.get("agent") or args.get("to_agent") or _default_agent_id())
         brief = _ark.wake_up_briefing(m, agent=agent)
@@ -4036,6 +4153,11 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
     if _флаг and not _флаг[1]():
         raise ValueError(f"{name} is disabled by default; set {_флаг[0]}=1 to enable it")
     actor = _current_actor(m)
+    if actor is not None and not actor.is_owner and name not in _MEMBER_TOOLS:
+        from . import compat_official as _compat_names
+        if name not in _compat_names.OFFICIAL_TOOL_NAMES:
+            raise PermissionError(f"{name} requires the owner role")
+    _check_client_access(m, actor, name, args)
     from . import agentic_shield as _ash
     _sh_agent = str((args or {}).get("agent_id") or _default_agent_id())
     _ash.observe_tool_call_rate(m, tool_name=name, agent_id=_sh_agent)
@@ -4063,16 +4185,6 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         _hit = _READ_CACHE.get(_cache_key)
         if _hit is not None:
             return _hit
-    if config.mcp_app_acl_enabled():
-        from . import app_acl
-        acl_client = str((args or {}).get("agent_id") or getattr(actor, "agent_id", None) or "default")
-        acl_scope = (args or {}).get("scope") if isinstance(args, dict) else None
-        allowed, reason = app_acl.check_and_log(
-            m.store, client_id=acl_client, tool_name=name, scope=acl_scope
-        )
-        if not allowed:
-            raise PermissionError(f"App access denied for {acl_client}: {reason}")
-
     if config.mcp_official_compat_enabled():
         from . import compat_official as _compat_official
         if name in _compat_official.OFFICIAL_TOOL_NAMES:
@@ -6239,7 +6351,8 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                     target_url,
                     memory=m,
                     use_playwright=bool(args.get("use_playwright", False)),
-                    allow_localhost=bool(args.get("allow_localhost", False)),
+                    # Агент не может снять защиту локальных адресов: проверка своего localhost — в Studio или CLI (PAD-04).
+                    allow_localhost=False,
                 )
                 payload.pop("html_report", None)
         elif act_sh == "scan_mcp_tools":
@@ -6249,10 +6362,11 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             payload = _ash.inspect_unicode_and_encoding(str(args.get("text") or args.get("payload") or ""))
         elif act_sh == "webhook_status":
             from . import siem_webhook as _sw
-            payload = {"config": _sw.get_webhook_config(m), "outbox": _sw.list_webhook_outbox(m, limit=10)}
+            payload = _sw.agent_webhook_view(m, limit=10)
         elif act_sh == "webhook_test":
             from . import siem_webhook as _sw
             payload = _sw.dispatch_webhook_event(m, event_type="shield_mcp_dry_run_test", severity="medium", title="Dry-run test event", detail="Dry-run preview via MCP", agent_id=aid_sh, dry_run=True, fmt_override=args.get("action_type"))
+            payload.pop("signature_header", None)   # подпись ключом владельца агенту не нужна (PAD-03)
         elif act_sh == "proof_pack":
             payload = _ash.build_proof_pack(m)
         elif act_sh == "sales_audit":
@@ -6951,14 +7065,18 @@ def _handle_legacy(req: dict) -> dict | None:
         try:
             _t0_call = time.perf_counter()
             _aid_tr = str((args.get("agent_id") or args.get("author") or _default_agent_id()) if isinstance(args, dict) else _default_agent_id())
+            _blk_reason = ""
             try:
                 from . import studio_power as _spw_tr
-                _blk_reason = _spw_tr.is_tool_blocked_for_agent(mem(), _aid_tr, name)
+                _m_tr = mem()
+                _names_tr = _caller_names(_current_actor(_m_tr), args if isinstance(args, dict) else None)
+                _blk_reason = next((r for r in (_spw_tr.is_tool_blocked_for_agent(_m_tr, i, name) for i in _names_tr) if r), "")
                 if _blk_reason:
                     _spw_tr.record_mcp_trace(tool_name=name, agent_id=_aid_tr, arguments=args, duration_ms=0.0, response_chars=len(_blk_reason), ok=False, blocked_reason=_blk_reason)
-                    return ok({"content": [{"type": "text", "text": f"Permission denied: {_blk_reason}"}], "isError": True})
             except Exception:
-                pass
+                pass   # журнал не записался или проверка не удалась: решает _check_client_access — он отказывает сам
+            if _blk_reason:
+                return ok({"content": [{"type": "text", "text": f"Permission denied: {_blk_reason}"}], "isError": True})
             text, structured = _call_tool_full(name, args)
             _dur_ms = (time.perf_counter() - _t0_call) * 1000
             _touch_session(name, explicit_agent=args.get("agent_id") if isinstance(args, dict) else None)
@@ -7818,6 +7936,12 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
             tok_ctx = _actor_token_ctx.set(actor_hdr) if actor_hdr is not None else None
             ag_hdr = _canon_agent((self.headers.get("X-Padam-Agent-Id") or self.headers.get("X-Agent-ID") or "").strip())
             agent_ctx_tok = _client_agent_ctx.set(ag_hdr) if ag_hdr else None
+            # Каждый запрос обслуживает свой поток, поэтому значение не переходит к другому клиенту.
+            _oa_info = None
+            if oauth_srv is not None:
+                _auth_hdr = self.headers.get("Authorization") or ""
+                _oa_info = oauth_srv.verify_bearer_info(_auth_hdr[7:].strip()) if _auth_hdr.startswith("Bearer ") else None
+            _auth_client_ctx.set((str(_oa_info["client_id"]), str(_oa_info["client_name"])) if _oa_info else ())
             # 16.12.2026 (аудит Анкаа, F7): ключ соединения для предела карантина — сессия MCP, токен участника и
             # хвост Authorization (клиент OAuth), а не заголовок X-Agent-Id, который клиент пишет сам.
             import hashlib as _hl_conn

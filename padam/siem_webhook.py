@@ -437,6 +437,27 @@ def dispatch_webhook_event(
     }
 
 
+def _адрес_без_секрета(url: str) -> str:
+    """Адрес Slack, Discord и Telegram сам по себе ключ: путь и параметры дают право писать в канал."""
+    from urllib.parse import urlsplit
+    try:
+        p = urlsplit(str(url or ""))
+        host = p.hostname or ""
+    except ValueError:
+        return "(hidden)" if url else ""
+    return f"{p.scheme}://{host}/(hidden)" if host else ("(hidden)" if url else "")
+
+
+def agent_webhook_view(memory: Any, *, limit: int = 10) -> dict[str, Any]:
+    """Состояние webhook для агента (MCP): без адреса-ключа и без текстов событий. Полностью видит владелец в Studio."""
+    cfg = get_webhook_config(memory)
+    cfg["url"] = _адрес_без_секрета(cfg["url"])
+    поля = ("id", "format", "event_type", "severity", "delivered", "http_status", "created_at")
+    outbox = [{k: r.get(k) for k in поля} | {"has_error": bool(r.get("error_text"))}
+              for r in list_webhook_outbox(memory, limit=limit)]
+    return {"config": cfg, "outbox": outbox, "note": "The full address and event texts are visible to the owner in PADAM Studio."}
+
+
 def list_webhook_outbox(memory: Any, *, limit: int = 30) -> list[dict[str, Any]]:
     ensure_tables(memory)
     rows = memory.store.query(

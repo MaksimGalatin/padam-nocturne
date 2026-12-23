@@ -817,6 +817,57 @@ def _fetch_bytes_safe(url: str, *, allow_localhost: bool, timeout_s: int = 10, m
         return headers, data
 
 
+# 22.12.2026 (аудит Новы, PAD-04): браузер сам в сеть не ходит. Прокси указан в никуда, имена не разрешаются, а каждый
+# запрос страницы выполняет наш клиент с той же проверкой адреса, что и первая загрузка. Скрипт чужой страницы не может
+# дотянуться до компьютера владельца, роутера или облачных метаданных — ни прямо, ни переадресацией, ни сменой DNS.
+_BROWSER_NO_NETWORK_ARGS = [
+    "--host-resolver-rules=MAP * ~NOTFOUND",
+    "--proxy-bypass-list=<-loopback>",
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    "--disable-background-networking",
+]
+_MAX_BROWSER_REQUESTS = 80
+
+
+def _render_isolated(url: str, *, allow_localhost: bool, timeout_s: int) -> tuple[str, list[str]]:
+    """HTML и адреса скриптов после выполнения страницы. Любая сеть — только через `_fetch_bytes_safe`."""
+    from playwright.sync_api import sync_playwright
+
+    left = [_MAX_BROWSER_REQUESTS]
+
+    def _serve(route) -> None:
+        req = route.request
+        left[0] -= 1
+        if left[0] < 0 or req.method != "GET" or req.resource_type in ("image", "media", "font", "websocket", "eventsource", "ping"):
+            return route.abort()
+        try:
+            net_guard.validate_outbound_url(req.url, allow_localhost=allow_localhost, allow_http_localhost=allow_localhost,
+                                            require_https=False, fail_on_dns_error=True)
+            headers, body = _fetch_bytes_safe(req.url, allow_localhost=allow_localhost, timeout_s=min(timeout_s, 6),
+                                              max_bytes=_MAX_HTML_BYTES)
+        except Exception:
+            return route.abort()
+        keep = {k: v for k, v in headers.items() if k in ("content-type", "access-control-allow-origin", "content-security-policy")}
+        return route.fulfill(status=200, headers=keep, body=body)
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True, args=_BROWSER_NO_NETWORK_ARGS, proxy={"server": "http://127.0.0.1:9"})
+        try:
+            context = browser.new_context(service_workers="block", accept_downloads=False)
+            context.route("**/*", _serve)
+            page = context.new_page()
+            page.goto(url, wait_until="domcontentloaded", timeout=timeout_s * 1000)
+            try:
+                page.wait_for_load_state("networkidle", timeout=1500)
+            except Exception:
+                pass
+            dom_html = page.content()
+            srcs = page.evaluate("() => Array.from(document.querySelectorAll('script[src]')).map(s => s.src || '')")
+            return dom_html or "", [str(u) for u in (srcs or []) if u]
+        finally:
+            browser.close()
+
+
 def scan_url_supply_chain(
     url: str,
     *,
@@ -860,25 +911,9 @@ def scan_url_supply_chain(
 
     if use_playwright:
         try:
-            from playwright.sync_api import sync_playwright
-            with sync_playwright() as p:
-                browser = p.chromium.launch(headless=True)
-                try:
-                    page = browser.new_page()
-                    page.goto(clean_url, wait_until="domcontentloaded", timeout=timeout_s * 1000)
-                    try:
-                        page.wait_for_load_state("networkidle", timeout=1500)
-                    except Exception:
-                        pass
-                    dom_html = page.content()
-                    if dom_html and len(dom_html) >= len(html_text):
-                        html_text = dom_html
-                    dyn_srcs = page.evaluate(
-                        "() => Array.from(document.querySelectorAll('script[src]')).map(s => s.src || '')"
-                    )
-                    extra_script_urls = [str(u) for u in (dyn_srcs or []) if u]
-                finally:
-                    browser.close()
+            dom_html, extra_script_urls = _render_isolated(clean_url, allow_localhost=allow_localhost, timeout_s=timeout_s)
+            if dom_html and len(dom_html) >= len(html_text):
+                html_text = dom_html
         except Exception:
             pass
 

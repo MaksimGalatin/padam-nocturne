@@ -107,25 +107,44 @@ def check_and_log(
     tool_name: str,
     scope: str | None = None,
     enforce: bool | None = None,
+    also: tuple[str, ...] | list[str] = (),
+    scopes: list[str] | None = None,
+    scope_checked_later: bool = False,
 ) -> tuple[bool, str]:
-    """Проверяет политику доступа клиента и фиксирует решение в хешируемом журнале."""
+    """Проверяет политику доступа клиента и фиксирует решение в хешируемом журнале.
+
+    `also` — остальные имена того же клиента: субъект токена, клиент OAuth, имя соединения. Отказ по любому из них —
+    отказ всему вызову, поэтому приостановленный клиент не обходит паузу, назвавшись в аргументах другим именем.
+    Политика «*» действует для клиентов, у которых своей политики нет.
+    """
     do_enforce = config.mcp_app_acl_enabled() if enforce is None else bool(enforce)
     clean_id = (client_id or "default").strip() or "default"
-    pol = get_policy(store, clean_id)
+    имена = list(dict.fromkeys([clean_id, *(str(i or "").strip() for i in also)]))
+    политики = [(i, p) for i in имена if i for p in (get_policy(store, i),) if p is not None]
+    if not политики:
+        общая = get_policy(store, "*")
+        политики = [(clean_id, общая)] if общая is not None else []
+    области = [str(s) for s in (scopes if scopes is not None else ([scope] if scope is not None else []))]
 
     decision = "allow"
     reason = "ok"
-    if do_enforce and pol is not None:
+    for имя, pol in (политики if do_enforce else []):
         st = pol["status"]
+        лишняя = next((s for s in области if pol["allowed_scopes"] is not None and s not in pol["allowed_scopes"]), None)
         if st in ("pause", "revoke"):
-            decision = "deny"
             reason = f"client_status:{st}"
         elif pol["allowed_tools"] is not None and tool_name not in pol["allowed_tools"]:
-            decision = "deny"
             reason = f"tool_denied:{tool_name}"
-        elif pol["allowed_scopes"] is not None and scope is not None and scope not in pol["allowed_scopes"]:
-            decision = "deny"
-            reason = f"scope_denied:{scope}"
+        elif лишняя is not None:
+            reason = f"scope_denied:{лишняя}"
+        elif pol["allowed_scopes"] is not None and not области and not scope_checked_later:
+            # Владелец ограничил клиента областями, а вызов области не имеет — значит, он читает шире разрешённого.
+            reason = "scope_missing"
+        else:
+            continue
+        decision, clean_id = "deny", имя
+        break
+    scope = scope if scope is not None else (",".join(области) or None)
 
     ts = _utc_now()
     last = store.one("SELECT entry_hash FROM app_access_event ORDER BY seq DESC LIMIT 1")

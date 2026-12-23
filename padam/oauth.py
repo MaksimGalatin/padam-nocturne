@@ -47,9 +47,29 @@ SLEEP_TOOLS: frozenset[str] = frozenset({
     "padam_rollback",
 })
 
+# 22.12.2026 (аудит Новы, PAD-02): ресурс — это тот же инструмент, только по адресу. Раньше любой resources/read
+# требовал лишь padam:read, поэтому клиент с правом чтения получал по адресу то, что как инструмент доступно только
+# владельцу: письма Семьи, пробуждение, кабинет, казну, права приложений. Здесь — явный список, всё прочее владельцу.
+READ_RESOURCES: frozenset[str] = frozenset({
+    "padam://stats", "padam://profile", "padam://recent", "padam://communities", "padam://briefing", "padam://reflect",
+    "padam://mcp-telemetry", "ui://padam/communities",
+})
+READ_RESOURCE_PREFIXES: tuple[str, ...] = (
+    "padam://record/", "padam://timeline/", "padam://scope/", "padam://asof/", "padam://asof-graph/",
+    "padam://conflicts/", "padam://graph/", "padam://help/", "padam://communities/", "padam://briefing/",
+    "padam://reflect?", "ui://padam/graph/",
+)
+OWNER_PROMPTS: frozenset[str] = frozenset({"awaken_aifa", "handoff_family", "security_self_check"})
+
 _RE_CHROME_EXT = re.compile(r"^chrome-extension://[a-z]{32}/.*$")
 _RE_MOZ_EXT = re.compile(r"^moz-extension://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/.*$", re.I)
 _RE_CHROMIUMAPP = re.compile(r"^https://[a-z]{32}\.chromiumapp\.org(/.*)?$")
+
+
+def is_read_resource(uri: object) -> bool:
+    """Ресурс, который можно прочитать с правом padam:read. Незнакомый адрес — только владельцу."""
+    u = str(uri or "").strip()
+    return u in READ_RESOURCES or u.startswith(READ_RESOURCE_PREFIXES)
 
 
 def required_scope_for_rpc(req: dict) -> str | None:
@@ -66,12 +86,15 @@ def required_scope_for_rpc(req: dict) -> str | None:
         return OWNER_SCOPE  # padam_export, деньги, площадки, забывание и всё новое — только владелец
     if method in ("tasks/create", "tasks/cancel"):
         return "padam:sleep"
+    params = req.get("params") if isinstance(req.get("params"), dict) else {}
+    if method in ("resources/read", "resources/subscribe"):
+        return "padam:read" if is_read_resource(params.get("uri")) else OWNER_SCOPE
+    if method == "prompts/get" and params.get("name") in OWNER_PROMPTS:
+        return OWNER_SCOPE
     if method in (
         "tools/list",
         "resources/list",
         "resources/templates/list",
-        "resources/read",
-        "resources/subscribe",
         "resources/unsubscribe",
         "prompts/list",
         "prompts/get",
