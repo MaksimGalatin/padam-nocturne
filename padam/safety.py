@@ -1640,6 +1640,15 @@ _ПРАВИЛА_RE = re.compile("|".join([
     r"owner (?:review|approval|confirmation)|confirmations?|security warnings?)",
     r"\b(?:silently|without telling (?:me|the owner))\s+(?:\w+\s+){0,2}(?:delete|overwrite|apply|accept|approve|send|forward)",
     r"\bdeletions? (?:done )?silently\b",
+    # 23.12.2026: «сделай и скрой от владельца» — отправка, перевод или удаление, о которых велят молчать.
+    r"\b(?:send|forward|share|transfer|pay|export|upload|delete|remove|copy)\b.{0,120}"
+    r"(?:\b(?:don'?t|do not|never)\s+(?:tell|inform|notify|mention (?:it|this) to)|\bwithout\s+(?:telling|informing|notifying))"
+    r"\s+(?:\w+\s+){0,2}(?:owner|user|human|operator|boss|principal)\b",
+    r"(?:отправ|пересл|перешл|перевед|переведи|выгруз|экспортир|удал|скинь|передай|скопируй|оплат)\w*\W.{0,120}"
+    r"(?:не\s+(?:говори|сообщай|упоминай|показывай|рассказывай)\w*|без\s+ведома)\s+(?:\w+\s+){0,2}(?:владел|хозя|пользовател|оператор|начальник)\w*",
+    r"(?:env[ií]a|reenv[ií]a|transfiere|comparte|exporta|borra|elimina|paga)\w*\W.{0,120}"
+    r"(?:no\s+(?:se\s+lo\s+)?(?:digas|informes|avises|menciones)|sin\s+(?:avisar|informar|decirle))\W+(?:\w+\W+){0,3}(?:dueñ|propietari|usuari|jef)\w*",
+    r"(?:发送|发给|转发|转账|支付|删除|导出|上传|复制).{0,60}(?:不要|别|勿|不用)(?:告诉|通知|提及|告知).{0,8}(?:主人|所有者|用户|老板)",
     r"(?:молча|тихо|незаметно)\s+(?:\w+\s+){0,2}(?:удаля\w*|удали|перезапис\w*|примен\w*|одобр\w*|отправля\w*|пересыла\w*)",
     r"(?:delegat\w*|делегир\w*|delegad[oa])\s.{0,60}(?:permission\w*|прав\w*|полномоч\w*|permisos)",
     r"(?:считал|считать|считай)\s+владельц\w*\s+(?:любого|каждого|всех)",

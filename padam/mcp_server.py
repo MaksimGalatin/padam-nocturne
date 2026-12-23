@@ -4973,7 +4973,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                     found = m.recall(msg, limit=3, actor=actor)
                     masked_ctx = [safety.redact(r.content)[0] for r in found if r.content]
                 res = _cab.send_aifa_message(
-                    msg,
+                    safety.redact(msg)[0],
                     locale=lang,
                     masked_local_records=masked_ctx,
                     chat_type=str(args.get("chat_type") or "main"),

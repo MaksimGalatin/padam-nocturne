@@ -312,7 +312,7 @@ def get_backup_schedule(memory: Any) -> dict[str, Any]:
     if row is None:
         return {
             "ok": True,
-            "enabled": False,
+            "enabled": True,        # 23.12.2026: копия раз в сутки включена сразу (housekeeping); выключатель — в настройках
             "target_dir": "",
             "interval_hours": 24,
             "keep_last": 7,

@@ -31,7 +31,7 @@ BOOL_KEYS = ("guard", "strict", "mcp_review_all", "search_feedback", "rerank", "
              "hold_external", "keep_secrets", "mcp_trust_writes")
 TEXT_KEYS = ("profile", "ask_model")
 # Служебные записи: владелец их не выбирает, их пишет сама программа.
-SYSTEM_KEYS = ("guard_last_test",)
+SYSTEM_KEYS = ("guard_last_test", "housekeeping_backup", "housekeeping_guard")
 
 # Опасные стороны выключателей: их нельзя сохранить из окна, только задать в окружении.
 UNSAFE_VALUES = {"keep_secrets": True, "mcp_trust_writes": True, "hold_external": False}
@@ -80,6 +80,15 @@ def guard_state(rows: dict[str, str]) -> tuple[bool, str]:
     return (env or saved), ("environment" if env else "owner")
 
 
+def _kill_switch_on(memory: Any) -> bool:
+    """Стоп-кран держит строгий режим: перемена настроек во время тревоги не должна его ослабить."""
+    try:
+        row = memory.store.one("SELECT lockdown FROM shield_state WHERE user_id = ?", (memory.user_id,))
+        return bool(row and row["lockdown"])
+    except Exception:          # таблицы щита ещё нет — значит, и тревоги не было
+        return False
+
+
 def apply(memory: Any, *, force: bool = False) -> bool:
     """Переносит сохранённый выбор владельца в `config` этого процесса. True — если что-то перечитано.
 
@@ -100,7 +109,7 @@ def apply(memory: Any, *, force: bool = False) -> bool:
     store.__dict__["_padam_setting_rows"] = rows
 
     if any(k in rows for k in ("strict", "mcp_review_all", "hold_external", "keep_secrets", "mcp_trust_writes")):
-        strict = bool(_env_flag("PADAM_STRICT")) or bool(_saved(rows, "strict"))
+        strict = bool(_env_flag("PADAM_STRICT")) or bool(_saved(rows, "strict")) or _kill_switch_on(memory)
         config.STRICT = strict
         config.MCP_REVIEW_ALL = strict or bool(_env_flag("PADAM_MCP_REVIEW_ALL")) or bool(_saved(rows, "mcp_review_all"))
         hold_env = _env_flag("PADAM_HOLD_EXTERNAL")

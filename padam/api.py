@@ -50,7 +50,7 @@ from ._httpserver import ThreadingHTTPServer  # без DNS при запуске
 from urllib.parse import parse_qs, urlsplit
 from . import code_freshness as _code_freshness  # noqa: F401  — отпечаток кода в момент запуска
 
-from . import __version__, cabinet, config, connectors, logo, roles, safety, settings_store, studio, viewer
+from . import __version__, cabinet, config, connectors, housekeeping, logo, roles, safety, settings_store, studio, viewer
 from .i18n import input_error as _внятно, t
 from .memory import Memory, decay, parse_ts
 from .nocturne import Nocturne
@@ -1582,6 +1582,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {
                     "guard": settings_store.guard_state(settings_store.read(mem()))[0],
                     "locked_by_environment": settings_store.locked_by_environment(),
+                    "auto_backup": housekeeping.backup_plan(mem()),
                     "strict": config.STRICT,
                     "mcp_review_all": config.MCP_REVIEW_ALL,
                     "search_feedback": config.SEARCH_FEEDBACK,
@@ -2980,6 +2981,11 @@ class Handler(BaseHTTPRequestHandler):
                     settings_store.save(m, changes, actor="studio")
                 from . import desktop as _desktop
 
+                if "auto_backup" in data:
+                    from . import studio_power as _spw
+                    _cfg = _spw.get_backup_schedule(m)
+                    _spw.configure_backup_schedule(m, enabled=bool(data["auto_backup"]), target_dir=_cfg["target_dir"],
+                                                   interval_hours=_cfg["interval_hours"], keep_last=_cfg["keep_last"], actor=actor)
                 if "autostart" in data:
                     _desktop.set_autostart(bool(data["autostart"]))
                 return self._send(200, {

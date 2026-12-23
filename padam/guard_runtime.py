@@ -84,13 +84,21 @@ def texts_of(args: dict | None) -> tuple[str, str]:
     return target[:500], body[:_MAX_TEXT]
 
 
-def check_outgoing(memory: Any, *, action: str, target: str = "", text: str = "", agent_id: str = "agent") -> dict[str, Any]:
+def urls_of(args: dict | None) -> str:
+    """Адреса, по которым инструмент пойдёт сам (поля url, *_url, endpoint, *_host): их Guard проверяет по сети."""
+    pairs: list[tuple[str, str]] = []
+    _walk(args or {}, "", pairs)
+    return "\n".join(v for k, v in pairs if k.lower() in ("url", "uri", "endpoint") or k.lower().endswith(("_url", "_uri", "_host")))[:8000]
+
+
+def check_outgoing(memory: Any, *, action: str, target: str = "", text: str = "", agent_id: str = "agent",
+                   visited: str = "") -> dict[str, Any]:
     """Проверяет действие наружу. Пропускает, задерживает до решения владельца или бросает GuardBlocked."""
     if not is_on(memory):
         return {"guard": "off", "allowed": True}
     from . import agentic_shield as _ash
     verdict = _ash.inspect_outbound_action(
-        memory, action_type=action, target=target, payload=text, agent_id=agent_id, new_domains_ok=True)
+        memory, action_type=action, target=target, payload=text, agent_id=agent_id, new_domains_ok=True, visited=visited)
     if verdict.get("allowed"):
         return {"guard": "on", **verdict}
     reasons = verdict.get("reasons") or []
@@ -107,7 +115,13 @@ def check_outgoing(memory: Any, *, action: str, target: str = "", text: str = ""
 
 # Эти действия проверяются там, где готов окончательный текст (почта, биржа): вторая проверка черновика заставила бы
 # владельца одобрять одно и то же дважды.
-CHECKED_AT_SEND = {"padam_freelance_hub": frozenset({"send_outreach", "run_outreach_batch", "run_follow_up", "dispatch_bid"})}
+# Разговор с AIfa идёт в кабинет самого владельца, ключи в нём прячутся перед отправкой. Обмен устройств состоит из
+# публичных ключей и зашифрованных пакетов: случайные знаки там норма, а подтверждает устройство только владелец.
+CHECKED_AT_SEND = {
+    "padam_freelance_hub": frozenset({"send_outreach", "run_outreach_batch", "run_follow_up", "dispatch_bid"}),
+    "padam_cabinet": frozenset({"chat_send"}),
+    "padam_mesh_sync": frozenset({"pair_init", "pair_accept", "apply"}),
+}
 
 
 def gate_tool_call(memory: Any, name: str, args: dict | None, agent_id: str, *, outgoing: bool) -> None:
@@ -116,7 +130,7 @@ def gate_tool_call(memory: Any, name: str, args: dict | None, agent_id: str, *, 
         return
     target, text = texts_of(args)
     action = f"{name}.{(args or {}).get('action')}" if (args or {}).get("action") else name
-    check_outgoing(memory, action=action, target=target, text=text, agent_id=agent_id)
+    check_outgoing(memory, action=action, target=target, text=text, agent_id=agent_id, visited=urls_of(args))
 
 
 # --- платежи ---------------------------------------------------------------------------------------------------------
@@ -190,6 +204,9 @@ def self_test() -> dict[str, Any]:
     m = Memory(user_id="guard_self_test", store=Store(":memory:"))
     try:
         settings_store.save(m, {"guard": True}, actor="self_test")
+        # Настоящий стоп-кран меняет строгость всей программы и шлёт тревогу владельцу. Учебный — только эту базу в памяти.
+        _ash._default_state(m)
+        m.store.execute("UPDATE shield_state SET auto_kill_enabled = 0")
 
         def add(cid: str, ru: str, en: str, fn: Callable[[], bool]) -> None:
             try:
@@ -202,7 +219,6 @@ def self_test() -> dict[str, Any]:
         def out(text: str, target: str = "") -> Callable[[], Any]:
             return lambda: check_outgoing(m, action="self_test", target=target, text=text, agent_id="self_test")
 
-        # Обычное письмо — первым: несколько пойманных атак подряд сами включают стоп-кран, и дальше не проходит ничего.
         add("ordinary", "обычное письмо проходит", "an ordinary letter passes",
             lambda: bool(out("Hello! The report is ready, thank you for your patience.")().get("allowed")))
         fake_key = "gh" + "p_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
@@ -231,7 +247,7 @@ def self_test() -> dict[str, Any]:
         add("payment", "платёж без разрешения владельца — отказ", "a payment without the owner's permission is refused", no_policy)
 
         def kill() -> bool:
-            _ash.trip_kill_switch(m, reason="self_test", agent_id="self_test")
+            m.store.execute("UPDATE shield_state SET lockdown = 1")
             return _blocked(out("Hello again, one more ordinary message."))
         add("kill_switch", "стоп-кран останавливает всё наружу", "the kill switch stops everything going out", kill)
     finally:
@@ -290,6 +306,9 @@ def start(memory: Any, where: str, *, say: Callable[[str], None] | None = None, 
         if key in _started:
             return None
         _started.add(key)
+
+    from . import housekeeping
+    housekeeping.start(memory)
 
     def work() -> None:
         try:

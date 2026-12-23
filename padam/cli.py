@@ -645,6 +645,33 @@ def cmd_guard(m: Memory, a) -> int:
         settings_store.save(m, {"guard": False}, actor="cli")
         print(t("Guard выключен. Включить: padam guard on", "Guard is off. Turn on: padam guard on"))
         return 0
+    if act == "queue":
+        from . import agentic_shield as _ash
+        rows = _ash.list_outbound_queue(m, status="pending_approval", limit=50)
+        if a.json:
+            out(rows)
+        elif not rows:
+            print(t("Ничего не ждёт вашего решения.", "Nothing is waiting for you."))
+        for r in rows if not a.json else []:
+            print(f"{r['id']}  {r['agent_id']}  {r['action_type']}  → {r['target']}")
+            for why in r.get("reasons") or []:
+                print("    " + str((why.get("detail") or why.get("code")) if isinstance(why, dict) else why))
+        return 0
+    if act in ("approve", "reject"):
+        from . import agentic_shield as _ash
+        row = next((r for r in _ash.list_outbound_queue(m, status="pending_approval", limit=100) if r["id"] == a.id), None)
+        if row is None:
+            print(t(f"Нет такого ожидающего действия: {a.id}", f"No such waiting action: {a.id}"), file=sys.stderr)
+            return 1
+        if act == "approve" and not _owner_tty_confirm([
+                t(f"Пропустить один раз: {row['agent_id']} · {row['action_type']} → {row['target']}",
+                  f"Let through once: {row['agent_id']} · {row['action_type']} → {row['target']}")], a.id[-6:]):
+            return _no_owner_tty()
+        _ash.decide_outbound(m, a.id, decision=act)
+        print(t("Готово. Одобренное действие пройдёт один раз, если агент повторит его без изменений.",
+                "Done. The approved action passes once if the agent repeats it unchanged.") if act == "approve"
+              else t("Отклонено.", "Rejected."))
+        return 0
     if act == "signer":
         if a.op == "start":
             ok = signer_service.ensure_running(m)
@@ -1367,6 +1394,11 @@ def cmd_doctor(m: Memory, a) -> int:
            "Guard is on: outgoing actions are checked before they leave" if _gs["on"] else "Guard is OFF — turn on: padam guard on")
     строка(_gt["ok"], f"самопроверка Guard: {_gt['passed']} из {_gt['total']}", f"Guard self-test: {_gt['passed']} of {_gt['total']}")
     print("  info  " + t("платежи: ", "payments: ") + str(_gs["payments"]["detail"]))
+    from . import housekeeping as _hk
+    _bp = _hk.backup_plan(m)
+    print("  info  " + (t(f"автоматическая копия: раз в {_bp['interval_hours']} ч в {_bp['folder']}; последняя: {_bp['last_at'] or 'ещё не было'}",
+                          f"automatic backup: every {_bp['interval_hours']} h to {_bp['folder']}; last: {_bp['last_at'] or 'not yet'}")
+                        if _bp["enabled"] else t(f"автоматическая копия не делается: {_bp['reason']}", f"no automatic backup: {_bp['reason']}")))
     строка(config.HOLD_EXTERNAL, _msg("внешний текст ждёт проверки владельцем (PADAM_HOLD_EXTERNAL)", "external text waits for the owner's review (PADAM_HOLD_EXTERNAL)"),
            "outside text waits for the owner's review (PADAM_HOLD_EXTERNAL)")
     print(t("  info  каждая запись агента ждёт владельца: ", "  info  every agent write waits for the owner: ")
@@ -3314,6 +3346,14 @@ def main(argv=None) -> int:
                          ("off", "выключить (подтверждение владельца в терминале)", "turn off (the owner confirms in the terminal)")):
         _p = sgs.add_parser(_n, help=t(_ru, _en))
         _p.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+        _p.set_defaults(fn=cmd_guard)
+    _p = sgs.add_parser("queue", help=t("что ждёт вашего решения", "what waits for your decision"))
+    _p.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+    _p.set_defaults(fn=cmd_guard)
+    for _n, _ru, _en in (("approve", "пропустить действие один раз", "let an action through once"),
+                         ("reject", "отклонить действие", "reject an action")):
+        _p = sgs.add_parser(_n, help=t(_ru, _en))
+        _p.add_argument("id")
         _p.set_defaults(fn=cmd_guard)
     _p = sgs.add_parser("setup", help=t("завести отдельный кошелёк и политику платежей", "set up a separate wallet and payment policy"))
     _p.add_argument("--payee", action="append", required=True, help=t("разрешённый получатель (можно несколько раз)", "allowed payee (repeatable)"))

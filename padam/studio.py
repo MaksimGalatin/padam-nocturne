@@ -781,6 +781,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "lm_builtin": "Работает встроенный режим",
         "lm_recommended": "Рекомендуем для этой мощности",
         "set_subtitle": "Безопасные режимы можно включить сразу. Опасные настройки, ослабляющие защиту, из браузера включить нельзя.",
+        "auto_backup_name": "🗄️ Автоматическая копия памяти раз в сутки",
+        "auto_backup_desc": "Зашифрованная копия рядом с базой, каждая сразу читается обратно и сверяется. Последняя: {at}. Хранится копий: {n}.",
+        "auto_backup_none": "ещё не было",
+        "auto_backup_no": "Сейчас не делается: {why}",
+        "guard_waiting": "🛡️ Ждут решения: {n}",
         "guard_title": "🛡️ Guard — защита действий агента",
         "guard_desc": "Включён с первого запуска. Проверяет письма, заявки и публикации агентов до отправки: ключи и пароли, подмену получателя денег, опасные команды, чужие приказы. Платёж без вашей политики всегда получает отказ.",
         "guard_test": "Проверить сейчас",
@@ -1618,6 +1623,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "lm_builtin": "Built-in mode is active",
         "lm_recommended": "Recommended for this power",
         "set_subtitle": "Protective switches can be enabled right here. Weakening switches are read-only from the browser.",
+        "auto_backup_name": "🗄️ Automatic memory backup once a day",
+        "auto_backup_desc": "An encrypted copy next to the database; every copy is read back and verified at once. Last: {at}. Copies kept: {n}.",
+        "auto_backup_none": "not yet",
+        "auto_backup_no": "Not running now: {why}",
+        "guard_waiting": "🛡️ Waiting for you: {n}",
         "guard_title": "🛡️ Guard — protection of agent actions",
         "guard_desc": "On from the first start. Checks the agents' letters, bids and posts before they are sent: keys and passwords, a swapped payee, dangerous commands, planted orders. A payment without your policy is always refused.",
         "guard_test": "Check now",
@@ -2454,6 +2464,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "lm_builtin": "Modo integrado activo",
         "lm_recommended": "Recomendado para esta potencia",
         "set_subtitle": "Los modos de protección se pueden activar aquí. Los ajustes que debilitan la seguridad son de solo lectura.",
+        "auto_backup_name": "🗄️ Copia automática de la memoria una vez al día",
+        "auto_backup_desc": "Copia cifrada junto a la base; cada copia se vuelve a leer y se verifica al instante. Última: {at}. Copias guardadas: {n}.",
+        "auto_backup_none": "aún no hay",
+        "auto_backup_no": "Ahora no se hace: {why}",
+        "guard_waiting": "🛡️ Esperan su decisión: {n}",
         "guard_title": "🛡️ Guard — protección de las acciones del agente",
         "guard_desc": "Activo desde el primer inicio. Revisa los correos, las ofertas y las publicaciones de los agentes antes de enviarlos: claves y contraseñas, cambio del destinatario del dinero, comandos peligrosos, órdenes ajenas. Un pago sin su política siempre se rechaza.",
         "guard_test": "Comprobar ahora",
@@ -3290,6 +3305,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "lm_builtin": "内置模式运行中",
         "lm_recommended": "此功率推荐",
         "set_subtitle": "增强安全的开关可在此直接开启；削弱防护的危险开关在浏览器中为只读状态。",
+        "auto_backup_name": "🗄️ 每天自动备份记忆",
+        "auto_backup_desc": "加密副本保存在数据库旁边，每份副本都会立即回读并核对。最近一次：{at}。保留份数：{n}。",
+        "auto_backup_none": "尚未进行",
+        "auto_backup_no": "目前未执行：{why}",
+        "guard_waiting": "🛡️ 等待您决定：{n}",
         "guard_title": "🛡️ Guard — 智能体操作防护",
         "guard_desc": "首次启动即开启。在发送之前检查智能体的邮件、投标和发布内容：密钥与密码、被替换的收款人、危险命令、外来指令。没有您的策略，付款一律拒绝。",
         "guard_test": "立即检查",
@@ -9666,7 +9686,13 @@ function _guardPaint(g, locked) {
 }
 async function loadGuard() {
   try {
-    const g = await api('/api/v2/guard/status');
+    const g = await api('/api/v2/guard/status?fresh=1');
+    const gw = $('guard-waiting');
+    if (gw) {
+      gw.hidden = !g.waiting_for_owner;
+      gw.textContent = String(S.guard_waiting || '').replace('{n}', g.waiting_for_owner);
+      gw.onclick = () => { switchTab('attacks'); const q = $('sh-out-box'); if (q) q.scrollIntoView({block: 'start'}); };
+    }
     _guardPaint(g, g.decided_by === 'environment' || g.decided_by === 'strict');
   } catch (e) { const b = $('guard-state'); if (b) b.textContent = String(e.message || e); }
 }
@@ -9713,6 +9739,15 @@ async function loadSettings() {
       makeToggleRow('set_rerank_name', 'set_rerank_desc', Boolean(s.rerank), 'rerank'),
       makeToggleRow('set_mask_pii_name', 'set_mask_pii_desc', Boolean(s.mask_pii), 'mask_pii')
     );
+
+    const ab = s.auto_backup;
+    if (ab) {
+      const row = makeToggleRow('auto_backup_name', 'auto_backup_desc', Boolean(ab.enabled), 'auto_backup');
+      row.querySelector('.setting-desc').textContent = (ab.enabled || ab.reason === 'off')
+        ? S.auto_backup_desc.replace('{at}', ab.last_at ? new Date(ab.last_at).toLocaleString() : S.auto_backup_none).replace('{n}', ab.keep_last)
+        : S.auto_backup_no.replace('{why}', ab.reason);
+      safeBox.append(row);
+    }
 
     if (s.autostart_supported) {
       const autoRow = el('div', 'setting-row');
@@ -10194,6 +10229,8 @@ async function checkCodeFresh() {
 }
 setTimeout(checkCodeFresh, 1500);
 setInterval(checkCodeFresh, 60000);
+setInterval(() => { if (!document.hidden) loadGuard(); }, 60000);
+setTimeout(loadGuard, 1500);
 async function verifyEdSeal() {
   if (!token) return;
   // 19.11.2026: подпись пишется в СВОЮ строку под оценкой — раньше она затирала оценку 100/100 после «Запустить».
@@ -16678,6 +16715,7 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
       <div class="topbar-controls">
         <button id="btn-quick-add" class="btn-primary" data-i18n="btn_add_memory">{s['btn_add_memory']}</button>
         <button id="btn-refresh" data-i18n="btn_refresh">{s['btn_refresh']}</button>
+        <button id="guard-waiting" type="button" class="btn-primary" hidden></button>
         <div class="lang-group" role="group" aria-label="Language">
           <button id="lang-ru" class="lang-btn" aria-pressed="true">RU</button>
           <button id="lang-en" class="lang-btn" aria-pressed="false">EN</button>

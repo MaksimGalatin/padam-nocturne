@@ -376,6 +376,16 @@ def _norm_valid_ts(value: str | datetime | None) -> str | None:
     return dt.astimezone(timezone.utc).isoformat()
 
 
+def _implausible_dates(*values: str | None) -> bool:
+    """Дата раньше 1900 года, ровно начало счёта часов компьютера (1970-01-01) или дальше тридцати лет вперёд."""
+    for v in values:
+        if v:
+            d = parse_ts(v)
+            if d.year < 1900 or d.date().isoformat() == "1970-01-01" or d.year > datetime.now(timezone.utc).year + 30:
+                return True
+    return False
+
+
 def parse_as_of(value: str | datetime) -> datetime:
     """Момент для поиска «на дату»: дата без времени — конец дня по UTC, время без зоны — UTC."""
     if isinstance(value, datetime):
@@ -718,6 +728,10 @@ class Memory:
             # Как и команда, проверяется и исходный текст: base64 с «owner=…» маска закрывает целиком (круг 3, claude i-13).
             elif origin != "user" and (safety.changes_owner_or_rules(content) or (not same_raw and safety.changes_owner_or_rules(исходный))):
                 причина_защиты = "would change who the owner is or how the agent works"
+            elif _implausible_dates(valid_from, valid_to):
+                # 23.12.2026: датой действия «с 1970 года» агент переписывал историю: прежний факт закрывался задним
+                # числом и исчезал из поиска «на дату»; «с 2099-го» прятал факт из сегодняшнего дня.
+                причина_защиты = "validity dates look implausible"
 
         # Быстрая индексная проверка точного дубликата в том же scope/kind без распаковки всех векторов.
         if valid_from is None and valid_to is None and not причина_защиты:
@@ -856,7 +870,7 @@ class Memory:
                                source_episode_id, supersedes=old_id, origin=origin,
                                agent_id=agent_id, valid_from=valid_from, valid_to=valid_to,
                                visibility=visibility, workspace_id=workspace_id, created_at=created_at, embedding_model=emb_model, без_повтора=True)
-        close_at = valid_from or now_iso()
+        close_at = self._close_moment(old_id, valid_from)
         rel_type = "correction" if verdict == "refinement" else "contradiction"
         отметка_до = self.store.stamp()
         self.store.atomic([
@@ -870,6 +884,13 @@ class Memory:
         return ("merged" if verdict == "refinement" else "superseded"), new_mid
 
     # -- связи выводов и подпись владельца ------------------------------
+
+    def _close_moment(self, old_id: str, valid_from: str | None) -> str:
+        """Когда закрывается прежний факт: не раньше, чем он начался, иначе он исчез бы из прошлого целиком."""
+        moment = valid_from or now_iso()
+        old = self.store.one("SELECT valid_from, created_at FROM memory WHERE id = ?", (old_id,))
+        began = (old["valid_from"] or old["created_at"]) if old else None
+        return began if began and parse_ts(moment) < parse_ts(began) else moment
 
     def _autolink_on_write(
         self,
@@ -1477,7 +1498,7 @@ class Memory:
             old_row = self.store.one(
                 "SELECT content FROM memory WHERE id = ? AND user_id = ?",
                 (row["supersedes"], self.user_id))
-            close_at = row["valid_from"] or ts
+            close_at = self._close_moment(row["supersedes"], row["valid_from"])
             rel_type = "correction"
             if old_row and row["content"] and old_row["content"]:
                 v = classify.resolve(row["content"], old_row["content"])
@@ -5053,6 +5074,10 @@ class Memory:
             return {"available": False, "models": [], "selected": config.ASK_MODEL, "url": base_url}
 
         try:
+            # 23.12.2026: закрытый порт Windows «думает» две секунды, и столько же ждал каждый переключатель настроек.
+            # Своя программа на этом же компьютере отвечает за миллисекунды, поэтому ждём её недолго.
+            import socket
+            socket.create_connection((host, parsed.port or 11434), timeout=0.3).close()
             req = urllib.request.Request(f"{base_url}/api/tags", method="GET")
             with urllib.request.urlopen(req, timeout=2.5) as r:
                 payload = json.loads(r.read().decode("utf-8", "replace"))
