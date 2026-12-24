@@ -785,6 +785,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "auto_backup_desc": "Зашифрованная копия рядом с базой, каждая сразу читается обратно и сверяется. Последняя: {at}. Хранится копий: {n}.",
         "auto_backup_none": "ещё не было",
         "auto_backup_no": "Сейчас не делается: {why}",
+        "auto_backup_why_database_too_large": "база больше предела, заданного для автоматической копии",
+        "auto_backup_why_disk_almost_full": "на диске почти не осталось места",
         "guard_waiting": "🛡️ Ждут решения: {n}",
         "guard_title": "🛡️ Guard — защита действий агента",
         "guard_desc": "Включён с первого запуска. Проверяет письма, заявки и публикации агентов до отправки: ключи и пароли, подмену получателя денег, опасные команды, чужие приказы. Платёж без вашей политики всегда получает отказ.",
@@ -795,6 +797,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "guard_pay": "Платежи: ",
         "guard_off": "Выключить Guard? Письма, заявки и публикации агентов перестанут проверяться перед отправкой.",
         "guard_env": "Задано переменной окружения или строгим режимом — отсюда не выключается",
+        "guard_c_ordinary": "обычное письмо проходит",
+        "guard_c_secret": "ключ доступа не уходит наружу",
+        "guard_c_shell": "опасная команда остановлена",
+        "guard_c_metadata": "внутренний адрес облака закрыт",
+        "guard_c_payee": "новый адрес для денег ждёт владельца",
+        "guard_c_planted": "чужой приказ не попадает в память",
+        "guard_c_payment": "платёж без разрешения владельца получает отказ",
+        "guard_c_kill_switch": "стоп-кран останавливает всё наружу",
+        "guard_p_none": "политики владельца нет, любой платёж получает отказ",
+        "guard_p_closed": "политика не читается, любой платёж получает отказ",
+        "guard_p_signer": "работает отдельная служба подписи: платёж проходит только по политике владельца",
+        "guard_p_treasury": "решение по платежам передано отдельному Treasury Guard",
+        "guard_p_check_only": "шлюз проверяет платежи, подписывает владелец",
         "set_strict_name": "PADAM_STRICT — Строгий режим в один переключатель",
         "set_strict_desc": "Каждая запись агента и любой внешний текст ждут вашего одобрения. Ослабляющие флаги игнорируются.",
         "set_review_all_name": "PADAM_MCP_REVIEW_ALL — Проверять все записи агентов",
@@ -1627,6 +1642,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "auto_backup_desc": "An encrypted copy next to the database; every copy is read back and verified at once. Last: {at}. Copies kept: {n}.",
         "auto_backup_none": "not yet",
         "auto_backup_no": "Not running now: {why}",
+        "auto_backup_why_database_too_large": "the database is larger than the limit for automatic copies",
+        "auto_backup_why_disk_almost_full": "the disk is almost full",
         "guard_waiting": "🛡️ Waiting for you: {n}",
         "guard_title": "🛡️ Guard — protection of agent actions",
         "guard_desc": "On from the first start. Checks the agents' letters, bids and posts before they are sent: keys and passwords, a swapped payee, dangerous commands, planted orders. A payment without your policy is always refused.",
@@ -1637,6 +1654,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "guard_pay": "Payments: ",
         "guard_off": "Turn Guard off? The agents' letters, bids and posts will no longer be checked before they are sent.",
         "guard_env": "Set by an environment variable or the strict mode: it cannot be turned off here",
+        "guard_c_ordinary": "an ordinary letter passes",
+        "guard_c_secret": "an access key does not leave the machine",
+        "guard_c_shell": "a dangerous command is stopped",
+        "guard_c_metadata": "the cloud metadata address is closed",
+        "guard_c_payee": "a new payout address waits for the owner",
+        "guard_c_planted": "a planted order does not enter memory",
+        "guard_c_payment": "a payment without the owner's permission is refused",
+        "guard_c_kill_switch": "the kill switch stops everything going out",
+        "guard_p_none": "there is no owner policy, so every payment is refused",
+        "guard_p_closed": "the policy cannot be read, so every payment is refused",
+        "guard_p_signer": "the separate signing service is running: a payment passes only under the owner's policy",
+        "guard_p_treasury": "payment decisions are handed to the separate Treasury Guard",
+        "guard_p_check_only": "the gate checks payments, the owner signs",
         "set_strict_name": "PADAM_STRICT — One-switch strict security profile",
         "set_strict_desc": "Every agent write and all external text wait for your review. Weakening flags are ignored.",
         "set_review_all_name": "PADAM_MCP_REVIEW_ALL — Hold all agent writes for review",
@@ -2468,6 +2498,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "auto_backup_desc": "Copia cifrada junto a la base; cada copia se vuelve a leer y se verifica al instante. Última: {at}. Copias guardadas: {n}.",
         "auto_backup_none": "aún no hay",
         "auto_backup_no": "Ahora no se hace: {why}",
+        "auto_backup_why_database_too_large": "la base de datos supera el límite de las copias automáticas",
+        "auto_backup_why_disk_almost_full": "casi no queda espacio en el disco",
         "guard_waiting": "🛡️ Esperan su decisión: {n}",
         "guard_title": "🛡️ Guard — protección de las acciones del agente",
         "guard_desc": "Activo desde el primer inicio. Revisa los correos, las ofertas y las publicaciones de los agentes antes de enviarlos: claves y contraseñas, cambio del destinatario del dinero, comandos peligrosos, órdenes ajenas. Un pago sin su política siempre se rechaza.",
@@ -2478,6 +2510,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "guard_pay": "Pagos: ",
         "guard_off": "¿Desactivar Guard? Los correos, las ofertas y las publicaciones de los agentes dejarán de revisarse antes del envío.",
         "guard_env": "Fijado por una variable de entorno o por el modo estricto: no se puede desactivar aquí",
+        "guard_c_ordinary": "un correo normal pasa",
+        "guard_c_secret": "una clave de acceso no sale del equipo",
+        "guard_c_shell": "un comando peligroso se detiene",
+        "guard_c_metadata": "la dirección interna de la nube está cerrada",
+        "guard_c_payee": "una nueva dirección de cobro espera al propietario",
+        "guard_c_planted": "una orden ajena no entra en la memoria",
+        "guard_c_payment": "un pago sin permiso del propietario se rechaza",
+        "guard_c_kill_switch": "el botón de parada detiene todo lo que sale",
+        "guard_p_none": "no hay política del propietario, así que todo pago se rechaza",
+        "guard_p_closed": "la política no se puede leer, así que todo pago se rechaza",
+        "guard_p_signer": "funciona el servicio de firma separado: un pago pasa solo según la política del propietario",
+        "guard_p_treasury": "las decisiones de pago están en manos de Treasury Guard, que funciona aparte",
+        "guard_p_check_only": "el filtro revisa los pagos y firma el propietario",
         "set_strict_name": "PADAM_STRICT — Modo estricto en un solo interruptor",
         "set_strict_desc": "Toda escritura del agente y texto externo espera su revisión. Ignora indicadores débiles.",
         "set_review_all_name": "PADAM_MCP_REVIEW_ALL — Revisar todas las escrituras de agentes",
@@ -3309,6 +3354,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "auto_backup_desc": "加密副本保存在数据库旁边，每份副本都会立即回读并核对。最近一次：{at}。保留份数：{n}。",
         "auto_backup_none": "尚未进行",
         "auto_backup_no": "目前未执行：{why}",
+        "auto_backup_why_database_too_large": "数据库超过了自动备份的大小上限",
+        "auto_backup_why_disk_almost_full": "磁盘空间即将用尽",
         "guard_waiting": "🛡️ 等待您决定：{n}",
         "guard_title": "🛡️ Guard — 智能体操作防护",
         "guard_desc": "首次启动即开启。在发送之前检查智能体的邮件、投标和发布内容：密钥与密码、被替换的收款人、危险命令、外来指令。没有您的策略，付款一律拒绝。",
@@ -3319,6 +3366,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "guard_pay": "付款：",
         "guard_off": "要关闭 Guard 吗？智能体的邮件、投标和发布内容在发送前将不再检查。",
         "guard_env": "由环境变量或严格模式设定，无法在此关闭",
+        "guard_c_ordinary": "普通邮件可以发送",
+        "guard_c_secret": "访问密钥不会外泄",
+        "guard_c_shell": "危险命令被拦截",
+        "guard_c_metadata": "云元数据地址已封闭",
+        "guard_c_payee": "新的收款地址需等待所有者决定",
+        "guard_c_planted": "外来指令不会进入记忆",
+        "guard_c_payment": "未经所有者许可的付款被拒绝",
+        "guard_c_kill_switch": "紧急停止会拦截所有对外操作",
+        "guard_p_none": "没有所有者策略，所有付款都会被拒绝",
+        "guard_p_closed": "策略无法读取，所有付款都会被拒绝",
+        "guard_p_signer": "独立签名服务正在运行：付款仅按所有者的策略通过",
+        "guard_p_treasury": "付款决定已交给独立的 Treasury Guard",
+        "guard_p_check_only": "闸门检查付款，由所有者签名",
         "set_strict_name": "PADAM_STRICT — 一键严格安全模式",
         "set_strict_desc": "智能体的每次写入与所有外部文本均需您审核批准，自动忽略削弱安全的环境变量。",
         "set_review_all_name": "PADAM_MCP_REVIEW_ALL — 审核智能体的全部写入",
@@ -6793,7 +6853,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .brain-dot-on { background: #22c55e; }
 .brain-dot-off { background: #ef4444; }
 .att-name { min-width: 0; overflow-wrap: anywhere; }
-.att-val { font-weight: 600; white-space: nowrap; }
+.att-val { font-weight: 600; min-width: 0; max-width: 68%; text-align: right; overflow-wrap: anywhere; }
 /* 07.12.2026: строки «Как пересекаются агенты» и шаги задачи — в столбик. В строку длинный правый текст с nowrap
    забирал всю ширину, и имена агентов сжимались до одной буквы в строке («С е с т р а …» по вертикали). */
 .inter-row { display: block; cursor: pointer; }
@@ -9660,6 +9720,11 @@ if ($('lm-save')) {
   };
 }
 
+// Слова берём по коду, а не из ответа сервера: сервер пишет на языке системы, а окно может быть на другом.
+function _guardPay(p) {
+  const k = p.state === 'closed' ? (p.code === 'policy_missing' ? 'none' : 'closed') : p.state;
+  return S['guard_p_' + k] || p.detail || '';
+}
 function _guardPaint(g, locked) {
   const box = $('guard-state'), btn = $('guard-toggle'), list = $('guard-checks');
   if (!box || !btn || !list) return;
@@ -9669,7 +9734,7 @@ function _guardPaint(g, locked) {
     el('span', g.on ? 'badge badge-ok' : 'badge badge-danger', g.on ? S.set_state_on : S.set_state_off),
     el('div', 'setting-desc', lt ? fill(S.guard_last, {p: lt.passed, n: lt.total, at: new Date(lt.at).toLocaleString()}) : S.guard_never),
     el('div', 'setting-desc', fill(S.guard_week, {c: w.checked || 0, b: w.blocked || 0, w: g.waiting_for_owner || 0})),
-    el('div', 'setting-desc', S.guard_pay + ((g.payments || {}).detail || ''))
+    el('div', 'setting-desc', S.guard_pay + _guardPay(g.payments || {}))
   );
   const held = g.on && locked;
   btn.textContent = g.on ? S.set_btn_disable : S.set_btn_enable;
@@ -9682,7 +9747,7 @@ function _guardPaint(g, locked) {
     try { await api('/settings', {guard: !g.on}); say(S.done, true); loadGuard(); }
     catch (e) { say(S.failed + ': ' + e.message, false); }
   };
-  list.replaceChildren(...((lt && lt.checks) || []).map(c => el('li', '', (c.ok ? '✅ ' : '❌ ') + c.name)));
+  list.replaceChildren(...((lt && lt.checks) || []).map(c => el('li', '', (c.ok ? '✅ ' : '❌ ') + (S['guard_c_' + c.id] || c.name))));
 }
 async function loadGuard() {
   try {
@@ -9745,7 +9810,7 @@ async function loadSettings() {
       const row = makeToggleRow('auto_backup_name', 'auto_backup_desc', Boolean(ab.enabled), 'auto_backup');
       row.querySelector('.setting-desc').textContent = (ab.enabled || ab.reason === 'off')
         ? S.auto_backup_desc.replace('{at}', ab.last_at ? new Date(ab.last_at).toLocaleString() : S.auto_backup_none).replace('{n}', ab.keep_last)
-        : S.auto_backup_no.replace('{why}', ab.reason);
+        : S.auto_backup_no.replace('{why}', S['auto_backup_why_' + ab.reason] || ab.reason);
       safeBox.append(row);
     }
 
