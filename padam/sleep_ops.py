@@ -196,7 +196,7 @@ def rank_conflicts(mem, raw_conflicts: list[dict[str, Any]]) -> list[dict[str, A
         rows = mem.store.query(
             f"""SELECT id, scope, kind, content, origin, confidence, importance,
                        access_count, refuted_count, anchor_tx, created_at, last_confirmed_at
-                FROM memory WHERE user_id = ? AND id IN ({placeholders})""",
+                FROM memory WHERE +user_id = ? AND id IN ({placeholders})""",
             (mem.user_id, *all_ids),
         )
         for row in rows:

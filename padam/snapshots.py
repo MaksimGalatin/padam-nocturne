@@ -361,7 +361,7 @@ def rollback(
         ph = ",".join("?" * len(forget_set))
         mem.store.atomic([
             (f"UPDATE memory SET superseded_by = NULL WHERE user_id = ? AND superseded_by IN ({ph})", (mem.user_id, *forget_set)),
-            (f"UPDATE memory SET supersedes = NULL WHERE user_id = ? AND id IN ({ph})", (mem.user_id, *forget_set)),
+            (f"UPDATE memory SET supersedes = NULL WHERE +user_id = ? AND id IN ({ph})", (mem.user_id, *forget_set)),
         ])
     for mid in plan["will_forget_ids"]:
         if revoke_after:

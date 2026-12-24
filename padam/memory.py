@@ -1180,7 +1180,7 @@ class Memory:
                 continue
             записи = self.store.query(
                 f"""SELECT id, scope, kind, content, origin, confidence, created_at FROM memory
-                   WHERE user_id = ? AND id IN (?, ?){vis_sql} ORDER BY created_at""",
+                   WHERE +user_id = ? AND id IN (?, ?){vis_sql} ORDER BY created_at""",
                 (self.user_id, *ids, *vis_params))
             if len(записи) < 2:
                 continue
@@ -1983,7 +1983,7 @@ class Memory:
         rows_extra = self.store.query(
             f"""SELECT id, scope, kind, content, importance, confidence, last_confirmed_at, expires_at,
                        origin, created_at, status
-                FROM memory WHERE user_id = ? AND status = 'active' AND id IN ({ph}){vis_sql}""",
+                FROM memory WHERE +user_id = ? AND status = 'active' AND id IN ({ph}){vis_sql}""",
             (self.user_id, *cand_ids, *vis_params),
         )
         by_id_ex = {str(r["id"]): r for r in rows_extra}
@@ -2322,7 +2322,7 @@ class Memory:
                 part = target_ids[start:start + chunk]
                 ph = ",".join("?" * len(part))
                 for er in self.store.query(
-                    f"SELECT id, embedding FROM memory WHERE user_id = ? AND id IN ({ph}) AND embedding IS NOT NULL",
+                    f"SELECT id, embedding FROM memory WHERE +user_id = ? AND id IN ({ph}) AND embedding IS NOT NULL",
                     (self.user_id, *part),
                 ):
                     v = unpack(er["embedding"])
@@ -3772,13 +3772,17 @@ class Memory:
             if not frontier or len(neighbor_order) >= limit_n:
                 break
             ph = ",".join("?" * len(frontier))
+            # 24.12.2026, слово Папы «поиск такой медленный»: с «src IN (...) OR dst IN (...)» SQLite начинал обход с
+            # большой таблицы memory и читал её вразброс (43–88 тысяч чтений на вопрос в базе Семьи). Сначала берём
+            # связи по индексам memory_link, и только их концы ищем в memory; CROSS JOIN закрепляет этот порядок.
             rows_links = self.store.query(
                 f"""SELECT l.src, l.dst, COALESCE(l.relation, 'derived') AS relation, l.created_at
-                    FROM memory_link l
-                    JOIN memory s ON s.id = l.src
-                    JOIN memory m ON m.id = l.dst
-                    WHERE (l.src IN ({ph}) OR l.dst IN ({ph}))
-                      AND s.user_id = ? AND m.user_id = ?
+                    FROM (SELECT src, dst, relation, created_at FROM memory_link WHERE src IN ({ph})
+                          UNION
+                          SELECT src, dst, relation, created_at FROM memory_link WHERE dst IN ({ph})) l
+                    CROSS JOIN memory s ON s.id = l.src
+                    CROSS JOIN memory m ON m.id = l.dst
+                    WHERE s.user_id = ? AND m.user_id = ?
                       AND s.status NOT IN ('quarantined', 'rejected', 'revoked')
                       AND m.status NOT IN ('quarantined', 'rejected', 'revoked')
                       {vis_sql_src}{vis_sql_dst}""",
@@ -3786,11 +3790,15 @@ class Memory:
             )
             rows_vers = self.store.query(
                 f"""SELECT id, supersedes, created_at FROM memory
-                    WHERE user_id = ? AND supersedes IS NOT NULL
-                      AND (id IN ({ph}) OR supersedes IN ({ph}))
-                      AND status NOT IN ('quarantined', 'rejected', 'revoked')
+                    WHERE +user_id = ? AND +supersedes IS NOT NULL AND id IN ({ph})
+                      AND +status NOT IN ('quarantined', 'rejected', 'revoked')
+                      {vis_sql}
+                    UNION
+                    SELECT id, supersedes, created_at FROM memory
+                    WHERE user_id = ? AND supersedes IS NOT NULL AND supersedes IN ({ph})
+                      AND +status NOT IN ('quarantined', 'rejected', 'revoked')
                       {vis_sql}""",
-                (self.user_id, *frontier, *frontier, *vis_params),
+                (self.user_id, *frontier, *vis_params, self.user_id, *frontier, *vis_params),
             )
 
             cand_edges: list[tuple[str, str, str, str | None]] = []
@@ -3822,7 +3830,7 @@ class Memory:
                     f"""SELECT id, user_id, kind, scope, content, status, origin, confidence,
                                created_at, valid_from, valid_to, owner_sig
                         FROM memory
-                        WHERE user_id = ? AND id IN ({ph_n})
+                        WHERE +user_id = ? AND id IN ({ph_n})
                           AND status NOT IN ('quarantined', 'rejected', 'revoked')
                           {vis_sql}""",
                     (self.user_id, *need_ids, *vis_params),
@@ -4264,7 +4272,7 @@ class Memory:
                 f"""SELECT id, kind, scope, content, status, origin, COALESCE(NULLIF(agent_id, ''), 'owner') AS ag,
                            confidence, importance, created_at, last_confirmed_at, valid_from, valid_to,
                            supersedes, superseded_by, факт_ключ, visibility, workspace_id, anchor_tx, anchor_slot
-                    FROM memory WHERE user_id = ?{vis_sql} AND id IN ({','.join('?' * len(список_ids))})""",
+                    FROM memory WHERE +user_id = ?{vis_sql} AND id IN ({','.join('?' * len(список_ids))})""",
                 (self.user_id, *vis_params, *список_ids))
             for r in rows:
                 текст = r["content"]

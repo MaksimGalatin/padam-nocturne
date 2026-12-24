@@ -473,15 +473,24 @@ def rank_lexical(store, user_id: str, scope: str | tuple[str, ...] | list[str], 
             (*rank_map.keys(), user_id, *scope_params, *statuses),
         )
         if len(m_rows) < limit and len(fts_rows) >= pre_limit:
-            m_rows = store.query(
-                f"""SELECT m.rowid, m.id, m.content, bm25(memory_fts) AS r FROM memory_fts f
-                   JOIN memory m ON m.rowid = f.rowid
-                   WHERE memory_fts MATCH ? AND m.user_id = ? AND {scope_cond_join}
-                     AND m.status IN ({st_placeholders})
-                   ORDER BY r, m.rowid LIMIT ?""",
-                (match, user_id, *scope_params, *statuses, max(limit * 2, limit)),
+            # 24.12.2026, слово Папы «поиск такой медленный»: прежний JOIN читал из большой таблицы memory КАЖДУЮ
+            # совпавшую запись, чтобы узнать её область. В базе Семьи (58 603 записи, 298 в global) это 10–19 тысяч
+            # чтений вразброс: на SSD 0,1 с, на занятом жёстком диске больше двух минут. Теперь область, владелец и
+            # статус берутся из индекса memory_user_status_scope, а содержимое читается только у победителей.
+            # «+» перед rowid не даёт SQLite гонять запрос FTS5 отдельно по каждой строке области.
+            fts_rows = store.query(
+                f"""SELECT f.rowid AS rowid, bm25(memory_fts) AS r FROM memory_fts f
+                   WHERE memory_fts MATCH ? AND +f.rowid IN (
+                         SELECT m.rowid FROM memory m
+                          WHERE m.user_id = ? AND m.status IN ({st_placeholders}) AND {scope_cond_join})
+                   ORDER BY r, f.rowid LIMIT ?""",
+                (match, user_id, *statuses, *scope_params, max(limit * 2, limit)),
             )
-            rank_map = {int(mr["rowid"]): (float(mr["r"]), idx) for idx, mr in enumerate(m_rows)}
+            rank_map = {int(fr["rowid"]): (float(fr["r"]), idx) for idx, fr in enumerate(fts_rows)}
+            m_rows = store.query(
+                f"SELECT rowid, id, content FROM memory WHERE rowid IN ({','.join('?' * len(rank_map))})",
+                tuple(rank_map),
+            ) if rank_map else []
 
         if len(orig_terms) >= 2:
             # Многословный запрос: записи с большим охватом терминов и плотной фразой (биграммами) выше.

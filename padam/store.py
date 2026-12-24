@@ -927,9 +927,10 @@ class Store:
         with self._lock:
             self._отложенные.extend(ops)
             if time.monotonic() - self._сброшено >= 5.0 or len(self._отложенные) >= 2000:
-                self._сбросить_счётчики()
+                self._сбросить_без_ожидания()
 
     _ПОЛЯ_СЧЁТЧИКОВ = ("search_stats", "access_count", "last_seen_at")
+    _ЖДАТЬ_СТАТИСТИКУ_МС = 200
 
     def _влить_счётчики(self) -> None:
         if self._отложенные:
@@ -954,7 +955,35 @@ class Store:
 
     def _сбросить_если_читают(self, sql: str) -> None:
         if self._отложенные and any(п in sql for п in self._ПОЛЯ_СЧЁТЧИКОВ):
-            self._сбросить_счётчики()
+            self._сбросить_без_ожидания()
+
+    def _сбросить_без_ожидания(self) -> None:
+        """24.12.2026, слово Папы «поиск такой медленный»: поиск только читает и не должен ждать чужую запись.
+
+        Раньше сброс статистики вставал в общую очередь писателей: busy_timeout 30 с, и так до шести попыток. Пока
+        базу держала другая программа, поиск висел до трёх минут и отвечал «database is locked». Теперь замок записи
+        ждём не дольше _ЖДАТЬ_СТАТИСТИКУ_МС; занято — счётчики остаются в очереди и уйдут со следующим коммитом."""
+        if not self._отложенные or self.conn.in_transaction:
+            return
+        занято = False
+        self.conn.execute(f"PRAGMA busy_timeout = {self._ЖДАТЬ_СТАТИСТИКУ_МС}")
+        try:
+            self.conn.raw.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
+                raise
+            занято = True
+        finally:
+            self.conn.execute("PRAGMA busy_timeout = 30000")
+        if занято:
+            self._сброшено = time.monotonic()     # следующая попытка — не раньше чем через 5 с
+            return
+        try:
+            self._влить_счётчики()
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
 
     def flush(self) -> None:
         """Записать отложенные счётчики сейчас (для экспорта, отчётов и тестов)."""
