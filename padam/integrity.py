@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import os
 import secrets
 from pathlib import Path
@@ -85,6 +86,17 @@ def _записать_ключ(путь: Path, ключ: bytes) -> None:
             pass
 
 
+def _размыта_граница(*поля) -> bool:
+    """Внутри поля стоит сам разделитель подписи: по склейке уже не понять, где кончается одно поле и начинается другое."""
+    return any("\x1f" in str(п) for п in поля if п is not None)
+
+
+def _hmac_v3(key: bytes, часть: str, *поля) -> str:
+    """Подпись списка полей в JSON: разделитель внутри поля экранируется, граница однозначна."""
+    msg = json.dumps(["padam-owner-v3", часть, *(str(п) for п in поля)], ensure_ascii=True).encode("ascii")
+    return hmac.new(key, msg, hashlib.sha256).hexdigest()
+
+
 def _core_hmac(key: bytes, memory_id: str, kind: str, content: str) -> str:
     msg = "\x1f".join((str(memory_id), str(kind), str(content or ""))).encode("utf-8")
     return hmac.new(key, msg, hashlib.sha256).hexdigest()
@@ -117,6 +129,12 @@ def sign(
     created_at: str | None = None,
     status: str | None = None,
 ) -> str:
+    if _размыта_граница(memory_id, kind, content, scope, user_id, created_at, status):
+        # Гипотеза Lauren от 22.12.2026: сдвиг границы между соседними полями оставлял подпись верной.
+        return "v3:{}:{}".format(
+            _hmac_v3(key, "core", memory_id, kind, content or ""),
+            _hmac_v3(key, "full", memory_id, kind, content or "", scope or "global", user_id or "",
+                     created_at or "", status or "active"))
     core = _core_hmac(key, memory_id, kind, content)
     if scope is None and user_id is None and created_at is None and status is None:
         return core
@@ -144,11 +162,24 @@ def _row_keys(row) -> set[str]:
 def valid(key: bytes, row, *, require_context: bool = False) -> bool:
     keys = _row_keys(row)
     подпись = str(row["owner_sig"] or "") if "owner_sig" in keys else ""
-    if not подпись:
+    if not подпись or not подпись.isascii():          # нелатинская «подпись» роняла compare_digest
         return False
     rid = row["id"]
     rkind = row["kind"]
     rcontent = row["content"]
+    контекст = {"scope", "user_id", "created_at", "status"}
+    размыта = _размыта_граница(rid, rkind, rcontent, *(row[к] for к in контекст if к in keys))
+    if размыта or подпись.startswith("v3:"):
+        parts = подпись.split(":")
+        if len(parts) != 3 or parts[0] != "v3":
+            return False
+        if not hmac.compare_digest(parts[1], _hmac_v3(key, "core", rid, rkind, rcontent or "")):
+            return False
+        if not контекст <= keys:
+            return not require_context
+        return hmac.compare_digest(parts[2], _hmac_v3(
+            key, "full", rid, rkind, rcontent or "", row["scope"] or "global", row["user_id"] or "",
+            row["created_at"] or "", row["status"] or "active"))
     if подпись.startswith("v2:"):
         parts = подпись.split(":", 2)
         if len(parts) != 3:

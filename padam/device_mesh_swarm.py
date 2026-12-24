@@ -90,6 +90,18 @@ def _clean_ollama_url(raw_url: str) -> str:
     )
 
 
+def _ollama_error(exc: BaseException) -> str:
+    """«<urlopen error [Errno 111]…>» человеку и агенту ни о чём не говорит: чаще всего Ollama просто не запущена."""
+    причина = getattr(exc, "reason", exc)
+    if isinstance(причина, (ConnectionRefusedError, ConnectionResetError)):
+        return _msg("Ollama на этом компьютере не запущена. Откройте Ollama и повторите.",
+                    "Ollama is not running on this computer. Open Ollama and try again.")
+    if isinstance(причина, TimeoutError):
+        return _msg("Ollama не ответила вовремя. Если модель ещё скачивается, подождите и повторите.",
+                    "Ollama did not answer in time. If the model is still downloading, wait and try again.")
+    return str(exc)[:200]
+
+
 def probe_ollama_models(ollama_url: str = "http://127.0.0.1:11434", *, timeout_s: float = 2.0) -> dict[str, Any]:
     """Опрашивает Ollama `/api/tags` и возвращает список доступных локальных моделей."""
     clean_url = _clean_ollama_url(ollama_url)
@@ -109,7 +121,7 @@ def probe_ollama_models(ollama_url: str = "http://127.0.0.1:11434", *, timeout_s
         models = [str(m.get("name") or "").strip() for m in (raw_models or []) if isinstance(m, dict) and m.get("name")]
         return {"ok": True, "online": True, "ollama_url": clean_url, "models": models}
     except Exception as exc:
-        return {"ok": True, "online": False, "ollama_url": clean_url, "models": [], "reason": str(exc)[:180]}
+        return {"ok": True, "online": False, "ollama_url": clean_url, "models": [], "reason": _ollama_error(exc)}
 
 
 @_sync
@@ -403,5 +415,5 @@ def pull_local_ollama_model(
             "model": chosen,
             "install_command": f"ollama pull {chosen}",
             "recommended_profile": hw,
-            "error": str(exc)[:200],
+            "error": _ollama_error(exc),
         }

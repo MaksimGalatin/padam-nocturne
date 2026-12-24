@@ -728,6 +728,9 @@ class Store:
         "memory_user_agent_created",
         "memory_user_emb_model",
         "memory_user_content_hash",
+        "memory_card",
+        "memory_versions",
+        "memory_fk_short",
     )
 
     @staticmethod
@@ -762,6 +765,22 @@ class Store:
                ON memory (user_id, supersedes) WHERE supersedes IS NOT NULL""",
             """CREATE INDEX IF NOT EXISTS audit_log_user_agent_action
                ON audit_log (user_id, agent_id, action)""",
+            # 24.12.2026: «карточка» записи — всё, что нужно графу, счётчикам и виду «на дату», без самого текста. В строке
+            # таблицы status и даты лежат ПОСЛЕ текста и вектора, и ради одного статуса SQLite читал запись целиком: граф в
+            # базе Семьи (1 ГБ) поднимал с диска 5,6 ГБ. Карточка всей базы — около 12 МБ.
+            """CREATE INDEX IF NOT EXISTS memory_card
+               ON memory (user_id, status, agent_id, created_at, importance, valid_from, valid_to,
+                          kind, visibility, workspace_id, content_hash, id)""",
+            """CREATE INDEX IF NOT EXISTS memory_versions
+               ON memory (user_id, supersedes, status, created_at, id) WHERE supersedes IS NOT NULL""",
+            # Короткий ключ для поиска споров: полный ключ факта бывает в тысячи знаков, и поиск пар читал сотни мегабайт.
+            """CREATE INDEX IF NOT EXISTS memory_fk_short
+               ON memory (user_id, scope, substr(факт_ключ, 1, 64), length(факт_ключ))
+               WHERE status = 'active' AND факт_ключ IS NOT NULL""",
+            """CREATE INDEX IF NOT EXISTS audit_log_agent_action_time
+               ON audit_log (user_id, agent_id, action, created_at)""",
+            """CREATE INDEX IF NOT EXISTS chat_message_user_agent
+               ON chat_message (user_id, agent_id)""",
             """CREATE TABLE IF NOT EXISTS _meta_rev (
                    k TEXT PRIMARY KEY,
                    v INTEGER NOT NULL DEFAULT 0

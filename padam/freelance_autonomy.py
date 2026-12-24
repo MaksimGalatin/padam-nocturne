@@ -1057,6 +1057,9 @@ def _get_account_row(memory, account_id: str) -> dict[str, Any]:
             "SELECT * FROM ark_exchange_account WHERE user_id = ? AND account_id = ?",
             (memory.user_id, str(account_id or "").strip()),
         ).fetchone()
+    if row is None and not str(account_id or "").strip():
+        raise ValueError(_msg("Аккаунт биржи не выбран. Сначала подключите его и выберите в списке.",
+                              "No platform account is selected. Connect one first and pick it in the list."))
     if row is None:
         raise ValueError(_msg(f"Аккаунт биржи {account_id} не найден.", f"Platform account {account_id} not found."))
     return dict(row)
@@ -3458,9 +3461,9 @@ def stop_autopilot_worker() -> dict[str, Any]:
 
 def _client_lang(item: dict[str, Any], website: str) -> str:
     """Язык заказчика с сайта: указан в заказе — он, иначе по домену его сайта."""
-    from .email_autonomy import _pick_outreach_lang
+    from .email_autonomy import pick_outreach_lang
     asked = str(item.get("lang") or item.get("language") or "").strip().lower()[:2]
-    return asked if asked in ("ru", "en") else _pick_outreach_lang(website, "auto")
+    return asked if asked in ("ru", "en") else pick_outreach_lang(website, "auto")
 
 
 @_synchronized_memory

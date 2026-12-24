@@ -48,6 +48,8 @@ KINDS = tuple(HALF_LIFE_DAYS.keys())
 
 ORIGINS = ("user", "agent", "external")
 ORIGIN_CONFIDENCE = {"user": 1.0, "agent": 0.8, "external": 0.6}
+# Выше этого агент не поднимет через padam_confirm запись, которую сделал не владелец: 1.0 остаётся за владельцем.
+AGENT_CONFIRM_CAP = 0.9
 
 # Эти типы не затухают, поэтому подмена через агента осталась бы навсегда.
 PROTECTED_KINDS = ("identity", "preference")

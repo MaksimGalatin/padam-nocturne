@@ -519,10 +519,7 @@ def _sync_milestone_to_memory(
         existing = None
     if existing:
         mid = existing["id"]
-        memory.store.execute(
-            "UPDATE memory SET content = ?, created_at = ?, last_confirmed_at = ? WHERE id = ?",
-            (body, eff_at, eff_at, mid),
-        )
+        memory.replace_text(mid, body, created_at=eff_at, last_confirmed_at=eff_at)
     else:
         _, mid = memory.remember(
             body,
@@ -1348,7 +1345,7 @@ def distill_dialogs_to_memory(memory: Any, *, limit: int = 300, pause_s: float =
     rows = memory.store.query(
         "SELECT m.rowid AS rid, m.role, m.agent_id, m.created_at, m.content, t.source_kind "
         "FROM chat_message m LEFT JOIN chat_thread t ON t.id = m.thread_id "
-        "WHERE m.user_id=? AND m.rowid > ? ORDER BY m.rowid LIMIT ?",
+        "WHERE +m.user_id=? AND m.rowid > ? ORDER BY m.rowid LIMIT ?",       # «+»: идти по новым строкам, а не по всем
         (memory.user_id, last, max(1, min(int(limit or 300), 5000))),
     )
     итог = {"ok": True, "owner_words": 0, "reports": 0, "duplicates": 0, "skipped": 0, "errors": 0}

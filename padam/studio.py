@@ -6015,6 +6015,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "sync_qr_title": "Синхронизация: Android (QR LAN) · Облако AIfa · Агенты",
         "qr_gen_btn": "📱 Создать QR-код для Android",
         "cloud_sync_btn": "☁ Синхронизировать с AIfa Cloud",
+        "cloud_sync_left": "Отправлено. Ещё не в облаке: {n}. Нажмите ещё раз, чтобы отправить следующую часть.",
         "agents_canon_btn": "✨ Объединить дубли агентов",
         "voice_modal_title": "🎙 Голосовой помощник «Айфа…»",
         "voice_modal_ph": "Например: Айфа, запиши мы выпустили версию 0.8.0",
@@ -6117,6 +6118,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "sync_qr_title": "Sync: Android (QR LAN) · AIfa Cloud · Agents",
         "qr_gen_btn": "📱 Generate Android QR",
         "cloud_sync_btn": "☁ Sync with AIfa Cloud",
+        "cloud_sync_left": "Sent. Not in the cloud yet: {n}. Press again to send the next part.",
         "agents_canon_btn": "✨ Merge Duplicate Agents",
         "voice_modal_title": "🎙 Voice Assistant «AIfa…»",
         "voice_modal_ph": "Example: AIfa, remember we released version 0.8.0",
@@ -6219,6 +6221,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "sync_qr_title": "Sincronización: Android (QR LAN) · AIfa Cloud · Agentes",
         "qr_gen_btn": "📱 Generar QR para Android",
         "cloud_sync_btn": "☁ Sincronizar AIfa Cloud",
+        "cloud_sync_left": "Enviado. Aún no están en la nube: {n}. Pulse otra vez para enviar la siguiente parte.",
         "agents_canon_btn": "✨ Unificar Agentes",
         "voice_modal_title": "🎙 Asistente de Voz «AIfa…»",
         "voice_modal_ph": "Ej.: AIfa, recuerda que lanzamos la versión 0.8.0",
@@ -6321,6 +6324,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "sync_qr_title": "同步中心：Android 二维码 · AIfa 云端 · 代理规范化",
         "qr_gen_btn": "📱 生成 Android 二维码",
         "cloud_sync_btn": "☁ 同步到 AIfa 云端",
+        "cloud_sync_left": "已发送。尚未上传到云端：{n} 条。再次点击以发送下一部分。",
         "agents_canon_btn": "✨ 合并重复代理",
         "voice_modal_title": "🎙 语音助手 «AIfa…»",
         "voice_modal_ph": "例如：AIfa, remember we released version 0.8.0",
@@ -6460,6 +6464,7 @@ body.simple-mode #tab-earning, body.simple-mode #tab-brain, body.simple-mode #ta
 .cmp-plan-title{margin:12px 0 4px;font-size:14px}
 
 #graph-canvas{width:100%;height:560px;display:block;border-radius:14px;cursor:grab}
+#graph-canvas[aria-busy="true"]{opacity:.5;cursor:progress;transition:opacity .15s}
 
 .tip-wrap{position:relative;display:inline-flex;align-items:center;gap:6px;max-width:100%}
 .tip-btn{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin-left:4px;
@@ -7811,10 +7816,18 @@ function applyTips() {
       const closeAll = (except) => {
         for (const p of document.querySelectorAll('.tip-pop')) { if (p !== except) p.hidden = true; }
       };
-      btn.addEventListener('click', ev => { ev.stopPropagation(); const was = !pop.hidden; closeAll(null); pop.hidden = was; });
-      btn.addEventListener('mouseenter', () => { closeAll(pop); pop.hidden = false; });
-      wrap.addEventListener('mouseleave', () => { pop.hidden = true; });
-      btn.addEventListener('blur', () => { pop.hidden = true; });
+      // 24.12.2026: наведение открывало подсказку, а нажатие тут же закрывало её; на сенсорном экране (там наведение и
+      // нажатие приходят вместе) подсказку нельзя было прочесть вовсе. Нажатие закрепляет, второе нажатие закрывает.
+      let pinned = false;
+      const hide = () => { pop.hidden = true; pinned = false; };
+      btn.addEventListener('click', ev => {
+        ev.stopPropagation();
+        if (!pop.hidden && pinned) { hide(); return; }
+        closeAll(pop); pop.hidden = false; pinned = true;
+      });
+      btn.addEventListener('mouseenter', () => { if (pop.hidden) { closeAll(pop); pop.hidden = false; pinned = false; } });
+      wrap.addEventListener('mouseleave', hide);
+      btn.addEventListener('blur', hide);
     }
     btn.setAttribute('aria-label', (S.tip_label || '?') + ': ' + (S[key] || key));
     btn.removeAttribute('title');
@@ -9392,7 +9405,11 @@ function _renderGraphAgentsUI(data) {
       const sesTxt = (ag.sessions_count || 0) > 0 ? (' · ' + String(ag.sessions_count) + 's') : '';
       const b = el('button', 'agent-pill' + (window._graphAgentFilter === ag.agent_id ? ' active' : ''), (ag.online ? '🟢 ' : '') + agName(ag.agent_id, ag.display_name) + ' (' + String(ag.active || 0) + sesTxt + ')');
       b.type = 'button';
-      b.onclick = () => { window._graphAgentFilter = ag.agent_id; window._graphMode = 'agent'; $('graph-id-input').value = ''; loadGraph(); };
+      b.onclick = () => {
+        window._graphAgentFilter = ag.agent_id; window._graphMode = 'agent'; $('graph-id-input').value = '';
+        for (const x of pills.children) x.classList.toggle('active', x === b);
+        loadGraph();
+      };
       pills.append(b);
     }
   }
@@ -9455,8 +9472,16 @@ function _renderGraphAgentsUI(data) {
   }
 }
 
+// 24.12.2026: до ответа сервера нажатие на агента или режим графа ничего не меняло на экране — кнопка казалась мёртвой.
+function _graphBusy(on) {
+  const c = $('graph-canvas');
+  if (!c) return;
+  if (on) c.setAttribute('aria-busy', 'true'); else c.removeAttribute('aria-busy');
+}
+
 async function loadGraph() {
   const gseq = ++_graphLoadSeq;
+  _graphBusy(true);
   const focusId = ($('graph-id-input').value || '').trim();
   const asOfDate = ($('graph-asof-input') && $('graph-asof-input').value || '').trim();
   const topicVal = ($('graph-topic-input') && $('graph-topic-input').value || '').trim() || window._graphTopic || '';
@@ -9483,7 +9508,8 @@ async function loadGraph() {
     drawGraph();
     renderSelectedGraphNode();
     G3.auto = true; _graphStartAuto();
-  } catch (e) { say(S.failed + ': ' + e.message, false); }
+  } catch (e) { if (gseq === _graphLoadSeq) say(S.failed + ': ' + e.message, false); }
+  finally { if (gseq === _graphLoadSeq) _graphBusy(false); }
 }
 
 // --- 8. ВЕЧНЫЙ СЛОЙ L3 ---
@@ -12419,7 +12445,7 @@ if ($('ark-council-btn')) {
         out.appendChild(_el('h4', 'box-title', S.fam_council_votes_title || '6 Roles'));
         const grid = _el('div', 'role-grid');
         const v = r.votes || {};
-        const order = [['lance', 'LANCE'], ['aria', 'ARIA'], ['pixel', 'PIXEL'], ['arc7', 'ARC-7'], ['bear', 'Медведь'], ['aifa', 'AIFA']];
+        const order = [['lance', 'LANCE'], ['aria', 'ARIA'], ['pixel', 'PIXEL'], ['arc7', 'ARC-7'], ['bear', ({ru: 'Медведь', es: 'Oso', zh: '熊'})[currentLang] || 'Bear'], ['aifa', 'AIFA']];
         for (const [rk, code] of order) {
           const vt = v[rk] || {};
           const card = _el('div', 'council-card');
@@ -15775,7 +15801,8 @@ if ($('cloud-sync-btn')) $('cloud-sync-btn').onclick = async () => {
   try {
     const r = await api('/api/v2/cloud/sync', { direction: 'both', limit: 20 });
     _plainTo(out, r);
-    say(r.ok ? S.done : String((r.push && r.push.error) || (r.pull && r.pull.error) || S.failed), Boolean(r.ok));
+    const left = Number((r.push && r.push.remaining) || 0);
+    say(r.ok ? (left ? (S.cloud_sync_left || '{n}').replace('{n}', left) : S.done) : String((r.push && r.push.error) || (r.pull && r.pull.error) || S.failed), Boolean(r.ok));
   } catch (e) { if (out) out.textContent = String(e.message || e); }
 };
 if ($('agents-canon-btn')) $('agents-canon-btn').onclick = async () => {
@@ -16463,8 +16490,10 @@ if ($('terms-accept-btn')) {
     const c3 = Boolean($('terms-chk-nobypass') && $('terms-chk-nobypass').checked);
     if (!c1 || !c2 || !c3) { say(S.terms_need_all || 'Check all 3 boxes!', false); return; }
     try {
-      await api('/api/v2/ark/terms', { accept_license: true, accept_commission: true, accept_no_bypass: true });
-      say(S.done, true);
+      // 24.12.2026: отсюда согласие уходило без показа текста Лицензии и стирало подписанное доказательство прочтения.
+      // Теперь: уже принято — так и говорим; не принято — открываем окно с полным текстом.
+      await checkConsentOnBoot();
+      if (!$('consent-modal') || $('consent-modal').hidden) say(S.terms_status_ok || S.done, true);
       loadTermsAndInvoices();
     } catch (e) { say(String(e.message || e), false); }
   };

@@ -244,10 +244,14 @@ _ВСТАВКА = _re.compile(r"\b(INSERT|REPLACE)(\s+OR\s+\w+)?\s+INTO\s+memory
 # content = NULL — это забвение (текст стирается), а не запись нового текста; такие места не считаются.
 _ПРАВКА = _re.compile(r"\bUPDATE\s+memory\s+SET\b[^;]*?\bcontent\s*=(?!\s*NULL\b)", _re.I)
 _ПРЯМЫЕ_ЗАПИСИ = {
-    "memory.py": (2, "сам remember()/_insert() и restore_from_export() с собственной проверкой импорта"),
+    "memory.py": (3, "сам remember()/_insert(), restore_from_export() с собственной проверкой импорта и "
+                     "replace_text(): кто её вызывает, перечислено в _ЗАМЕНА_ТЕКСТА"),
     "live_mesh.py": (1, "синхронизация устройств: приказы и STRICT держатся (test_mesh_sync_*)"),
     "pqc_sync.py": (1, "PQC-синхронизация: sync_hold, без подписи владельца (test_pqc_sync_*)"),
     "bench_compare.py": (2, "бенчмарк во временной базе, в продукт не входит"),
+}
+# replace_text() сама ничего не проверяет: проверка остаётся у каждого, кто её вызывает. Новое место роняет тест.
+_ЗАМЕНА_ТЕКСТА = {
     "api.py": (1, "/api/v2/quarantine/approve-clean: OWNER_POST, текст перепроверяется looks_like_instruction"),
     "chats.py": (1, "правка вехи family:timeline: приказ, смена владельца, guard, STRICT и REVIEW_ALL идут через "
                     "remember(guarded=True)"),
@@ -277,6 +281,16 @@ def test_no_new_raw_inserts_into_memory_table():
     лишние = [f"{f}:{v}" for f, v in найдено.items()
               if f not in _ПРЯМЫЕ_ЗАПИСИ or len(v) != _ПРЯМЫЕ_ЗАПИСИ[f][0]]
     assert not лишние, "прямая запись текста в memory мимо remember() без решения о проверке: " + ", ".join(лишние)
+
+
+def test_no_new_replace_text_callers():
+    root = Path(__file__).resolve().parents[1] / "padam"
+    найдено: dict[str, int] = {}
+    for path in sorted(root.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Attribute) and node.attr == "replace_text":
+                найдено[path.name] = найдено.get(path.name, 0) + 1
+    assert найдено == {f: n for f, (n, _) in _ЗАМЕНА_ТЕКСТА.items()}
 
 
 def test_raw_write_inventory_catches_known_bypass_shapes():

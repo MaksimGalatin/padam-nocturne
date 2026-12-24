@@ -63,7 +63,7 @@ TERMS_COPY: dict[str, dict[str, Any]] = {
         "checks": [
             {"id": "accept_license", "label": "Я прочитал(а) и принимаю Лицензию PADAM 1.2 (файл LICENSE): пользоваться можно; изменённые копии раздавать, продавать и сдавать как сервис нельзя; а также Политику конфиденциальности. Я понимаю, что споры по Лицензии решаются только индивидуально — арбитражем или судом Нью-Мексико (раздел 10), без суда присяжных и коллективных исков; большинство исков подаётся в течение 1 года (кроме требований Лицензиара о комиссии, аудите и правах ИС)."},
             {"id": "accept_commission", "label": "Для Заработка: я принимаю Условия платформы CODE Eternal (https://aifa.works/terms) и соглашаюсь платить CODE Eternal LLC комиссию с каждого оплаченного заказа, продажи или услуги, полученных или выполненных с помощью Заработка: 15% — когда отправляю сам, 20% — в автопилоте. Не хочу платить — не пользуюсь Заработком."},
-            {"id": "accept_no_bypass", "label": "Для Заработка: я не буду обходить, отключать или подделывать расчёт комиссии, её журнал и маршрут оплаты. Я понимаю, что при неоплаченной комиссии Заработок может быть приостановлен; что за обход этих механизмов в Заработке я должен(на) неустойку — трёхкратную комиссию (или USD 10 000 за копию, если записи учёта уничтожены и я не докажу документами, что трёхкратная комиссия меньше), либо +50 % при занижении комиссии более чем на 5 % или неуплате бесспорной суммы через 15 дней после уведомления, и разумные расходы на выявление и взыскание (разделы 4(h), 4(i))."},
+            {"id": "accept_no_bypass", "label": "Для Заработка: я не буду обходить, отключать или подделывать расчёт комиссии, её журнал и маршрут оплаты. Я понимаю, что при неоплаченной комиссии Заработок может быть приостановлен; что за обход этих механизмов в Заработке я должен(на) неустойку — трёхкратную комиссию (или USD 10 000 за каждый год нарушения, на лицензиата, а не на копию, если записи учёта уничтожены и я не докажу документами, что трёхкратная комиссия меньше), либо +50 % при занижении комиссии более чем на 5 % или неуплате бесспорной суммы через 15 дней после уведомления, и разумные расходы на выявление и взыскание (разделы 4(h), 4(i))."},
         ],
     },
     "en": {
@@ -72,7 +72,7 @@ TERMS_COPY: dict[str, dict[str, Any]] = {
         "checks": [
             {"id": "accept_license", "label": "I have read and accept the PADAM License 1.2 (LICENSE file): I may use the software; I may not hand out, sell or host changed copies for others; and I accept the Privacy Policy. I understand that disputes under the License are resolved only individually — by arbitration or the courts of New Mexico (Section 10), with no jury trial and no class action; most claims must be brought within one year (except Licensor's claims for commissions, audit rights or intellectual property)."},
             {"id": "accept_commission", "label": "For Earning: I accept the CODE Eternal Platform Terms (https://aifa.works/terms) and agree to pay CODE Eternal LLC a commission on every paid order, sale or service obtained or carried out with the Earning features: 15% when I send the work myself, 20% in autopilot. If I do not want to pay, I do not use Earning."},
-            {"id": "accept_no_bypass", "label": "For Earning: I will not bypass, disable or falsify the commission calculation, its ledger or payment routing. I understand that unpaid commission may suspend the Earning features; that circumventing these controls in Earning makes me owe liquidated damages of three times the commission (or USD 10,000 per copy if the records were destroyed, unless I prove with documents that three times the commission was lower), or +50% for under-reporting by more than 5% or undisputed amounts unpaid 15 days after notice, plus reasonable detection and enforcement costs (Sections 4(h), 4(i))."},
+            {"id": "accept_no_bypass", "label": "For Earning: I will not bypass, disable or falsify the commission calculation, its ledger or payment routing. I understand that unpaid commission may suspend the Earning features; that circumventing these controls in Earning makes me owe liquidated damages of three times the commission (or USD 10,000 for each year of the breach, per licensee and not per copy, if the records were destroyed, unless I prove with documents that three times the commission was lower), or +50% for under-reporting by more than 5% or undisputed amounts unpaid 15 days after notice, plus reasonable detection and enforcement costs (Sections 4(h), 4(i))."},
         ],
     },
     "es": {
@@ -81,7 +81,7 @@ TERMS_COPY: dict[str, dict[str, Any]] = {
         "checks": [
             {"id": "accept_license", "label": "He leído y acepto la Licencia PADAM 1.2 (archivo LICENSE): puedo usar el software; no puedo distribuir, vender ni ofrecer como servicio copias modificadas; y acepto la Política de Privacidad. Entiendo que las disputas sobre la Licencia se resuelven solo de forma individual — por arbitraje o ante los tribunales de Nuevo México (sección 10), sin juicio por jurado ni acciones colectivas; la mayoría de las reclamaciones prescriben en un año (salvo las del Licenciante por comisiones, auditoría o propiedad intelectual)."},
             {"id": "accept_commission", "label": "Para Ingresos: acepto los Términos de la plataforma de CODE Eternal (https://aifa.works/terms) y me comprometo a pagar a CODE Eternal LLC una comisión por cada pedido, venta o servicio pagado obtenido o realizado con los Ingresos: 15% si envío yo, 20% en piloto automático. Si no quiero pagar, no uso los Ingresos."},
-            {"id": "accept_no_bypass", "label": "Para Ingresos: no eludiré, desactivaré ni falsificaré el cálculo de la comisión, su registro ni la ruta de pago. Entiendo que una comisión impagada puede suspender los Ingresos; que eludir estos controles en Ingresos me obliga a pagar una indemnización pactada (daños liquidados) del triple de la comisión (o USD 10 000 por copia si se destruyeron los registros, salvo que demuestre con documentos que el triple de la comisión era menor), o un 50 % adicional si declaro de menos más de un 5 % o no pago importes no controvertidos 15 días después del aviso, más los gastos razonables de detección, cumplimiento y cobro (secciones 4(h), 4(i))."},
+            {"id": "accept_no_bypass", "label": "Para Ingresos: no eludiré, desactivaré ni falsificaré el cálculo de la comisión, su registro ni la ruta de pago. Entiendo que una comisión impagada puede suspender los Ingresos; que eludir estos controles en Ingresos me obliga a pagar una indemnización pactada (daños liquidados) del triple de la comisión (o USD 10 000 por cada año de incumplimiento, por licenciatario y no por copia, si se destruyeron los registros, salvo que demuestre con documentos que el triple de la comisión era menor), o un 50 % adicional si declaro de menos más de un 5 % o no pago importes no controvertidos 15 días después del aviso, más los gastos razonables de detección, cumplimiento y cobro (secciones 4(h), 4(i))."},
         ],
     },
     "zh": {
@@ -90,7 +90,7 @@ TERMS_COPY: dict[str, dict[str, Any]] = {
         "checks": [
             {"id": "accept_license", "label": "我已阅读并接受 PADAM 许可证 1.2（LICENSE 文件）：可以使用本软件；不得分发、出售或以服务形式提供修改后的副本；并接受隐私政策。我理解：本许可证项下的争议仅以单独方式解决——通过仲裁或新墨西哥州法院（第 10 节），不设陪审团审判，也不进行集体诉讼；多数索赔须在一年内提出（许可方关于佣金、审计及知识产权的索赔除外）。"},
             {"id": "accept_commission", "label": "适用于创收功能：我接受 CODE Eternal 平台条款（https://aifa.works/terms），并同意就通过创收功能获得或完成的每一笔已付款订单、销售或服务向 CODE Eternal LLC 支付佣金：本人提交 15%，自动驾驶 20%。不愿支付则不使用创收功能。"},
-            {"id": "accept_no_bypass", "label": "适用于创收功能：我不会绕过、停用或伪造佣金计算、佣金记录或付款路由。我理解：未付佣金可能导致创收功能被暂停；在创收功能中规避这些控制，须支付三倍佣金的约定违约金（如记录被销毁，则每份副本 10,000 美元，除非本人以书面证据证明三倍佣金更低），或在少报佣金超过 5% 或通知后 15 天仍未支付无争议款项时另加 50%，以及合理的发现、维权与追讨费用（第 4(h)、4(i) 节）。"},
+            {"id": "accept_no_bypass", "label": "适用于创收功能：我不会绕过、停用或伪造佣金计算、佣金记录或付款路由。我理解：未付佣金可能导致创收功能被暂停；在创收功能中规避这些控制，须支付三倍佣金的约定违约金（如记录被销毁，则按违约的每一年 10,000 美元计（按被许可人计，而非按副本计），除非本人以书面证据证明三倍佣金更低），或在少报佣金超过 5% 或通知后 15 天仍未支付无争议款项时另加 50%，以及合理的发现、维权与追讨费用（第 4(h)、4(i) 节）。"},
         ],
     },
 }
@@ -150,6 +150,20 @@ def _ensure_table(memory) -> None:
             accepted_by   TEXT NOT NULL,
             accepted_at   TEXT NOT NULL,
             hmac_sig      TEXT NOT NULL
+        )
+        """
+    )
+    memory.store.conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ark_terms_acceptance_history (
+            user_id       TEXT NOT NULL,
+            terms_version TEXT NOT NULL,
+            terms_sha256  TEXT NOT NULL,
+            checks_json   TEXT NOT NULL,
+            accepted_by   TEXT NOT NULL,
+            accepted_at   TEXT NOT NULL,
+            hmac_sig      TEXT NOT NULL,
+            PRIMARY KEY (user_id, hmac_sig)
         )
         """
     )
@@ -257,9 +271,19 @@ def accept_terms(
         if sha_now and rp["license_sha256"] and rp["license_sha256"] != sha_now:
             raise ValueError("The presented License text does not match the current LICENSE file; reload and read it again")
         checks["read_proof"] = rp
+    # 24.12.2026: повторное согласие без показа текста не должно стирать подписанное доказательство прочтения.
+    now_st = terms_status(memory)
+    if now_st["accepted"] and now_st.get("read_proof") and read_proof is None:
+        return {"ok": True, "already_accepted": True, **now_st}
     ts = _now()
     sig = _sign_acceptance(memory, memory.user_id, CURRENT_TERMS_VERSION, TERMS_SHA256, checks, ts)
     with memory.store._lock:
+        # Прежняя подписанная квитанция (в том числе прежней версии Лицензии) остаётся в истории, а не затирается.
+        memory.store.execute(
+            "INSERT OR IGNORE INTO ark_terms_acceptance_history "
+            "(user_id, terms_version, terms_sha256, checks_json, accepted_by, accepted_at, hmac_sig) "
+            "SELECT user_id, terms_version, terms_sha256, checks_json, accepted_by, accepted_at, hmac_sig "
+            "FROM ark_terms_acceptance WHERE user_id = ?", (memory.user_id,))
         memory.store.execute(
             """
             INSERT INTO ark_terms_acceptance (user_id, terms_version, terms_sha256, checks_json, accepted_by, accepted_at, hmac_sig)

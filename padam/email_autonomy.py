@@ -556,6 +556,15 @@ _BOUNCE_SUBJECTS = ("undeliverable", "delivery status notification", "mail deliv
                     "delivery failure", "недоставлен", "не доставлено", "ошибка доставки")
 
 
+def _masked_address(address: str) -> str:
+    """Адрес клиента для общих мест («Офис», доска задач): первая буква и домен.
+
+    24.12.2026: полный адрес и тема письма клиента уходили в ленту, которую читают все агенты. Письмо целиком лежит в
+    ящике и в очереди ответов — там его открывает тот, кто отвечает."""
+    local, _, dom = str(address or "").partition("@")
+    return f"{local[:1]}***@{dom}" if dom else "***"
+
+
 def _is_bounce_notice(sender: str, subject: str) -> bool:
     local = str(sender or "").split("@", 1)[0].lower()
     subj = str(subject or "").lower()
@@ -1037,7 +1046,7 @@ def build_aifa_chancellor_draft_for_antigravity(
 
     clean_dom = _clean_domain(domain or sender_email)
     has_cyr = any("а" <= ch.lower() <= "я" for ch in f"{subject} {body}")
-    lang = language if language in ("ru", "en") else ("ru" if (has_cyr or _pick_outreach_lang(clean_dom, "auto") == "ru") else "en")
+    lang = language if language in ("ru", "en") else ("ru" if (has_cyr or pick_outreach_lang(clean_dom, "auto") == "ru") else "en")
     pkg = partner_bridge.build_business_outreach(memory, clean_dom, language=lang, allow_live_fetch=False)
 
     # 15.12.2026: ответ уходит клиенту, поэтому сводка личной памяти в запрос к модели не передаётся. Раньше её пытались
@@ -1236,21 +1245,21 @@ def process_inbox_replies(
                 try:
                     coop_broker.create_task(
                         memory,
-                        _msg(f"[СРОЧНО · ВОЗВРАТ] Клиент {sender} ({dom}): тема «{subj}»", f"[URGENT · REFUND] Client {sender} ({dom}): subject “{subj}”"),
+                        _msg(f"[СРОЧНО · ВОЗВРАТ] Клиент {_masked_address(sender)}, ящик {acc_pub['email']}", f"[URGENT · REFUND] Client {_masked_address(sender)}, mailbox {acc_pub['email']}"),
                         created_by="aifa",
                     )
                     family_feeds.post(
                         memory,
                         "office",
                         "aifa",
-                        _msg(f"[Почта · СРОЧНЫЙ ВОЗВРАТ] Клиент {sender} ({dom}) просит возврат: «{subj}». Дожимы заблокированы, ждёт решения владельца.", f"[Mail · URGENT REFUND] Client {sender} ({dom}) asks for a refund: “{subj}”. Follow-ups are blocked; the owner must decide."),
+                        _msg(f"[Почта · СРОЧНЫЙ ВОЗВРАТ] Клиент {_masked_address(sender)} просит возврат, письмо в ящике {acc_pub['email']}. Дожимы заблокированы, ждёт решения владельца.", f"[Mail · URGENT REFUND] Client {_masked_address(sender)} asks for a refund, the letter is in {acc_pub['email']}. Follow-ups are blocked; the owner must decide."),
                     )
                 except Exception:
                     pass
                 details.append({"from": sender, "domain": dom, "action": "refund_escalated"})
             elif kind == "send_report":
                 has_cyr_in = any("а" <= ch.lower() <= "я" for ch in f"{subj} {body}")
-                rep_lang = "ru" if (has_cyr_in or _pick_outreach_lang(dom, "auto") == "ru") else "en"
+                rep_lang = "ru" if (has_cyr_in or pick_outreach_lang(dom, "auto") == "ru") else "en"
                 pkg = partner_bridge.build_business_outreach(memory, dom, language=rep_lang, allow_live_fetch=False)
                 html_rep = _build_printable_html_report(pkg, language=rep_lang)
                 if rep_lang == "ru":
@@ -1299,8 +1308,8 @@ def process_inbox_replies(
                     )
                 reports_sent += 1 if s_res.get("ok") else 0
                 try:
-                    coop_broker.create_task(memory, _msg(f"Тёплый лид ({dom}): клиент {sender} запросил и получил технический отчёт", f"Warm lead ({dom}): client {sender} asked for the technical report and received it"), created_by="aifa")
-                    family_feeds.post(memory, "office", "aifa", _msg(f"[Почта-автопилот] Отправлен подробный отчёт по запросу клиента {sender} ({dom}).", f"[Mail autopilot] A detailed report was sent at the request of client {sender} ({dom})."))
+                    coop_broker.create_task(memory, _msg(f"Тёплый лид ({dom}): клиент {_masked_address(sender)} запросил и получил технический отчёт", f"Warm lead ({dom}): client {_masked_address(sender)} asked for the technical report and received it"), created_by="aifa")
+                    family_feeds.post(memory, "office", "aifa", _msg(f"[Почта-автопилот] Отправлен подробный отчёт по запросу клиента {_masked_address(sender)}.", f"[Mail autopilot] A detailed report was sent at the request of client {_masked_address(sender)}."))
                 except Exception:
                     pass
                 details.append({"from": sender, "domain": dom, "action": "report_sent", "ok": bool(s_res.get("ok"))})
@@ -1319,14 +1328,14 @@ def process_inbox_replies(
                         conn.commit()
                     coop_broker.create_task(
                         memory,
-                        _msg(f"[ОТВЕТ ЛИЧНО АЙФЕ (Antigravity)] Входящее письмо от {sender} ({dom}) [{qid}]: «{subj}»", f"[PERSONAL REPLY BY AIFA (Antigravity)] Incoming mail from {sender} ({dom}) [{qid}]: “{subj}”"),
+                        _msg(f"[ОТВЕТ ЛИЧНО АЙФЕ (Antigravity)] Входящее письмо от {_masked_address(sender)} [{qid}]: текст — в очереди ответов", f"[PERSONAL REPLY BY AIFA (Antigravity)] Incoming mail from {_masked_address(sender)} [{qid}]: the text is in the reply queue"),
                         created_by="aifa_antigravity",
                     )
                     family_feeds.post(
                         memory,
                         "office",
                         "aifa_antigravity",
-                        _msg(f"[Почта · ждёт лично Айфу из Antigravity] От {sender} ({dom}): «{subj}» (ID: {qid}). Без ответа Айфы наружу ничего не уходит.", f"[Mail · waits for AIfa in Antigravity] From {sender} ({dom}): “{subj}” (ID: {qid}). Nothing goes out without AIfa's reply."),
+                        _msg(f"[Почта · ждёт лично Айфу из Antigravity] От {_masked_address(sender)} (ID: {qid}, текст — в очереди ответов). Без ответа Айфы наружу ничего не уходит.", f"[Mail · waits for AIfa in Antigravity] From {_masked_address(sender)} (ID: {qid}, the text is in the reply queue). Nothing goes out without AIfa's reply."),
                     )
                 except Exception:
                     pass
@@ -1535,9 +1544,10 @@ def mail_hub_snapshot(memory) -> dict[str, Any]:
         "recent_logs": logs,
     }
 
-def _pick_outreach_lang(domain: str, language: str) -> str:
+def pick_outreach_lang(domain: str, language: str = "auto") -> str:
+    """Язык письма — язык получателя, а не владельца: «auto» смотрит на домен. 24.12.2026: MCP без языка писал всем по-русски."""
     lang_clean = str(language or "auto").strip().lower()
-    if lang_clean in ("ru", "en"):
+    if lang_clean in ("ru", "en", "es", "zh", "de"):
         return lang_clean
     d = str(domain or "").lower()
     if d.endswith((".ru", ".by", ".kz", ".su", ".xn--p1ai")):
@@ -1605,7 +1615,7 @@ def run_outreach_batch(
             skipped += 1
             continue
 
-        target_lang = _pick_outreach_lang(dom, language)
+        target_lang = pick_outreach_lang(dom, language)
         pkg = partner_bridge.build_business_outreach(
             memory,
             dom,
@@ -1681,7 +1691,7 @@ def run_follow_up_cycle(
             skipped += 1
             continue
         subj = f"Re: {str(r['subject'] or dom)[:160]}"
-        fu_lang = _pick_outreach_lang(dom, "auto")
+        fu_lang = pick_outreach_lang(dom, "auto")
         if fu_lang == "ru":
             body = (
                 f"Здравствуйте!\n\nКоротко напоминаю о бесплатном техническом списке ошибок доступности для сайта {dom}: "

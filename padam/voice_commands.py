@@ -34,6 +34,15 @@ _TAB_MAP = {
 }
 
 
+_REMINDER_RE = re.compile(r"^(?:напомни|напоминание|remind|reminder|recu[eé]rda|recordatorio|提醒)", re.IGNORECASE)
+
+
+def _is_personal_reminder(raw: Any) -> bool:
+    text = str(raw or "").strip()
+    wake = _WAKE_PREFIX_RE.match(text)
+    return bool(_REMINDER_RE.match(text[wake.end():].strip() if wake else text))
+
+
 def parse_voice_utterance(text: str, *, require_wake_word: bool = False) -> dict[str, Any]:
     """Разбирает голосовую фразу: проверяет wake-word «Айфа…» и определяет намерение."""
     raw = str(text or "").strip()
@@ -143,6 +152,10 @@ def execute_voice_command(
             priority=4,
             context=_msg(f"Голосовое поручение владельца ({source}): {payload}", f"Owner's voice task ({source}): {payload}"),
         )
+        # 24.12.2026: «напомни мне позвонить врачу» — личное напоминание. В общий чат агентов идут только поручения Семье.
+        if _is_personal_reminder(parsed.get("raw")):
+            sp = f"Напоминание записано: {payload[:120]}" if ru else f"Reminder saved: {payload[:120]}"
+            return {**parsed, "executed": True, "commitment": cmt, "personal": True, "speak": sp, "spoken_reply": sp}
         try:
             family_feeds.post(
                 memory,

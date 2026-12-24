@@ -268,14 +268,17 @@ def _overview_cached(m: Memory, actor, fresh: bool = False) -> dict:
         hit2 = _overview_cache.get(key)
         if hit2 and not fresh and _t.monotonic() - hit2[0] < _OVERVIEW_TTL:
             return hit2[1]
-        if fresh:  # кнопка «обновить»: целостность файла проверяется заново, а не из часового кэша
+        if fresh:  # /overview?fresh=1: целостность файла проверяется заново, а не берётся из прошлой проверки
             try:
                 from . import memory as _pm
-                _pm._QUICK_CHECK_CACHE.pop(str(m.store.path), None)
+                _pm._QUICK_CHECK_CACHE[str(m.store.path)] = None
             except Exception:
                 pass
+        # Отпечаток берётся ДО подсчёта: запись, сделанная посреди него, иначе считалась бы уже учтённой, и обзор
+        # показывал бы старые числа до следующего изменения.
+        версия = _db_version(m)
         data = _overview_compute(m, actor)
-        _overview_cache[key] = (_t.monotonic(), data, _db_version(m))
+        _overview_cache[key] = (_t.monotonic(), data, версия)
         return data
     finally:
         _overview_lock.release()
@@ -3690,6 +3693,10 @@ class Handler(BaseHTTPRequestHandler):
                                 permission_role=str(data.get("permission_role") or "contributor"),
                             )
                         elif act_s == "heartbeat":
+                            # Студия отмечает сама себя: на чистой установке её в реестре ещё нет, и кнопка всегда отказывала.
+                            if aid_s == "aifa_studio" and not mem().store.query(
+                                    "SELECT 1 FROM ark_sibling_agent WHERE agent_id = ? AND user_id = ?", (aid_s, mem().user_id)):
+                                _sr.register_sibling(mem(), aid_s, display_name="PADAM Studio", role="Studio window", client_type="studio")
                             res_sb = _sr.heartbeat_sibling(
                                 mem(), aid_s,
                                 status=str(data.get("status") or "online"),
@@ -5050,7 +5057,7 @@ class Handler(BaseHTTPRequestHandler):
                         res_m = _pb.build_business_outreach(
                             mem(),
                             str(data.get("domain") or ""),
-                            language=str(data.get("language") or "ru"),
+                            language=_ea.pick_outreach_lang(str(data.get("domain") or ""), str(data.get("language") or "auto")),
                         )
                     elif act_m == "test_mail":
                         res_m = _ea.send_test_email_to_self(
@@ -5393,16 +5400,7 @@ class Handler(BaseHTTPRequestHandler):
                     is_safe = bool(ex_c["cleaned_is_safe"])
                 if not cleaned_txt or not is_safe:
                     return self._send(422, {"ok": False, "error": "cleaned_text_empty_or_still_unsafe", "cleaned_text": cleaned_txt})
-                from . import embeddings as _emb
-                from .memory import content_hash as _chash
-                from .store import pack as _pack
-                vec_c = _emb.embed(cleaned_txt)
-                with m_c.store._lock:
-                    m_c.store.conn.execute(
-                        "UPDATE memory SET content = ?, embedding = ?, content_hash = ? WHERE id = ? AND user_id = ?",
-                        (cleaned_txt, _pack(vec_c), _chash(cleaned_txt), rid_c, m_c.user_id),
-                    )
-                    m_c.store.conn.commit()
+                m_c.replace_text(rid_c, cleaned_txt)
                 approved = m_c.approve(rid_c, actor=actor)
                 return self._send(200, {"ok": bool(approved), "id": rid_c, "cleaned_text": cleaned_txt})
 

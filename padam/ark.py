@@ -331,19 +331,33 @@ def list_lessons(memory, *, limit: int = 10) -> list[dict[str, Any]]:
 
 # --- 5. Линия времени и причинности (Causal Timeline) ---
 
+# Закреплённая область и всё внутри неё: «work:alpha», «work:alpha:…», «work:alpha/…» — то же правило, что
+# mcp_daemon.scope_matches_pin. Сравнение по срезу, а не LIKE: «_» и «%» в имени области не становятся подстановкой.
+_PIN_SQL = " AND (scope = ? OR substr(scope, 1, ?) IN (?, ?))"
+
+
+def _pin_params(pin: str) -> tuple[Any, ...]:
+    return (pin, len(pin) + 1, pin + ":", pin + "/")
+
+
 def build_timeline(
     memory,
     *,
     query: str | None = None,
     since: str | None = None,
     limit: int = 25,
+    only_scope: str | None = None,
 ) -> list[dict[str, Any]]:
+    """Лента событий. only_scope — сессия закреплена за одной областью: отбор идёт в запросе, до LIMIT."""
     _ensure_tables(memory)
     sql = (
         "SELECT id, kind, scope, content, supersedes, superseded_by, status, created_at "
         "FROM memory WHERE user_id = ? AND status IN ('active', 'superseded')"
     )
     params: list[Any] = [memory.user_id]
+    if only_scope:
+        sql += _PIN_SQL
+        params.extend(_pin_params(only_scope))
     if since:
         sql += " AND created_at >= ?"
         params.append(since)
@@ -421,6 +435,7 @@ def wake_up_briefing(
     workspace_path: str | None = None,
     query: str | None = None,
     max_tokens: int | None = None,
+    only_scope: str | None = None,
 ) -> dict[str, Any]:
     """Собирает целостный пакет пробуждения сознания за один вызов (Фишка 1: Smart Context + Единое сознание сессий)."""
     _ensure_tables(memory)
@@ -437,11 +452,12 @@ def wake_up_briefing(
     try:
         sc_rows = memory.store.query(
             "SELECT scope, COUNT(*) AS cnt FROM memory WHERE user_id = ? AND status = 'active' "
-            "AND (quarantine_reason IS NULL OR quarantine_reason = '') GROUP BY scope ORDER BY cnt DESC LIMIT 12",
-            (memory.user_id,),
+            "AND (quarantine_reason IS NULL OR quarantine_reason = '')"
+            + (_PIN_SQL if only_scope else "") + " GROUP BY scope ORDER BY cnt DESC LIMIT 12",
+            (memory.user_id, *(_pin_params(only_scope) if only_scope else ())),
         )
         scope_breakdown = {str(r["scope"]): int(r["cnt"] or 0) for r in sc_rows}
-        if not scope or scope in ("global", "all", "*"):
+        if not only_scope and (not scope or scope in ("global", "all", "*")):
             extra_prof = memory.store.query(
                 "SELECT id, kind, scope, content, confidence, created_at FROM memory "
                 "WHERE user_id = ? AND status = 'active' AND (quarantine_reason IS NULL OR quarantine_reason = '') "
@@ -481,6 +497,8 @@ def wake_up_briefing(
         порог = 0.85
     try:
         области = ["global"] if not scope or scope in ("global", "all", "*") else ["global", str(scope)]
+        if only_scope:
+            области = [str(scope or only_scope)]
         метки = ",".join("?" * len(области))
         pp_rows = memory.store.query(
             "SELECT id, kind, scope, content, importance, created_at FROM memory "
@@ -501,10 +519,14 @@ def wake_up_briefing(
     except Exception:
         project_passport = []
 
-    commitments = list_commitments(memory, limit=10)
-    inbox = read_family_inbox(memory, to_agent=agent, limit=10)
-    checkpoint = latest_checkpoint(memory)
-    lessons = list_lessons(memory, limit=5)
+    # 24.12.2026: сессия, закреплённая за одной областью, получала поручения, письма эстафеты, слова владельца и
+    # последние реплики его переписок из всех проектов. У этих таблиц нет области, поэтому в такой сводке их нет.
+    commitments = [] if only_scope else list_commitments(memory, limit=10)
+    inbox = [] if only_scope else read_family_inbox(memory, to_agent=agent, limit=10)
+    checkpoint = None if only_scope else latest_checkpoint(memory)
+    lessons = [] if only_scope else list_lessons(memory, limit=5)
+    if only_scope:
+        include_pulse = False
     r_snap = router.get_router().status_snapshot()
     pulse_data: dict[str, Any] | None = None
     if include_pulse:
@@ -517,7 +539,8 @@ def wake_up_briefing(
     dream_digest: dict[str, Any] | None = None
     try:
         from . import sleep_ops as _sleep_ops
-        dream_digest = _sleep_ops.build_last_dream_digest(memory, workspace_path=workspace_path)
+        if not only_scope:
+            dream_digest = _sleep_ops.build_last_dream_digest(memory, workspace_path=workspace_path)
     except Exception:
         dream_digest = None
 
@@ -531,7 +554,10 @@ def wake_up_briefing(
             "AND kind IN ('decision', 'fact', 'event') "
         )
         rb_params: list[Any] = [memory.user_id]
-        if scope and scope not in ("global", "all", "*"):
+        if only_scope:
+            rb_sql += _PIN_SQL[1:] + " "
+            rb_params.extend(_pin_params(only_scope))
+        elif scope and scope not in ("global", "all", "*"):
             rb_sql += "AND scope IN (?, 'global') "
             rb_params.append(scope)
         rb_sql += "ORDER BY created_at DESC LIMIT 8"
@@ -555,7 +581,7 @@ def wake_up_briefing(
             "FROM chat_thread WHERE user_id = ? AND is_worker = 0 "
             "ORDER BY last_message_at DESC LIMIT 6",
             (memory.user_id,),
-        )
+        ) if not only_scope else []
         for tr in t_rows:
             tid = str(tr["id"])
             u_last = memory.store.one(
@@ -582,7 +608,7 @@ def wake_up_briefing(
     live_processes: list[dict[str, Any]] = []
     try:
         from . import sibling_registry as _sr
-        for ss in _sr.list_sessions(memory, since_hours=24.0)[:8]:
+        for ss in ([] if only_scope else _sr.list_sessions(memory, since_hours=24.0)[:8]):
             live_processes.append({
                 "session_id": ss.get("session_id"),
                 "agent_id": ss.get("agent_id"),
@@ -658,7 +684,7 @@ def wake_up_briefing(
         ff_rows = memory.store.query(
             "SELECT channel, author, content, created_at FROM family_feed WHERE user_id = ? AND author IN ('owner', 'user', 'studio') ORDER BY created_at DESC LIMIT 5",
             (memory.user_id,),
-        )
+        ) if not only_scope else []
         for fr in ff_rows:
             owner_msgs.append({"source": f"family:{fr['channel']}", "text": str(fr["content"] or "")[:200], "ts": str(fr["created_at"] or "")})
     except Exception:
@@ -668,7 +694,7 @@ def wake_up_briefing(
             "SELECT m.content, m.created_at, t.source_kind FROM chat_message m JOIN chat_thread t ON t.id = m.thread_id "
             "WHERE m.user_id = ? AND m.role = 'user' AND t.is_worker = 0 ORDER BY m.created_at DESC LIMIT 4",
             (memory.user_id,),
-        )
+        ) if not only_scope else []
         for cr in cm_rows:
             owner_msgs.append({"source": str(cr["source_kind"] or "chat"), "text": str(cr["content"] or "")[:200], "ts": str(cr["created_at"] or "")})
     except Exception:

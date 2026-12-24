@@ -100,7 +100,7 @@ INSTRUCTIONS = (
 )
 
 
-from .memory import canonicalize_agent_id as _canon_agent
+from .memory import agent_names_in_english as _names_en, canonicalize_agent_id as _canon_agent
 from . import tool_guide as _tool_guide
 
 _client_agent_ctx: contextvars.ContextVar[str] = contextvars.ContextVar("padam_client_agent", default="")
@@ -3089,7 +3089,7 @@ def read_resource(uri: str) -> dict:
 
     if uri == "padam://mcp-telemetry":
         from . import mcp_telemetry as _mt
-        mt_res = _mt.inspect_mcp_telemetry(_list_tools_payload(), memory_stats=m.stats(actor=actor))
+        mt_res = _names_en(_mt.inspect_mcp_telemetry(_list_tools_payload(), memory_stats=m.stats(actor=actor)))
         return {
             "uri": uri,
             "mimeType": "application/json",
@@ -4025,6 +4025,100 @@ def _build_search_resource_links(structured: dict | None) -> list[dict]:
     return links
 
 
+_IN_PINNED_CALL: contextvars.ContextVar[bool] = contextvars.ContextVar("padam_mcp_in_pinned_call", default=False)
+_ID_KEYS = ("id", "memory_id", "record_id", "a_id", "b_id", "src", "dst", "existing_id")
+# Ответы, собранные из всей памяти владельца: у поручений, чекпоинтов и уроков нет области, передача смены и сводка дня
+# сводят их вместе. Сессия, закреплённая за одной областью, может туда писать, но не читать.
+_PINNED_WRITE_ONLY = {"padam_commitments": ("add", "update"), "padam_checkpoint": ("save",), "padam_lesson": ("record",)}
+_PINNED_CLOSED = (("padam_guardian_tick", "handover"), ("padam_guardian_tick", "morning_pulse"))
+
+
+def _tool_has_scope(name: str) -> bool:
+    for t in _list_tools_payload():
+        if t["name"] == name:
+            return "scope" in ((t.get("inputSchema") or {}).get("properties") or {})
+    return False
+
+
+def _strip_foreign_records(m: Memory, payload: Any) -> tuple[Any, int]:
+    """Убирает из ответа записи чужих областей: по полю scope и по номеру записи. Последний заслон закреплённой сессии."""
+    from . import mcp_daemon as _daemon
+    pinned = _session_scope_ctx.get()
+    ids: set[str] = set()
+
+    def collect(o: Any) -> None:
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if k in _ID_KEYS and isinstance(v, str) and len(v) == 36:
+                    ids.add(v)
+                else:
+                    collect(v)
+        elif isinstance(o, list):
+            for v in o:
+                collect(v)
+
+    collect(payload)
+    foreign: set[str] = set()
+    todo = list(ids)
+    for i in range(0, len(todo), 500):
+        part = todo[i:i + 500]
+        foreign |= {r["id"] for r in m.store.query(
+            "SELECT id, scope FROM memory WHERE id IN (" + ",".join("?" * len(part)) + ")", tuple(part))
+            if not _daemon.scope_matches_pin(r["scope"], pinned)}
+    removed = 0
+
+    def is_foreign(o: Any) -> bool:
+        if not isinstance(o, dict):
+            return False
+        sc = o.get("scope")
+        if isinstance(sc, str) and sc and ("content" in o or "id" in o or "topic" in o) and not _daemon.scope_matches_pin(sc, pinned):
+            return True
+        return any(o.get(k) in foreign for k in _ID_KEYS if isinstance(o.get(k), str))
+
+    def walk(o: Any) -> Any:
+        nonlocal removed
+        if isinstance(o, dict):
+            out = {}
+            for k, v in o.items():
+                if is_foreign(v):
+                    removed += 1
+                    continue
+                out[k] = walk(v)
+            return out
+        if isinstance(o, list):
+            kept = [v for v in o if not is_foreign(v) and not (isinstance(v, str) and v in foreign)]
+            removed += len(o) - len(kept)
+            return [walk(v) for v in kept]
+        return o
+
+    return walk(payload), removed
+
+
+def _call_tool_pinned(name: str, args: dict) -> tuple[str, dict | None]:
+    """Вызов в сессии, закреплённой за одной областью (24.12.2026).
+
+    Поиск и запись соблюдали закрепление и раньше, а сводка при пробуждении, лента событий, граф, сущности, компас,
+    поручения и споры агентов отвечали из всей памяти: агент одного проекта видел записи и переписку других.
+    Теперь область подставляется на входе каждому инструменту, а чужие записи убираются из ответа на выходе.
+    """
+    pinned = _session_scope_ctx.get()
+    args = dict(args or {})
+    if _tool_has_scope(name):
+        args["scope"] = _check_session_scope(args.get("scope"))
+    act = str(args.get("action") or "").strip().lower()
+    if (name in _PINNED_WRITE_ONLY and act not in _PINNED_WRITE_ONLY[name]) or (name, act) in _PINNED_CLOSED:
+        raise PermissionError(
+            f"session scope isolation: {name} {act} is built from the owner's whole memory; "
+            f"this session is limited to {pinned!r}".replace("  ", " "))
+    text, payload = _call_tool_full(name, args)
+    if not isinstance(payload, dict):
+        return text, payload
+    clean, removed = _strip_foreign_records(mem(), payload)
+    if not removed:
+        return text, payload
+    return json.dumps(clean, ensure_ascii=False, indent=2), clean
+
+
 def _call_tool_full(name: str, args: dict) -> tuple[str, dict | None]:
     # 16.12.2026 (аудит Анкаа, F7): предел карантина считается и по соединению, а не только по agent_id из
     # аргументов. HTTP ставит ключ сессии сам; иначе это stdio — один процесс MCP обслуживает одного клиента.
@@ -4035,6 +4129,12 @@ def _call_tool_full(name: str, args: dict) -> tuple[str, dict | None]:
             return _call_tool_full(name, args)
         finally:
             _memory_mod.writer_connection.reset(_conn_tok)
+    if _session_scope_ctx.get() and not _IN_PINNED_CALL.get():
+        _tok = _IN_PINNED_CALL.set(True)
+        try:
+            return _call_tool_pinned(name, args)
+        finally:
+            _IN_PINNED_CALL.reset(_tok)
     if not config.mcp_otel_enabled():
         return _call_tool_full_impl(name, args)
     import time as _time
@@ -4666,7 +4766,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
 
     if name == "padam_confirm":
         try:
-            ok = m.confirm(args["id"], actor=actor)
+            ok = m.confirm(args["id"], actor=actor, by_agent=True)
         except PermissionError as e:
             return f"Permission denied: {e}", None
         if ok:
@@ -5004,6 +5104,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         payload = _ark.wake_up_briefing(
             m,
             agent=_ag,
+            only_scope=_session_scope_ctx.get(),
             scope=str(args.get("scope") or "global"),
             max_chars=int(args.get("max_chars") or 4000),
             query=args.get("query"),
@@ -5090,6 +5191,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 query=args.get("query"),
                 since=args.get("since"),
                 limit=int(args.get("limit") or 25),
+                only_scope=_session_scope_ctx.get(),
             )
         }
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
@@ -5237,10 +5339,15 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         elif act_g == "entities":
             payload = m.entities_catalog(scope=args.get("scope"), query=args.get("query"), limit=int(args.get("limit") or 100), actor=actor)
         elif act_g == "graph":
-            payload = m.graph(center_id=args.get("id") or None, limit=int(args.get("limit") or 200), actor=actor)
+            payload = _names_en(m.graph(center_id=args.get("id") or None, limit=int(args.get("limit") or 200), actor=actor))
+            if _session_scope_ctx.get():
+                _nodes = _filter_rows_by_session_scope(payload.get("nodes", []))
+                _ids = {n["id"] for n in _nodes}
+                payload = {"center_id": payload.get("center_id"), "nodes": _nodes,
+                           "edges": [e for e in payload.get("edges", []) if e.get("src") in _ids and e.get("dst") in _ids]}
         elif act_g == "context_compass":
             from . import memory_pro as _mpro
-            payload = _mpro.compose_token_budget_context(m, query=str(args.get("query") or args.get("text") or ""), max_tokens=int(args.get("limit") or 1200), scope=args.get("scope"))
+            payload = _mpro.compose_token_budget_context(m, query=str(args.get("query") or args.get("text") or ""), max_tokens=int(args.get("limit") or 1200), scope=args.get("scope"), only_scope=_session_scope_ctx.get())
         elif act_g == "memory_hygiene":
             from . import memory_pro as _mpro
             payload = _mpro.scan_memory_hygiene(m, stale_days=int(args.get("limit") or 90))
@@ -5559,7 +5666,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
 
     if name == "padam_mcp_telemetry":
         from . import mcp_telemetry as _mt
-        payload = _mt.inspect_mcp_telemetry(_list_tools_payload(), memory_stats=m.stats(actor=actor))
+        payload = _names_en(_mt.inspect_mcp_telemetry(_list_tools_payload(), memory_stats=m.stats(actor=actor)))
         if _cache_key is not None:
             if len(_READ_CACHE) >= 64:
                 _READ_CACHE.clear()
@@ -5971,18 +6078,15 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             from . import email_autonomy as _ea
             payload = _ea.add_to_stop_list(m, str(args.get("target") or args.get("email") or args.get("domain") or ""))
         elif act == "build_outreach":
-            from . import partner_bridge as _pb
-            payload = _pb.build_business_outreach(
-                m,
-                str(args.get("domain") or args.get("site") or ""),
-                language=str(args.get("language") or "ru"),
-            )
+            from . import email_autonomy as _ea, partner_bridge as _pb
+            _dom = str(args.get("domain") or args.get("site") or "")
+            payload = _pb.build_business_outreach(m, _dom, language=_ea.pick_outreach_lang(_dom, str(args.get("language") or "auto")))
         elif act == "run_outreach_batch":
             from . import email_autonomy as _ea
             payload = _ea.run_outreach_batch(
                 m,
                 max_emails=int(args.get("daily_limit") or 20),
-                language=str(args.get("language") or "ru"),
+                language=str(args.get("language") or "auto"),
             )
         elif act == "run_follow_up":
             from . import email_autonomy as _ea

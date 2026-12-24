@@ -23,6 +23,10 @@ from . import __version__, audit_chain, net_guard, safety
 
 DEFAULT_CLOUD_MCP_URL = "https://aifa.works/api/mcp"
 
+# Записи, собранные из переписок владельца (chats.distill). Выгрузка «все области» их не берёт: дословные реплики уходят
+# в облако, только если владелец назвал такую область сам.
+_CHAT_SCOPES = ("owner:words", "work:reports", "family:relay")
+
 _DDL_STMTS = (
     """CREATE TABLE IF NOT EXISTS ark_cloud_sync_map (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -34,6 +38,7 @@ _DDL_STMTS = (
         UNIQUE(user_id, content_sha256)
     )""",
     "CREATE INDEX IF NOT EXISTS idx_ark_cloud_sync_user ON ark_cloud_sync_map(user_id, synced_at)",
+    "CREATE INDEX IF NOT EXISTS idx_ark_cloud_sync_local ON ark_cloud_sync_map(user_id, local_id)",
     """CREATE TABLE IF NOT EXISTS ark_cloud_sync_state (
         user_id TEXT PRIMARY KEY,
         last_direction TEXT NOT NULL DEFAULT '',
@@ -178,7 +183,7 @@ def sync_status(memory) -> dict[str, Any]:
             "SUM(CASE WHEN direction='push' THEN 1 ELSE 0 END) AS pushed, "
             "SUM(CASE WHEN direction='pull' THEN 1 ELSE 0 END) AS pulled, "
             "MAX(synced_at) AS last_sync "
-            "FROM ark_cloud_sync_map WHERE user_id = ?",
+            "FROM ark_cloud_sync_map WHERE user_id = ? AND content_sha256 NOT LIKE 'same:%'",
             (memory.user_id,),
         ).fetchone()
         return dict(row) if row else {}
@@ -274,21 +279,44 @@ def sync_bidirectional(
 
     # 1. PUSH: Локальные активные записи -> Облачный AIfa Memory MCP
     latest_pushed_ts = ""
+    push_remaining = 0
     if direction in ("both", "push"):
-        sql_p = "SELECT id, content, kind, origin, created_at FROM memory WHERE user_id = ? AND status = 'active'"
+        flt = " FROM memory WHERE user_id = ? AND status = 'active' AND content IS NOT NULL AND content <> ''"
         params_p: list[Any] = [memory.user_id]
         sc_clean = str(scope or "").strip()
         if sc_clean and sc_clean != "all":
-            sql_p += " AND scope = ?"
+            flt += " AND scope = ?"
             params_p.append(sc_clean)
+        else:
+            flt += " AND scope NOT IN (?, ?, ?)"
+            params_p.extend(_CHAT_SCOPES)
         k_clean = str(kind or "").strip()
         if k_clean:
-            sql_p += " AND kind = ?"
+            flt += " AND kind = ?"
             params_p.append(k_clean)
-        sql_p += " ORDER BY created_at DESC LIMIT ?"
-        params_p.append(lim)
-        rows = memory.store.query(sql_p, tuple(params_p))
-        for r in rows:
+        cols = "SELECT id, content, kind, origin, created_at"
+        tail = " ORDER BY created_at DESC, id DESC LIMIT ?"
+        # 24.12.2026: брались только самые свежие записи; когда они уже в облаке, до старых очередь не доходила
+        # никогда, и память выгружалась не вся. Добираем ещё не отправленные — от новых к старым.
+        unsent = (" AND NOT EXISTS (SELECT 1 FROM ark_cloud_sync_map s"
+                  " WHERE s.user_id = memory.user_id AND s.local_id = memory.id)")
+
+        def _queue():
+            newest = memory.store.query(cols + flt + tail, (*params_p, lim))
+            yield from newest
+            have = {str(r["id"]) for r in newest}
+            last: tuple[Any, ...] = ()
+            for _ in range(20):
+                after = " AND (created_at < ? OR (created_at = ? AND id < ?))" if last else ""
+                part = memory.store.query(cols + flt + unsent + after + tail, (*params_p, *last, 100))
+                if not part:
+                    return
+                yield from (r for r in part if str(r["id"]) not in have)
+                last = (part[-1]["created_at"], part[-1]["created_at"], part[-1]["id"])
+
+        for r in _queue():
+            if pushed + len(errors) >= lim or (not pushed and len(errors) >= 3):
+                break            # три отказа подряд с самого начала — нет сети или ключ не принят: дальше не стучимся
             raw_content = str(r["content"] or "").strip()
             if not raw_content:
                 continue
@@ -301,6 +329,9 @@ def sync_bidirectional(
             digest = _sha256(redacted)
             if _already_synced(digest):
                 skipped += 1
+                if not memory.store.query("SELECT 1 FROM ark_cloud_sync_map WHERE user_id = ? AND local_id = ? LIMIT 1",
+                                          (memory.user_id, str(r["id"]))):
+                    _mark_synced("push", str(r["id"]), "same:" + str(r["id"]))   # тот же текст уже в облаке: очередь не держит
                 continue
             if dry_run:
                 pushed += 1
@@ -324,6 +355,8 @@ def sync_bidirectional(
                 pushed += 1
             except Exception as exc:
                 errors.append(f"push:{r['id']}: {exc}")
+        left = memory.store.query("SELECT COUNT(*) AS n" + flt + unsent, tuple(params_p))
+        push_remaining = max(0, int(left[0]["n"] or 0) - (pushed if dry_run else 0))
 
     # 2. PULL: Облачные свежие записи -> Локальный PADAM SQLite (через 4 кольца Agentic Shield)
     if direction in ("both", "pull"):
@@ -407,6 +440,7 @@ def sync_bidirectional(
         "pulled": pulled,
         "quarantined_pull": quarantined_pull,
         "skipped": skipped,
+        "remaining": push_remaining,
         "redacted_secrets_count": redacted_secrets_count,
         "scope": str(scope or "global"),
         "errors": errors,

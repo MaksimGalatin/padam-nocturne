@@ -323,7 +323,7 @@ def get_role_matrix(memory, lang: str = "ru") -> list[dict[str, Any]]:
         )
         out.append({
             "role_key": rkey,
-            "code": spec["code"],
+            "code": spec["code"] if lg == "ru" or rkey != "bear" else spec["title"][lg].split(" · ")[0],
             "title": spec["title"][lg],
             "description": spec["desc"][lg],
             "agent_id": raw_aid,

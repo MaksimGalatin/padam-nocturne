@@ -887,6 +887,13 @@ def list_2026_ready_platforms() -> dict[str, Any]:
     }
 
 
+def _reason_en(spec: dict[str, Any]) -> str:
+    """Причина отказа по-английски: раньше в английское сообщение попадал русский текст."""
+    from .platform_wizard_i18n import _tr
+    reason = str(spec.get("reason_ru") or "")
+    return _tr(reason, "en") or reason
+
+
 def get_platform_spec(platform_id: str) -> dict[str, Any]:
     pid = str(platform_id or "").strip().lower()
     # 09.12.2026 (обход всех кнопок Студии): вкладка «Заработок» хранит способ подключения
@@ -999,7 +1006,7 @@ def connect_platform_step(
             "automation_tier": "not_available",
             "automation_label_ru": spec["automation_label_ru"],
             "error": _msg(f"Площадка {spec['title']} сейчас в статусе «пока нельзя»: {spec['reason_ru']}",
-                f"Platform {spec['title']} is currently marked \"not yet\": {spec['reason_ru']}"),
+                f"Platform {spec['title']} is currently marked \"not yet\": {_reason_en(spec)}"),
         }
 
     secret_val = str(token_or_session or "").strip()
@@ -1118,7 +1125,7 @@ def submit_questionnaire_and_build_profile_draft(
     pid = spec["platform_id"]
     if spec["automation_tier"] == "not_available":
         raise ValueError(_msg(f"Площадка {spec['title']} недоступна для автозаполнения: {spec['reason_ru']}",
-            f"Platform {spec['title']} is not available for auto-fill: {spec['reason_ru']}"))
+            f"Platform {spec['title']} is not available for auto-fill: {_reason_en(spec)}"))
 
     discretion_on = bool(
         agent_discretion
@@ -1333,7 +1340,7 @@ def autopick_and_prepare_jobs(
     spec = get_platform_spec(platform_id)
     pid = spec["platform_id"]
     if spec["automation_tier"] == "not_available":
-        raise ValueError(_msg(f"Площадка {spec['title']} недоступна: {spec['reason_ru']}", f"Platform {spec['title']} is not available: {spec['reason_ru']}"))
+        raise ValueError(_msg(f"Площадка {spec['title']} недоступна: {spec['reason_ru']}", f"Platform {spec['title']} is not available: {_reason_en(spec)}"))
 
     conn = memory.store.conn
     with freelance_autonomy._lock_of(memory):

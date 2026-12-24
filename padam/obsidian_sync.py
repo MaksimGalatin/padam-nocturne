@@ -184,10 +184,7 @@ def sync_obsidian(
                                          origin="obsidian", guarded=True, agent_id="obsidian-sync")
                         else:
                             clean_body, _red = _safety.redact(body)
-                            mem.store.execute(
-                                "UPDATE memory SET content=?, content_hash=?, last_seen_at=? WHERE id=?",
-                                (clean_body, _sha256(clean_body) if clean_body != body else body_hash, _utc_now(), rec_id),
-                            )
+                            mem.replace_text(rec_id, clean_body, sign=trusted_owner, last_seen_at=_utc_now())
                         mem.store.execute(
                             """INSERT INTO obsidian_sync_state (rec_id, rel_path, last_sha256, synced_at)
                                VALUES (?, ?, ?, ?)

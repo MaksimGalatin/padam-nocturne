@@ -374,6 +374,7 @@ def compose_token_budget_context(
     query: str,
     max_tokens: int = 1200,
     scope: str | None = None,
+    only_scope: str | None = None,
 ) -> dict[str, Any]:
     """Собирает компактный, без дублей контекстный брифинг ровно в бюджет max_tokens и считает % экономии."""
     q = str(query or "").strip()
@@ -393,9 +394,9 @@ def compose_token_budget_context(
     if not raw_items:
         with _lock_of(memory):
             rows = memory.store.conn.execute(
-                "SELECT id, kind, content FROM memory WHERE user_id = ? AND status = 'active' AND content IS NOT NULL "
-                "ORDER BY importance DESC, created_at DESC LIMIT 25",
-                (memory.user_id,),
+                "SELECT id, kind, content FROM memory WHERE user_id = ? AND status = 'active' AND content IS NOT NULL"
+                + (ark._PIN_SQL if only_scope else "") + " ORDER BY importance DESC, created_at DESC LIMIT 25",
+                (memory.user_id, *(ark._pin_params(only_scope) if only_scope else ())),
             ).fetchall()
             raw_items = [dict(r) for r in rows]
 
@@ -408,7 +409,8 @@ def compose_token_budget_context(
                 "SELECT title, status FROM ark_commitment WHERE user_id = ? AND status IN ('open', 'in_progress') LIMIT 8",
                 (memory.user_id,),
             ).fetchall()
-            open_comms = [dict(c) for c in c_rows]
+            # У поручений нет области: сессии, закреплённой за одним проектом, их не показываем (24.12.2026).
+            open_comms = [] if only_scope else [dict(c) for c in c_rows]
     except Exception:
         pass
 
@@ -559,12 +561,7 @@ def merge_duplicate_cluster(
     drop_ids = [v["id"] for v in valid[1:]]
     if canonical_content.strip():
         clean_new, _ = safety.redact(canonical_content.strip())
-        with _lock_of(memory):
-            memory.store.conn.execute(
-                "UPDATE memory SET content = ?, last_confirmed_at = ? WHERE id = ? AND user_id = ?",
-                (clean_new, _utc_now(), keep["id"], memory.user_id),
-            )
-            memory.store.conn.commit()
+        memory.replace_text(keep["id"], clean_new, sign=True, last_confirmed_at=_utc_now())
     bin_res = soft_delete_records(memory, drop_ids)
     audit_chain.append_audit(memory, "memory_duplicates_merged", {"kept_id": keep["id"], "archived_ids": drop_ids}, agent_id="owner")
     return {
