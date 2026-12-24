@@ -29,3 +29,27 @@ def test_off_by_default_an_ordinary_agent_note_is_stored(tmp_path):
     исход, _ = m.remember("Сборка проекта проходит за 40 секунд", kind="fact", origin="agent", guarded=True)
     assert исход == "created"
     m.close()
+
+
+def test_the_reason_names_what_really_holds_the_note(tmp_path, monkeypatch):
+    """24.12.2026: после тревоги владельцу называли PADAM_MCP_REVIEW_ALL, хотя он эту настройку не включал."""
+    from padam import agentic_shield
+
+    def причина(текст):
+        исход, mid = m.remember(текст, kind="fact", origin="agent", guarded=True)
+        assert исход == "quarantined"
+        return m.store.query("SELECT quarantine_reason AS r FROM memory WHERE id = ?", (mid,))[0]["r"]
+
+    m = Memory(user_id="u", store=Store(tmp_path / "m.db"))
+    try:
+        monkeypatch.setattr(config, "MCP_REVIEW_ALL", True)
+        assert "PADAM_MCP_REVIEW_ALL" in причина("Сборка идёт сорок секунд")
+        monkeypatch.setattr(config, "MCP_REVIEW_ALL", False)
+        monkeypatch.setattr(config, "STRICT", True)
+        assert "PADAM_STRICT=1" in причина("Сервер стоит в серой стойке")
+        monkeypatch.setattr(config, "STRICT", False)
+        agentic_shield.trip_kill_switch(m, reason="проба", agent_id="бот")
+        monkeypatch.setattr(config, "MCP_REVIEW_ALL", True)        # тревога включает его сама
+        assert "locked after an alarm" in причина("Кофейный автомат на втором этаже")
+    finally:
+        m.close()

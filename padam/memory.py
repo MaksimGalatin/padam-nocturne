@@ -694,11 +694,14 @@ class Memory:
                 visibility=visibility, workspace_id=workspace_id, embedding_model=emb_model)
         # 0.4.1: граница, которая не зависит от пометки источника вовсе. Пометку ставит агент, а MCP не даёт серверу
         # способа проверить, откуда агент взял текст; с PADAM_MCP_REVIEW_ALL=1 ждёт владельца каждая запись агента.
+        # Тревога сама включает MCP_REVIEW_ALL, поэтому её спрашиваем первой: иначе владельцу называли настройку,
+        # которую он не включал (найдено 24.12.2026 пробой через настоящий сервер MCP).
         if guarded and (config.MCP_REVIEW_ALL or _agentic_shield.is_lockdown_active(self)):
             q_reason = (
-                "every agent write waits for the owner (PADAM_MCP_REVIEW_ALL)"
-                if config.MCP_REVIEW_ALL
-                else "machine-speed anomaly lock (PADAM_STRICT=1)"
+                "agents are locked after an alarm: every agent write waits for the owner until the lock is lifted"
+                if _agentic_shield.is_alarm_lock(self)
+                else "every agent write waits for the owner (PADAM_MCP_REVIEW_ALL)" if config.MCP_REVIEW_ALL
+                else "strict mode: every agent write waits for the owner (PADAM_STRICT=1)"
             )
             return "quarantined", self._insert(
                 content, kind, vec, importance, scope, source_episode_id,
