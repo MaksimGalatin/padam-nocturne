@@ -737,8 +737,9 @@ class Memory:
         if valid_from is None and valid_to is None and not причина_защиты:
             _vis_sql_d, _vis_params_d, _ = roles.visibility_sql(actor)
             _exact_dup = self.store.one(
+                # «+» у остальных полей: искать по отпечатку текста, а не перебирать всю область (314 МБ на запись).
                 f"""SELECT id, content FROM memory
-                    WHERE user_id = ? AND scope = ? AND kind = ? AND status = 'active'
+                    WHERE user_id = ? AND +scope = ? AND +kind = ? AND +status = 'active'
                       AND content_hash = ?{_vis_sql_d}
                     LIMIT 1""",
                 (self.user_id, scope, kind, content_hash(content), *_vis_params_d),
@@ -1154,24 +1155,26 @@ class Memory:
                     return [dict(g, records=[dict(r) for r in g["records"]]) for g in parsed]
         except Exception:
             pass
+        # 24.12.2026: «+» и EXISTS ведут запросы по индексу ключа факта и от рёбер. Раньше сводка Studio после каждого
+        # изменения памяти перечитывала все действующие записи по нескольку раз (около 1 ГБ в базе Семьи).
         группы = self.store.query(
             f"""SELECT scope, факт_ключ, COUNT(*) AS n FROM memory
-               WHERE user_id = ? AND status = 'active' AND факт_ключ IS NOT NULL{vis_sql}
+               WHERE user_id = ? AND +status = 'active' AND факт_ключ IS NOT NULL{vis_sql}
                GROUP BY scope, факт_ключ HAVING n > 1""", (self.user_id, *vis_params))
         итог = []
         for г in группы:
             записи = self.store.query(
                 f"""SELECT id, content, origin, confidence, created_at FROM memory
-                   WHERE user_id = ? AND status = 'active' AND scope = ? AND факт_ключ = ?{vis_sql}
-                   ORDER BY created_at""", (self.user_id, г["scope"], г["факт_ключ"], *vis_params))
+                   WHERE user_id = ? AND +status = 'active' AND scope = ? AND факт_ключ = ?{vis_sql}
+                   ORDER BY +created_at""", (self.user_id, г["scope"], г["факт_ключ"], *vis_params))
             итог.append({"scope": г["scope"], "key": г["факт_ключ"], "records": [dict(r) for r in записи]})
         # 0.9.0 (25.11.2026): явное ребро «противоречие», которое агент поставил сам (padam_write links=…),
         # оставляет обе записи действующими. Раньше такие пары не попадали в conflicts/{scope}: поиск шёл
         # только по ключу факта «X is Y». Теперь и они названы — решает по-прежнему человек.
-        активные = f"SELECT id FROM memory WHERE user_id = ? AND status = 'active'{vis_sql}"
+        действует = f"EXISTS (SELECT 1 FROM memory WHERE id = memory_link.%s AND +user_id = ? AND +status = 'active'{vis_sql})"
         пары = self.store.query(
             f"""SELECT src, dst FROM memory_link WHERE relation = 'contradiction'
-                AND src IN ({активные}) AND dst IN ({активные})""",
+                AND {действует % 'src'} AND {действует % 'dst'}""",
             (self.user_id, *vis_params, self.user_id, *vis_params))
         уже = {r["id"] for г in итог for r in г["records"]}
         for пара in пары:
@@ -1419,8 +1422,8 @@ class Memory:
                 source_episode_id, content_hash, embedding_model, факт_ключ,
                 origin, quarantine_reason, agent_id, visibility, workspace_id)
                SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?""" + (
-                """ WHERE NOT EXISTS (SELECT 1 FROM memory WHERE user_id = ? AND scope = ? AND kind = ?
-                    AND status = 'active' AND content_hash = ? AND visibility = ? AND workspace_id IS ?)"""
+                """ WHERE NOT EXISTS (SELECT 1 FROM memory WHERE user_id = ? AND +scope = ? AND +kind = ?
+                    AND +status = 'active' AND content_hash = ? AND +visibility = ? AND +workspace_id IS ?)"""
                 if без_повтора else ""),
             (mid, self.user_id, scope, kind, content, pack(vec),
              max(0.0, min(1.0, importance)), config.ORIGIN_CONFIDENCE.get(origin, 1.0),
@@ -1431,8 +1434,8 @@ class Memory:
             + ((self.user_id, scope, kind, content_hash(content), visibility, workspace_id) if без_повтора else ()))
         if без_повтора and cur.rowcount == 0:
             прежняя = self.store.one(
-                """SELECT id FROM memory WHERE user_id = ? AND scope = ? AND kind = ? AND status = 'active'
-                   AND content_hash = ? AND visibility = ? AND workspace_id IS ? LIMIT 1""",
+                """SELECT id FROM memory WHERE user_id = ? AND +scope = ? AND +kind = ? AND +status = 'active'
+                   AND content_hash = ? AND +visibility = ? AND +workspace_id IS ? LIMIT 1""",
                 (self.user_id, scope, kind, content_hash(content), visibility, workspace_id))
             if прежняя is not None:
                 raise _УжеЗаписано(прежняя["id"])
@@ -1853,6 +1856,11 @@ class Memory:
         было = кэш.get(ключ)
         if было is not None and было[0] == отметка:
             return было[1], было[2]
+        # Ревизия читается до векторов: чужая запись между ними даст лишнее перечитывание, но не устаревший кэш.
+        ревизия = self.store.vector_stamp()
+        if было is not None and ревизия is not None and было[3] == ревизия:
+            кэш[ключ] = (отметка, *было[1:])      # в базу писали, но векторы не менялись
+            return было[1], было[2]
         rows = self.store.query(
             f"""SELECT id, embedding FROM memory
                WHERE user_id = ? AND scope = ? AND kind = ?
@@ -1869,7 +1877,7 @@ class Memory:
             буфер[:len(годные)] = np.frombuffer(b"".join(rows[i]["embedding"] for i in годные),
                                                 dtype=np.float32).reshape(-1, dim)
             номера[:len(годные)] = годные
-        кэш[ключ] = (отметка, ids, (буфер, len(годные), номера))
+        кэш[ключ] = (отметка, ids, (буфер, len(годные), номера), ревизия)
         return ids, кэш[ключ][2]
 
     def _сущности_записи(self, rid, content):
@@ -1900,10 +1908,12 @@ class Memory:
         кэш = self.__dict__.get("_вкэш")
         if not кэш:
             return
+        ревизия = self.store.vector_stamp()
         после = self.store.stamp()
         for ключ in list(кэш):
-            отметка, ids, (буфер, n, номера) = кэш[ключ]
-            if отметка != отметка_до or после != (отметка_до[0] + 1, отметка_до[1]):
+            отметка, ids, (буфер, n, номера), была_ревизия = кэш[ключ]
+            векторы_те_же = убрать is None and ревизия is not None and ревизия == была_ревизия
+            if not векторы_те_же and (отметка != отметка_до or после != (отметка_до[0] + 1, отметка_до[1])):
                 del кэш[ключ]
                 continue
             if убрать is not None and ключ[0] == scope and ключ[1] == kind:
@@ -1923,7 +1933,7 @@ class Memory:
                         номера[r] = номера[n]
                     живые = номера[:n]
                     живые[живые > i] -= 1
-            кэш[ключ] = (после, ids, (буфер, n, номера))
+            кэш[ключ] = (после, ids, (буфер, n, номера), ревизия)
 
     def _дописать_в_кэш(self, отметка_до, mid, scope, kind, vec, status,
                         visibility: str = "private", workspace_id: str | None = None):
@@ -1931,11 +1941,18 @@ class Memory:
         кэш = self.__dict__.get("_вкэш")
         if not кэш:
             return
+        ревизия = self.store.vector_stamp()
         после = self.store.stamp()
-        for ключ in [к for к in кэш if к[0] == scope and к[1] == kind]:
-            отметка, ids, (буфер, n, номера) = кэш[ключ]
-            if отметка != отметка_до or после != (отметка_до[0] + 1, отметка_до[1]):
+        for ключ in list(кэш):
+            отметка, ids, (буфер, n, номера), была_ревизия = кэш[ключ]
+            один_коммит = отметка == отметка_до and после == (отметка_до[0] + 1, отметка_до[1])
+            # Ревизия выросла ровно на 1 — после снимка кэша в таблице появилась только наша строка.
+            одна_строка = None not in (ревизия, была_ревизия) and ревизия == была_ревизия + 1
+            if not (один_коммит or одна_строка):
                 del кэш[ключ]
+                continue
+            if ключ[0] != scope or ключ[1] != kind:
+                кэш[ключ] = (после, ids, (буфер, n, номера), ревизия)
                 continue
             vis_key = ключ[3] if len(ключ) > 3 else ("owner", None)
             видна_для_кэша = (
@@ -1958,7 +1975,7 @@ class Memory:
                     буфер[n] = np.asarray(vec, dtype=np.float32)
                     номера[n] = len(ids) - 1
                     n += 1
-            кэш[ключ] = (после, ids, (буфер, n, номера))
+            кэш[ключ] = (после, ids, (буфер, n, номера), ревизия)
 
     # -- L2: поиск ------------------------------------------------------
 

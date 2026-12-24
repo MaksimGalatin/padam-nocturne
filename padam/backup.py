@@ -314,6 +314,7 @@ def restore_backup_bytes(
                         if os.name == "posix":
                             os.chmod(kpath, 0o600)
                 memory.__dict__.pop("_ккэш", None)
+                memory.__dict__.pop("_вкэш", None)   # векторы прежней базы
                 memory.__dict__.pop("_сущности", None)
         finally:
             src_conn.close()

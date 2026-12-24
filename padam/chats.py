@@ -3,6 +3,7 @@
 """Чистые переписки с каждым агентом без кода/инструментов и хронология в графе памяти."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
@@ -12,7 +13,7 @@ from typing import Any
 
 from . import safety
 from .memory import agent_aliases_for, canonicalize_agent_id, infer_agent_meta
-from .store import new_id, now_iso
+from .store import add_column_safe, new_id, now_iso
 from .i18n import t as _msg
 
 _CODE_FENCE_RE = re.compile(r"```[\s\S]*?```", re.MULTILINE)
@@ -146,13 +147,56 @@ def _detect_worker_session(raw_first_user: str, messages: list[dict[str, str]]) 
     return False
 
 
-def parse_antigravity_transcript(path: Path) -> dict[str, Any] | None:
-    """Парсит transcript.jsonl Antigravity, оставляя только живой разговор без tool_calls и thinking."""
+# 24.12.2026: Studio каждые 30 с читала растущие переписки с первого байта. Замер на ПК Папы: два живых файла по
+# 850 МБ, 1 440 МБ с диска за минуту, 1 324 ГБ с запуска Studio. Файл только дописывают, поэтому помним место, до которого
+# дочитали, и читаем дальше с него. Отпечаток начала файла и байтов перед этим местом ловит перезаписанный файл.
+_ОТПЕЧАТОК_БАЙТ = 256
+
+
+def _отпечаток(path: Path, offset: int) -> str:
+    with path.open("rb") as f:
+        начало = f.read(min(_ОТПЕЧАТОК_БАЙТ, offset))
+        f.seek(max(0, offset - _ОТПЕЧАТОК_БАЙТ))
+        return hashlib.sha256(начало + b"|" + f.read(min(_ОТПЕЧАТОК_БАЙТ, offset))).hexdigest()[:32]
+
+
+def _строки_с_места(path: Path, start: int, метка: dict[str, Any]) -> Any:
+    """Строки файла с байта start; в метка["offset"] — место, с которого продолжать в следующий раз.
+
+    Последняя строка без перевода строки может быть недописана: берём её, только если это уже целый JSON."""
+    место = start
+    метка["offset"] = место
+    with path.open("rb") as f:
+        f.seek(start)
+        for сырая in f:
+            if not сырая.endswith(b"\n"):
+                try:
+                    json.loads(сырая)
+                except ValueError:
+                    return
+            место += len(сырая)
+            метка["offset"] = место
+            yield сырая.decode("utf-8", errors="replace")
+
+
+def _чего_ждёт(raw_first_user: str, messages: list[dict[str, str]]) -> str:
+    """Какая новая реплика может сделать несохранённую переписку настоящей: «ничего», «ответа» или «владельца»."""
+    if _WORKER_MARKER_RE.search(raw_first_user) or (messages and _WORKER_MARKER_RE.search(messages[0]["content"])):
+        return "ничего"          # метка фонового прогона в первой реплике: он останется фоновым
+    роли = {m["role"] for m in messages}
+    return "ответа" if "user" in роли and "assistant" not in роли else "владельца"
+
+
+def parse_antigravity_transcript(path: Path, *, start: int = 0, метка: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Парсит transcript.jsonl Antigravity, оставляя только живой разговор без tool_calls и thinking.
+
+    start > 0 — разобрать только дописанное с этого байта (итог помечен partial)."""
+    метка = {} if метка is None else метка
     messages: list[dict[str, str]] = []
     first_ts = ""
     last_ts = ""
     raw_first_user = ""
-    with path.open("r", encoding="utf-8", errors="replace") as f:
+    with contextlib.closing(_строки_с_места(path, start, метка)) as f:
         for line in f:
             s = line.strip()
             if not s:
@@ -196,6 +240,9 @@ def parse_antigravity_transcript(path: Path) -> dict[str, Any] | None:
                         "created_at": ts or last_ts or first_ts or _utc_now(),
                     })
 
+    if start:
+        return _дописанное(path, "antigravity_jsonl", messages, last_ts)
+    метка["ждёт"] = _чего_ждёт(raw_first_user, messages)
     if not messages:
         return None
     is_worker = _detect_worker_session(raw_first_user, messages)
@@ -231,13 +278,24 @@ def _extract_claude_text(content_field: Any) -> str:
     return ""
 
 
-def parse_claude_code_jsonl(path: Path) -> dict[str, Any] | None:
-    """Потоково читает .jsonl сессии Claude Code, игнорируя tool_use/tool_result и оставляя чистый диалог."""
+def _дописанное(path: Path, source_kind: str, messages: list[dict[str, str]], last_ts: str) -> dict[str, Any] | None:
+    """Новые реплики уже известной переписки: название, начало и краткое содержание остаются прежними."""
+    if not messages:
+        return None
+    return {"partial": True, "source_kind": source_kind, "source_ref": str(path), "started_at": messages[0]["created_at"],
+            "last_message_at": last_ts or messages[-1]["created_at"], "is_worker": False, "messages": messages}
+
+
+def parse_claude_code_jsonl(path: Path, *, start: int = 0, метка: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Потоково читает .jsonl сессии Claude Code, игнорируя tool_use/tool_result и оставляя чистый диалог.
+
+    start > 0 — разобрать только дописанное с этого байта (итог помечен partial)."""
+    метка = {} if метка is None else метка
     messages: list[dict[str, str]] = []
     first_ts = ""
     last_ts = ""
     raw_first_user = ""
-    with path.open("r", encoding="utf-8", errors="replace") as f:
+    with contextlib.closing(_строки_с_места(path, start, метка)) as f:
         for line in f:
             s = line.strip()
             if not s:
@@ -290,6 +348,9 @@ def parse_claude_code_jsonl(path: Path) -> dict[str, Any] | None:
                     "created_at": ts or first_ts or _utc_now(),
                 })
 
+    if start:
+        return _дописанное(path, "claude_code_jsonl", messages, last_ts)
+    метка["ждёт"] = _чего_ждёт(raw_first_user, messages)
     user_cnt = sum(1 for m in messages if m["role"] == "user")
     ast_cnt = sum(1 for m in messages if m["role"] == "assistant")
     if user_cnt < 1 or ast_cnt < 1:
@@ -506,7 +567,8 @@ def save_parsed_thread(
     existing_th = None
     if source_ref:
         existing_th = memory.store.one(
-            "SELECT id, message_count FROM chat_thread WHERE user_id = ? AND source_ref = ? LIMIT 1",
+            "SELECT id, message_count, title, summary, started_at, agent_id, is_worker FROM chat_thread "
+            "WHERE user_id = ? AND source_ref = ? LIMIT 1",
             (memory.user_id, source_ref),
         )
     thread_id = existing_th["id"] if existing_th else new_id()
@@ -516,7 +578,15 @@ def save_parsed_thread(
 
     existing_hashes: set[str] = set()
     seq_start = 0
-    if existing_th:
+    дописанное = bool(parsed.get("partial") and existing_th)
+    if дописанное:
+        title, summary = existing_th["title"], existing_th["summary"] or ""
+        started_at = existing_th["started_at"]
+        agent_id = existing_th["agent_id"]
+        is_worker = int(existing_th["is_worker"] or 0)
+        seq_start = int(memory.store.one(
+            "SELECT COALESCE(MAX(seq), -1) FROM chat_message WHERE thread_id = ?", (thread_id,))[0]) + 1
+    elif existing_th:
         for r in memory.store.query("SELECT content_hash, seq FROM chat_message WHERE thread_id = ?", (thread_id,)):
             existing_hashes.add(r["content_hash"])
             seq_start = max(seq_start, int(r["seq"] or 0) + 1)
@@ -543,7 +613,8 @@ def save_parsed_thread(
         created_at = str(msg.get("created_at") or last_at)
         h_raw = f"{thread_id}|{role}|{created_at[:19]}|{c[:300]}"
         c_hash = hashlib.sha256(h_raw.encode("utf-8")).hexdigest()[:32]
-        if c_hash in existing_hashes:
+        if c_hash in existing_hashes or (дописанное and memory.store.one(
+                "SELECT 1 FROM chat_message WHERE user_id = ? AND content_hash = ? LIMIT 1", (memory.user_id, c_hash))):
             continue
         existing_hashes.add(c_hash)
         lbl = str(msg.get("author_label") or "")[:80] or (u_lbl_def if role == "user" else a_lbl_def)
@@ -780,6 +851,10 @@ def _ensure_sync_state_table(memory: Any) -> None:
             updated_at TEXT NOT NULL
         )"""
     )
+    # Место, до которого файл прочитан, его отпечаток и чего ждёт ещё не сохранённая переписка.
+    for имя, тип in (("read_offset", "INTEGER NOT NULL DEFAULT 0"), ("fingerprint", "TEXT NOT NULL DEFAULT ''"),
+                     ("seen", "TEXT NOT NULL DEFAULT ''")):
+        add_column_safe(memory.store.conn, "chat_sync_state", имя, тип)
 
 
 def discover_local_chat_sources() -> dict[str, Path | None]:
@@ -815,18 +890,31 @@ def discover_local_chat_sources() -> dict[str, Path | None]:
 _ПУЛ_РАЗБОРА: Any = None
 
 
-def _разобрать_файл(kind: str, path_str: str, include_workers: bool) -> dict[str, Any] | None:
-    """Разбор одного файла переписки; вызывается и в этом процессе, и в отдельном (должна быть на верхнем уровне)."""
+def _разобрать_файл(kind: str, path_str: str, include_workers: bool, было: tuple[int, str, str] | None = None,
+                   сохранена: bool = False) -> tuple[dict[str, Any] | None, tuple[int, str, str]]:
+    """Разбор одного файла переписки; вызывается и в этом процессе, и в отдельном (должна быть на верхнем уровне).
+
+    было — (место, отпечаток, чего ждёт несохранённая переписка) с прошлого раза. Возвращает (переписка или None, новое состояние)."""
     path = Path(path_str)
-    if kind == "antigravity":
-        it = parse_antigravity_transcript(path)
-    elif kind == "claude":
-        it = parse_claude_code_jsonl(path)
-    else:
-        return None
-    if it and (include_workers or not it.get("is_worker")):
-        return it
-    return None
+    разбор = {"antigravity": parse_antigravity_transcript, "claude": parse_claude_code_jsonl}.get(kind)
+    if разбор is None:
+        return None, (0, "", "")
+    место, отпечаток, ждёт = было or (0, "", "")
+    if место > 0 and path.stat().st_size >= место and _отпечаток(path, место) == отпечаток:
+        метка: dict[str, Any] = {}
+        новое = разбор(path, start=место, метка=метка)
+        состояние = (метка["offset"], _отпечаток(path, метка["offset"]), ждёт)
+        if сохранена:
+            return новое, состояние
+        # Переписку ещё не сохраняли: это фоновый прогон, либо в ней нет вопроса или ответа. Целиком перечитываем её,
+        # только когда новая реплика может это изменить, а не при каждом росте файла.
+        роли = {m["role"] for m in новое["messages"]} if новое else set()
+        if not роли or not include_workers and (ждёт == "ничего" or ждёт == "владельца" and "user" not in роли):
+            return None, состояние
+    метка = {}
+    it = разбор(path, метка=метка)
+    состояние = (метка["offset"], _отпечаток(path, метка["offset"]), метка["ждёт"])
+    return (it if it and (include_workers or not it.get("is_worker")) else None), состояние
 
 
 def _пул_разбора() -> Any:
@@ -883,14 +971,14 @@ def sync_family_chats_from_disk(
                 continue
 
     state_rows = {
-        str(r["source_ref"]): (int(r["mtime_ns"]), int(r["size"]))
-        for r in memory.store.query("SELECT source_ref, mtime_ns, size FROM chat_sync_state")
+        str(r["source_ref"]): (int(r["mtime_ns"]), int(r["size"]), (int(r["read_offset"]), r["fingerprint"], r["seen"]))
+        for r in memory.store.query("SELECT source_ref, mtime_ns, size, read_offset, fingerprint, seen FROM chat_sync_state")
     }
     changed: list[tuple[float, int, int, str, Path]] = []
     for item in candidates:
         _, mns, sz, _kind, path = item
         prev = state_rows.get(str(path))
-        if not force and prev == (mns, sz):
+        if not force and prev is not None and prev[:2] == (mns, sz):
             continue
         changed.append(item)
 
@@ -900,7 +988,7 @@ def sync_family_chats_from_disk(
 
     parsed_items: list[dict[str, Any]] = []
     handover_paths: list[Path] = []
-    processed_meta: list[tuple[str, int, int]] = []
+    processed_meta: list[tuple[str, int, int, tuple[int, str, str]]] = []
     пул = None
     if parse_in_subprocess and any(k in ("antigravity", "claude") for _, _, _, k, _ in batch):
         try:
@@ -908,17 +996,29 @@ def sync_family_chats_from_disk(
         except Exception:
             пул = None   # нет отдельного процесса — разбираем здесь, как раньше
     for _, mns, sz, kind, path in batch:
+        состояние = (0, "", "")
         try:
             if kind in ("antigravity", "claude"):
+                prev = state_rows.get(str(path))
+                # Читать с прошлого места можно, только если начало переписки лежит в базе: её могли удалить.
+                сохранена = prev is not None and prev[2][0] > 0 and memory.store.one(
+                    "SELECT 1 FROM chat_thread WHERE user_id = ? AND source_ref = ? LIMIT 1",
+                    (memory.user_id, str(path)[:500])) is not None
+                задание = (kind, str(path), include_workers, prev[2] if prev else None, сохранена)
                 if пул is not None:
-                    it = пул.submit(_разобрать_файл, kind, str(path), include_workers).result(timeout=300)
+                    it, состояние = пул.submit(_разобрать_файл, *задание).result(timeout=300)
                 else:
-                    it = _разобрать_файл(kind, str(path), include_workers)
+                    it, состояние = _разобрать_файл(*задание)
+                if it and it.get("partial"):
+                    # Studio и MCP-сервер работают с одной базой: пока мы читали, этот же кусок мог сохранить другой.
+                    сейчас = memory.store.one("SELECT read_offset FROM chat_sync_state WHERE source_ref = ?", (str(path),))
+                    if сейчас is None or int(сейчас["read_offset"]) != prev[2][0]:
+                        continue
                 if it:
                     parsed_items.append(it)
             elif kind == "handover":
                 handover_paths.append(path)
-            processed_meta.append((str(path), mns, sz))
+            processed_meta.append((str(path), mns, sz, состояние))
         except Exception:
             continue
 
@@ -928,6 +1028,8 @@ def sync_family_chats_from_disk(
     messages_inserted = 0
     milestones = 0
     for it in parsed_items:
+        if it.get("partial"):
+            it["agent_id"] = "aifa_antigravity" if it["source_kind"] == "antigravity_jsonl" else "aifa_claude"
         aid = it["agent_id"]
         res = save_parsed_thread(
             memory,
@@ -953,10 +1055,12 @@ def sync_family_chats_from_disk(
     if processed_meta:
         with memory.store._lock:
             memory.store.conn.executemany(
-                """INSERT INTO chat_sync_state (source_ref, mtime_ns, size, updated_at)
-                   VALUES (?, ?, ?, ?)
-                   ON CONFLICT(source_ref) DO UPDATE SET mtime_ns=excluded.mtime_ns, size=excluded.size, updated_at=excluded.updated_at""",
-                [(ref, mns, sz, now_s) for ref, mns, sz in processed_meta],
+                """INSERT INTO chat_sync_state (source_ref, mtime_ns, size, updated_at, read_offset, fingerprint, seen)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(source_ref) DO UPDATE SET mtime_ns=excluded.mtime_ns, size=excluded.size,
+                       updated_at=excluded.updated_at, read_offset=excluded.read_offset,
+                       fingerprint=excluded.fingerprint, seen=excluded.seen""",
+                [(ref, mns, sz, now_s, *сост) for ref, mns, sz, сост in processed_meta],
             )
             memory.store.conn.commit()
 

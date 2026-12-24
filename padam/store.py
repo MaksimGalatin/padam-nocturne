@@ -387,6 +387,9 @@ CREATE INDEX IF NOT EXISTS chat_message_thread
     ON chat_message (thread_id, seq);
 CREATE INDEX IF NOT EXISTS chat_message_hash
     ON chat_message (user_id, content_hash);
+-- 24.12.2026: «когда владелец писал в последний раз» читало все сообщения базы (107 МБ на вызов в базе Семьи).
+CREATE INDEX IF NOT EXISTS chat_message_role_time
+    ON chat_message (user_id, role, created_at);
 """
 
 
@@ -784,6 +787,22 @@ class Store:
                    INSERT INTO _meta_rev(k, v) VALUES ('memory', 1)
                    ON CONFLICT(k) DO UPDATE SET v = v + 1;
                END""",
+            # 24.12.2026: отдельный счётчик того, от чего зависит кэш векторов. Раньше кэш сбрасывала любая запись любой
+            # программы в базу, и сохранение одной реплики заново читало все векторы (264 МБ в базе Семьи).
+            """CREATE TRIGGER IF NOT EXISTS memory_vec_insert AFTER INSERT ON memory BEGIN
+                   UPDATE _meta_rev SET v = v + 1 WHERE k = 'memory_vec';
+               END""",
+            """CREATE TRIGGER IF NOT EXISTS memory_vec_delete AFTER DELETE ON memory BEGIN
+                   UPDATE _meta_rev SET v = v + 1 WHERE k = 'memory_vec';
+               END""",
+            """CREATE TRIGGER IF NOT EXISTS memory_vec_update AFTER UPDATE OF
+                   user_id, scope, kind, status, embedding, visibility, workspace_id ON memory BEGIN
+                   UPDATE _meta_rev SET v = v + 1 WHERE k = 'memory_vec';
+               END""",
+            # Строка счётчика появляется, только когда есть все три триггера: без них он молчал бы об изменениях.
+            """INSERT OR IGNORE INTO _meta_rev(k, v) SELECT 'memory_vec', 0 WHERE 3 = (
+                   SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'
+                   AND name IN ('memory_vec_insert', 'memory_vec_delete', 'memory_vec_update'))""",
         ):
             try:
                 conn.execute(_stmt)
@@ -839,6 +858,15 @@ class Store:
             except sqlite3.Error:
                 pass
             return self.stamp()
+
+    def vector_stamp(self) -> int | None:
+        """Ревизия векторов: растёт на 1 с каждой вставленной, удалённой или изменённой строкой. None — счётчика нет."""
+        with self._lock:
+            try:
+                row = self.conn.execute("SELECT v FROM _meta_rev WHERE k = 'memory_vec'").fetchone()
+            except sqlite3.Error:
+                return None
+            return int(row[0]) if row is not None else None
 
     def execute(self, sql: str, params: tuple = ()):
         with self._lock:
