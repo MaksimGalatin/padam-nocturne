@@ -288,6 +288,13 @@ def is_lockdown_active(memory: Any) -> bool:
     return bool(st.get("lockdown"))
 
 
+def is_alarm_lock(memory: Any) -> bool:
+    """True, только если сработала тревога. Строгий профиль, который включил сам владелец, — не тревога."""
+    if memory is None or getattr(memory, "store", None) is None:
+        return False
+    return bool(_default_state(memory).get("lockdown"))
+
+
 def is_write_blocking_active(memory: Any) -> bool:
     """True, если при активном Kill Switch агентские записи должны отклоняться целиком."""
     if memory is None or getattr(memory, "store", None) is None:

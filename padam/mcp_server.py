@@ -2407,6 +2407,8 @@ def _describe_hold_reason(row: dict | None, content: str, origin: str) -> str:
         return "запись из внешнего источника / external source (PADAM_HOLD_EXTERNAL)"
     if kind in config.PROTECTED_KINDS or "protected" in qreason:
         return "защищённая запись личности или предпочтения / protected identity or preference record"
+    if "locked after an alarm" in qreason:
+        return "агенты заблокированы после тревоги, снять может владелец / agents are locked after an alarm until the owner lifts it"
     if config.MCP_REVIEW_ALL or "review_all" in qreason:
         return "обязательная проверка всех записей агента / mandatory review for all agent writes"
     return qreason or "требуется проверка владельца / held for owner review"
