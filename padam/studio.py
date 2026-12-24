@@ -5411,7 +5411,7 @@ _STRINGS_UX_2011: dict[str, dict[str, str]] = {
         "media_bullets_ph": "Тезисы слайдов (каждый с новой строки, необязательно)…",
         "media_gen_btn": "✨ Сгенерировать ($0)",
         "media_generating": "Создаём на локальном движке ($0)…",
-        "media_need_browser": "Слайды и картинки рисует браузер Chromium, а его на компьютере нет. Поставьте один раз: pip install playwright, затем python -m playwright install chromium. После этого перезапустите PADAM.",
+        "media_need_browser": "Слайды и картинки рисует браузер Chromium, а его на компьютере нет. Поставьте один раз: {a}, затем {b}. После этого перезапустите PADAM.",
         "media_dl_png": "Скачать PNG",
         "media_dl_pdf": "Скачать PDF",
         "media_need_prompt": "Введите описание изображения или тему презентации.",
@@ -5490,7 +5490,7 @@ _STRINGS_UX_2011: dict[str, dict[str, str]] = {
         "media_bullets_ph": "Slide bullet points (one per line, optional)…",
         "media_gen_btn": "✨ Generate ($0)",
         "media_generating": "Rendering locally ($0)…",
-        "media_need_browser": "Slides and pictures are drawn by the Chromium browser, which is not on this computer. Install it once: pip install playwright, then python -m playwright install chromium. Then restart PADAM.",
+        "media_need_browser": "Slides and pictures are drawn by the Chromium browser, which is not on this computer. Install it once: {a}, then {b}. Then restart PADAM.",
         "media_dl_png": "Download PNG",
         "media_dl_pdf": "Download PDF",
         "media_need_prompt": "Enter an image description or presentation topic.",
@@ -5569,7 +5569,7 @@ _STRINGS_UX_2011: dict[str, dict[str, str]] = {
         "media_bullets_ph": "Puntos clave de diapositivas (uno por línea, opcional)…",
         "media_gen_btn": "✨ Generar gratis ($0)",
         "media_generating": "Generando localmente ($0)…",
-        "media_need_browser": "Las diapositivas y las imágenes las dibuja el navegador Chromium, que no está en este equipo. Instálelo una vez: pip install playwright y después python -m playwright install chromium. Luego reinicie PADAM.",
+        "media_need_browser": "Las diapositivas y las imágenes las dibuja el navegador Chromium, que no está en este equipo. Instálelo una vez: {a} y después {b}. Luego reinicie PADAM.",
         "media_dl_png": "Descargar PNG",
         "media_dl_pdf": "Descargar PDF",
         "media_need_prompt": "Escribe una descripción o tema.",
@@ -5648,7 +5648,7 @@ _STRINGS_UX_2011: dict[str, dict[str, str]] = {
         "media_bullets_ph": "幻灯片要点（每行一条，可选）…",
         "media_gen_btn": "✨ 免费生成 ($0)",
         "media_generating": "正在本地免费生成 ($0)…",
-        "media_need_browser": "幻灯片和图片由 Chromium 浏览器绘制，而这台电脑上没有它。只需安装一次：先运行 pip install playwright，再运行 python -m playwright install chromium，然后重启 PADAM。",
+        "media_need_browser": "幻灯片和图片由 Chromium 浏览器绘制，而这台电脑上没有它。只需安装一次：先运行 {a}，再运行 {b}，然后重启 PADAM。",
         "media_dl_png": "下载 PNG",
         "media_dl_pdf": "下载 PDF",
         "media_need_prompt": "请输入图像描述或演示主题。",
@@ -11244,7 +11244,7 @@ if ($('aifa-media-gen-btn')) {
         outBox.appendChild(acts);
       }
     } catch (e) {
-      if (outBox) outBox.replaceChildren(_el('p', 'msg-err', e.code === 'browser_missing' ? S.media_need_browser : String(e.message || e)));
+      if (outBox) outBox.replaceChildren(_el('p', 'msg-err', e.code === 'browser_missing' ? S.media_need_browser.replace('{a}', 'pip install playwright').replace('{b}', 'python -m playwright install chromium') : String(e.message || e)));
     }
   };
 }
