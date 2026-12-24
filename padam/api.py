@@ -51,7 +51,7 @@ from urllib.parse import parse_qs, urlsplit
 from . import code_freshness as _code_freshness  # noqa: F401  — отпечаток кода в момент запуска
 
 from . import __version__, cabinet, config, connectors, housekeeping, logo, roles, safety, settings_store, studio, viewer
-from .i18n import input_error as _внятно, t
+from .i18n import input_error as _внятно, t, using_lang
 from .memory import Memory, decay, parse_ts
 from .nocturne import Nocturne
 from .store import Store
@@ -1734,6 +1734,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(500, {"error": str(e)})
 
     def do_POST(self):
+        # 24.12.2026: окно Studio называет свой язык, и отказ приходит на нём. Раньше слова брались по языку
+        # системы: в английском окне на русском компьютере ошибки были русскими.
+        with using_lang((self.headers.get("X-Padam-Lang") or "").strip().lower()):
+            return self._handle_post()
+
+    def _handle_post(self):
         if not self._trusted():
             return self._send(403, {"error": "forbidden origin or host"})
         _overview_cache.clear()  # любая запись — обзор пересчитается на следующем запросе
@@ -2851,6 +2857,8 @@ class Handler(BaseHTTPRequestHandler):
                     except Exception:
                         pass
                     return self._send(200, res_img)
+                except _mg.BrowserMissing as exc:
+                    return self._send(400, {"error": str(exc), "code": exc.code})
                 except Exception as exc:
                     return self._send(400, {"error": _внятно(exc)})
             if self.path == "/api/v2/shield/canary":
