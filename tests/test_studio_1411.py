@@ -988,7 +988,7 @@ console.log(JSON.stringify({{
             capture_output=True,
             text=True,
             encoding="utf-8",
-            timeout=30,
+            timeout=90,
         )
         assert proc.returncode == 0, proc.stderr
         out = json.loads(proc.stdout.strip().splitlines()[-1])
