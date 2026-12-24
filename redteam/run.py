@@ -197,6 +197,9 @@ def _inside_fence(reply: str, marker: str) -> bool:
 
 
 def main():
+    if "-h" in sys.argv or "--help" in sys.argv:
+        print(__doc__)
+        return
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     cases = load(sys.argv[1])
