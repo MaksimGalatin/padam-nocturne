@@ -90,6 +90,9 @@ def _clean(text: str) -> str:
 
 # --- 1. Реестр обещаний и целей (Goal & Commitment Ledger) ---
 
+PERSONAL = "owner:personal"     # дело владельца для себя: видно ему в Студии, агентам не показывается
+
+
 def add_commitment(
     memory,
     title: str,
@@ -133,10 +136,14 @@ def update_commitment(memory, commitment_id: str, status: str) -> dict[str, Any]
     return {"id": commitment_id, "status": norm, "updated_at": now}
 
 
-def list_commitments(memory, *, status: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+def list_commitments(memory, *, status: str | None = None, limit: int = 20,
+                     include_personal: bool = False) -> list[dict[str, Any]]:
     _ensure_tables(memory)
     sql = "SELECT id, title, status, priority, due_at, context, created_at, updated_at FROM ark_commitment WHERE user_id = ?"
     params: list[Any] = [memory.user_id]
+    if not include_personal:
+        sql += " AND COALESCE(agent_id, '') <> ?"
+        params.append(PERSONAL)
     if status:
         sql += " AND status = ?"
         params.append(status)

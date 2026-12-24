@@ -234,7 +234,8 @@ def _gather_offline_context(memory: Any, clean_q: str, scope: str) -> list[str]:
         if conn is not None:
             try:
                 rows_com = conn.execute(
-                    "SELECT title, status FROM ark_commitment WHERE status = 'open' ORDER BY created_at DESC LIMIT 3"
+                    "SELECT title, status FROM ark_commitment WHERE status = 'open' "
+                    "AND COALESCE(agent_id, '') <> 'owner:personal' ORDER BY created_at DESC LIMIT 3"
                 ).fetchall()
                 if rows_com:
                     parts.append("Open commitments: " + "; ".join(f"{r['title']} ({r['status']})" for r in rows_com))

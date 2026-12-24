@@ -5,8 +5,10 @@
 """
 from __future__ import annotations
 
+import sqlite3
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -74,8 +76,80 @@ def test_short_records_are_read_again_only_when_changed(mem):
     _, seen = _plans(mem.store, lambda: mem._свежие_короткие("", ()))
     assert len(seen) == 1, "nothing changed — only the list of ids is read"
     assert mem.replace_text("r0005", "The gate is green")
-    rows, seen = _plans(mem.store, lambda: mem._свежие_короткие("", ()))
+    (rows, _), seen = _plans(mem.store, lambda: mem._свежие_короткие("", ()))
     assert len(seen) == 2 and [r["content"] for r in rows if r["id"] == "r0005"] == ["The gate is green"]
+
+
+def test_a_dispute_follows_the_record_to_its_new_scope(mem):
+    a, b = "r0010", "r0011"
+    for rid, text in ((a, "The backup server is enabled at night"), (b, "The backup server is not enabled at night")):
+        assert mem.replace_text(rid, text)
+    def pair():
+        return [g for g in mem._авто_противоречия("", ()) if {r["id"] for r in g["records"]} == {a, b}]
+    assert pair()
+    mem.store.execute("UPDATE memory SET scope = 'home' WHERE id = ?", (b,))
+    assert not pair(), "one record moved to another scope — this is no longer a dispute"
+
+
+def test_a_forgotten_record_leaves_the_ready_graph_at_once(mem):
+    rid = mem.remember("The greenhouse code word is marigold", scope="global")[1]
+    ids = lambda: {n["id"] for n in mem.graph(limit=500)["nodes"]}  # noqa: E731
+    assert rid in ids()
+    for key, (g, _, _) in list(mem.__dict__["_graph_last"].items()):
+        mem.__dict__["_graph_last"][key] = (g, 0.0, 1e9)              # пересчёт «дорогой»: отдаётся готовый граф
+    mem.revoke(rid)
+    assert rid not in ids()
+
+
+def _break(path):
+    raw = bytearray(path.read_bytes())
+    for page in range(2, len(raw) // 4096):
+        raw[page * 4096:page * 4096 + 64] = b"\xff" * 64
+    path.write_bytes(bytes(raw))
+
+
+def test_a_damaged_file_is_not_hidden_behind_the_last_good_check(tmp_path):
+    path = tmp_path / "bad.db"
+    m = Memory("u", Store(path))
+    for i in range(300):
+        m.remember(f"Record {i} about item {i * 7919}")
+    pm._QUICK_CHECK_CACHE.clear()
+    row = lambda x, **k: [c for c in x.doctor_report(**k)["checks"] if c["id"] == "db_integrity"][0]  # noqa: E731
+    assert row(m)["ok"]
+    with m.store.conn as c:
+        c.execute("UPDATE _padam_fast_cache SET stamp = ? WHERE k = 'quick_check'",
+                  ((datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat(),))
+    m.store.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    m.store.close()
+    pm._QUICK_CHECK_CACHE.clear()                                    # новый запуск через полчаса
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA journal_mode=DELETE")
+    conn.close()
+    _break(path)
+    broken = sqlite3.connect(path)
+    m.store.__dict__["conn"] = broken
+    assert m._проверить_файл(broken)[0] != "ok"
+    assert pm._QUICK_CHECK_CACHE[str(m.store.path)][1] != "ok"
+    broken.close()
+
+
+def test_a_big_file_is_checked_in_the_background_on_a_new_start(tmp_path, monkeypatch):
+    m = Memory("u", Store(tmp_path / "big.db"))
+    monkeypatch.setattr(pm, "_база_большая", lambda p: True)
+    row = lambda: [c for c in m.doctor_report()["checks"] if c["id"] == "db_integrity"][0]  # noqa: E731
+    pm._QUICK_CHECK_CACHE.clear()
+    row()
+    old = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+    with m.store.conn as c:
+        c.execute("UPDATE _padam_fast_cache SET stamp = ? WHERE k = 'quick_check'", (old,))
+    pm._QUICK_CHECK_CACHE.clear()
+    assert row()["checked_at"] == old, "the window does not wait: it shows when the file was last checked"
+    for _ in range(100):
+        if row()["checked_at"] != old:
+            break
+        time.sleep(0.05)
+    assert row()["checked_at"] != old
+    m.store.close()
 
 
 def test_background_graphs_do_not_pile_up_in_memory(mem):

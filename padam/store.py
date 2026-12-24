@@ -770,7 +770,7 @@ class Store:
             # базе Семьи (1 ГБ) поднимал с диска 5,6 ГБ. Карточка всей базы — около 12 МБ.
             """CREATE INDEX IF NOT EXISTS memory_card
                ON memory (user_id, status, agent_id, created_at, importance, valid_from, valid_to,
-                          kind, visibility, workspace_id, content_hash, id)""",
+                          kind, visibility, workspace_id, content_hash, id, scope, origin, confidence)""",
             """CREATE INDEX IF NOT EXISTS memory_versions
                ON memory (user_id, supersedes, status, created_at, id) WHERE supersedes IS NOT NULL""",
             # Короткий ключ для поиска споров: полный ключ факта бывает в тысячи знаков, и поиск пар читал сотни мегабайт.

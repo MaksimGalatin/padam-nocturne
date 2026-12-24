@@ -51,7 +51,7 @@ from urllib.parse import parse_qs, urlsplit
 from . import code_freshness as _code_freshness  # noqa: F401  — отпечаток кода в момент запуска
 
 from . import __version__, cabinet, config, connectors, housekeeping, logo, roles, safety, settings_store, studio, viewer
-from .i18n import input_error as _внятно, t, using_lang
+from .i18n import human_error as _словами_человека, input_error as _внятно, t, using_lang
 from .memory import Memory, decay, parse_ts
 from .nocturne import Nocturne
 from .store import Store
@@ -67,7 +67,8 @@ OWNER_GET = {"/api/v2/guard/status", "/export", "/doctor", "/overview", "/forget
 OWNER_POST |= {"/api/v2/snapshots", "/api/v2/ark/mail/action", "/api/v2/ark/checkpoint",
                "/api/v2/ark/commitments", "/api/v2/ark/relay", "/api/v2/ark/lessons", "/api/v2/ark/code-anchor",
                "/api/v2/ark/multimodal", "/api/v2/ark/batch", "/api/v2/family/reflex/propose",
-               "/api/v2/family/reflex/match", "/sleep", "/api/v2/oauth/revoke", "/desktop-window", "/shutdown"}
+               "/api/v2/family/reflex/match", "/sleep", "/api/v2/oauth/revoke", "/desktop-window", "/shutdown",
+               "/api/v2/crypto/keypair", "/api/v2/crypto/seal", "/api/v2/crypto/unseal"}
 OWNER_GET |= {"/api/v2/snapshots", "/api/v2/ark/mail", "/api/v2/ark/checkpoint", "/api/v2/ark/commitments",
               "/api/v2/ark/relay", "/api/v2/ark/lessons", "/api/v2/ark/timeline", "/api/v2/ark/conflicts",
               "/api/v2/ark/code-anchor", "/api/v2/ark/health-report", "/api/v2/ark/mesh/identity",
@@ -332,6 +333,9 @@ class Handler(BaseHTTPRequestHandler):
         return None
 
     def _send(self, code: int, payload) -> None:
+        if code >= 400 and self.headers.get("X-Padam-Lang") and isinstance(payload, dict) and isinstance(payload.get("error"), str):
+            with using_lang(self.headers["X-Padam-Lang"].strip().lower()):
+                payload = {**payload, "error": _словами_человека(payload["error"])}
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         if b'_ru"' in body or re.search(rb'"(title|description|last_note)": "[^"]*[\xd0\xd1]', body):   # 19.11.2026: данные мастера бирж — на языке человека (переводы en/es/zh к полям *_ru)
             try:
@@ -660,7 +664,7 @@ class Handler(BaseHTTPRequestHandler):
             if путь.path == "/records":
                 q = parse_qs(путь.query)
                 view_arg = q.get("view", ["active"])[0]
-                if view_arg in ("quarantined", "rejected") and actor is not None and not actor.is_owner:
+                if view_arg in ("review", "history", "quarantined", "rejected") and actor is not None and not actor.is_owner:
                     roles.require_moderate(actor)
                 return self._send(200, mem().list_records(
                     view=view_arg, text=q.get("q", [None])[0],
@@ -684,6 +688,7 @@ class Handler(BaseHTTPRequestHandler):
                     actor=actor,
                 )})
             if путь.path == "/events":
+                roles.require_audit_read(actor)
                 q = parse_qs(путь.query)
                 replay = max(0, min(int(q.get("replay", ["10"])[0]), 100))
                 once = q.get("once", ["0"])[0] == "1"
@@ -969,6 +974,7 @@ class Handler(BaseHTTPRequestHandler):
                         agent=agent,
                         workspace_path=ws,
                         horizon_hours=horizon_h,
+                        include_personal=True,
                     )
                 return self._send(200, res)
             if путь.path == "/api/v2/code-version":
@@ -999,13 +1005,13 @@ class Handler(BaseHTTPRequestHandler):
                 roles.require_owner(actor, "brain_status")
                 jobs_dict = _state.setdefault("ark_jobs", {})
                 return self._send(200, {"jobs": list(jobs_dict.values())[-20:]})
-            if self.path.startswith("/api/v2/ark/guardian-tick"):
+            if путь.path == "/api/v2/ark/guardian-tick":
                 roles.require_owner(actor, "brain_status")
                 from . import ark_advanced as _adv
                 with mem().store._lock:
                     res = _adv.run_guardian_tick(mem())
                 return self._send(200, res)
-            if self.path.startswith("/api/v2/ark/branches"):
+            if путь.path == "/api/v2/ark/branches":
                 roles.require_owner(actor, "brain_status")
                 from . import ark_advanced as _adv
                 with mem().store._lock:
@@ -1022,7 +1028,7 @@ class Handler(BaseHTTPRequestHandler):
                         device_type=(qs_m.get("device_type") or ["pc"])[0],
                     )
                 return self._send(200, res)
-            if self.path.startswith("/api/v2/ark/mesh/peers"):
+            if путь.path == "/api/v2/ark/mesh/peers":
                 roles.require_owner(actor, "brain_status")
                 from . import live_mesh as _mesh
                 with mem().store._lock:
@@ -1033,7 +1039,7 @@ class Handler(BaseHTTPRequestHandler):
                 from . import ark as _ark
                 st_f = (parse_qs(путь.query).get("status") or [None])[0] or None
                 with mem().store._lock:
-                    res = {"commitments": _ark.list_commitments(mem(), status=st_f)}
+                    res = {"commitments": _ark.list_commitments(mem(), status=st_f, include_personal=True)}
                 return self._send(200, res)
             if путь.path == "/api/v2/ark/relay":
                 roles.require_owner(actor, "brain_status")
@@ -1427,7 +1433,7 @@ class Handler(BaseHTTPRequestHandler):
                     "lock": _spw.get_lock_status(mem()),
                     "backup_schedule": _spw.get_backup_schedule(mem()),
                     "acl": _spw.get_agent_acl_matrix(mem()),
-                    "pulse": _spw.build_morning_pulse_and_alerts(mem()),
+                    "pulse": _spw.build_morning_pulse_and_alerts(mem(), include_personal=True),
                     "recipes": _spw.list_workflow_recipes(mem()),
                 })
             if путь.path == "/api/v2/swarm/coop":
@@ -1641,7 +1647,8 @@ class Handler(BaseHTTPRequestHandler):
                 pub = cabinet.get_public_status()
                 return self._send(200, {**pub, "plans": cabinet.PLANS})
             if self.path == "/export":
-                return self._send(200, mem().export(actor=actor))
+                return self._send(200, mem().export(
+                    include_held=roles.is_owner(actor) or actor.role == "maintainer", actor=actor))
             if путь.path == "/api/v2/pulse/recent":
                 roles.require_owner(actor, "pulse")
                 from . import pulse_stream as _ps
@@ -1721,7 +1728,7 @@ class Handler(BaseHTTPRequestHandler):
                 chain = mem().timeline(rid, actor=actor)
                 if not chain:
                     return self._send(404, {"error": "not found"})
-                if not _state["token"]:
+                if not _state["token"] or not (roles.is_owner(actor) or actor.role == "maintainer"):
                     # 0.4.9: без токена запрос не от владельца — текст на проверке и отклонённый
                     # не показывается, так же как в MCP padam_timeline и в /export.
                     for row in chain:
@@ -1945,7 +1952,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"error": _внятно(e)})
                 if actor is None or actor.is_owner:
                     _touch_owner_session("write")
-                integ = m.inspect_write_integrity(mid)
+                integ = m.inspect_write_integrity(mid, actor)
                 resp_w = {
                     "outcome": outcome,
                     "id": mid,
@@ -1988,7 +1995,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"error": _внятно(e)})
 
             if self.path == "/confirm":
-                return self._send(200, {"ok": m.confirm(data["id"], actor=actor)})
+                return self._send(200, {"ok": m.confirm(data["id"], actor=actor, by_agent=actor is not roles.OWNER_ACTOR)})
 
             if self.path == "/refute":
                 # 16.12.2026 (аудит): пол уверенности, как в MCP. Без него клиент OAuth с одним padam:write
@@ -4270,7 +4277,8 @@ class Handler(BaseHTTPRequestHandler):
                             steps=list(data.get("steps") or []),
                         )
                     else:
-                        res_pw = _spw.build_morning_pulse_and_alerts(mem(), dispatch_webhook=bool(data.get("dispatch_webhook", False)))
+                        res_pw = _spw.build_morning_pulse_and_alerts(mem(), dispatch_webhook=bool(data.get("dispatch_webhook", False)),
+                                                                      include_personal=not data.get("dispatch_webhook"))
                 except ValueError as _ve:
                     return self._send(400, {"error": _внятно(_ve)})
                 return self._send(200, res_pw)
@@ -5132,7 +5140,7 @@ class Handler(BaseHTTPRequestHandler):
                             mem(), str(data.get("id") or ""), str(data.get("status") or "fulfilled")
                         )
                     else:
-                        res = {"commitments": _ark.list_commitments(mem(), status=data.get("status"))}
+                        res = {"commitments": _ark.list_commitments(mem(), status=data.get("status"), include_personal=True)}
                 return self._send(200, res)
 
             if self.path == "/api/v2/ark/relay":
@@ -5234,8 +5242,10 @@ class Handler(BaseHTTPRequestHandler):
                         if act_ca == "anchor":
                             mid_ca = str(data.get("memory_id") or "").strip()
                             if not mid_ca:
-                                recs = mem().list_records(limit=1)
-                                mid_ca = str(recs[0]["id"]) if recs else ""
+                                recs = mem().list_records(limit=1)["records"]
+                                if not recs:
+                                    raise ValueError("no memory record to anchor")
+                                mid_ca = str(recs[0]["id"])
                             res = _ca.anchor_fact_to_file(
                                 mem(), mid_ca, str(data.get("file_path") or ""),
                                 repo_root=root_ca, symbol_name=str(data.get("symbol_name") or ""),

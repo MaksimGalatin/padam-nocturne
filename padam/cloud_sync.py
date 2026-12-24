@@ -25,7 +25,10 @@ DEFAULT_CLOUD_MCP_URL = "https://aifa.works/api/mcp"
 
 # Записи, собранные из переписок владельца (chats.distill). Выгрузка «все области» их не берёт: дословные реплики уходят
 # в облако, только если владелец назвал такую область сам.
-_CHAT_SCOPES = ("owner:words", "work:reports", "family:relay")
+_CHAT_SCOPES = ("owner:words", "work:reports", "family:relay", "family:timeline")
+
+_PART = 7400          # облако берёт до 7 500 знаков за раз: длинная запись уходит частями, а не обрезается
+_REJECT_LIMIT = 3     # столько раз предлагаем облаку запись, которую оно не берёт; после правки текста — снова
 
 _DDL_STMTS = (
     """CREATE TABLE IF NOT EXISTS ark_cloud_sync_map (
@@ -35,7 +38,17 @@ _DDL_STMTS = (
         local_id TEXT NOT NULL DEFAULT '',
         content_sha256 TEXT NOT NULL,
         synced_at REAL NOT NULL,
+        local_hash TEXT NOT NULL DEFAULT '',
         UNIQUE(user_id, content_sha256)
+    )""",
+    """CREATE TABLE IF NOT EXISTS ark_cloud_sync_reject (
+        user_id TEXT NOT NULL,
+        local_id TEXT NOT NULL,
+        local_hash TEXT NOT NULL,
+        tries INTEGER NOT NULL DEFAULT 1,
+        last_error TEXT NOT NULL DEFAULT '',
+        updated_at REAL NOT NULL,
+        PRIMARY KEY (user_id, local_id, local_hash)
     )""",
     "CREATE INDEX IF NOT EXISTS idx_ark_cloud_sync_user ON ark_cloud_sync_map(user_id, synced_at)",
     "CREATE INDEX IF NOT EXISTS idx_ark_cloud_sync_local ON ark_cloud_sync_map(user_id, local_id)",
@@ -51,16 +64,34 @@ _DDL_STMTS = (
 
 
 def _ensure_tables(memory) -> None:
-    lock = getattr(memory.store, "_lock", None)
-    if lock is not None:
-        with lock:
-            for stmt in _DDL_STMTS:
-                memory.store.conn.execute(stmt)
-            memory.store.conn.commit()
-    else:
+    def _make():
         for stmt in _DDL_STMTS:
             memory.store.conn.execute(stmt)
+        # База прежних версий: отпечатка отправленного текста ещё нет.
+        if "local_hash" not in {r[1] for r in memory.store.conn.execute("PRAGMA table_info(ark_cloud_sync_map)")}:
+            memory.store.conn.execute("ALTER TABLE ark_cloud_sync_map ADD COLUMN local_hash TEXT NOT NULL DEFAULT ''")
         memory.store.conn.commit()
+
+    lock = getattr(memory.store, "_lock", None)
+    _make() if lock is None else _with_lock(lock, _make)
+
+
+def _parts(text: str) -> list[str]:
+    """Длинная запись по частям: «[1/3] …». Короткая уходит как есть."""
+    if len(text) <= _PART:
+        return [text]
+    size = _PART - 20
+    n = (len(text) + size - 1) // size
+    return [f"[{i + 1}/{n}] {text[i * size:(i + 1) * size]}" for i in range(n)]
+
+
+def _is_link_down(exc: BaseException) -> bool:
+    """Нет связи, ключ не принят или облако просит подождать. Отказ по одной записи сюда не входит."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code in (401, 402, 403, 408, 429) or exc.code >= 500
+    if isinstance(exc, (OSError, PermissionError, ValueError)):
+        return True
+    return any(w in str(exc).lower() for w in ("unauthorized", "invalid key", "invalid api key", "rate limit", "quota"))
 
 
 def _sha256(text: str) -> str:
@@ -183,7 +214,7 @@ def sync_status(memory) -> dict[str, Any]:
             "SUM(CASE WHEN direction='push' THEN 1 ELSE 0 END) AS pushed, "
             "SUM(CASE WHEN direction='pull' THEN 1 ELSE 0 END) AS pulled, "
             "MAX(synced_at) AS last_sync "
-            "FROM ark_cloud_sync_map WHERE user_id = ? AND content_sha256 NOT LIKE 'same:%'",
+            "FROM ark_cloud_sync_map WHERE user_id = ? AND content_sha256 NOT LIKE 'same:%' AND direction <> 'push_part'",
             (memory.user_id,),
         ).fetchone()
         return dict(row) if row else {}
@@ -262,14 +293,14 @@ def sync_bidirectional(
             return r is not None
         return _q() if lock is None else _with_lock(lock, _q)
 
-    def _mark_synced(dir_name: str, local_id: str, digest: str) -> None:
+    def _mark_synced(dir_name: str, local_id: str, digest: str, local_hash: str = "") -> None:
         if dry_run:
             return
         def _w():
             memory.store.conn.execute(
-                "INSERT OR IGNORE INTO ark_cloud_sync_map (user_id, direction, local_id, content_sha256, synced_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (memory.user_id, dir_name, str(local_id), digest, time.time()),
+                "INSERT OR IGNORE INTO ark_cloud_sync_map (user_id, direction, local_id, content_sha256, synced_at, local_hash) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (memory.user_id, dir_name, str(local_id), digest, time.time(), local_hash),
             )
             memory.store.conn.commit()
         if lock is None:
@@ -277,86 +308,108 @@ def sync_bidirectional(
         else:
             _with_lock(lock, _w)
 
+    def _reject(local_id: str, local_hash: str, why: str) -> None:
+        def _w():
+            memory.store.conn.execute(
+                "INSERT INTO ark_cloud_sync_reject (user_id, local_id, local_hash, tries, last_error, updated_at) "
+                "VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT(user_id, local_id, local_hash) DO UPDATE SET "
+                "tries = tries + 1, last_error = excluded.last_error, updated_at = excluded.updated_at",
+                (memory.user_id, local_id, local_hash, why[:300], time.time()),
+            )
+            memory.store.conn.commit()
+        _w() if lock is None else _with_lock(lock, _w)
+
     # 1. PUSH: Локальные активные записи -> Облачный AIfa Memory MCP
     latest_pushed_ts = ""
     push_remaining = 0
+    push_rejected = 0
     if direction in ("both", "push"):
-        flt = " FROM memory WHERE user_id = ? AND status = 'active' AND content IS NOT NULL AND content <> ''"
+        flt = (" FROM memory WHERE user_id = ? AND status = 'active' AND content IS NOT NULL"
+               " AND trim(content, char(32, 9, 10, 13)) <> ''")
         params_p: list[Any] = [memory.user_id]
         sc_clean = str(scope or "").strip()
         if sc_clean and sc_clean != "all":
             flt += " AND scope = ?"
             params_p.append(sc_clean)
         else:
-            flt += " AND scope NOT IN (?, ?, ?)"
+            flt += " AND scope NOT IN (" + ", ".join("?" * len(_CHAT_SCOPES)) + ")"
             params_p.extend(_CHAT_SCOPES)
         k_clean = str(kind or "").strip()
         if k_clean:
             flt += " AND kind = ?"
             params_p.append(k_clean)
-        cols = "SELECT id, content, kind, origin, created_at"
+        cols = "SELECT id, content, kind, origin, created_at, COALESCE(hex(content_hash), '') AS local_hash"
         tail = " ORDER BY created_at DESC, id DESC LIMIT ?"
         # 24.12.2026: брались только самые свежие записи; когда они уже в облаке, до старых очередь не доходила
         # никогда, и память выгружалась не вся. Добираем ещё не отправленные — от новых к старым.
+        # Отправленной считается запись с ТЕМ ЖЕ текстом: после правки она уходит снова. У отметок прежних версий
+        # отпечатка нет; им верим, кроме длинных записей: их прежние версии обрезали до 7 500 знаков.
         unsent = (" AND NOT EXISTS (SELECT 1 FROM ark_cloud_sync_map s"
-                  " WHERE s.user_id = memory.user_id AND s.local_id = memory.id)")
+                  " WHERE s.user_id = memory.user_id AND s.local_id = memory.id"
+                  " AND (s.local_hash = COALESCE(hex(memory.content_hash), '')"
+                  "      OR (s.local_hash = '' AND length(memory.content) <= 7500)))")
+        refused = (" EXISTS (SELECT 1 FROM ark_cloud_sync_reject x WHERE x.user_id = memory.user_id"
+                   " AND x.local_id = memory.id AND x.local_hash = COALESCE(hex(memory.content_hash), '')"
+                   f" AND x.tries >= {_REJECT_LIMIT})")
+        waiting = unsent + " AND NOT" + refused
 
         def _queue():
-            newest = memory.store.query(cols + flt + tail, (*params_p, lim))
-            yield from newest
-            have = {str(r["id"]) for r in newest}
             last: tuple[Any, ...] = ()
             for _ in range(20):
                 after = " AND (created_at < ? OR (created_at = ? AND id < ?))" if last else ""
-                part = memory.store.query(cols + flt + unsent + after + tail, (*params_p, *last, 100))
-                if not part:
+                part = memory.store.query(cols + flt + waiting + after + tail, (*params_p, *last, 100))
+                yield from part
+                if len(part) < 100:
                     return
-                yield from (r for r in part if str(r["id"]) not in have)
                 last = (part[-1]["created_at"], part[-1]["created_at"], part[-1]["id"])
 
+        newest = memory.store.query("SELECT COUNT(*) AS n FROM (SELECT id" + flt + tail + ") w", (*params_p, lim))
+        fresh_unsent = memory.store.query("SELECT COUNT(*) AS n FROM (SELECT memory.*" + flt + tail + ") memory WHERE 1=1" + unsent,
+                                          (*params_p, lim))
+        skipped += int(newest[0]["n"] or 0) - int(fresh_unsent[0]["n"] or 0)
+        refusals = 0
         for r in _queue():
-            if pushed + len(errors) >= lim or (not pushed and len(errors) >= 3):
-                break            # три отказа подряд с самого начала — нет сети или ключ не принят: дальше не стучимся
-            raw_content = str(r["content"] or "").strip()
-            if not raw_content:
-                continue
-            redacted, _masked = safety.redact(raw_content)
+            if pushed >= lim or refusals >= lim:
+                break
+            rid, mark = str(r["id"]), str(r["local_hash"])
+            redacted, _masked = safety.redact(str(r["content"]).strip())
             if _masked:
                 redacted_secrets_count += sum(_masked.values()) if isinstance(_masked, dict) else int(_masked or 0)
             c_ts = str(r["created_at"] or "")
             if c_ts > latest_pushed_ts:
                 latest_pushed_ts = c_ts
-            digest = _sha256(redacted)
+            pieces = _parts(redacted)
+            digest = _sha256(redacted) if len(pieces) == 1 else "full:" + _sha256(redacted)
             if _already_synced(digest):
                 skipped += 1
-                if not memory.store.query("SELECT 1 FROM ark_cloud_sync_map WHERE user_id = ? AND local_id = ? LIMIT 1",
-                                          (memory.user_id, str(r["id"]))):
-                    _mark_synced("push", str(r["id"]), "same:" + str(r["id"]))   # тот же текст уже в облаке: очередь не держит
+                _mark_synced("push", rid, f"same:{rid}:{mark}", mark)   # тот же текст уже в облаке: очередь не держит
                 continue
             if dry_run:
                 pushed += 1
                 continue
             try:
-                resp = call_rpc(
-                    url,
-                    key,
-                    "tools/call",
-                    {
+                for piece in pieces:
+                    if len(pieces) > 1 and _already_synced(_sha256(piece)):
+                        continue          # эта часть ушла в прошлый раз, до обрыва
+                    role_user = str(r["origin"] or "") == "user"
+                    _extract_tool_text(call_rpc(url, key, "tools/call", {
                         "name": "memory_write",
-                        "arguments": {
-                            "text": redacted[:7500],
-                            "role": "user" if str(r["origin"] or "") == "user" else "assistant",
-                            "origin": "user" if str(r["origin"] or "") == "user" else "agent",
-                        },
-                    },
-                )
-                _extract_tool_text(resp)
-                _mark_synced("push", str(r["id"]), digest)
+                        "arguments": {"text": piece, "role": "user" if role_user else "assistant",
+                                      "origin": "user" if role_user else "agent"},
+                    }))
+                    if len(pieces) > 1:
+                        _mark_synced("push_part", "", _sha256(piece))
+                _mark_synced("push", rid, digest, mark)
                 pushed += 1
             except Exception as exc:
-                errors.append(f"push:{r['id']}: {exc}")
-        left = memory.store.query("SELECT COUNT(*) AS n" + flt + unsent, tuple(params_p))
+                errors.append(f"push:{rid}: {exc}")
+                if _is_link_down(exc):
+                    break                 # связи нет или ключ не принят: остальные записи ждут следующего раза
+                refusals += 1
+                _reject(rid, mark, str(exc))   # эту запись облако не берёт: очередь идёт дальше
+        left = memory.store.query("SELECT COUNT(*) AS n" + flt + waiting, tuple(params_p))
         push_remaining = max(0, int(left[0]["n"] or 0) - (pushed if dry_run else 0))
+        push_rejected = int(memory.store.query("SELECT COUNT(*) AS n" + flt + unsent + " AND" + refused, tuple(params_p))[0]["n"] or 0)
 
     # 2. PULL: Облачные свежие записи -> Локальный PADAM SQLite (через 4 кольца Agentic Shield)
     if direction in ("both", "pull"):
@@ -380,7 +433,7 @@ def sync_bidirectional(
                     if dry_run:
                         pulled += 1
                         continue
-                    res = memory.remember(
+                    outcome, new_id = memory.remember(
                         txt,
                         kind="fact",
                         scope="cloud_sync",
@@ -388,11 +441,13 @@ def sync_bidirectional(
                         guarded=True,
                         agent_id="aifa_cloud",
                     )
-                    if getattr(res, "status", "") == "quarantined":
+                    if outcome == "quarantined":
                         quarantined_pull += 1
                     else:
                         pulled += 1
-                    _mark_synced("pull", getattr(res, "id", ""), digest)
+                    mine = memory.store.one("SELECT content, COALESCE(hex(content_hash), '') AS h FROM memory WHERE id = ?", (new_id,))
+                    same = bool(mine) and _sha256(mine["content"]) == digest      # похожая запись — ещё не эта же
+                    _mark_synced("pull", str(new_id) if same else "", digest, str(mine["h"]) if same else "")
             except Exception as exc:
                 errors.append(f"pull: {exc}")
 
@@ -441,6 +496,7 @@ def sync_bidirectional(
         "quarantined_pull": quarantined_pull,
         "skipped": skipped,
         "remaining": push_remaining,
+        "rejected": push_rejected,
         "redacted_secrets_count": redacted_secrets_count,
         "scope": str(scope or "global"),
         "errors": errors,

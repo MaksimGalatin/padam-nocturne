@@ -2106,10 +2106,10 @@ BTN_TIPS: dict[str, dict[str, str]] = {
         "zh": "生成 5 分钟一次性二维码，用于局域网内 PC 与 Android 的 AES-256-GCM 加密同步。",
     },
     "cloud-sync-btn": {
-        "ru": "Двусторонняя синхронизация локальной базы SQLite с облачным AIfa Memory MCP (с маскировкой секретов).",
-        "en": "Two-way sync between local SQLite memory and AIfa Cloud MCP (with automatic secret redaction).",
-        "es": "Sincronización bidireccional entre SQLite local y AIfa Cloud MCP (con enmascaramiento de secretos).",
-        "zh": "本地 SQLite 记忆与 AIfa 云端 MCP 双向同步（自动脱敏密钥）。",
+        "ru": "Двусторонняя синхронизация локальной базы SQLite с облачным AIfa Memory MCP (с маскировкой секретов). Уходят и записи с видимостью «личная»; дословные слова и чаты остаются на этом компьютере.",
+        "en": "Two-way sync between local SQLite memory and AIfa Cloud MCP (with automatic secret redaction). Private records are sent too; verbatim words and chats stay on this computer.",
+        "es": "Sincronización bidireccional entre SQLite local y AIfa Cloud MCP (con enmascaramiento de secretos). También se envían los registros privados; las palabras literales y los chats se quedan en este equipo.",
+        "zh": "本地 SQLite 记忆与 AIfa 云端 MCP 双向同步（自动脱敏密钥）。标为“私有”的记录也会上传；原话和聊天留在本机。",
     },
     "agents-canon-btn": {
         "ru": "Объединяет дубли имён агентов (например, aifa-claude-code и aifa_claude) в единые чистые профили.",

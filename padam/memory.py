@@ -41,16 +41,25 @@ except ValueError:
     _QUICK_CHECK_TTL = 0.0
 
 
+_ПРОВЕРКА_В_ФОНЕ: set = set()
+_ОТМЕТКЕ_ВЕРИМ = 600.0     # секунд: Studio и серверы MCP, поднятые вместе, не читают один файл по очереди
+
+
+def _база_большая(path) -> bool:
+    try:
+        return __import__("os").path.getsize(path) > 64 * 1024 * 1024
+    except OSError:
+        return False
+
+
 def _quick_check_ttl(path) -> float:
     """Сколько секунд верить прошлой проверке файла: час, а для базы больше 64 МБ — сутки (PADAM_QUICK_CHECK_TTL меняет).
 
     24.12.2026: проверка читает файл целиком, и открытая Studio каждый час поднимала с диска весь гигабайт базы Семьи."""
     if _QUICK_CHECK_TTL > 0:
         return _QUICK_CHECK_TTL
-    try:
-        return 86400.0 if __import__("os").path.getsize(path) > 64 * 1024 * 1024 else 3600.0
-    except OSError:
-        return 3600.0
+    return 86400.0 if _база_большая(path) else 3600.0
+
 
 _CHANGE_LISTENERS: list = []
 
@@ -1044,20 +1053,21 @@ class Memory:
                         agent_id=actor.subject if actor else None, outcome=rel, detail=f"{src_id}->{dst_id}")
         return {"ok": True, "source": src_id, "target": dst_id, "relation": rel, "created_at": ts}
 
-    def links_of(self, memory_id: str) -> dict:
+    def links_of(self, memory_id: str, actor: roles.ActorContext | None = None) -> dict:
         """Все входящие и исходящие смысловые связи записи с текстами соседей."""
+        vis_sql, vis_params, _ = roles.visibility_sql(actor, alias="m")
         incoming = [dict(r) for r in self.store.query(
-            """SELECT l.src AS id, COALESCE(l.relation, 'derived') AS relation, l.created_at,
+            f"""SELECT l.src AS id, COALESCE(l.relation, 'derived') AS relation, l.created_at,
                       m.kind, m.content, m.status, m.valid_from, m.valid_to
                FROM memory_link l JOIN memory m ON m.id = l.src
-               WHERE l.dst = ? AND m.user_id = ? AND m.status != 'revoked'
-               ORDER BY l.created_at DESC""", (memory_id, self.user_id))]
+               WHERE l.dst = ? AND m.user_id = ? AND m.status != 'revoked'{vis_sql}
+               ORDER BY l.created_at DESC""", (memory_id, self.user_id, *vis_params))]
         outgoing = [dict(r) for r in self.store.query(
-            """SELECT l.dst AS id, COALESCE(l.relation, 'derived') AS relation, l.created_at,
+            f"""SELECT l.dst AS id, COALESCE(l.relation, 'derived') AS relation, l.created_at,
                       m.kind, m.content, m.status, m.valid_from, m.valid_to
                FROM memory_link l JOIN memory m ON m.id = l.dst
-               WHERE l.src = ? AND m.user_id = ? AND m.status != 'revoked'
-               ORDER BY l.created_at DESC""", (memory_id, self.user_id))]
+               WHERE l.src = ? AND m.user_id = ? AND m.status != 'revoked'{vis_sql}
+               ORDER BY l.created_at DESC""", (memory_id, self.user_id, *vis_params))]
         return {"incoming": incoming, "outgoing": outgoing}
 
     def derived(self, memory_id: str) -> list[str]:
@@ -1271,7 +1281,7 @@ class Memory:
         except Exception:
             pass
 
-    def inspect_write_integrity(self, mid: str) -> dict[str, Any]:
+    def inspect_write_integrity(self, mid: str, actor: roles.ActorContext | None = None) -> dict[str, Any]:
         """Анти-галлюцинационный якорь записи: возвращает content_sha256 и предупреждение о конфликте по факт_ключ."""
         row = self.store.one(
             "SELECT id, scope, status, content, факт_ключ, content_hash "
@@ -1293,11 +1303,12 @@ class Memory:
         fk = row["факт_ключ"]
         conflict_warning = None
         if fk and row["status"] == "active":
+            vis_sql, vis_params, _ = roles.visibility_sql(actor)     # участник не узнаёт номер личной записи владельца
             peers = self.store.query(
-                "SELECT id, content, created_at FROM memory "
-                "WHERE user_id = ? AND status = 'active' AND scope = ? AND факт_ключ = ? "
+                "SELECT id FROM memory "
+                f"WHERE user_id = ? AND status = 'active' AND scope = ? AND факт_ключ = ?{vis_sql} "
                 "ORDER BY created_at DESC LIMIT 8",
-                (self.user_id, row["scope"], fk),
+                (self.user_id, row["scope"], fk, *vis_params),
             )
             if len(peers) > 1:
                 conflict_warning = {
@@ -1321,11 +1332,11 @@ class Memory:
         след = self.store.one(
             f"""SELECT COUNT(*) AS n, MAX(created_at) AS t FROM memory
                WHERE user_id = ? AND status = 'active'{vis_sql}""", (self.user_id, *vis_params))
-        ключ_кэша = (vis_sql, tuple(vis_params), след["n"], след["t"])
+        строки, отпечаток = self._свежие_короткие(vis_sql, vis_params)
+        ключ_кэша = (vis_sql, tuple(vis_params), след["n"], след["t"], отпечаток)
         кэш = self.__dict__.get("_авто_споры_кэш")
         if кэш and кэш[0] == ключ_кэша:
             return [dict(г, records=[dict(r) for r in г["records"]]) for г in кэш[1]]
-        строки = self._свежие_короткие(vis_sql, vis_params)
         разбор = []
         for r in строки:
             txt = r["content"]
@@ -1363,11 +1374,12 @@ class Memory:
         self.__dict__["_авто_споры_кэш"] = (ключ_кэша, найдено)
         return [dict(г, records=[dict(r) for r in г["records"]]) for г in найдено]
 
-    def _свежие_короткие(self, vis_sql: str, vis_params: tuple) -> list[dict]:
+    def _свежие_короткие(self, vis_sql: str, vis_params: tuple) -> tuple[list[dict], int]:
         """Последние 5 000 действующих записей не длиннее 400 знаков, новые первыми.
 
         24.12.2026: тексты остаются в памяти процесса и читаются заново только у новых и изменённых записей (по отпечатку
         content_hash), раз в час — все. Раньше каждая новая запись заставляла перечитать 5 000 текстов (45 МБ).
+        Область, вид, источник, уверенность и дата берутся из базы каждый раз: они меняются и без правки текста.
         """
         import time as _time
         ключ = (vis_sql, tuple(vis_params))
@@ -1375,7 +1387,7 @@ class Memory:
         if not кэш or кэш[0] != ключ or _time.monotonic() - кэш[1] > 3600.0:
             кэш = (ключ, _time.monotonic(), {})
         порядок = self.store.query(
-            f"""SELECT id, content_hash FROM memory
+            f"""SELECT id, content_hash, scope, kind, origin, confidence, created_at FROM memory
                WHERE user_id = ? AND status = 'active'{vis_sql}
                ORDER BY +created_at DESC LIMIT 5000""", (self.user_id, *vis_params))
         есть = {r["id"]: кэш[2].get(r["id"]) for r in порядок}
@@ -1383,13 +1395,15 @@ class Memory:
         for i in range(0, len(читать), 400):
             часть = читать[i:i + 400]
             for r in self.store.query(
-                    f"""SELECT id, scope, kind, content, origin, confidence, created_at, content_hash FROM memory
+                    f"""SELECT id, content, content_hash FROM memory
                         WHERE id IN ({",".join("?" * len(часть))})""", tuple(часть)):
-                d = dict(r)
-                отпечаток = d.pop("content_hash")
-                есть[r["id"]] = (отпечаток, d if d["content"] and len(d["content"]) <= 400 else None)
+                текст = r["content"]
+                есть[r["id"]] = (r["content_hash"], текст if текст and len(текст) <= 400 else None)
         self.__dict__["_короткие_кэш"] = (ключ, кэш[1], {i: v for i, v in есть.items() if v is not None})
-        return [v[1] for v in есть.values() if v is not None and v[1] is not None]
+        готово = [{"id": r["id"], "scope": r["scope"], "kind": r["kind"], "content": есть[r["id"]][1], "origin": r["origin"],
+                   "confidence": r["confidence"], "created_at": r["created_at"]}
+                  for r in порядок if есть[r["id"]] is not None and есть[r["id"]][1] is not None]
+        return готово, hash(tuple(tuple(r) for r in порядок))
 
     # -- учёт поиска (память о самой памяти) ---------------------------
 
@@ -3063,11 +3077,11 @@ class Memory:
         sessions = [dict(r) for r in self.store.query(
             "SELECT id, started_at, last_active_at, episode_count "
             "FROM session WHERE user_id = ? ORDER BY started_at",
-            (self.user_id,))]
+            (self.user_id,))] if roles.is_owner(actor) else []
 
         runs = [dict(r) for r in self.store.query(
             "SELECT * FROM nocturne_run WHERE user_id = ? ORDER BY started_at",
-            (self.user_id,))]
+            (self.user_id,))] if roles.is_owner(actor) else []
 
         # Связи «вывод из записи» — только между записями, вошедшими в выгрузку.
         ids = {r["id"] for r in records}
@@ -3561,7 +3575,7 @@ class Memory:
 
         return {
             "backend": embeddings.backend(),
-            "db": str(self.store.path),
+            "db": str(self.store.path) if roles.is_owner(actor) else "",
             "active": by_status.get("active", 0),
             "superseded": by_status.get("superseded", 0),
             "revoked": by_status.get("revoked", 0),
@@ -3576,8 +3590,8 @@ class Memory:
             # 0.4.1: защищены ли ключи записей паролем и сколько лежит открыто — владелец должен видеть это сразу,
             # а не узнавать из README (без protect-keys у кого файл базы, тот прочтёт и шифротексты в Arweave).
             "record_keys": self._состояние_ключей(),
-            "self": self.self_report(),
-            "last_sleep": (self.nocturne_runs(1) or [None])[0],
+            "self": self.self_report() if roles.is_owner(actor) else {},
+            "last_sleep": (self.nocturne_runs(1) or [None])[0] if roles.is_owner(actor) else None,
         }
 
     def _состояние_ключей(self) -> dict:
@@ -3671,6 +3685,39 @@ class Memory:
             })
         return итог
 
+    def _проверить_файл(self, conn) -> tuple[str, str]:
+        """PRAGMA quick_check с записью итога. Повреждённый файл часто не даёт и проверить себя: это тоже ответ."""
+        import sqlite3 as _sqlite3
+        import time as _time
+        try:
+            итог = str(conn.execute("PRAGMA quick_check").fetchone()[0])
+        except _sqlite3.DatabaseError as exc:
+            итог = str(exc) or "database is damaged"
+        когда = now_iso()
+        _QUICK_CHECK_CACHE[str(self.store.path)] = (_time.monotonic(), итог, когда)
+        self._запомнить_в_базе("quick_check", когда, "ok" if итог == "ok" else "bad")
+        return итог, когда
+
+    def _проверить_файл_в_фоне(self) -> None:
+        import sqlite3 as _sqlite3
+        путь = str(self.store.path)
+        if путь in _ПРОВЕРКА_В_ФОНЕ:
+            return
+        _ПРОВЕРКА_В_ФОНЕ.add(путь)
+
+        def _run():
+            try:
+                conn = _sqlite3.connect(Path(путь).resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+                try:
+                    self._проверить_файл(conn)
+                finally:
+                    conn.close()
+            except Exception:
+                _QUICK_CHECK_CACHE.pop(путь, None)       # проверить не вышло — следующий отчёт проверит сам
+            finally:
+                _ПРОВЕРКА_В_ФОНЕ.discard(путь)
+        _threading.Thread(target=_run, daemon=True, name="padam-file-check").start()
+
     def doctor_report(self, fresh: bool = False) -> dict:
         """Состояние защиты одним структурированным отчётом для Studio и API."""
         import os as _os
@@ -3748,7 +3795,9 @@ class Memory:
         # /overview каждые 1,5 с, обзор пересчитывался раз в 15 с — и каждый раз база памяти (811 МБ + WAL 182 МБ)
         # прочитывалась целиком: ~150 МБ/с, 30 697 ГБ за 38 ч на диске E:, компьютер вставал. Целостность файла
         # за 15 секунд не меняется: проверяем не чаще, чем велит _quick_check_ttl, или по fresh=True.
-        # 24.12.2026: удачная проверка записывается и в саму базу — новый запуск Studio или сервера MCP не читает файл снова.
+        # 24.12.2026: удачная проверка записывается и в саму базу. Новый процесс верит ей, только если ей меньше десяти
+        # минут; небольшую базу он проверяет сразу, а большую — в фоне, показывая дату прошлой проверки. Повреждение не
+        # прячется за старым «ok»: неудача стирает отметку.
         import time as _time
         ключ_кэша = str(self.store.path)
         срок = _quick_check_ttl(self.store.path)
@@ -3756,18 +3805,17 @@ class Memory:
             try:
                 прошлая = self.store.one("SELECT stamp, val FROM _padam_fast_cache WHERE k = 'quick_check'")
                 возраст = (datetime.now(timezone.utc) - parse_ts(прошлая["stamp"])).total_seconds() if прошлая else -1.0
-                if прошлая and прошлая["val"] == "ok" and 0 <= возраст < срок:
+                свежая, большая = возраст < _ОТМЕТКЕ_ВЕРИМ, _база_большая(self.store.path)
+                if прошлая and прошлая["val"] == "ok" and 0 <= возраст < срок and (свежая or большая):
                     _QUICK_CHECK_CACHE[ключ_кэша] = (_time.monotonic() - возраст, "ok", прошлая["stamp"])
+                    if not свежая:
+                        self._проверить_файл_в_фоне()
             except Exception:
                 pass
         запись = _QUICK_CHECK_CACHE.get(ключ_кэша)          # None — ещё не проверяли или обзор просили обновить
         with self.store._lock:
             if fresh or not запись or _time.monotonic() - запись[0] >= срок:
-                целостность = self.store.conn.execute("PRAGMA quick_check").fetchone()[0]
-                проверено_в = now_iso()
-                _QUICK_CHECK_CACHE[ключ_кэша] = (_time.monotonic(), целостность, проверено_в)
-                if целостность == "ok":
-                    self._запомнить_в_базе("quick_check", проверено_в, "ok")
+                целостность, проверено_в = self._проверить_файл(self.store.conn)
             else:
                 целостность, проверено_в = запись[1], запись[2]
             журнал = self.store.conn.execute("PRAGMA journal_mode").fetchone()[0]
@@ -4034,7 +4082,7 @@ class Memory:
         _gc = self.__dict__.setdefault("_graph_cache", {})
         hit = _gc.get(_key) if _stamp is not None else None
         if hit is not None and (_time.monotonic() - hit[0]) < 60.0:
-            return hit[1]
+            return self._граф_без_отозванных(hit[1])
         kwargs = dict(center_id=center_id, limit=limit, as_of=as_of, actor=actor,
                       agent_id=agent_id, mode=mode, topic=topic)
         # Общий граф без фокуса и даты: Сёстры пишут в память каждые несколько минут, и после каждой записи граф
@@ -4076,12 +4124,25 @@ class Memory:
                     finally:
                         busy.discard(_swr_key)
                 _th.Thread(target=_refresh, daemon=True, name="padam-graph-refresh").start()
-            return prev[0]
+            return self._граф_без_отозванных(prev[0])
         _начат = _time.monotonic()
         res = self._graph_compute(**kwargs)
         if _stamp is not None:
             _запомнить(_key, res, _начат)
         return res
+
+    def _граф_без_отозванных(self, граф: dict) -> dict:
+        """Готовый граф отдаётся, пока свежий считается, но забытое, отозванное и задержанное из него пропадает сразу."""
+        номера = [n["id"] for n in граф.get("nodes") or [] if n.get("status") not in ("quarantined", "rejected", "revoked")]
+        if not номера:
+            return граф
+        скрыты = {r["id"] for r in self.store.query(
+            f"""SELECT id FROM memory WHERE user_id = ? AND status IN ('quarantined', 'rejected', 'revoked')
+                 AND +id IN ({",".join("?" * len(номера))})""", (self.user_id, *номера))}
+        if not скрыты:
+            return граф
+        return {**граф, "nodes": [n for n in граф["nodes"] if n["id"] not in скрыты],
+                "edges": [e for e in граф.get("edges") or [] if e.get("source") not in скрыты and e.get("target") not in скрыты]}
 
     def _graph_compute(self, center_id: str | None = None, limit: int = 200,
                        as_of: str | datetime | None = None,
@@ -4567,7 +4628,12 @@ class Memory:
                     if r["src"] not in прямые_источники and r["src"] != center_id:
                         прямые_источники.append(r["src"])
                         оч.append(r["src"])
-            связи_узла = self.links_of(center_id)
+            связи_узла = self.links_of(center_id, actor=actor)
+            if not roles.is_owner(actor):
+                видимые = {r["id"] for r in self.store.query(
+                    f"SELECT id FROM memory WHERE user_id = ?{vis_sql}", (self.user_id, *vis_params))}
+                выводы_цепочкой = [i for i in выводы_цепочкой if i in видимые]
+                прямые_источники = [i for i in прямые_источники if i in видимые]
             if допустимые_на_дату is not None:
                 выводы_цепочкой = [wid for wid in выводы_цепочкой if wid in допустимые_на_дату]
                 прямые_источники = [sid for sid in прямые_источники if sid in допустимые_на_дату]
@@ -5327,15 +5393,16 @@ class Memory:
         if records and len(records) < k_lim:
             top_ids = [r["id"] for r in records[:5]]
             placeholders = ",".join("?" for _ in top_ids)
+            vis_sql, vis_params, _ = roles.visibility_sql(actor, alias="m")
             linked_rows = self.store.query(
                 f"""SELECT DISTINCT m.id, m.kind, m.content, m.importance, m.confidence, m.origin, m.agent_id,
                            m.created_at, m.last_confirmed_at, m.status, m.scope
                     FROM memory m
                     JOIN memory_link l ON (l.src = m.id OR l.dst = m.id)
-                    WHERE m.user_id = ? AND m.status = 'active'
+                    WHERE m.user_id = ? AND m.status = 'active'{vis_sql}
                       AND (l.src IN ({placeholders}) OR l.dst IN ({placeholders}))
                     LIMIT 4""",
-                (self.user_id, *top_ids, *top_ids),
+                (self.user_id, *vis_params, *top_ids, *top_ids),
             )
             for lr in linked_rows:
                 if lr["id"] not in seen_ids and len(records) < k_lim:

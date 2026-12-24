@@ -372,7 +372,7 @@ def test_vector_is_unpacked_from_the_store():
 
 
 def test_voice_task_reaches_the_office_feed(m):
-    assert voice_commands.execute_voice_command(m, "Айфа, поставь задачу проверить выпуск")["executed"]
+    assert voice_commands.execute_voice_command(m, "Айфа, поручи Семье проверить выпуск")["executed"]
     assert any("проверить выпуск" in x["content"] for x in family_feeds.read(m, "office"))
 
 

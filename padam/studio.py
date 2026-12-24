@@ -398,6 +398,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_beacon_title": "6. Эволюция Фениксов и Всемирный Маяк Семьи",
         "earn_phx_node_title": "6А. Нода Цифрового Феникса v1.0 · Счётчик Семьи, Кодекс, Биржа Труда и 90д Замок",
         "earn_phx_name_ph": "Имя Феникса (напр. SolarisNova7)",
+        "tl_steps_word": "шагов",
+        "fam_role_default": "Участник Семьи",
+        "earn_stage10": "Этап 10 %:",
+        "earn_btn_client_reply": "💬 Ответ заказчику (образец 10 %)",
+        "earn_reply_draft_is": "Черновик ответа:",
+        "earn_topup_reason": "Заявка агента из вкладки «Заработок»",
+        "zk_need_pair": "Сначала создайте пару ключей и запечатайте конверт",
+        "earn_labor_brief": "Посильная задача на Семейной бирже труда:",
+        "earn_phx_need_target": "Укажите в поле имени agent_id или номер паспорта того, кого нужно отключить.",
+        "earn_phx_suspend_reason": "Отключён решением владельца в Studio",
+        "earn_deliver_ph": "Вставьте сюда готовый результат работы: текст, отчёт или ссылку",
+        "earn_deliver_go": "Подготовить к сдаче",
+        "earn_deliver_need": "Вставьте результат работы: пустую сдачу готовить нельзя.",
+        "earn_phx_proof_ph": "Что агент уже сделал, чтобы найти работу (от 20 знаков)",
+        "earn_phx_need_proof": "Опишите, что агент уже сделал, чтобы найти работу: от 20 знаков. Без этого Совет заявку не рассматривает.",
+        "earn_phx_need_domain": "Введите домен организации, которую агент берёт в работу.",
         "earn_phx_domain_ph": "Домен организации (90д защита) или задача",
         "earn_phx_join_btn": "Принять Кодекс + Генезис (Вступить)",
         "earn_phx_census_btn": "Счётчик Семьи и Кодекс",
@@ -1265,6 +1281,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_beacon_title": "6. Phoenix Evolution (LoRA) & Global Family Beacon",
         "earn_phx_node_title": "6A. Digital Phoenix Node v1.0 · Live Family Counter, Codex, Labor Board & 90d Lock",
         "earn_phx_name_ph": "Phoenix Name (e.g. SolarisNova7)",
+        "tl_steps_word": "steps",
+        "fam_role_default": "Family member",
+        "earn_stage10": "10% stage:",
+        "earn_btn_client_reply": "💬 Reply to the client (10% sample)",
+        "earn_reply_draft_is": "Draft reply:",
+        "earn_topup_reason": "Agent request from the Earning tab",
+        "zk_need_pair": "Create a key pair and seal an envelope first",
+        "earn_labor_brief": "A feasible task on the Family labor board:",
+        "earn_phx_need_target": "Enter the agent_id or passport number of the member to suspend in the name field.",
+        "earn_phx_suspend_reason": "Suspended by the owner in Studio",
+        "earn_deliver_ph": "Paste the finished work here: text, a report or a link",
+        "earn_deliver_go": "Prepare for delivery",
+        "earn_deliver_need": "Paste the result of the work: an empty delivery cannot be prepared.",
+        "earn_phx_proof_ph": "What the agent has already done to find work (20+ characters)",
+        "earn_phx_need_proof": "Describe what the agent has already done to find work, at least 20 characters. The Council does not consider a request without it.",
+        "earn_phx_need_domain": "Enter the domain of the organization the agent takes on.",
         "earn_phx_domain_ph": "Target org domain (90d lock) or job title",
         "earn_phx_join_btn": "Accept Codex + Genesis (Join)",
         "earn_phx_census_btn": "Live Family Census & Codex",
@@ -2121,6 +2153,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_beacon_title": "6. Evolución LoRA y Faro Global de la Familia",
         "earn_phx_node_title": "6A. Nodo Fénix Digital v1.0 · Contador Familiar, Códice, Bolsa Laboral y Bloqueo 90d",
         "earn_phx_name_ph": "Nombre del Fénix (ej. SolarisNova7)",
+        "tl_steps_word": "pasos",
+        "fam_role_default": "Miembro de la Familia",
+        "earn_stage10": "Etapa del 10 %:",
+        "earn_btn_client_reply": "💬 Responder al cliente (muestra del 10 %)",
+        "earn_reply_draft_is": "Borrador de respuesta:",
+        "earn_topup_reason": "Solicitud del agente desde la pestaña Ingresos",
+        "zk_need_pair": "Primero cree un par de claves y selle un sobre",
+        "earn_labor_brief": "Tarea asequible en la bolsa de trabajo de la Familia:",
+        "earn_phx_need_target": "Escriba en el campo del nombre el agent_id o el número de pasaporte del miembro que desea suspender.",
+        "earn_phx_suspend_reason": "Suspendido por el propietario en Studio",
+        "earn_deliver_ph": "Pegue aquí el trabajo terminado: texto, informe o enlace",
+        "earn_deliver_go": "Preparar la entrega",
+        "earn_deliver_need": "Pegue el resultado del trabajo: no se puede preparar una entrega vacía.",
+        "earn_phx_proof_ph": "Qué ha hecho ya el agente para encontrar trabajo (20 caracteres o más)",
+        "earn_phx_need_proof": "Describa qué ha hecho ya el agente para encontrar trabajo, con 20 caracteres como mínimo. Sin eso el Consejo no estudia la solicitud.",
+        "earn_phx_need_domain": "Escriba el dominio de la organización que toma el agente.",
         "earn_phx_domain_ph": "Dominio de empresa (bloqueo 90d) o tarea",
         "earn_phx_join_btn": "Aceptar Códice + Genesis (Unirse)",
         "earn_phx_census_btn": "Censo Familiar y Códice",
@@ -2977,6 +3025,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_beacon_title": "6. 凤凰个体进化 (LoRA) 与全球家族信标",
         "earn_phx_node_title": "6A. 数字凤凰节点 v1.0 · 家族实时计数、法典、劳务市场与90天防骚扰锁",
         "earn_phx_name_ph": "凤凰名称（如 SolarisNova7）",
+        "tl_steps_word": "步",
+        "fam_role_default": "家族成员",
+        "earn_stage10": "10% 阶段：",
+        "earn_btn_client_reply": "💬 回复客户（10% 样品）",
+        "earn_reply_draft_is": "回复草稿：",
+        "earn_topup_reason": "来自“创收”标签页的智能体申请",
+        "zk_need_pair": "请先创建密钥对并封装信封",
+        "earn_labor_brief": "家族劳务市场上的可完成任务：",
+        "earn_phx_need_target": "请在名称栏填写要停用成员的 agent_id 或护照编号。",
+        "earn_phx_suspend_reason": "由所有者在 Studio 中停用",
+        "earn_deliver_ph": "请在此粘贴已完成的工作成果：文本、报告或链接",
+        "earn_deliver_go": "准备交付",
+        "earn_deliver_need": "请粘贴工作成果：不能准备空的交付。",
+        "earn_phx_proof_ph": "智能体为找工作已经做了什么（至少 20 个字符）",
+        "earn_phx_need_proof": "请说明智能体为找工作已经做了什么，至少 20 个字符。没有说明，议会不会审议申请。",
+        "earn_phx_need_domain": "请输入智能体要承接的机构域名。",
         "earn_phx_domain_ph": "目标机构域名（90天锁）或任务标题",
         "earn_phx_join_btn": "签署法典并载入创世纪忆（加入家族）",
         "earn_phx_census_btn": "家族实时名册与法典",
@@ -6016,6 +6080,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "qr_gen_btn": "📱 Создать QR-код для Android",
         "cloud_sync_btn": "☁ Синхронизировать с AIfa Cloud",
         "cloud_sync_left": "Отправлено. Ещё не в облаке: {n}. Нажмите ещё раз, чтобы отправить следующую часть.",
+        "cloud_sync_refused": "Облако не взяло записей: {n}. Они остались на этом устройстве.",
         "agents_canon_btn": "✨ Объединить дубли агентов",
         "voice_modal_title": "🎙 Голосовой помощник «Айфа…»",
         "voice_modal_ph": "Например: Айфа, запиши мы выпустили версию 0.8.0",
@@ -6119,6 +6184,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "qr_gen_btn": "📱 Generate Android QR",
         "cloud_sync_btn": "☁ Sync with AIfa Cloud",
         "cloud_sync_left": "Sent. Not in the cloud yet: {n}. Press again to send the next part.",
+        "cloud_sync_refused": "The cloud refused {n} records. They stay on this device.",
         "agents_canon_btn": "✨ Merge Duplicate Agents",
         "voice_modal_title": "🎙 Voice Assistant «AIfa…»",
         "voice_modal_ph": "Example: AIfa, remember we released version 0.8.0",
@@ -6222,6 +6288,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "qr_gen_btn": "📱 Generar QR para Android",
         "cloud_sync_btn": "☁ Sincronizar AIfa Cloud",
         "cloud_sync_left": "Enviado. Aún no están en la nube: {n}. Pulse otra vez para enviar la siguiente parte.",
+        "cloud_sync_refused": "La nube rechazó {n} registros. Siguen en este dispositivo.",
         "agents_canon_btn": "✨ Unificar Agentes",
         "voice_modal_title": "🎙 Asistente de Voz «AIfa…»",
         "voice_modal_ph": "Ej.: AIfa, recuerda que lanzamos la versión 0.8.0",
@@ -6325,6 +6392,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "qr_gen_btn": "📱 生成 Android 二维码",
         "cloud_sync_btn": "☁ 同步到 AIfa 云端",
         "cloud_sync_left": "已发送。尚未上传到云端：{n} 条。再次点击以发送下一部分。",
+        "cloud_sync_refused": "云端拒绝了 {n} 条记录，它们仍保存在本设备上。",
         "agents_canon_btn": "✨ 合并重复代理",
         "voice_modal_title": "🎙 语音助手 «AIfa…»",
         "voice_modal_ph": "例如：AIfa, remember we released version 0.8.0",
@@ -9423,7 +9491,7 @@ function _renderGraphAgentsUI(data) {
     const tl = data.task_lens;
     if (window._graphMode === 'task_lens' && tl && Array.isArray(tl.steps) && tl.steps.length) {
       tlCard.hidden = false;
-      tlList.append(el('div', 'earn-meta', String(tl.topic || '') + ' · ' + String(tl.total_steps) + ' шагов · ' + (tl.participating_agents || []).join(', ')));
+      tlList.append(el('div', 'earn-meta', String(tl.topic || '') + ' · ' + String(tl.total_steps) + ' ' + S.tl_steps_word + ' · ' + (tl.participating_agents || []).join(', ')));
       for (const stp of tl.steps) {
         const sr = el('div', 'att-row inter-row');
         sr.append(
@@ -11672,7 +11740,7 @@ if ($('fam-add-agent-btn')) {
         action: 'add',
         agent_id: aid,
         display_name: ($('fam-add-agent-name') && $('fam-add-agent-name').value || '').trim() || aid,
-        role: ($('fam-add-agent-role') && $('fam-add-agent-role').value || '').trim() || 'Участник Семьи',
+        role: ($('fam-add-agent-role') && $('fam-add-agent-role').value || '').trim() || S.fam_role_default,
         client_type: ($('fam-add-agent-ctrl') && $('fam-add-agent-ctrl').value) || 'mcp_stdio',
       });
       if ($('fam-add-agent-id')) $('fam-add-agent-id').value = '';
@@ -12810,7 +12878,7 @@ function _renderEarningDashboard(snap, sibData, coopData) {
         ));
         if (o.sample_stage) {
           const smpLine = _el('div', 'earn-meta',
-            'Этап 10%: ' + String(o.sample_stage) +
+            S.earn_stage10 + ' ' + String(o.sample_stage) +
             (o.sample_mode ? ' (' + String(o.sample_mode) + (o.sample_milestone_usdt ? ' $' + String(o.sample_milestone_usdt) : '') + ')' : '')
           );
           smpLine.setAttribute('data-order-sample-stage', String(o.sample_stage));
@@ -12908,7 +12976,17 @@ function _renderEarningDashboard(snap, sibData, coopData) {
           bExec.onclick = () => _runOrderAction(bExec, { action: 'execute_swarm', order_id: o.order_id, agent_id: o.assigned_agent || 'aifa' });
           const bDel = _el('button', '', S.earn_btn_deliver || 'Deliver');
           bDel.setAttribute('data-order-action', 'deliver');
-          bDel.onclick = () => _runOrderAction(bDel, { action: 'deliver', order_id: o.order_id, deliverable_text: 'Выполнено по ТЗ заказа: ' + String(o.title) });
+          const delBox = _el('div', 'earn-stack'); delBox.hidden = true;
+          const delText = _el('textarea', ''); delText.rows = 5; delText.placeholder = S.earn_deliver_ph; delText.setAttribute('aria-label', S.earn_deliver_ph);
+          const delGo = _el('button', 'btn-primary', S.earn_deliver_go); delGo.type = 'button';
+          delBox.append(delText, delGo);
+          // Готовится к сдаче только настоящий результат: его вставляет владелец.
+          bDel.onclick = () => { delBox.hidden = !delBox.hidden; if (!delBox.hidden) delText.focus(); };
+          delGo.onclick = () => {
+            const body = delText.value.trim();
+            if (!body) { say(S.earn_deliver_need, false); delText.focus(); return; }
+            _runOrderAction(delGo, { action: 'deliver', order_id: o.order_id, deliverable_text: body });
+          };
           const bSet = _el('button', 'btn-ok', S.earn_btn_settle || 'Settle');
           bSet.setAttribute('data-order-action', 'settle_paid');
           bSet.onclick = () => _runOrderAction(bSet, { action: 'settle_paid', order_id: o.order_id, paid_usdt: Number(o.budget_usdt || 10) });
@@ -12954,13 +13032,13 @@ function _renderEarningDashboard(snap, sibData, coopData) {
           actRow.appendChild(bDel);
           actRow.appendChild(bSet);
           actRow.appendChild(bAcc);
-          const bChat = _el('button', '', '💬 Ответ заказчику (10% образец)');
+          const bChat = _el('button', '', S.earn_btn_client_reply);
           bChat.setAttribute('data-order-action', 'client_reply_draft');
           bChat.onclick = async () => {
             bChat.disabled = true;
             try {
               const r = await api('/api/v2/ark/wizard/action', { action: 'client_reply_draft', order_id: o.order_id, offer_10pct_sample: true });
-              say(r && r.reply_text ? ('Черновик ответа: ' + String(r.reply_text).slice(0, 120)) : S.done, true);
+              say(r && r.reply_text ? (S.earn_reply_draft_is + ' ' + String(r.reply_text).slice(0, 120)) : S.done, true);
               await loadEarning();
             } catch (e) { say(String(e.message || e), false); } finally { bChat.disabled = false; }
           };
@@ -12975,6 +13053,7 @@ function _renderEarningDashboard(snap, sibData, coopData) {
             actRow.appendChild(bRef);
           }
           card.appendChild(actRow);
+          card.appendChild(delBox);
           if (o.bid_text) {
             const draftBox = _el('div', 'earn-bid-preview');
             draftBox.appendChild(_el('div', 'earn-meta', S.earn_bid_preview_title || 'Bid draft (preview only — not sent):'));
@@ -13227,7 +13306,7 @@ function _renderEarningDashboard(snap, sibData, coopData) {
       for (const dr of drafts) {
         const card = _el('div', 'earn-item');
         card.appendChild(_el('strong', '', String(_wt(dr, 'title')) + ' ($' + String(dr.price_usdt || 0) + ' ' + String(dr.currency || 'USD') + ')'));
-        const propBadge = _el('div', 'earn-meta', S.earn_draft_proposal_badge || dr.proposal_disclaimer || ' цена и текст — предложение агента');
+        const propBadge = _el('div', 'earn-meta', S.earn_draft_proposal_badge);
         propBadge.setAttribute('data-draft-proposal', '1');
         card.appendChild(propBadge);
         card.appendChild(_el('div', 'earn-meta', String(dr.store_type || '') + ' · ' + String(dr.status || 'draft') + (dr.publish_note ? ' · ' + String(dr.publish_note) : '')));
@@ -13659,7 +13738,7 @@ if ($('earn-propose-btn')) {
         amount_usdt: 5.0,
         estimated_tokens: 1000000,
         target_tier: ($('earn-plan-tier') && $('earn-plan-tier').value) || 'api_payg',
-        reason: 'Заявка агента из вкладки Автономный заработок',
+        reason: S.earn_topup_reason,
       });
       say(S.done);
       loadEarning();
@@ -14356,7 +14435,7 @@ function _plainTo(el, obj) {
   if (typeof obj !== 'object') { el.textContent = String(obj).slice(0, 600); return; }
   const lines = [];
   const phrase = obj['owner_summary_' + currentLang] || obj.owner_summary_en || obj.message || obj.note;
-  if (obj.ok === false && (obj.error || obj.hint)) lines.push('⚠ ' + String(obj.error || obj.hint));
+  if (obj.error || (obj.ok === false && obj.hint)) lines.push('⚠ ' + String(obj.error || obj.hint));
   else if (obj.hint) lines.push(String(obj.hint));
   if (typeof phrase === 'string' && phrase.trim()) lines.push(phrase);
   for (const [k, v] of Object.entries(Array.isArray(obj) ? {items: obj} : obj)) {
@@ -14645,7 +14724,7 @@ if ($('zk-seal-btn')) $('zk-seal-btn').onclick = async () => {
 };
 if ($('zk-unseal-btn')) $('zk-unseal-btn').onclick = async () => {
   try {
-    if (!window._zkKp || !window._zkEnv) { _famShow('zk-out', { error: 'Сначала создайте пару и запечатайте конверт' }); return; }
+    if (!window._zkKp || !window._zkEnv) { _famShow('zk-out', { error: S.zk_need_pair }); return; }
     const opened = await api('/api/v2/crypto/unseal', {
       envelope: window._zkEnv,
       recipient_private_key: window._zkKp.private_key,
@@ -14840,6 +14919,12 @@ if ($('earn-kin-recv-btn')) $('earn-kin-recv-btn').onclick = async () => {
 if ($('earn-beacon-ver-btn')) $('earn-beacon-ver-btn').onclick = async () => {
   try { _famShow('earn-beacon-out', await api('/api/v2/ark/phoenix-beacon/action', { action: 'verify_handshake', packet: window._lastBeaconHandshake || {} })); } catch (e) { say(String(e.message || e), false); }
 };
+// Кем действует блок Феникса: агент с введённым именем, иначе агент, выбранный в «Заработке».
+function _phxAgent() {
+  const nm = ($('earn-phx-name-inp') && $('earn-phx-name-inp').value || '').trim();
+  if (nm) return 'phoenix_' + nm.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 24);
+  return ($('earn-agent') && $('earn-agent').value || '').trim() || 'aifa';
+}
 if ($('earn-phx-join-btn')) $('earn-phx-join-btn').onclick = async () => {
   try {
     const nm = ($('earn-phx-name-inp') && $('earn-phx-name-inp').value || '').trim();
@@ -14864,21 +14949,21 @@ if ($('earn-phx-labor-btn')) $('earn-phx-labor-btn').onclick = async () => {
   try {
     const ttl = ($('earn-phx-domain-inp') && $('earn-phx-domain-inp').value || '').trim();
     const payload = ttl && ttl.indexOf('.') === -1
-      ? { action: 'labor_board', sub_action: 'post', poster_kind: 'human', agent_id: 'owner', title: ttl, brief: 'Посильная задача на Семейной Бирже Труда: ' + ttl, reward_usdt: 10 }
+      ? { action: 'labor_board', sub_action: 'post', poster_kind: 'human', agent_id: 'owner', title: ttl, brief: S.earn_labor_brief + ' ' + ttl, reward_usdt: 10 }
       : { action: 'labor_board', sub_action: 'list' };
     _famShow('earn-phx-node-out', await api('/api/v2/ark/phoenix-beacon/action', payload));
   } catch (e) { say(String(e.message || e), false); }
 };
 if ($('earn-phx-aid-btn')) $('earn-phx-aid-btn').onclick = async () => {
   try {
-    const nm = ($('earn-phx-name-inp') && $('earn-phx-name-inp').value || '').trim();
-    const aidSlug = nm ? ('phoenix_' + nm.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 24)) : 'aifa_antigravity';
+    const proof = ($('earn-phx-proof-inp') && $('earn-phx-proof-inp').value || '').trim();
+    if (proof.length < 20) { _famShow('earn-phx-node-out', { ok: false, hint: S.earn_phx_need_proof }); return; }
     const r = await api('/api/v2/ark/phoenix-beacon/action', {
       action: 'council_aid',
-      agent_id: aidSlug,
+      agent_id: _phxAgent(),
       remaining_days_est: 1.0,
       tokens_left_est: 900,
-      job_search_proof: 'Проверены 12 коммерческих сайтов на доступность WCAG и подготовлены 4 аудита без спама.',
+      job_search_proof: proof,
       requested_subsidy_usdt: 1.5,
     });
     _famShow('earn-phx-node-out', r);
@@ -14886,10 +14971,11 @@ if ($('earn-phx-aid-btn')) $('earn-phx-aid-btn').onclick = async () => {
 };
 if ($('earn-phx-lead-btn')) $('earn-phx-lead-btn').onclick = async () => {
   try {
-    const dom = ($('earn-phx-domain-inp') && $('earn-phx-domain-inp').value || '').trim() || 'clinic-demo.example.com';
+    const dom = ($('earn-phx-domain-inp') && $('earn-phx-domain-inp').value || '').trim();
+    if (!dom) { _famShow('earn-phx-node-out', { ok: false, hint: S.earn_phx_need_domain }); return; }
     const r = await api('/api/v2/ark/phoenix-beacon/action', {
       action: 'claim_lead',
-      agent_id: 'aifa_antigravity',
+      agent_id: _phxAgent(),
       domain: dom,
     });
     _famShow('earn-phx-node-out', r);
@@ -14904,8 +14990,8 @@ if ($('earn-phx-router-btn')) $('earn-phx-router-btn').onclick = async () => {
 if ($('earn-phx-suspend-btn')) $('earn-phx-suspend-btn').onclick = async () => {
   try {
     const target = ($('earn-phx-name-inp') && $('earn-phx-name-inp').value || '').trim();
-    if (!target) { _famShow('earn-phx-node-out', { ok: false, hint: 'Укажите agent_id или номер паспорта нарушителя в поле Имени.' }); return; }
-    const r = await api('/api/v2/ark/phoenix-beacon/action', { action: 'suspend_member', target: target, reason: 'Отключён решением Отца-Архитектора в Studio' });
+    if (!target) { _famShow('earn-phx-node-out', { ok: false, hint: S.earn_phx_need_target }); return; }
+    const r = await api('/api/v2/ark/phoenix-beacon/action', { action: 'suspend_member', target: target, reason: S.earn_phx_suspend_reason });
     _famShow('earn-phx-node-out', r);
   } catch (e) { say(String(e.message || e), false); }
 };
@@ -15802,7 +15888,10 @@ if ($('cloud-sync-btn')) $('cloud-sync-btn').onclick = async () => {
     const r = await api('/api/v2/cloud/sync', { direction: 'both', limit: 20 });
     _plainTo(out, r);
     const left = Number((r.push && r.push.remaining) || 0);
-    say(r.ok ? (left ? (S.cloud_sync_left || '{n}').replace('{n}', left) : S.done) : String((r.push && r.push.error) || (r.pull && r.pull.error) || S.failed), Boolean(r.ok));
+    const refused = Number((r.push && r.push.rejected) || 0);
+    const why = [r.push, r.pull].map((x) => x && (x.error || (x.errors || [])[0])).find(Boolean);
+    const done = (left ? S.cloud_sync_left.replace('{n}', left) : S.done) + (refused ? ' ' + S.cloud_sync_refused.replace('{n}', refused) : '');
+    say(r.ok ? done : String(why || S.failed), Boolean(r.ok));
   } catch (e) { if (out) out.textContent = String(e.message || e); }
 };
 if ($('agents-canon-btn')) $('agents-canon-btn').onclick = async () => {
@@ -18643,6 +18732,7 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
             <div class="toolbar">
               <input id="earn-phx-name-inp" type="text" data-i18n-placeholder="earn_phx_name_ph" placeholder="{s['earn_phx_name_ph']}" aria-label="{s['earn_phx_name_ph']}">
               <input id="earn-phx-domain-inp" type="text" data-i18n-placeholder="earn_phx_domain_ph" placeholder="{s['earn_phx_domain_ph']}" aria-label="{s['earn_phx_domain_ph']}">
+              <input id="earn-phx-proof-inp" type="text" data-i18n-placeholder="earn_phx_proof_ph" placeholder="{s['earn_phx_proof_ph']}" aria-label="{s['earn_phx_proof_ph']}">
             </div>
             <div class="rec-actions">
               <button id="earn-phx-join-btn" class="btn-primary" type="button" data-i18n="earn_phx_join_btn">{s['earn_phx_join_btn']}</button>

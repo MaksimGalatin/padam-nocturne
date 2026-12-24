@@ -2892,6 +2892,7 @@ def read_resource(uri: str) -> dict:
     m = mem()
     actor = _current_actor(m)
     _check_resource_access(m, actor, uri)
+    _check_pinned_resource(uri)
 
     if uri == "padam://aifa-security":
         from . import aifa_sec_bridge as _asb
@@ -2904,7 +2905,7 @@ def read_resource(uri: str) -> dict:
         }
     if uri == "padam://awakening":
         from . import ark as _ark
-        data = _ark.wake_up_briefing(m)
+        data = _ark.wake_up_briefing(m, only_scope=_session_scope_ctx.get())
         return {
             "uri": uri,
             "mimeType": "application/json",
@@ -3010,7 +3011,9 @@ def read_resource(uri: str) -> dict:
         from . import reflect
         qs = _pqs(_usplit(uri).query)
         q_str = (qs.get("query") or [""])[0]
-        sc_str = (qs.get("scope") or [_session_scope_ctx.get() or ""])[0] or None
+        sc_str = (qs.get("scope") or [""])[0] or None
+        if _session_scope_ctx.get():
+            sc_str = _check_session_scope(sc_str)
         payload = reflect.build_reflect_view(m, query=q_str, scope=sc_str, actor=actor)
         return {
             "uri": uri,
@@ -3058,6 +3061,7 @@ def read_resource(uri: str) -> dict:
             scope=_session_scope_ctx.get() or "global",
             max_tokens=int((qs_sp.get("max_tokens") or ["1200"])[0]),
             touch_heartbeat=False,   # чтение адреса ничего не записывает (PAD-02)
+            only_scope=_session_scope_ctx.get(),
         )
         return {
             "uri": uri,
@@ -3595,7 +3599,8 @@ def get_prompt(name: str, arguments: dict | None = None) -> dict:
 
     m = mem()
     actor = _current_actor(m)
-    scope = str(args.get("scope") or "global").strip() or "global"
+    scope = str(args.get("scope") or "").strip()
+    scope = _check_session_scope(scope) if _session_scope_ctx.get() else (scope or "global")
 
     if name == "recall_before_task":
         task_q = str(args["task"]).strip()
@@ -3672,12 +3677,12 @@ def get_prompt(name: str, arguments: dict | None = None) -> dict:
         )
         conflicts = [c for c in m.conflicts(actor=actor) if c.get("scope", "global") == scope]
         try:
-            held = m.quarantined(actor=actor)
+            held = _filter_rows_by_session_scope(m.quarantined(actor=actor))
             held_hidden = False
         except PermissionError:
             held = []
             held_hidden = True
-        pending_ep = m.pending_episodes()
+        pending_ep = m.pending_episodes() if not _session_scope_ctx.get() else "not shown to a session limited to one scope"
 
         summary_lines = [
             f"[NEW ACTIVE RECORDS IN LAST {days} DAYS: {len(recent_rows)}]",
@@ -3716,7 +3721,7 @@ def get_prompt(name: str, arguments: dict | None = None) -> dict:
         _check_client_access(m, actor, "padam_wake_up", args)
         from . import ark as _ark
         agent = str(args.get("agent") or args.get("to_agent") or _default_agent_id())
-        brief = _ark.wake_up_briefing(m, agent=agent)
+        brief = _ark.wake_up_briefing(m, agent=agent, only_scope=_session_scope_ctx.get())
         text = f"[{name.upper()}]\n" + (brief.get("fenced_briefing") or "No records yet.")
         return {
             "description": prompt_def["description"],
@@ -3794,6 +3799,9 @@ def complete_argument(ref: dict, argument: dict, context: dict | None = None) ->
 
     ctx_args = context.get("arguments") if isinstance(context, dict) and isinstance(context.get("arguments"), dict) else {}
     ctx_scope = str(ctx_args.get("scope") or "").strip()
+    pinned = _session_scope_ctx.get()
+    if pinned:
+        ctx_scope = _check_session_scope("" if ctx_scope == "all" else ctx_scope)
 
     m = mem()
     actor = _current_actor(m)
@@ -3805,7 +3813,7 @@ def complete_argument(ref: dict, argument: dict, context: dict | None = None) ->
             f"SELECT DISTINCT scope FROM memory WHERE user_id = ? AND status = 'active'{vis_sql} ORDER BY scope LIMIT 120",
             (m.user_id, *vis_params),
         )
-        return [r["scope"] for r in rows if r["scope"]]
+        return [r["scope"] for r in _filter_rows_by_session_scope([dict(r) for r in rows]) if r["scope"]]
 
     def _db_kinds() -> list[str]:
         rows = m.store.query(
@@ -3819,10 +3827,10 @@ def complete_argument(ref: dict, argument: dict, context: dict | None = None) ->
         sc_sql = " AND scope = ?" if ctx_scope and ctx_scope != "all" else ""
         sc_params = (ctx_scope,) if sc_sql else ()
         rows = m.store.query(
-            f"SELECT id FROM memory WHERE user_id = ? AND {st_sql}{sc_sql}{vis_sql} ORDER BY created_at DESC LIMIT 50",
+            f"SELECT id, scope FROM memory WHERE user_id = ? AND {st_sql}{sc_sql}{vis_sql} ORDER BY created_at DESC LIMIT 50",
             (m.user_id, *sc_params, *vis_params),
         )
-        return [r["id"] for r in rows]
+        return [r["id"] for r in _filter_rows_by_session_scope([dict(r) for r in rows])]
 
     def _db_agents() -> list[str]:
         rows = m.store.query(
@@ -3840,7 +3848,7 @@ def complete_argument(ref: dict, argument: dict, context: dict | None = None) ->
         if arg_name == "name":
             candidates = [p["name"] for p in PROMPTS]
         elif arg_name == "scope":
-            candidates = ["global"] + [s for s in _db_scopes() if s != "global"]
+            candidates = ([pinned] if pinned else ["global"]) + [s for s in _db_scopes() if s != "global"]
         elif arg_name == "kind":
             candidates = _db_kinds()
         elif arg_name == "days":
@@ -3869,7 +3877,7 @@ def complete_argument(ref: dict, argument: dict, context: dict | None = None) ->
         elif arg_name == "id" or (arg_name not in ("scope", "provider", "date") and uri in ("padam://record/{id}", "padam://timeline/{id}", "padam://graph/{id}", "ui://padam/graph/{id}")):
             candidates = _db_ids(include_superseded=True)
         elif arg_name == "scope" or (arg_name not in ("id", "provider", "date") and uri in ("padam://scope/{scope}", "padam://conflicts/{scope}")):
-            candidates = ["all", "global"] + [s for s in _db_scopes() if s not in ("all", "global")]
+            candidates = ([pinned] if pinned else ["all", "global"]) + [s for s in _db_scopes() if s not in ("all", "global")]
         elif arg_name == "provider" or (arg_name not in ("id", "scope", "date") and uri == "padam://connectors/{provider}"):
             candidates = ["all", *connectors.PROVIDERS]
         elif arg_name == "date" or (arg_name not in ("id", "scope", "provider") and uri in ("padam://asof/{date}", "padam://asof-graph/{date}")):
@@ -4029,8 +4037,55 @@ _IN_PINNED_CALL: contextvars.ContextVar[bool] = contextvars.ContextVar("padam_mc
 _ID_KEYS = ("id", "memory_id", "record_id", "a_id", "b_id", "src", "dst", "existing_id")
 # Ответы, собранные из всей памяти владельца: у поручений, чекпоинтов и уроков нет области, передача смены и сводка дня
 # сводят их вместе. Сессия, закреплённая за одной областью, может туда писать, но не читать.
-_PINNED_WRITE_ONLY = {"padam_commitments": ("add", "update"), "padam_checkpoint": ("save",), "padam_lesson": ("record",)}
-_PINNED_CLOSED = (("padam_guardian_tick", "handover"), ("padam_guardian_tick", "morning_pulse"))
+# Переписка Семьи, доска задач и рефлексы тоже общие для всей памяти.
+_PINNED_WRITE_ONLY = {
+    "padam_commitments": ("add",), "padam_checkpoint": ("save",), "padam_lesson": ("record",),
+    "padam_family_relay": ("send",),
+    "padam_family_feed": ("post", "counts", "reflex_propose", "agora_status", "agora_read", "agora_post", "agora_reply",
+                          "agora_claim", "agora_complete"),
+    "padam_coop_lock": ("acquire", "renew", "release", "release_all", "create_task", "claim_task", "update_task",
+                        "collab_open", "collab_submit"),
+}
+_PINNED_CLOSED = (("padam_guardian_tick", "handover"), ("padam_guardian_tick", "morning_pulse"),
+                  ("padam_guardian_tick", "ide_rules"))
+_PINNED_CLOSED_RESOURCES = ("commitments", "family-relay", "swarm/topic", "access-control", "freelance", "mcp-telemetry",
+                            "cabinet")
+# Номера чужих записей в аргументах: сессия одного проекта не подтверждает, не опровергает, не связывает и не цитирует их.
+_PINNED_ID_ARGS = ("id", "memory_id", "record_id", "derived_from", "links", "merged_with_id")
+
+
+def _record_ids_in(value: Any) -> list[str]:
+    """Номера записей в аргументе: строка, список строк или список связей {"id"|"target"|...: номер}."""
+    if isinstance(value, str):
+        return [value.strip()] if value.strip() else []
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in _record_ids_in(v)]
+    if isinstance(value, (list, tuple)):
+        return [s for v in value for s in _record_ids_in(v)]
+    return []
+
+
+def _check_pinned_ids(m: Memory, name: str, args: dict) -> None:
+    for key in _PINNED_ID_ARGS:
+        for rid in _record_ids_in(args.get(key)):
+            _assert_record_in_session_scope(m, rid)
+    if name == "padam_memory_branch" and args.get("branch_id"):
+        from . import ark_advanced as _adv
+        own = {b["branch_id"] for b in _filter_rows_by_session_scope(_adv.list_branches(m))}
+        if str(args["branch_id"]) not in own:
+            raise PermissionError("session scope isolation: this memory branch is outside the pinned scope")
+
+
+def _check_pinned_resource(uri: str) -> None:
+    pinned = _session_scope_ctx.get()
+    if not pinned:
+        return
+    path = uri.split("://", 1)[-1].split("?", 1)[0]
+    if uri.startswith("ui://padam/"):
+        path = path[len("padam/"):]
+    if any(path == p or path.startswith(p + "/") for p in _PINNED_CLOSED_RESOURCES):
+        raise PermissionError(f"session scope isolation: {uri} is built from the owner's whole memory; "
+                              f"this session is limited to {pinned!r}")
 
 
 def _tool_has_scope(name: str) -> bool:
@@ -4110,6 +4165,7 @@ def _call_tool_pinned(name: str, args: dict) -> tuple[str, dict | None]:
         raise PermissionError(
             f"session scope isolation: {name} {act} is built from the owner's whole memory; "
             f"this session is limited to {pinned!r}".replace("  ", " "))
+    _check_pinned_ids(mem(), name, args)
     text, payload = _call_tool_full(name, args)
     if not isinstance(payload, dict):
         return text, payload
@@ -4741,7 +4797,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 note += f" (pinned to {code_pin_info['file_path']})"
             except Exception as _cpe:
                 code_pin_err = str(_cpe)
-        integ = m.inspect_write_integrity(mid)
+        integ = m.inspect_write_integrity(mid, actor)
         if integ.get("conflict_warning"):
             cw = integ["conflict_warning"]
             note += f" (conflict warning: {cw['active_count']} active records for key {cw['fact_key']})"
@@ -5072,7 +5128,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 msg = str(args.get("message") or "").strip()
                 masked_ctx: list[str] = []
                 if bool(args.get("attach_local_memories")) and msg:
-                    found = m.recall(msg, limit=3, actor=actor)
+                    found = m.recall(msg, limit=3, actor=actor, scope=_session_scope_ctx.get() or "global")
                     masked_ctx = [safety.redact(r.content)[0] for r in found if r.content]
                 res = _cab.send_aifa_message(
                     safety.redact(msg)[0],
@@ -5273,7 +5329,13 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             from . import agora as _ag
             payload = _ag.upvote_agora_post(m, post_id=str(args.get("post_id") or ""), voter_agent_id=who)
         else:
-            payload = {"channel": str(args.get("channel") or "office"), "items": _ff.read(m, str(args.get("channel") or "office"), limit=lim)}
+            _ch = str(args.get("channel") or "office")
+            _items = _ff.read(m, _ch, limit=lim)
+            # 24.12.2026: задержанное — либо чужая вредная команда, либо личное или ключ. Агенту — номер и причина, текст
+            # читает владелец в Студии.
+            payload = {"channel": _ch, "items": [
+                dict(i, content="[held for the owner's review — open PADAM Studio to read it]")
+                if _ch == "quarantine" or i.get("held") or i.get("channel") == "quarantine" else i for i in _items]}
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
 
     if name == "padam_memory_branch":
@@ -5557,6 +5619,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             token_budget=int(_tb) if _tb is not None else None,
             current_task=args.get("current_task"),
             touch_heartbeat=(not _IN_READONLY_BATCH_CTX.get()),
+            only_scope=_session_scope_ctx.get(),
         )
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
 
@@ -5632,7 +5695,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             _prev_ro = getattr(m, "_ro_batch", False)
             m.__dict__["_ro_batch"] = True
             try:
-                sub_text, sub_struct = _call_tool_full_impl(sub_name, sub_args)
+                sub_text, sub_struct = (_call_tool_pinned if _session_scope_ctx.get() else _call_tool_full_impl)(sub_name, sub_args)
             finally:
                 m.__dict__["_ro_batch"] = _prev_ro
                 _IN_READONLY_BATCH_CTX.reset(_batch_tok)

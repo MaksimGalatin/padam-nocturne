@@ -406,8 +406,9 @@ def compose_token_budget_context(
         ark._ensure_tables(memory)
         with _lock_of(memory):
             c_rows = memory.store.conn.execute(
-                "SELECT title, status FROM ark_commitment WHERE user_id = ? AND status IN ('open', 'in_progress') LIMIT 8",
-                (memory.user_id,),
+                "SELECT title, status FROM ark_commitment WHERE user_id = ? AND status IN ('open', 'in_progress') "
+                "AND COALESCE(agent_id, '') <> ? LIMIT 8",
+                (memory.user_id, ark.PERSONAL),
             ).fetchall()
             # У поручений нет области: сессии, закреплённой за одним проектом, их не показываем (24.12.2026).
             open_comms = [] if only_scope else [dict(c) for c in c_rows]

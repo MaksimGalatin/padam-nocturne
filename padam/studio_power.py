@@ -829,7 +829,7 @@ _EXEC_EN = {
 # ---------------------------------------------------------------------------
 # Пункт 19: Проактивные напоминания, дедлайны и «Утренний Пульс»
 # ---------------------------------------------------------------------------
-def build_morning_pulse_and_alerts(memory: Any, *, dispatch_webhook: bool = False) -> dict[str, Any]:
+def build_morning_pulse_and_alerts(memory: Any, *, dispatch_webhook: bool = False, include_personal: bool = False) -> dict[str, Any]:
     """Собирает Утренний Пульс: топ-3 обещания/дедлайны, доход, SLA ключей, P1-инциденты и заявки Семьи."""
     alerts: list[dict[str, str]] = []
     open_comms: list[dict[str, Any]] = []
@@ -837,8 +837,9 @@ def build_morning_pulse_and_alerts(memory: Any, *, dispatch_webhook: bool = Fals
         ark._ensure_tables(memory)
         with _lock_of(memory):
             rows = memory.store.conn.execute(
-                "SELECT id, title, status, due_at, owner_agent FROM ark_commitment WHERE user_id = ? AND status IN ('open', 'in_progress') ORDER BY created_at DESC LIMIT 10",
-                (memory.user_id,),
+                "SELECT id, title, status, due_at, agent_id AS owner_agent FROM ark_commitment WHERE user_id = ? AND status IN ('open', 'in_progress') "
+                "AND (? OR COALESCE(agent_id, '') <> 'owner:personal') ORDER BY created_at DESC LIMIT 10",
+                (memory.user_id, int(include_personal)),
             ).fetchall()
             open_comms = [dict(r) for r in rows]
     except Exception:
