@@ -530,6 +530,7 @@ def test_old_database_is_upgraded_in_place(tmp_path):
     путь = tmp_path / "old.db"
     м = Memory(user_id="test", store=Store(путь))
     м.remember("Запись из старой базы", kind="fact")
+    м.store.conn.execute("DROP INDEX memory_card")      # у старой базы нет ни столбца, ни индекса с ним
     м.store.conn.execute("ALTER TABLE memory DROP COLUMN origin")
     м.store.conn.execute("ALTER TABLE memory DROP COLUMN quarantine_reason")
     м.store.conn.commit()

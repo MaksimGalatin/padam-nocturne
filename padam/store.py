@@ -931,13 +931,40 @@ class Store:
             self._сбросить_если_читают(sql)
             return self.conn.execute(sql, params).fetchone()
 
-    def purge(self) -> None:
-        """Убирает следы затёртого текста из индекса и журнала: после этого его нет в файлах базы."""
+    def purge(self) -> bool:
+        """Убирает следы затёртого текста из индекса и журнала: после этого его нет в файлах базы.
+
+        24.12.2026: журнал нельзя очистить, пока базу читает другая программа. Раньше «забыть» ждало её 30 секунд и
+        отвечало «готово», а текст ещё лежал в журнале. Теперь ответ честный (False), а очистка повторяется в фоне.
+        """
         with self._lock:
             self.conn.execute("INSERT INTO memory_fts(memory_fts) VALUES('optimize')")
             self.conn.commit()
             self.writes += 1
-            self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        if self._очистить_журнал(1500):
+            return True
+
+        def _повторять():
+            import time as _time
+            for _ in range(360):                    # час: по десять секунд
+                _time.sleep(10)
+                try:
+                    if self._очистить_журнал(0):
+                        return
+                except Exception:                   # база закрыта: журнал убирает сама SQLite при закрытии
+                    return
+
+        threading.Thread(target=_повторять, daemon=True, name="padam-wal-clean").start()
+        return False
+
+    def _очистить_журнал(self, ждать_мс: int) -> bool:
+        with self._lock:
+            было = self.conn.execute("PRAGMA busy_timeout").fetchone()[0]
+            self.conn.execute(f"PRAGMA busy_timeout = {int(ждать_мс)}")
+            try:
+                return int(self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]) == 0
+            finally:
+                self.conn.execute(f"PRAGMA busy_timeout = {int(было)}")
 
     def script(self, sql: str) -> None:
         """Схема модуля (executescript) — под тем же замком, что и остальные обращения."""

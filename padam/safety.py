@@ -84,7 +84,7 @@ _AWS_SECRET = re.compile(r"(?<![A-Za-z0-9/+=_.\-])[A-Za-z0-9/+]{40}(?![A-Za-z0-9
 # is required» и «пароль — длинный» остаются как есть.
 _PASSWORD_PHRASE = re.compile(
     r"(?:(?<![\w\-])(?:password|passwort|passcode|contraseña|contrasena|mot de passe|пароль|паролем)"
-    r"(?:\s+(?:от|для|к|for|to|of|de|del|für|zum|zur)\s+[^\s:：=—–\-]{1,30})?|密码|口令|パスワード|비밀번호|暗証番号)"
+    r"(?:\s+(?:от|для|к|for|to|of|de|del|für|zum|zur)\s+[^\s:：=—–\-]{1,30})?|(?:密码|口令)(?=\s*[是为：—–!-~])|パスワード|비밀번호|暗証番号)"
     r"(?:\s+(?:is|was|ist|war|es|era|est|это|был|была|будет)\b)?"
     # пробелы — только после своего знака: три \\s* подряд давали куб, и «password» с 1 500 пробелов думал 12 с (15.12.2026)
     r"\s*(?:[:：=—–\-]\s*)?(?:[是为]\s*)?"

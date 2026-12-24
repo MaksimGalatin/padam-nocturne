@@ -139,7 +139,7 @@ def list_recycle_bin(memory: Any, *, limit: int = 50) -> dict[str, Any]:
     lim = max(1, min(200, int(limit)))
     with _lock_of(memory):
         rows = memory.store.conn.execute(
-            "SELECT * FROM memory_recycle_bin WHERE user_id = ? ORDER BY deleted_at DESC LIMIT ?",
+            "SELECT * FROM memory_recycle_bin WHERE user_id = ? AND content <> '' ORDER BY deleted_at DESC LIMIT ?",
             (memory.user_id, lim),
         ).fetchall()
     return {"ok": True, "count": len(rows), "items": [dict(r) for r in rows]}
@@ -157,10 +157,13 @@ def restore_from_recycle_bin(memory: Any, bin_id: str) -> dict[str, Any]:
         ).fetchone()
         if row is None:
             return {"ok": False, "error": "bin_item_not_found"}
-        conn.execute(
-            "UPDATE memory SET status = ? WHERE id = ? AND user_id = ?",
+        cur = conn.execute(
+            "UPDATE memory SET status = ? WHERE id = ? AND user_id = ? AND content IS NOT NULL",
             (str(row["prev_status"] or "active"), row["record_id"], memory.user_id),
         )
+        if not cur.rowcount:
+            conn.rollback()
+            return {"ok": False, "error": "record_forgotten"}
         conn.execute("DELETE FROM memory_recycle_bin WHERE bin_id = ? AND user_id = ?", (bid, memory.user_id))
         conn.commit()
     return {"ok": True, "restored_record_id": row["record_id"], "bin_id": bid}

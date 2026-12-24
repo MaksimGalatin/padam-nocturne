@@ -1447,6 +1447,36 @@ class Memory:
 
     # -- кнопка паники ---------------------------------------------------
 
+    def _стереть_копии(self, записи: list | None) -> list[tuple[str, tuple]]:
+        """Команды, которые затирают текст забытого там, где он лежал второй раз. None — вся память человека.
+
+        24.12.2026: после «забыть» текст оставался в Корзине, в черновике ветки, из которой запись пришла, в описании
+        группы графа и в сохранённом списке споров. Строки остаются, содержимое пустеет.
+        """
+        есть = {r["name"] for r in self.store.query("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        ops: list[tuple[str, tuple]] = []
+        if "_padam_fast_cache" in есть:
+            ops.append(("UPDATE _padam_fast_cache SET stamp = '', val = '[]' WHERE k LIKE 'conflicts:%'", ()))
+        if записи is None:
+            if "memory_recycle_bin" in есть:
+                ops.append(("UPDATE memory_recycle_bin SET content = '' WHERE user_id = ?", (self.user_id,)))
+            if "graph_community" in есть:
+                ops.append(("UPDATE graph_community SET summary = '', keywords_json = '[]' WHERE user_id = ?", (self.user_id,)))
+            if "ark_branch_record" in есть:
+                ops.append(("UPDATE ark_branch_record SET content = '', tags_json = '[]'", ()))
+            return ops
+        for з in записи:
+            if "memory_recycle_bin" in есть:
+                ops.append(("UPDATE memory_recycle_bin SET content = '' WHERE user_id = ? AND record_id = ?",
+                            (self.user_id, з["id"])))
+            if "graph_community" in есть:
+                ops.append(("UPDATE graph_community SET summary = '', keywords_json = '[]' "
+                            "WHERE user_id = ? AND instr(member_ids_json, ?) > 0", (self.user_id, з["id"])))
+            if "ark_branch_record" in есть and з["content"]:
+                тексты = {з["content"], re.sub(r"^\[branch:[^\]]*\] ", "", з["content"])}
+                ops += [("UPDATE ark_branch_record SET content = '', tags_json = '[]' WHERE content = ?", (т,)) for т in тексты]
+        return ops
+
     def panic(self, wipe_local: bool = False) -> dict:
         """Экстренное забвение. Необратимо.
 
@@ -1473,7 +1503,8 @@ class Memory:
                     ("DELETE FROM term_alias WHERE user_id = ?", (self.user_id,)),
                     # Аудит GLM 18.11.2026, MEM-09: квитанции забвения — доказательство, их не удаляем. Затираем только
                     # отпечаток содержания: по нему иначе можно было бы проверить догадку «текст был таким».
-                    ("UPDATE forget_receipt SET content_hash_sha256 = NULL WHERE user_id = ?", (self.user_id,))]
+                    ("UPDATE forget_receipt SET content_hash_sha256 = NULL WHERE user_id = ?", (self.user_id,)),
+                    *self._стереть_копии(None)]
         self.store.atomic(ops)
         if wipe_local:
             self.store.purge()
@@ -2871,10 +2902,13 @@ class Memory:
                 ops.append(("""UPDATE episode SET content = '', embedding = NULL, processed = 1
                                WHERE user_id = ? AND content = ?""",
                             (self.user_id, з["content"])))
+        ops += self._стереть_копии(записи)
         self.store.atomic(ops)
-        self.store.purge()
+        self._last_receipt["files_clean"] = self.store.purge()
         # Забытое не должно жить и в памяти процесса: имена и номера из текста записи — тоже её содержание.
-        self.__dict__.pop("_ккэш", None)          # 0.4.10: и текст в кэше кандидатов поиска
+        # 0.4.10: и текст в кэше кандидатов поиска; 24.12.2026: и спорные пары, и готовый граф, и короткие тексты.
+        for имя in ("_ккэш", "_conflicts_cache", "_graph_cache", "_graph_last", "_короткие_кэш", "_авто_споры_кэш"):
+            self.__dict__.pop(имя, None)
         кэш = self.__dict__.get("_сущности")
         if кэш:
             for з in записи:
@@ -4087,7 +4121,9 @@ class Memory:
                       agent_id=agent_id, mode=mode, topic=topic)
         # Общий граф без фокуса и даты: Сёстры пишут в память каждые несколько минут, и после каждой записи граф
         # снова считался бы секунды. Прежний граф того же вида отдаётся сразу, свежий считается в фоне и подменяет его.
-        _swr_key = _key[1:]
+        # Число квитанций забвения в ключе: «забыть» из другого процесса тоже сразу отменяет готовый граф.
+        _забыто = self.store.one("SELECT COUNT(*) AS n FROM forget_receipt WHERE user_id = ?", (self.user_id,))["n"]
+        _swr_key = (*_key[1:], _забыто)
         _last = self.__dict__.setdefault("_graph_last", {})
         _общий = center_id is None and not as_of and _stamp is not None
 
@@ -4117,7 +4153,7 @@ class Memory:
                         if пауза > 0:
                             _time.sleep(пауза)
                         начат = _time.monotonic()
-                        свежий_ключ = (self.store.memory_stamp(), *_swr_key)     # отметка ДО расчёта
+                        свежий_ключ = (self.store.memory_stamp(), *_swr_key[:-1])     # отметка ДО расчёта
                         _запомнить(свежий_ключ, self._graph_compute(**kwargs), начат)
                     except Exception:
                         pass
