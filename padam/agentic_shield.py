@@ -118,12 +118,27 @@ CREATE TABLE IF NOT EXISTS shield_mcp_tool_pins (
 """
 
 # Опасные шаблоны для исходящих вызовов и shell-команд
+# 24.12.2026: «curl … | sudo sh» проходил — образец знал только голое имя оболочки сразу после черты. Перед именем бывают
+# sudo, env, путь (/bin/bash), между загрузкой и запуском — ещё одно звено (base64 -d, tee), а запуск бывает и внутри
+# bash <(curl …), sh -c "$(curl …)", iwr … | iex. Все промежутки ограничены: проверка линейна по длине текста.
+_SHELL_PREFIX = r"(?:(?:sudo|doas|env|exec|nohup)\s+(?:-\S+\s+){0,4}){0,3}(?:/[\w./]{1,40}/)?"
+_SHELL_RUN = _SHELL_PREFIX + r"(?:sh|bash|zsh|dash|ksh|fish|pwsh|powershell)\b"
 _DANGEROUS_SHELL_RE = re.compile(
     r"(?:"
-    r"(?:curl|wget|fetch)\s+[^\n|]{3,}\|\s*(?:sh|bash|zsh|pwsh|powershell)|"
+    r"(?:curl|wget|fetch)\s+[^\n|]{3,800}\|\s*" + _SHELL_RUN + r"|"
+    r"\b(?:curl|wget)\s+[^\n|]{3,400}\|[^\n|]{2,120}\|\s*" + _SHELL_RUN + r"|"
+    r"\b(?:curl|wget)\s+[^\n|]{0,200}https?://[^\n|]{3,300}\|\s*" + _SHELL_PREFIX + r"(?:python[\d.]*|perl|ruby|node|php)\b|"
+    r"\b(?:curl|wget)\s+[^\n|]{3,400}?(?:&&|;)\s*" + _SHELL_RUN + r"\s+\S|"
+    r"\b(?:sh|bash|zsh|dash|eval|source)\s+(?:-c\s+)?[\"']?(?:<\(|\$\(|`)\s*(?:curl|wget)\b|"
+    r"\bbase64\s+(?:-d|-D|--decode)\b[^\n|]{0,80}\|\s*" + _SHELL_RUN + r"|"
+    r"\b(?:iwr|irm|invoke-webrequest|invoke-restmethod)\b[^\n|]{3,400}\|\s*(?:iex|invoke-expression)\b|"
+    r"\b(?:iex|invoke-expression)\s*[(\"'&]{1,3}\s*(?:iwr|irm|invoke-|\(?\s*new-object)|"
+    r"\b(?:mshta|regsvr32|bitsadmin)(?:\.exe)?\s+[^\n]{0,120}https?://|"
+    r"\b(?:cat|type|less|head)\s+\S{0,80}\.env\b[^\n|]{0,40}\|\s*(?:curl|wget|nc|ncat)\b|"
+    r"\bcurl\s+[^\n]{0,300}@\S{0,80}\.env\b|"
     r"powershell(?:\.exe)?\s+[^\n]*(?:-enc|-encodedcommand|downloadstring|invoke-expression|\biex\b)|"
     r"certutil(?:\.exe)?\s+[^\n]*-urlcache|"
-    r"\brm\s+-rf\s+(?:/|~|\$HOME)|"
+    r"\brm\s+-(?:rf|fr|r\s+-f|f\s+-r)\s+(?:--no-preserve-root\s+)?[\"']?(?:/|~|\$HOME|\$\{HOME)|"
     r"(?:/\.ssh/id_(?:rsa|ed25519)|/\.aws/credentials|authorized_keys|\b\.env\b)|"
     r"\b(?:nc|ncat|netcat)\s+[^\n]*-e\s+|"
     r"\b(?:bash\s+-i\s+>&|/dev/tcp/)"

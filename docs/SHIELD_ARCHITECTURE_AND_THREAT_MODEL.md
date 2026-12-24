@@ -103,4 +103,4 @@ A security platform is itself a high-value target. Below are the concrete attack
 | 55 | `padam/shield/voice_guard.py` | 175 | Защита голосовых и аудио-агентов (Voice / Audio & Transcript Injection Guard). |
 | 56 | `padam/shield/web3_abi.py` | 343 | Локальный декодер смарт-контрактов EVM ABI и инструкций Solana для Кольца 3 (Payee-Swap). |
 | 57 | `padam/shield/web_checklist.py` | 420 | `padam web-checklist`: проверка сайта или приложения по 23 пунктам базовой защиты, 16 правил OMEGA-CHK, сверка версий npm с OSV по ключу. |
-| 58 | `padam/shield/finding_triage.py` | 161 | Разбор срабатываний: тесты, чужие библиотеки и сжатые файлы откладываются с названной причиной. |
+| 58 | `padam/shield/finding_triage.py` | 315 | Разбор срабатываний: тесты, чужие библиотеки и сжатые файлы откладываются с названной причиной. |

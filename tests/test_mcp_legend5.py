@@ -136,7 +136,7 @@ def test_legend1_active_rem_sleep_offline_ollama_and_daemon_idle(tmp_path, monke
             try:
                 base = url.rsplit("/mcp", 1)[0]
                 health = None
-                deadline = time.monotonic() + 4.0
+                deadline = time.monotonic() + 40.0   # предел ожидания, а не ожидание: на занятой машине цикл приходит позже
                 while time.monotonic() < deadline:
                     with urllib.request.urlopen(f"{base}/health", timeout=2.0) as resp:
                         health = json.loads(resp.read().decode("utf-8"))

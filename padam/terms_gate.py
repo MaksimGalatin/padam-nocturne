@@ -293,6 +293,25 @@ def require_terms_accepted(memory) -> dict[str, Any]:
     return st
 
 
+def _license_file_hashes(sha: str) -> set[str]:
+    """SHA-256, которые человек может получить, посчитав файл LICENSE этой установки как есть.
+
+    24.12.2026: Git на Windows и сборка пакета там меняют концы строк, и у того же текста другой отпечаток. Человек
+    считал его честно и получал отказ. Засчитывается только файл, чей текст после приведения концов строк — эта лицензия.
+    """
+    from pathlib import Path
+    здесь = Path(__file__).resolve().parent
+    годные = {sha}
+    for путь in (здесь / "LICENSE.txt", здесь.parent / "LICENSE"):
+        try:
+            байты = путь.read_bytes()
+        except OSError:
+            continue
+        if hashlib.sha256(байты.replace(b"\r\n", b"\n")).hexdigest() == sha:
+            годные.add(hashlib.sha256(байты).hexdigest())
+    return годные
+
+
 def license_gate_message(memory) -> str | None:
     """None — Лицензия 1.2 принята (или принимается сейчас по PADAM_ACCEPT_LICENSE_SHA256), иначе текст отказа.
 
@@ -307,7 +326,7 @@ def license_gate_message(memory) -> str | None:
         return None
     _, sha = license_full_text()
     заявлено = (_os.environ.get("PADAM_ACCEPT_LICENSE_SHA256") or "").strip().lower()
-    if заявлено and sha and заявлено == sha:
+    if заявлено and sha and заявлено in _license_file_hashes(sha):
         accept_terms(memory, accept_license=True, accept_commission=True, accept_no_bypass=True,
                      accepted_by="env_sha256",
                      read_proof={"via": "env_sha256", "scrolled_to_end": False, "license_sha256": sha,
