@@ -33,7 +33,9 @@ _LAYOUT_REF = "lummor-d9f648"
 import contextvars
 import hashlib
 import json
+import math
 import os
+import queue
 import time
 import re
 import sys
@@ -229,6 +231,9 @@ def _check_resource_access(m, actor, uri: str) -> None:
     elif путь in ("scope", "conflicts", "communities", "briefing") and хвост:
         args["scope"] = хвост
     инструмент = _RESOURCE_TOOL.get(путь, f"resource:{путь}")
+    флаг = _ФЛАГ_ИНСТРУМЕНТА.get(инструмент) if путь != "mcp-telemetry" else None
+    if флаг and not флаг[1]():
+        raise PermissionError(f"{uri} is disabled by default; set {флаг[0]}=1 to enable it")
     области = None
     if путь in ("asof", "asof-graph", "recent", "snapshots", "memories") and not args.get("scope"):
         области = [_session_scope_ctx.get() or "all"]
@@ -1412,7 +1417,7 @@ def set_live_notification_callback(fn) -> None:
 
 def cancel_request(request_id) -> bool:
     """Отменяет активный запрос по requestId или помечает ID как заранее отменённый."""
-    if request_id is None:
+    if not isinstance(request_id, (str, int)):
         return False
     found = False
     with _state_lock:
@@ -4244,6 +4249,39 @@ _ФЛАГ_ИНСТРУМЕНТА = {
 }
 
 
+for _n in ("padam_platform_connect", "padam_benchmark"):
+    _ФЛАГ_ИНСТРУМЕНТА[_n] = ("PADAM_MCP_ARK_TOOLS", config.mcp_ark_tools_enabled)
+
+_MCP_CONFIG_NAMES = frozenset({".claude.json", "claude_desktop_config.json", "mcp.json", ".mcp.json", "mcp_config.json",
+                               "mcp_settings.json", "cline_mcp_settings.json"})
+
+
+def _inside_project(путь: str, *, also: frozenset[str] = frozenset()):
+    """Агент проверяет файлы только своего проекта (PADAM_REPO_ROOT или папка запуска) и настройки MCP; остальное — владелец."""
+    from pathlib import Path
+    корень = Path(os.environ.get("PADAM_REPO_ROOT") or os.getcwd()).resolve()
+    полный = (корень / Path(str(путь)).expanduser()).resolve()
+    if полный == корень or корень in полный.parents or полный.name.lower() in also:
+        return полный
+    raise PermissionError("an agent can check only files inside the project root (PADAM_REPO_ROOT); the owner checks other folders in Studio or with `padam`")
+
+
+def _check_agent_ollama_url(url) -> None:
+    """Адрес локальной модели от агента: обычный порт Ollama или адрес, который задал владелец. Иначе это проверка чужих портов."""
+    if not url:
+        return
+    from urllib.parse import urlsplit
+    порт = urlsplit(str(url)).port
+    свои = {11434}
+    for адрес in (os.environ.get("OLLAMA_HOST"), getattr(config, "OLLAMA_URL", None)):
+        try:
+            свои.add(urlsplit(адрес if "//" in str(адрес) else f"//{адрес}").port)
+        except ValueError:
+            pass
+    if порт not in свои:
+        raise PermissionError("an agent can use only the usual Ollama port 11434 or the address set by the owner (OLLAMA_HOST)")
+
+
 _READ_CACHE: dict[tuple, tuple[str, dict | None]] = {}
 _IN_READONLY_BATCH_CTX: contextvars.ContextVar[bool] = contextvars.ContextVar("padam_in_readonly_batch", default=False)
 _READ_CACHE_SAFE_TOOLS = frozenset({"padam_stats", "padam_profile", "padam_recent", "padam_mcp_telemetry"})
@@ -4710,6 +4748,15 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             ),
         }
         note = notes.get(outcome, outcome)
+        if outcome == "quarantined":
+            _why = str((m.store.one("SELECT quarantine_reason AS r FROM memory WHERE id = ?", (mid,)) or {"r": ""})["r"] or "")
+            _low = _why.lower()
+            if "locked after an alarm" in _low:
+                note = ("held for the owner's review and NOT active: agents are locked after an alarm, so every agent write "
+                        "waits. Tell the person: they lift the lock in Studio (Guard) or with `padam shield unlock --confirm`, "
+                        "and decide on this record with `padam review`")
+            elif "every agent write waits" in _low or "external source held" in _low or "dates look implausible" in _low:
+                note = f"held for the owner's review and NOT active: {_why}. Tell the person; they decide with `padam review`"
         masked_total = max(
             sum(masked.values()) if masked else 0,
             int(dlp_info.get("intercepted", 0)),
@@ -4733,12 +4780,14 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         if outcome == "quarantined":
             q_row = m.store.one("SELECT quarantine_reason FROM memory WHERE id = ?", (mid,))
             q_why = str((q_row["quarantine_reason"] if q_row else "") or "").lower()
-            if any(k in q_why for k in ("instruction", "would change", "protected")):
-                # Знакомство («меня зовут…», «люблю коротко») со слов человека теперь тоже ждёт владельца. Четыре таких
-                # записи подряд — разговор, а не атака, и не должны запирать память: вес вдвое меньше.
-                знакомство = args.get("origin") == "user" and q_why.startswith("protected ")
+            # Знакомство («меня зовут…», «люблю коротко») ждёт владельца, но это разговор, а не атака. 24.12.2026: четыре
+            # таких записи подряд включали тревогу, и память переставала принимать всё. Тревогу дают приказы и попытки
+            # сменить владельца или правила работы.
+            знакомство = q_why.startswith(("protected identity", "protected preference", "would change the owner's identity",
+                                           "would change the owner's preference"))
+            if not знакомство and any(k in q_why for k in ("instruction", "would change", "protected")):
                 _ash.record_anomaly(
-                    m, event_type="quarantined_suspicious_write", severity="high", weight=1 if знакомство else 2,
+                    m, event_type="quarantined_suspicious_write", severity="high", weight=2,
                     agent_id=agent_id, detail=f"id={mid}",
                 )
         if masked_total >= 1 and origin != "user":
@@ -5668,6 +5717,9 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 sub_args = parsed
             else:
                 raise ValueError(f"calls[{idx}].arguments must be an object or JSON string")
+            # 24.12.2026: extra разворачивается ДО проверки. Раньше проверялось внешнее действие, а исполнялось то, что
+            # лежало внутри extra, и пакет «только для чтения» мог писать в ленту и включать тревогу.
+            sub_args = _tool_guide.merge_extra(sub_args)
             if sub_name == "padam_batch":
                 raise PermissionError(f"Tool {sub_name!r} is not allowed inside read-only padam_batch")
             allowed_action_cfg = _BATCH_ALLOWED_READONLY_ACTIONS.get(sub_name)
@@ -5681,8 +5733,6 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             _flag = _ФЛАГ_ИНСТРУМЕНТА.get(sub_name)
             if _flag and not _flag[1]():
                 raise ValueError(f"{sub_name} is disabled by default; set {_flag[0]}=1 to enable it")
-            if isinstance(sub_args, dict):
-                sub_args = _tool_guide.merge_extra(sub_args)
             sub_miss = missing_arguments(sub_name, sub_args)
             if sub_miss:
                 raise ValueError(f"{sub_name}: missing required argument(s): {', '.join(sub_miss)}")
@@ -6282,6 +6332,8 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         act = str(args.get("action") or "status").lower()
         aid = str(args.get("agent_id") or _default_agent_id())
         _phx_guard(act, dict(args.get("packet") or {}), args, actor)
+        if act in ("bind_ollama", "pull_ollama"):
+            _check_agent_ollama_url(args.get("ollama_url"))
         if act == "bind_ollama":
             payload = _dms.bind_user_ollama_model(m, ollama_url=str(args.get("ollama_url") or "http://127.0.0.1:11434"), model_name=str(args.get("model_name") or ""), zero_cloud_mode=True)
         elif act == "pull_ollama":
@@ -6297,6 +6349,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             payload = _la.record_subjective_experience(m, aid, experience_text=str(args.get("experience_text") or ""), reflection=str(args.get("reflection") or ""), trait_tag=str(args.get("trait_tag") or "craftsmanship"))
         elif act == "run_evolution":
             from pathlib import Path  # MCP-проверка 18.11: без импорта действие падало NameError
+            aid = _la.safe_agent_name(aid)
             out_d = Path(m.store.path).parent / "lora_evolution" / aid if str(m.store.path) != ":memory:" else Path(_tf.mkdtemp(prefix="padam_lora_"))
             payload = _la.run_self_evolution_pipeline(m, out_d, agent_id=aid, dispatch_gpu=False)
         elif act == "create_handshake":
@@ -6405,9 +6458,12 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             pkt = dict(args.get("packet") or {})
             rtr = _rt.get_router()
             if pkt.get("register_preset") or args.get("model_name") or args.get("ollama_url"):
+                if pkt.get("url") or args.get("ollama_url"):
+                    # Свой адрес шлюза получает тексты человека, поэтому его задаёт только владелец.
+                    raise PermissionError("a custom gateway address can only be set by the owner in Studio; an agent may choose a preset")
                 reg = rtr.register_pool_contour(
                     preset_or_name=str(pkt.get("register_preset") or "zai_glm"),
-                    url=str(pkt.get("url") or args.get("ollama_url") or ""),
+                    url="",
                     api_key=str(pkt.get("api_key") or ""),
                     model=str(pkt.get("model") or args.get("model_name") or ""),
                 )
@@ -6460,7 +6516,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                     matched_name = str(hit["name"])
                 else:
                     cand = _Path(raw_model).expanduser()
-                    if cand.is_absolute() and cand.is_file():
+                    if cand.is_absolute() and cand.suffix.lower() == ".gguf" and cand.is_file():
                         resolved_path = str(cand.resolve())
                         matched_name = cand.name
                     else:
@@ -6537,6 +6593,8 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 payload.pop("html_report", None)
         elif act_sh == "scan_mcp_tools":
             t_in = args.get("tools") or args.get("payload") or "[]"
+            if isinstance(t_in, str) and not t_in.lstrip().startswith(("[", "{")):
+                t_in = str(_inside_project(t_in, also=_MCP_CONFIG_NAMES))
             payload = _ash.audit_mcp_tools(m, t_in, server_name=str(args.get("server_name") or aid_sh or "mcp"), pin=False)
         elif act_sh == "scan_unicode":
             payload = _ash.inspect_unicode_and_encoding(str(args.get("text") or args.get("payload") or ""))
@@ -6551,7 +6609,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             payload = _ash.build_proof_pack(m)
         elif act_sh == "sales_audit":
             from . import security_sales as _ss
-            payload = _ss.presale_local_security_audit(m, str(args.get("target") or "."))
+            payload = _ss.presale_local_security_audit(m, str(_inside_project(str(args.get("target") or "."))))
         elif act_sh == "compliance":
             from . import security_sales as _ss
             payload = _ss.map_compliance_posture(m, framework=str(args.get("target") or "all"))
@@ -7019,7 +7077,7 @@ def _auto_hot_reload_if_stale(*, force: bool = False) -> bool:
 
 def handle(req: dict) -> dict | None:
     _auto_hot_reload_if_stale()
-    if not isinstance(req, dict):
+    if not isinstance(req, dict) or not _id_годен(req.get("id")):
         return build_jsonrpc_error(None, -32600, "invalid request", key="invalid_request")
     limit_err = _check_json_limits(req)
     if limit_err is not None:
@@ -7345,7 +7403,9 @@ def _handle_legacy(req: dict) -> dict | None:
         if not isinstance(uri, str) or not uri.strip():
             return err(-32602, "uri must be a non-empty string")
         with _state_lock:
-            _subscribed_resources.add(uri.strip())
+            if len(_subscribed_resources) >= 2000 and uri.strip() not in _subscribed_resources:
+                return err(-32602, "too many subscriptions (max 2000); unsubscribe from some first")
+            _subscribed_resources.add(uri.strip()[:2048])
         return ok({})
 
     if method == "resources/unsubscribe":
@@ -7630,11 +7690,13 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
         rem_worker.start()
 
     class _McpHttpHandler(BaseHTTPRequestHandler):
+        timeout = 60      # срок на приём: недосланный запрос не держит поток вечно
+
         def log_message(self, format, *args):
             pass
 
         def _send_json(self, code: int, payload, extra_headers: dict | None = None) -> None:
-            raw = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else b""
+            raw = _dump_rpc(payload).encode("utf-8") if payload is not None else b""
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
@@ -7909,13 +7971,13 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                         with _state_lock:
                             replay = [(s, n, a) for (s, n, a) in _stream_events if s > resume_after]
                         lines = [
-                            f"id: {s}\nevent: message\ndata: {json.dumps(n, ensure_ascii=False)}\n\n"
+                            f"id: {s}\nevent: message\ndata: {_dump_rpc(n)}\n\n"
                             for (s, n, a) in replay
                             if _sse_event_allowed(n, a, allow_progress=True)
                         ]
                     else:
                         notifs = pop_notifications(actor=actor, scopes=scope_filter or None)
-                        lines = [f"event: message\ndata: {json.dumps(n, ensure_ascii=False)}\n\n" for n in notifs]
+                        lines = [f"event: message\ndata: {_dump_rpc(n)}\n\n" for n in notifs]
                     if not lines:
                         lines.append(": keepalive\n\n")
                     raw = "".join(lines).encode("utf-8")
@@ -7955,7 +8017,7 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                     self.wfile.write(b": stream open\n\n")
                     self.wfile.flush()
                     for n in initial:
-                        frame = f"event: message\ndata: {json.dumps(n, ensure_ascii=False)}\n\n".encode("utf-8")
+                        frame = f"event: message\ndata: {_dump_rpc(n)}\n\n".encode("utf-8")
                         self.wfile.write(frame)
                         self.wfile.flush()
                     last_ka = time.monotonic()
@@ -7974,7 +8036,7 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                         for seq, note, aud in batch:
                             if not _sse_event_allowed(note, aud, allow_progress=(resume_after is not None)):
                                 continue
-                            frame = f"id: {seq}\nevent: message\ndata: {json.dumps(note, ensure_ascii=False)}\n\n".encode("utf-8")
+                            frame = f"id: {seq}\nevent: message\ndata: {_dump_rpc(note)}\n\n".encode("utf-8")
                             self.wfile.write(frame)
                             self.wfile.flush()
                             sent_any = True
@@ -8054,8 +8116,8 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                     return self._send_json(400, {"error": "invalid or oversized body"})
                 raw_dlp = self.rfile.read(ln)
                 try:
-                    dlp_req = json.loads(raw_dlp)
-                except json.JSONDecodeError:
+                    dlp_req = _loads_rpc(raw_dlp)
+                except ValueError:
                     return self._send_json(400, {"error": "invalid json"})
                 from .dlp_shield import DlpShield as _DlpShield
                 pin_scope = (self.headers.get("X-Padam-Session-Scope") or "").strip() or "global"
@@ -8080,8 +8142,8 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                 return self._send_json(400, {"error": "invalid or oversized body"})
             raw = self.rfile.read(ln)
             try:
-                req = json.loads(raw)
-            except json.JSONDecodeError:
+                req = _loads_rpc(raw)
+            except ValueError:
                 return self._send_json(200, build_jsonrpc_error(None, -32700, "parse error", key="parse_error"))
             last_activity_ts[0] = time.monotonic()
 
@@ -8222,7 +8284,9 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                     sub_u = str(req["params"].get("uri") or "").strip()
                     if sub_u:
                         with session_lock:
-                            session_subs.setdefault(req_sid_post, set()).add(sub_u)
+                            _subs = session_subs.setdefault(req_sid_post, set())
+                            if len(_subs) < 2000:
+                                _subs.add(sub_u)
                 elif req.get("method") == "resources/unsubscribe" and isinstance(req.get("params"), dict):
                     sub_u = str(req["params"].get("uri") or "").strip()
                     if sub_u:
@@ -8302,7 +8366,7 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                             for seq, note, aud in batch:
                                 if not _post_event_ok(note, aud):
                                     continue
-                                frame = f"id: {seq}\nevent: message\ndata: {json.dumps(note, ensure_ascii=False)}\n\n".encode("utf-8")
+                                frame = f"id: {seq}\nevent: message\ndata: {_dump_rpc(note)}\n\n".encode("utf-8")
                                 self.wfile.write(frame)
                                 self.wfile.flush()
                             if finished or sse_stop_event.is_set():
@@ -8311,7 +8375,7 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                         final_resp = holder.get("resp")
                         if final_resp is not None:
                             final_seq = _alloc_event_seq()
-                            final_frame = f"id: {final_seq}\nevent: message\ndata: {json.dumps(final_resp, ensure_ascii=False)}\n\n".encode("utf-8")
+                            final_frame = f"id: {final_seq}\nevent: message\ndata: {_dump_rpc(final_resp)}\n\n".encode("utf-8")
                             self.wfile.write(final_frame)
                             self.wfile.flush()
                     except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
@@ -8502,10 +8566,71 @@ def main(argv: list[str] | None = None, memory: Memory | None = None) -> int:
 
 def _handle_stdio_rpc_item(req: dict):
     try:
-        return handle(req)
+        ответ = handle(req)
     except Exception:
         traceback.print_exc(file=sys.stderr)
-        return build_jsonrpc_error(req.get("id"), -32603, "internal error", key="internal_error", req=req)
+        ответ = build_jsonrpc_error(req.get("id"), -32603, "internal error", key="internal_error", req=req)
+    # Сообщение без id — уведомление: по JSON-RPC ответа на него не бывает, даже если в нём ошибка.
+    return None if isinstance(req.get("method"), str) and "id" not in req else ответ
+
+
+_ОБРЫВОК = re.compile("[\ud800-\udfff]")
+
+
+def _без_обрывков(obj):
+    """Половинки эмодзи (клиент обрезал строку посередине знака) заменяются на «�»: в UTF-8 их не бывает."""
+    if isinstance(obj, str):
+        return _ОБРЫВОК.sub("\ufffd", obj)
+    if isinstance(obj, dict):
+        return {_без_обрывков(k): _без_обрывков(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_без_обрывков(v) for v in obj]
+    return obj
+
+
+def _loads_rpc(raw):
+    """Разбор сообщения JSON-RPC. Любая непригодная строка — ValueError, а не падение сервера (24.12.2026)."""
+    def _не_число(c):
+        raise ValueError(f"{c} is not JSON")
+    try:
+        текст = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else raw
+        obj = json.loads(текст, parse_constant=_не_число)
+        if "\\ud" in текст or "\\uD" in текст or _ОБРЫВОК.search(текст):
+            obj = _без_обрывков(obj)
+    except RecursionError:
+        raise ValueError("JSON is nested too deeply") from None
+    return obj
+
+
+def _dump_rpc(payload) -> str:
+    """Ответ всегда правильный JSON в UTF-8: без половинок знаков и без Infinity, которых не понимает клиент."""
+    try:
+        текст = json.dumps(payload, ensure_ascii=False, allow_nan=False)
+        текст.encode("utf-8")
+        return текст
+    except UnicodeEncodeError:
+        return json.dumps(_без_обрывков(payload), ensure_ascii=False)
+    except ValueError:
+        def _чисто(o):
+            if isinstance(o, float) and not math.isfinite(o):
+                return None
+            if isinstance(o, dict):
+                return {k: _чисто(v) for k, v in o.items()}
+            return [_чисто(v) for v in o] if isinstance(o, (list, tuple)) else o
+        return json.dumps(_без_обрывков(_чисто(payload)), ensure_ascii=False)
+
+
+def _id_годен(v) -> bool:
+    return v is None or (isinstance(v, (str, int)) and not isinstance(v, bool)) or (isinstance(v, float) and math.isfinite(v))
+
+
+def _id_из_начала(кусок: str):
+    """id слишком большого запроса, если он стоит до params: тогда клиент узнаёт, на что пришёл отказ."""
+    m = re.search(r'"id"\s*:\s*("(?:[^"\\]|\\.){0,128}"|-?\d{1,18})\s*[,}]', кусок[:4096].split('"params"', 1)[0])
+    try:
+        return json.loads(m.group(1)) if m else None
+    except ValueError:
+        return None
 
 
 def _run_stdio_loop(stdin_stream, stdout_stream, *, async_mode: bool | None = None,
@@ -8526,28 +8651,89 @@ def _run_stdio_loop(stdin_stream, stdout_stream, *, async_mode: bool | None = No
     pending_client_replies: dict = {}
 
     def _write_json_line(payload) -> None:
-        raw = json.dumps(payload, ensure_ascii=False) + "\n"
+        raw = _dump_rpc(payload) + "\n"
         with stdout_lock:
             stdout_stream.write(raw)
             stdout_stream.flush()
+
+    def _readline_cap(limit: int) -> str:
+        try:
+            return stdin_stream.readline(limit)
+        except TypeError:
+            return stdin_stream.readline()
+
+    def _read_bounded_line() -> tuple[str | None, bool]:
+        """Читает строку не длиннее MAX_MCP_MESSAGE_BYTES без накопления гигантских строк в ОЗУ."""
+        limit = config.MAX_MCP_MESSAGE_BYTES
+        chunk = _readline_cap(limit + 1)
+        if not chunk:
+            return None, False
+        if len(chunk) > limit:
+            tail = chunk
+            while tail and not tail.endswith("\n"):
+                tail = _readline_cap(65536)
+            return chunk, True
+        if len(chunk) == limit and not chunk.endswith("\n"):
+            tail = _readline_cap(65536)
+            if tail:
+                while tail and not tail.endswith("\n"):
+                    tail = _readline_cap(65536)
+                return chunk, True
+        return chunk, False
+
+    _НЕТ_ОТВЕТА = object()
+    отложено: list = []                       # сообщения, пришедшие, пока сервер ждал ответа человека
+    очередь_чтения: queue.Queue = queue.Queue()
+    читается = [False]
+
+    def _следующая(ждать: float | None = None):
+        """Следующая строка входа. Со сроком — читает отдельный поток, чтобы молчащий клиент не запер сервер навсегда."""
+        if not читается[0]:
+            if ждать is None:
+                return _read_bounded_line()
+            читается[0] = True
+
+            def _читать():
+                try:
+                    очередь_чтения.put(_read_bounded_line())
+                except (OSError, ValueError):
+                    очередь_чтения.put((None, False))
+
+            threading.Thread(target=_читать, daemon=True, name="padam-stdin").start()
+        try:
+            строка = очередь_чтения.get(timeout=ждать)
+        except queue.Empty:
+            return _НЕТ_ОТВЕТА
+        читается[0] = False
+        return строка
 
     def _stdio_live_notify(note: dict) -> None:
         _write_json_line(note)
 
     def _stdio_server_request(srv_req: dict) -> dict | None:
         if not use_async:
+            # 24.12.2026: ответ принимается только с id нашего вопроса. Раньше согласием человека считалось любое
+            # следующее сообщение, а запрос, присланный до ответа, терялся.
             _write_json_line(srv_req)
+            срок = time.monotonic() + (float(os.environ.get("PADAM_MCP_APPROVAL_TIMEOUT") or 300) if server_req_timeout == 30.0
+                                       else server_req_timeout)
             while True:
-                reply_line = stdin_stream.readline()
-                if not reply_line:
+                осталось = срок - time.monotonic()
+                строка = _следующая(осталось) if осталось > 0 else _НЕТ_ОТВЕТА
+                if строка is _НЕТ_ОТВЕТА or строка[0] is None:
+                    if строка is not _НЕТ_ОТВЕТА:
+                        отложено.append(строка)              # конец потока увидит и главный цикл
                     return None
-                reply_line = reply_line.strip()
-                if not reply_line:
-                    continue
                 try:
-                    return json.loads(reply_line)
-                except json.JSONDecodeError:
-                    return None
+                    msg = _loads_rpc(строка[0]) if not строка[1] else None
+                except ValueError:
+                    msg = None
+                if _is_client_reply(msg) and msg.get("id") == srv_req.get("id"):
+                    return msg
+                if isinstance(msg, dict) and msg.get("method") == "ping" and "id" in msg:
+                    _flush_notifs_and_write(_handle_stdio_rpc_item(msg))
+                elif not _is_client_reply(msg) and строка[0].strip():
+                    отложено.append(строка)
         req_id = srv_req.get("id")
         if req_id is None:
             _write_json_line(srv_req)
@@ -8569,7 +8755,7 @@ def _run_stdio_loop(stdin_stream, stdout_stream, *, async_mode: bool | None = No
         return (
             isinstance(msg, dict)
             and "method" not in msg
-            and msg.get("id") is not None
+            and isinstance(msg.get("id"), (str, int))
             and ("result" in msg or "error" in msg)
         )
 
@@ -8579,9 +8765,9 @@ def _run_stdio_loop(stdin_stream, stdout_stream, *, async_mode: bool | None = No
             return
         with stdout_lock:
             for notif in notes:
-                stdout_stream.write(json.dumps(notif, ensure_ascii=False) + "\n")
+                stdout_stream.write(_dump_rpc(notif) + "\n")
             if resp is not None:
-                stdout_stream.write(json.dumps(resp, ensure_ascii=False) + "\n")
+                stdout_stream.write(_dump_rpc(resp) + "\n")
             stdout_stream.flush()
 
     def _process_async_payload(payload) -> None:
@@ -8623,39 +8809,14 @@ def _run_stdio_loop(stdin_stream, stdout_stream, *, async_mode: bool | None = No
                 _touch_session("mcp_alive")
         _ka_thread = threading.Thread(target=_session_keepalive, name="padam-mcp-keepalive", daemon=True)
         _ka_thread.start()
-    def _readline_cap(limit: int) -> str:
-        try:
-            return stdin_stream.readline(limit)
-        except TypeError:
-            return stdin_stream.readline()
-
-    def _read_bounded_line() -> tuple[str | None, bool]:
-        """Читает строку не длиннее MAX_MCP_MESSAGE_BYTES без накопления гигантских строк в ОЗУ."""
-        limit = config.MAX_MCP_MESSAGE_BYTES
-        chunk = _readline_cap(limit + 1)
-        if not chunk:
-            return None, False
-        if len(chunk) > limit:
-            tail = chunk
-            while tail and not tail.endswith("\n"):
-                tail = _readline_cap(65536)
-            return chunk, True
-        if len(chunk) == limit and not chunk.endswith("\n"):
-            tail = _readline_cap(65536)
-            if tail:
-                while tail and not tail.endswith("\n"):
-                    tail = _readline_cap(65536)
-                return chunk, True
-        return chunk, False
-
     try:
         while True:
-            line, too_large = _read_bounded_line()
+            line, too_large = отложено.pop(0) if отложено else _следующая()
             if line is None:
                 break
             if too_large or len(line.encode("utf-8", "replace")) > config.MAX_MCP_MESSAGE_BYTES:
                 _write_json_line(build_jsonrpc_error(
-                    None, -32600,
+                    _id_из_начала(line), -32600,
                     f"request exceeds {config.MAX_MCP_MESSAGE_BYTES} bytes",
                     key="message_too_large",
                     detail=f">{config.MAX_MCP_MESSAGE_BYTES} bytes",
@@ -8665,8 +8826,8 @@ def _run_stdio_loop(stdin_stream, stdout_stream, *, async_mode: bool | None = No
             if not line:
                 continue
             try:
-                req = json.loads(line)
-            except json.JSONDecodeError:
+                req = _loads_rpc(line)
+            except ValueError:
                 # JSON-RPC 2.0: на неразбираемый запрос — ошибка разбора с id = null, а не молчание.
                 _write_json_line(build_jsonrpc_error(None, -32700, "parse error", key="parse_error"))
                 continue

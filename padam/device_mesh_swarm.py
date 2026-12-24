@@ -227,6 +227,7 @@ def register_compute_device(
     models = [str(m).strip()[:80] for m in (ollama_models or []) if str(m).strip()][:20]
     chosen = str(active_model or (models[0] if models else "")).strip()[:80]
     now = time.time()
+    cpu_cores, ram_gb, vram_gb = _limits(cpu_cores, ram_gb, vram_gb)
 
     memory.store.conn.execute(
         "INSERT INTO ark_compute_device "
@@ -278,7 +279,16 @@ def hashlib_slug(user_id: str, name: str, kind: str) -> str:
     return hashlib.sha256(f"{user_id}:{name.lower()}:{kind}".encode("utf-8")).hexdigest()[:10]
 
 
+def _limits(cpu_cores, ram_gb, vram_gb) -> tuple[int, float, float]:
+    """Разумные пределы: 1e308 ГБ давали «Infinity», и клиент не мог прочитать ответ целиком."""
+    def _в(v, низ, верх):
+        v = float(v)
+        return низ if v != v else max(низ, min(верх, v))
+    return int(_в(cpu_cores, 1, 4096)), _в(ram_gb, 0.5, 1_000_000.0), _в(vram_gb, 0.0, 1_000_000.0)
+
+
 def _device_power_score(cpu_cores: int, ram_gb: float, vram_gb: float, kind: str) -> float:
+    cpu_cores, ram_gb, vram_gb = _limits(cpu_cores, ram_gb, vram_gb)
     bonus = 25.0 if float(vram_gb) >= 6.0 else (10.0 if kind in ("desktop", "desktop_gpu", "server") else 0.0)
     if kind == "smartphone":
         bonus -= 5.0

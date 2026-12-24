@@ -474,6 +474,31 @@ def unpack(blob: bytes | None) -> np.ndarray | None:
     return np.frombuffer(blob, dtype=np.float32)
 
 
+ОЖИДАНИЕ_МС = 30_000      # сколько ждать другую программу, которая пишет в ту же базу
+
+
+class _CursorUnderLock(sqlite3.Cursor):
+    """Строки читаются под тем же замком, что и запрос. 24.12.2026: замок снимался сразу после execute, и при параллельных
+    запросах другой поток попадал между execute и fetchall — запись терялась с «tuple index out of range»."""
+    _l = threading.RLock()
+
+    def fetchone(self):
+        with self._l:
+            return super().fetchone()
+
+    def fetchall(self):
+        with self._l:
+            return super().fetchall()
+
+    def fetchmany(self, *a, **k):
+        with self._l:
+            return super().fetchmany(*a, **k)
+
+    def __next__(self):
+        with self._l:
+            return super().__next__()
+
+
 class _ConnUnderLock:
     """19.11.2026: соединение, у которого каждое обращение идёт под замком хранилища.
 
@@ -482,20 +507,38 @@ class _ConnUnderLock:
     чужой транзакции. Чинить поштучно — значит пропустить следующее место; поэтому замок встроен в само соединение.
     Замок RLock: методы Store, уже держащие его, берут его повторно без взаимной блокировки."""
 
-    __slots__ = ("_c", "_l")
+    __slots__ = ("_c", "_l", "_занята")
 
     def __init__(self, conn, lock):
         object.__setattr__(self, "_c", conn)
         object.__setattr__(self, "_l", lock)
+        object.__setattr__(self, "_занята", False)
+
+    def cursor(self, *a, **k):
+        cur = self._c.cursor(*(a or (_CursorUnderLock,)), **k)
+        if isinstance(cur, _CursorUnderLock):
+            cur._l = self._l
+        return cur
+
+    def _ждать(self, мс: int) -> None:
+        try:
+            self._c.execute(f"PRAGMA busy_timeout = {мс}")
+        except sqlite3.Error:
+            pass
 
     @property
     def raw(self):
         return self._c
 
     def _retry(self, fn, *, reset_on_retry: bool = False):
+        начало = time.monotonic()
         for attempt in range(6):
             try:
-                return fn()
+                итог = fn()
+                if self._занята:
+                    object.__setattr__(self, "_занята", False)
+                    self._ждать(ОЖИДАНИЕ_МС)
+                return итог
             except sqlite3.OperationalError as exc:
                 msg = str(exc).lower()
                 transient = (
@@ -503,7 +546,14 @@ class _ConnUnderLock:
                     or "busy" in msg
                     or "vtable constructor failed" in msg
                 )
-                if (not transient) or attempt == 5:
+                if not transient:
+                    raise
+                # 24.12.2026: базу держит другая программа. Один раз ждём полный срок (30 с), дальше отвечаем сразу, пока
+                # она не освободится. Раньше ожидание повторялось шесть раз, и сервер молчал до трёх минут.
+                if self._занята or attempt == 5 or time.monotonic() - начало > ОЖИДАНИЕ_МС / 1000 * 0.8:
+                    if "locked" in msg or "busy" in msg:
+                        object.__setattr__(self, "_занята", True)
+                        self._ждать(1000)
                     raise
                 if reset_on_retry:
                     try:
@@ -514,11 +564,11 @@ class _ConnUnderLock:
 
     def execute(self, *a, **k):
         with self._l:
-            return self._retry(lambda: self._c.execute(*a, **k))
+            return self._retry(lambda: self.cursor().execute(*a, **k))
 
     def executemany(self, *a, **k):
         with self._l:
-            return self._retry(lambda: self._c.executemany(*a, **k))
+            return self._retry(lambda: self.cursor().executemany(*a, **k))
 
     def executescript(self, *a, **k):
         with self._l:
@@ -596,7 +646,7 @@ class Store:
         self.conn.row_factory = sqlite3.Row
         # 18.11.2026: при 20 процессах в один файл хвост очереди писателей изредка превышал 5 с — часть записей
         # терялась с «database is locked». 30 с ожидания срабатывают только при давке; замер 20 и 40 процессов: 0 ошибок.
-        self.conn.execute("PRAGMA busy_timeout = 30000")
+        self.conn.execute(f"PRAGMA busy_timeout = {ОЖИДАНИЕ_МС}")
         # Память личная: на общем компьютере файл базы не должен читаться другими.
         # Папку закрываем только свою, по умолчанию: путь, заданный человеком, не наш.
         if str(self.path) != ":memory:" and os.name == "posix":
@@ -1048,7 +1098,7 @@ class Store:
                 raise
             занято = True
         finally:
-            self.conn.execute("PRAGMA busy_timeout = 30000")
+            self.conn.execute(f"PRAGMA busy_timeout = {ОЖИДАНИЕ_МС}")
         if занято:
             self._сброшено = time.monotonic()     # следующая попытка — не раньше чем через 5 с
             return

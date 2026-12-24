@@ -298,6 +298,7 @@ def _имя_папки(имя: str) -> str:
 
 class Handler(BaseHTTPRequestHandler):
     server_version = f"padam/{__version__}"
+    timeout = 60      # срок на приём: недосланный запрос не держит поток вечно
 
     # -- служебное -----------------------------------------------------
 

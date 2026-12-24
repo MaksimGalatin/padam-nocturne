@@ -13,11 +13,34 @@ MCP по HTTP и общий демон `--auto-daemon`.
 from __future__ import annotations
 
 import socketserver
+import threading
 from http.server import ThreadingHTTPServer as _StdThreadingHTTPServer
 
 
+_замок = threading.Lock()
+
+
 class ThreadingHTTPServer(_StdThreadingHTTPServer):
-    """Тот же `ThreadingHTTPServer`, но `server_bind` не обращается к DNS."""
+    """Тот же `ThreadingHTTPServer`, но `server_bind` не обращается к DNS, а число одновременных соединений ограничено:
+    24.12.2026 — 300 начатых и брошенных запросов держали 300 потоков. Срок на приём задаёт `timeout` обработчика."""
+
+    MAX_CONNECTIONS = 256
+
+    def process_request(self, request, client_address):
+        with _замок:
+            живых = getattr(self, "_живых", 0)
+            if живых < self.MAX_CONNECTIONS:
+                self._живых = живых + 1
+        if живых >= self.MAX_CONNECTIONS:
+            return self.shutdown_request(request)
+        return super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            with _замок:
+                self._живых -= 1
 
     def server_bind(self) -> None:
         socketserver.TCPServer.server_bind(self)

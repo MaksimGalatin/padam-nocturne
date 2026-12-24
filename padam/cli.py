@@ -1434,6 +1434,10 @@ def cmd_doctor(m: Memory, a) -> int:
     токен = os.environ.get("PADAM_API_TOKEN")
     print(t("  info  REST API: ", "  info  REST API: ") + (t("постоянный токен задан", "a fixed token is set") if токен
           else t("токен создаётся при каждом запуске", "a token is created on every start")))
+    from . import agentic_shield as _ash_d
+    if _ash_d.is_alarm_lock(m):
+        строка(False, "сработала тревога: каждая запись агента ждёт вас; снять — Студия, раздел Guard, или `padam shield unlock --confirm`",
+               "an alarm is on: every agent write waits for you; lift it in Studio (Guard) or with `padam shield unlock --confirm`")
     from . import doctor as _doctor
     deep = _doctor.run_doctor(m, fix=bool(getattr(a, "fix", False)))
     checks = deep["checks"]

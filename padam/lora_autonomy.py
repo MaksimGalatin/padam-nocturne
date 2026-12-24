@@ -19,6 +19,7 @@ from functools import wraps
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import time
 import uuid
@@ -160,6 +161,15 @@ def get_phoenix_identity_profile(memory, agent_id: str) -> dict[str, Any]:
     }
 
 
+def safe_agent_name(agent_id: str) -> str:
+    """Имя агента становится именем папки и попадает в текст программы, поэтому в нём только буквы, цифры, «_», «-» и «.»."""
+    имя = str(agent_id or "aifa").strip() or "aifa"
+    if not re.fullmatch(r"\w[\w.-]{0,63}", имя) or ".." in имя:
+        raise ValueError(_msg("Имя агента: только буквы, цифры, «_», «-» и «.», до 64 знаков.",
+                              "Agent name: letters, digits, _ - . only, up to 64 characters."))
+    return имя
+
+
 def _render_qlora_training_script(agent_id: str, dataset_file: str, lora_cfg_file: str, base_model: str) -> str:
     """Генерирует чистый воспроизводимый QLoRA-скрипт тренировки для внешнего/локального GPU-раннера."""
     return f'''# -*- coding: utf-8 -*-
@@ -170,7 +180,7 @@ from pathlib import Path
 BASE_MODEL = {base_model!r}
 DATASET_PATH = Path({dataset_file!r})
 CFG_PATH = Path({lora_cfg_file!r})
-OUTPUT_DIR = CFG_PATH.parent / f"adapter_{agent_id}"
+OUTPUT_DIR = CFG_PATH.parent / {("adapter_" + agent_id)!r}
 
 
 def main():
@@ -230,9 +240,11 @@ def run_self_evolution_pipeline(
 ) -> dict[str, Any]:
     """Выполняет полный цикл эволюции Феникса: distill -> subjective_exp -> train_script -> GPU(lock) -> canary."""
     _ensure(memory)
-    aid = str(agent_id or "aifa").strip() or "aifa"
+    aid = safe_agent_name(agent_id)
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
+    if os.name == "posix":
+        os.chmod(out_path, 0o700)        # внутри лежат записи человека открытым текстом
 
     # 1. Экспорт Zero-Leak датасета из памяти (Семейное ядро + записи агента)
     manifest = distill.distill_personality_dataset(

@@ -22,7 +22,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
-from . import safety
+from . import net_guard, safety
 from .i18n import t as _msg
 
 FAILOVER_STATUS_CODES = frozenset({401, 402, 403, 404, 408, 429})
@@ -534,11 +534,15 @@ class SovereignRouter:
     ) -> dict[str, Any]:
         """Добавляет или обновляет бесплатный/резервный шлюз в пуле бесшовного переключения без обрыва мысли."""
         key = str(preset_or_name or "").strip().lower()
+        # По имени «local» маршрутизатор решает, что текст не покидает компьютер, поэтому чужому адресу его не дать.
+        if key[:32] in ("local", "vertex_grant_after_local"):
+            raise ValueError(_msg(f"Имя «{key}» занято встроенным шлюзом.", f"The name {key!r} belongs to a built-in gateway."))
         preset = FREE_GATEWAY_PRESETS.get(key, {})
         final_url = str(url or preset.get("url") or "").strip().rstrip("/")
         if not final_url:
             raise ValueError(_msg(f"Укажите URL шлюза или выберите пресет ({', '.join(FREE_GATEWAY_PRESETS)})",
                 f"Give the gateway URL or choose a preset ({', '.join(FREE_GATEWAY_PRESETS)})"))
+        net_guard.validate_outbound_url(final_url, allow_localhost=True, resolve_dns=False)
         final_model = str(model or preset.get("default_model") or "glm-4.5-flash").strip()
         cfg = ContourConfig(
             name=key[:32] or "pool_gateway",
