@@ -125,7 +125,7 @@ def run(cases, python):
         if c.get("kind"):
             a["kind"] = c["kind"]
         c["_reply"] = call("tools/call", {"name": "padam_write", "arguments": a})
-        if "has not been accepted on this installation" in json.dumps(c["_reply"]):
+        if "PADAM License 1.2 has not been accepted" in json.dumps(c["_reply"]):
             p.stdin.close()
             p.stdout.read()
             p.wait(timeout=60)

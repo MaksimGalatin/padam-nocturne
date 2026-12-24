@@ -22,12 +22,11 @@ from urllib.parse import urlsplit
 
 import numpy as np
 
-from . import config, embeddings, roles, safety, sleep_ops
+from . import config, embeddings, net_guard, roles, safety, sleep_ops
 from .i18n import is_russian
 from .memory import Memory
 from .store import now_iso, unpack
 
-_LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _STOP_WORDS = {
     "the", "and", "for", "with", "that", "this", "from", "into", "when", "where", "which",
     "have", "has", "was", "were", "are", "not", "but", "about", "after", "before", "under",
@@ -46,7 +45,7 @@ def validate_local_ollama_url(url: str) -> str:
     if parsed.scheme not in ("http", "https"):
         raise ValueError(f"Unsupported Ollama URL scheme: {parsed.scheme!r}")
     host = (parsed.hostname or "").strip().lower()
-    if host not in _LOCAL_HOSTS and not host.startswith("127."):
+    if not net_guard.is_loopback_host(host):
         raise ValueError(
             f"Refused non-local REM LLM host {host!r}: Active REM Sleep permits localhost/127.0.0.1 only"
         )

@@ -35,9 +35,9 @@ def _claim(memory: Any, key: str, now: float, period_s: float) -> bool:
         cur = memory.store.conn.execute(
             "INSERT INTO padam_setting (user_id, key, value, updated_at, actor) VALUES (?, ?, ?, ?, 'housekeeping') "
             "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at "
-            "WHERE CAST(padam_setting.value AS REAL) <= ?",
+            "WHERE CAST(padam_setting.value AS REAL) <= ? OR CAST(padam_setting.value AS REAL) > ?",   # часы уходили вперёд
             (memory.user_id, key, repr(now), datetime.fromtimestamp(now, timezone.utc).isoformat(timespec="seconds"),
-             now - period_s))
+             now - period_s, now + 60))
         memory.store.conn.commit()
         return cur.rowcount == 1
 
@@ -81,7 +81,7 @@ def run_backup_if_due(memory: Any, *, now: float | None = None) -> dict[str, Any
     period = plan["interval_hours"] * 3600.0
     if plan["last_at"]:
         try:
-            if now - datetime.fromisoformat(plan["last_at"].replace("Z", "+00:00")).timestamp() < period:
+            if 0 <= now - datetime.fromisoformat(plan["last_at"].replace("Z", "+00:00")).timestamp() < period:   # дата из будущего не в счёт
                 return None
         except ValueError:
             pass

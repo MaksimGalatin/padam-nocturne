@@ -4,7 +4,7 @@
 Использование:
 - Каждое устройство генерирует долгосрочную пару KEM (ML-KEM-768 + X25519)
   и пару подписей (ML-DSA-65 + Ed25519).
-- При первом спаривании два устройства сверяют 6-значный SAS-код (защита от MITM).
+- При первом спаривании два устройства сверяют код из 24 знаков (защита от MITM).
   По умолчанию все новые/неподтверждённые устройства не доверены.
 - Сеансовый ключ синхронизации выводится по комбинатору X-Wing (SHA3-256 + HKDF-SHA256)
   с последующим шифрованием дельты AES-256-GCM и двойной подписью (Ed25519 + ML-DSA-65).
@@ -40,9 +40,9 @@ try:
 except ImportError:
     mldsa = None  # type: ignore[assignment]
 
-from . import config, integrity, keyvault, pqc_mlkem, safety
+from . import classify, config, embeddings, erase, integrity, keyvault, pqc_mlkem, safety
 from .i18n import t
-from .store import now_iso
+from .store import now_iso, pack
 
 HAS_NATIVE_MLKEM = mlkem is not None and hasattr(mlkem, "MLKEM768PrivateKey")
 HAS_MLDSA = mldsa is not None and hasattr(mldsa, "MLDSA65PrivateKey")
@@ -202,7 +202,9 @@ def _bundle_fingerprint(pk_mlkem: bytes, pk_x25519: bytes, pk_mldsa: bytes, pk_e
 
 
 def compute_sas_code(bundle_a: dict[str, Any], bundle_b: dict[str, Any]) -> str:
-    """Возвращает 6-значный SAS-код для взаимной сверки двух устройств человеком (защита от MITM)."""
+    """Возвращает код для взаимной сверки двух устройств человеком (защита от MITM).
+
+    24 знака, а не 16: здесь оба ключа посредника свободны, и совпадение ищется парами (корень из числа вариантов)."""
     fp_a = _bundle_fingerprint(
         _b64d(bundle_a["pk_mlkem"]),
         _b64d(bundle_a["pk_x25519"]),
@@ -217,8 +219,7 @@ def compute_sas_code(bundle_a: dict[str, Any], bundle_b: dict[str, Any]) -> str:
     )
     lo, hi = sorted([fp_a, fp_b])
     digest = hashlib.sha256(f"padam-sas-v1|{lo}|{hi}".encode("ascii")).digest()
-    num = int.from_bytes(digest[:4], "big") % 1_000_000
-    return f"{num:06d}"
+    return pqc_mlkem.human_code(digest, groups=6)
 
 
 @dataclass
@@ -353,7 +354,7 @@ def register_peer(
     expected_sas = compute_sas_code(local_ident.public_bundle(), peer_bundle)
     trusted = 0
     if verified_sas is not None:
-        if not hmac.compare_digest(verified_sas.strip(), expected_sas):
+        if not hmac.compare_digest(pqc_mlkem.plain_code(verified_sas), pqc_mlkem.plain_code(expected_sas)):
             raise PeerNotTrustedError(t(
                 "SAS-код подтверждения не совпал — возможна подмена ключа (MITM)",
                 "SAS verification code mismatch — possible MITM key substitution",
@@ -384,14 +385,16 @@ def register_peer(
 
 
 def trust_peer(memory, peer_device_id: str, sas_code: str) -> dict[str, Any]:
-    """Подтверждает спаренное устройство после ручной сверки 6-значного SAS-кода."""
+    """Подтверждает спаренное устройство после ручной сверки кода."""
     row = memory.store.one(
         "SELECT * FROM sync_peer WHERE user_id = ? AND peer_device_id = ?",
         (memory.user_id, peer_device_id),
     )
     if not row:
         raise PeerNotTrustedError(f"unknown peer device: {peer_device_id}")
-    if not hmac.compare_digest((sas_code or "").strip(), str(row["sas_code"])):
+    # Код считается заново: в базе прежней версии лежит короткий, из шести цифр.
+    expected = compute_sas_code(ensure_local_identity(memory).public_bundle(), json.loads(row["pk_bundle_json"]))
+    if not hmac.compare_digest(pqc_mlkem.plain_code(sas_code), pqc_mlkem.plain_code(expected)):
         raise PeerNotTrustedError("SAS confirmation code mismatch")
     memory.store.execute(
         "UPDATE sync_peer SET trusted = 1 WHERE user_id = ? AND peer_device_id = ?",
@@ -420,7 +423,7 @@ def _collect_delta_payload(memory) -> dict[str, Any]:
     for r in memory.store.query(
         """SELECT id, user_id, kind, content, scope, origin, agent_id, status,
                   importance, confidence, created_at, last_seen_at, last_confirmed_at,
-                  valid_from, valid_to, supersedes, visibility, workspace_id, content_hash
+                  valid_from, valid_to, supersedes, superseded_by, visibility, workspace_id, content_hash, edited_at
            FROM memory
            WHERE user_id = ? AND status IN ('active', 'superseded', 'archived') AND content IS NOT NULL""",
         (memory.user_id,),
@@ -459,20 +462,7 @@ def _collect_delta_payload(memory) -> dict[str, Any]:
 
 
 def _forgotten_ids(memory) -> set[str]:
-    out: set[str] = set()
-    for r in memory.store.query("SELECT id FROM memory WHERE user_id = ? AND status = 'revoked'", (memory.user_id,)):
-        out.add(str(r["id"]))
-    for r in memory.store.query(
-        "SELECT memory_id, wiped_ids_json FROM forget_receipt WHERE user_id = ?",
-        (memory.user_id,),
-    ):
-        out.add(str(r["memory_id"]))
-        try:
-            for wid in json.loads(r["wiped_ids_json"] or "[]"):
-                out.add(str(wid))
-        except Exception:
-            pass
-    return out
+    return erase.forgotten_ids(memory._спросить, memory.user_id)
 
 
 def seal_sync_packet(memory, peer_device_id: str, *, use_ratchet_v2: bool = False) -> dict[str, Any]:
@@ -725,19 +715,7 @@ def apply_sync_packet(memory, packet: dict[str, Any]) -> dict[str, int]:
         wiped_list = [str(x) for x in json.loads(rc.get("wiped_ids_json") or "[]")]
         if rc.get("memory_id") and str(rc["memory_id"]) not in wiped_list:
             wiped_list.append(str(rc["memory_id"]))
-        for target_id in wiped_list:
-            existing = memory.store.one(
-                "SELECT id, status FROM memory WHERE id = ? AND user_id = ?",
-                (target_id, memory.user_id),
-            )
-            if existing and existing["status"] != "revoked":
-                memory.store.execute(
-                    """UPDATE memory
-                       SET content = NULL, status = 'revoked', importance = 0.0, confidence = 0.0, owner_sig = NULL
-                       WHERE id = ? AND user_id = ?""",
-                    (target_id, memory.user_id),
-                )
-                wiped_from_receipts += 1
+        wiped_from_receipts += memory.erase_by_remote(wiped_list)
         memory.store.execute(
             """INSERT OR IGNORE INTO forget_receipt (
                    receipt_id, user_id, memory_id, forgotten_at, content_hash_sha256,
@@ -749,7 +727,7 @@ def apply_sync_packet(memory, packet: dict[str, Any]) -> dict[str, int]:
                 memory.user_id,
                 str(rc["memory_id"]),
                 str(rc["forgotten_at"]),
-                rc.get("content_hash_sha256"),
+                erase.safe_receipt_hash(rc.get("content_hash_sha256")),
                 rc.get("kind"),
                 rc.get("scope"),
                 int(rc.get("with_derived") or 0),
@@ -761,13 +739,13 @@ def apply_sync_packet(memory, packet: dict[str, Any]) -> dict[str, int]:
             ),
         )
 
-    if wiped_from_receipts:
-        memory.store.purge()
-
     # Собираем единый реестр забвения: ни один ID из него не смеет воскреснуть
     forgotten = _forgotten_ids(memory)
 
     imported = 0
+    closed = 0
+    updated = 0
+    пришли = {str(r["id"]) for r in delta.get("records") or []}
     skipped_forgotten = 0
     skipped_existing = 0
 
@@ -777,15 +755,10 @@ def apply_sync_packet(memory, packet: dict[str, Any]) -> dict[str, int]:
             skipped_forgotten += 1
             continue
         cur = memory.store.one("SELECT id, status FROM memory WHERE id = ? AND user_id = ?", (rec_id, memory.user_id))
-        if cur:
-            skipped_existing += 1
-            continue
-        content = str(rec.get("content") or "")
-        if not content:
-            continue
+        замена = str(rec.get("superseded_by") or "")
+        закрыта = rec.get("status") == "superseded" and замена in пришли and замена not in forgotten
+        content = safety.redact(str(rec.get("content") or ""))[0]
         kind = str(rec.get("kind") or "fact")
-        created_ts = str(rec.get("created_at") or now_iso())
-        scope_val = str(rec.get("scope") or "global")
         # 0.9.6: импорт не должен давать чужому тексту подпись владельца и статус «активна» мимо проверки.
         sync_hold = None
         if config.STRICT:
@@ -794,6 +767,24 @@ def apply_sync_packet(memory, packet: dict[str, Any]) -> dict[str, int]:
             sync_hold = "pqc sync: procedure requires owner approval"
         elif safety.looks_like_instruction(content):
             sync_hold = "pqc sync: looks like an instruction"
+        if cur:
+            # 25.12.2026: факт исправили на другом устройстве — здесь прежний закрывается, иначе действуют оба.
+            if закрыта and cur["status"] == "active":
+                memory.store.execute(
+                    "UPDATE memory SET status = 'superseded', superseded_by = ?, valid_to = COALESCE(?, valid_to) WHERE id = ? AND user_id = ?",
+                    (замена, rec.get("valid_to"), rec_id, memory.user_id))
+                closed += 1
+            elif not sync_hold and rec.get("status") == "active" and memory.merge_remote_edit(rec_id, content, rec):
+                if kind in ("identity", "preference"):
+                    memory._подписать(rec_id)
+                updated += 1
+            else:
+                skipped_existing += 1
+            continue
+        if not content:
+            continue
+        created_ts = str(rec.get("created_at") or now_iso())
+        scope_val = str(rec.get("scope") or "global")
         owner_sig = None
         if kind in ("identity", "preference") and not sync_hold:
             key, _ = integrity.owner_key(memory.store)
@@ -807,11 +798,8 @@ def apply_sync_packet(memory, packet: dict[str, Any]) -> dict[str, int]:
                 created_at=created_ts,
                 status="active",
             )
-        chash = (
-            _b64d(rec["content_hash_b64"])
-            if rec.get("content_hash_b64")
-            else hashlib.sha256(content.encode("utf-8")).digest()
-        )
+        chash = hashlib.sha256(content.encode("utf-8")).digest()      # свой расчёт: присланному отпечатку не верим
+        вектор, модель = embeddings.embed_with_model(content)         # без вектора поиск по смыслу её не видел
         last_seen_ts = str(rec.get("last_seen_at") or created_ts)
         last_conf_ts = str(rec.get("last_confirmed_at") or created_ts)
         memory.store.execute(
@@ -819,8 +807,8 @@ def apply_sync_packet(memory, packet: dict[str, Any]) -> dict[str, int]:
                    id, user_id, kind, content, scope, origin, agent_id, status,
                    importance, confidence, created_at, last_seen_at, last_confirmed_at,
                    valid_from, valid_to, supersedes, owner_sig, visibility, workspace_id, content_hash,
-                   quarantine_reason
-               ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   quarantine_reason, superseded_by, embedding, embedding_model, факт_ключ, edited_at
+               ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 rec_id,
                 memory.user_id,
@@ -843,6 +831,10 @@ def apply_sync_packet(memory, packet: dict[str, Any]) -> dict[str, int]:
                 rec.get("workspace_id"),
                 chash,
                 sync_hold,
+                замена if закрыта else None,
+                pack(вектор), модель if вектор is not None else None,
+                classify.разобрать_факт(content)[0],
+                rec.get("edited_at"),
             ),
         )
         imported += 1
@@ -863,10 +855,11 @@ def apply_sync_packet(memory, packet: dict[str, Any]) -> dict[str, int]:
     )
     memory._log_audit(
         "pqc_sync_apply", sender_id, actor="owner", outcome="ok",
-        detail=f"imported={imported} wiped={wiped_from_receipts} skipped_forgotten={skipped_forgotten}",
+        detail=f"imported={imported} closed={closed} wiped={wiped_from_receipts} skipped_forgotten={skipped_forgotten}",
     )
     return {
         "imported": imported,
+        "closed": closed,
         "wiped_from_receipts": wiped_from_receipts,
         "skipped_forgotten": skipped_forgotten,
         "skipped_existing": skipped_existing,

@@ -115,7 +115,7 @@ def add_commitment(
         (cid, memory.user_id, aid, clean_title, prio, due_at, clean_ctx, now, now),
     )
     memory.store.conn.commit()
-    audit_chain.append_audit(memory, "commitment_add", {"id": cid, "title": clean_title}, agent_id=aid)
+    audit_chain.append_audit(memory, "commitment_add", {"id": cid}, agent_id=aid)
     return {"id": cid, "agent_id": aid, "title": clean_title, "status": "open", "priority": prio, "due_at": due_at, "created_at": now}
 
 
@@ -260,7 +260,7 @@ def save_checkpoint(
         (chk_id, memory.user_id, session_id, agent_id, clean_task, clean_next, json.dumps(clean_files, ensure_ascii=False), clean_hyp, now),
     )
     memory.store.conn.commit()
-    audit_chain.append_audit(memory, "checkpoint_save", {"id": chk_id, "task": clean_task}, agent_id=agent_id)
+    audit_chain.append_audit(memory, "checkpoint_save", {"id": chk_id}, agent_id=agent_id)
     return {
         "id": chk_id,
         "session_id": session_id,
@@ -323,7 +323,7 @@ def record_lesson(
         (lid, memory.user_id, aid, w, y, r, str(tags or ""), now),
     )
     memory.store.conn.commit()
-    audit_chain.append_audit(memory, "lesson_record", {"id": lid, "rule": r[:120]}, agent_id=aid)
+    audit_chain.append_audit(memory, "lesson_record", {"id": lid}, agent_id=aid)
     return {"id": lid, "agent_id": aid, "what_happened": w, "why_failed": y, "rule_learned": r, "tags": tags, "created_at": now}
 
 
@@ -717,6 +717,17 @@ def wake_up_briefing(
 
     kept = list(tagged_sections)
     truncated_sections: list[str] = []
+    # Сначала по сырым длинам отбрасываем то, что заведомо не влезет: чистка всего текста на каждом шаге квадратична.
+    всего = sum(len(s[2]) + 1 for s in kept)
+    for prio_cut in (4, 3, 2):
+        for idx_s in range(len(kept) - 1, -1, -1):
+            if всего <= eff_chars * 2:
+                break
+            if kept[idx_s][0] == prio_cut:
+                dropped = kept.pop(idx_s)
+                всего -= len(dropped[2]) + 1
+                if dropped[1] not in truncated_sections:
+                    truncated_sections.append(dropped[1])
     body_text = _clean("\n".join(s[2] for s in kept))
     if len(body_text) > eff_chars:
         for prio_cut in (4, 3, 2):

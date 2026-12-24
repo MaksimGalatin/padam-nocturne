@@ -304,7 +304,8 @@ def test_parity_studio_playwright_all_buttons_1280_and_390(tmp_path: Path, monke
                     page.fill("#ark-coop-task-inp", "Проверить кнопки Studio")
                     for bsel in ("#ark-coop-tcreate-btn", "#ark-coop-tclaim-btn", "#ark-coop-tdone-btn", "#ark-coop-list-btn"):
                         click_and_check_text(bsel, "#fam-ark-coop-out")
-                    page.fill("#ark-arb-topic-inp", "Спор о кнопке")
+                    for field, words in (("topic", "Спор о кнопке"), ("a", "Кнопка синяя"), ("b", "Кнопка зелёная"), ("note", "Довод владельца")):
+                        page.fill(f"#ark-arb-{field}-inp", words)
                     for bsel in ("#ark-arb-open-btn", "#ark-arb-ev-btn", "#ark-arb-res-btn", "#ark-arb-list-btn"):
                         click_and_check_text(bsel, "#fam-ark-coop-out")
 
@@ -383,9 +384,14 @@ def test_parity_studio_playwright_all_buttons_1280_and_390(tmp_path: Path, monke
                         page.wait_for_selector(sel, timeout=8000)
                         with page.expect_response(lambda r: "/api/v2/ark/freelance" in r.url and r.request.method == "GET", timeout=8000):
                             page.locator(sel).first.click()
+                            if act in ("deliver", "settle_paid"):   # под кнопкой раскрывается поле, отправляет вторая кнопка
+                                box = page.locator("#earn-orders-list .earn-stack:visible").first
+                                box.locator("textarea, input").fill("Готовый отчёт" if act == "deliver" else "50")
+                                box.locator("button").click()
                         # 18.11: перерисовка ленты заказов под нагрузкой машины занимала больше 5 с — ждём до 15 с
                         page.wait_for_selector("button[data-order-action='draft_bid']", timeout=15000)
 
+                    page.fill("#earn-job-client", "client@example.com")
                     for bsel in ("#earn-fetch-jobs-btn", "#earn-lock-chk-btn"):
                         click_and_check_text(bsel, "#earn-orders-list")
 

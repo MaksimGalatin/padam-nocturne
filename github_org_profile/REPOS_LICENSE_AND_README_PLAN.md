@@ -10,7 +10,7 @@
 - У организации **`CodeOfDigitalEternity`** сейчас **0 репозиториев** (отсутствует даже `.github/profile/README.md`).
 - У личного аккаунта **`MaksimGalatin`** 46 репозиториев, среди которых:
   - **4 собственных публичных / исследовательских:**
-    1. `padam-nocturne` (`isPrivate=false`, `license=LicenseRef-PADAM-1.2` с `0.9.4+`, `LicenseRef-PADAM-1.1` для `0.8.0`–`0.9.3`; релизы `<=0.7.2` исторически `AGPL-3.0-only`)
+    1. `padam-nocturne` (`isPrivate=false`, `license=LicenseRef-PADAM-1.2` с `0.9.4+`, PADAM License 1.0 для `0.8.0`–`0.9.1`, `LicenseRef-PADAM-1.1` для `0.9.2`–`0.9.3`; релизы `<=0.7.2` исторически `AGPL-3.0-only`)
     2. `aifa-memory-mcp` (`isPrivate=false`, `license=mit`)
     3. `aifa-biobench` (`isPrivate=false`, `license=other` — описание: `PolyForm Noncommercial 1.0.0`, содержит timestamped результаты и скрипты статистики)
     4. `aifa-biobench-pro` (`isPrivate=true`, `license=other` — уже корректно закрыт как приватный коммерческий репозиторий с движком `aifa_sdk/`)

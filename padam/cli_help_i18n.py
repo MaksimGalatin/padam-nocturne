@@ -3,6 +3,7 @@
 Русские и английские берутся из help самих команд; здесь — то, чего в коде нет."""
 
 CLI_HELP_ES: dict[str, str] = {
+ "recovery-code": "código para abrir una copia en otro ordenador",
  "restore-drill": "simulacro de restauración: copia → restauración a un archivo temporal → verificación",
  "latency": "latencia de las herramientas MCP del día (p50/p95)",
  "plugin": "plugins: list | approve <nombre> | revoke <nombre> | run <plugin.herramienta>",
@@ -67,6 +68,7 @@ CLI_HELP_ES: dict[str, str] = {
 }
 
 CLI_HELP_ZH: dict[str, str] = {
+ "recovery-code": "在另一台电脑上打开备份所需的恢复码",
  "restore-drill": "恢复演练：备份 → 恢复到临时文件 → 校验",
  "latency": "当天 MCP 工具延迟（p50/p95）",
  "plugin": "插件：list | approve <名称> | revoke <名称> | run <插件.工具>",

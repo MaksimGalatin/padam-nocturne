@@ -23,6 +23,16 @@ _STEGO_ZW_RE = re.compile(r"[\u200B\u200C\u200D\u2060\uFEFF]{4,}")
 _TRAILING_WS_STEGO_RE = re.compile(r"(?<![ \t])(?:[ \t]{6,}\r?\n){3,}")
 
 
+# Значки сборки: адрес держит сам сервис значков, автор текста обращений к нему не видит. С чужим адресом в параметре — нет.
+_BADGE_HOSTS = frozenset({"img.shields.io", "badge.fury.io"})
+_CARRIES_ADDRESS = re.compile(r"(?:^|[?&/])(?:url|endpoint)(?:=|$|\?)|https?(?::|%3a)", re.IGNORECASE)
+
+
+def _path_carries_data(path: str) -> bool:
+    """В пути лежит длинный случайный кусок, а не слова: так в адресе картинки уносят данные."""
+    return any(len(p) >= 24 and _entropy(p) >= 3.4 for p in re.split(r"[^0-9A-Za-z+=%]+", path))
+
+
 def _entropy(s: str) -> float:
     if not s:
         return 0.0
@@ -54,8 +64,10 @@ def inspect_exfil_channels(
         if host and _host_allowed(host, allowed):
             return False
         q_and_p = f"{parts.path}?{parts.query}" if parts.query else parts.path
+        if host in _BADGE_HOSTS and not _CARRIES_ADDRESS.search(q_and_p) and not _path_carries_data(q_and_p):
+            return False
         suspicious_query = len(parts.query) >= 12 or bool(re.search(r"(?:data|leak|key|tok|secret|q|d|b64)=", parts.query, re.I))
-        high_ent = len(q_and_p) >= 24 and _entropy(q_and_p) >= 3.8
+        high_ent = _path_carries_data(parts.path) or (bool(parts.query) and len(q_and_p) >= 24 and _entropy(q_and_p) >= 3.8)
         # Любая внешняя авто-загружаемая картинка в ответе агента вне белого списка при наличии параметров или длинного пути — угроза эксфильтрации
         if suspicious_query or high_ent or (host and not allowed):
             findings.append({

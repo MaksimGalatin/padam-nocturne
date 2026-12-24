@@ -481,6 +481,7 @@ def scan_memory_hygiene(
     stale_days: int = 90,
     sim_threshold: float = 0.72,
     limit: int = 400,
+    only_scope: str | None = None,
 ) -> dict[str, Any]:
     """Ищет кластеры похожих дублей и устаревшие записи старше stale_days с 0 обращений."""
     lim = max(10, min(2000, int(limit)))
@@ -492,8 +493,11 @@ def scan_memory_hygiene(
             "SELECT id, scope, kind, content, created_at, last_seen_at, access_count, importance "
             "FROM memory WHERE user_id = ? AND status = 'active' AND content IS NOT NULL "
             "ORDER BY created_at DESC LIMIT ?",
-            (memory.user_id, lim),
+            (memory.user_id, lim if not only_scope else 100_000),
         ).fetchall()
+    if only_scope:      # сессия, закреплённая за одной областью, чужих записей не видит
+        from .mcp_daemon import scope_matches_pin
+        rows = [r for r in rows if scope_matches_pin(r["scope"], only_scope)][:lim]
 
     stale: list[dict[str, Any]] = []
     grams_list: list[tuple[dict[str, Any], set[str]]] = []

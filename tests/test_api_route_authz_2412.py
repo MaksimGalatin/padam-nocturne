@@ -177,7 +177,7 @@ TABLE = {  # маршрут: коды contributor, auditor, maintainer, owner
     ("POST", "/link"): (200, 403, 200, 200), ("POST", "/confirm"): (200, 403, 200, 200), ("POST", "/refute"): (200, 403, 200, 200),
     ("POST", "/forget"): (403, 403, 403, 200), ("POST", "/approve"): (403, 403, 200, 200), ("POST", "/reject"): (403, 403, 200, 200),
     ("POST", "/restore"): (403, 403, 403, 200), ("POST", "/desktop-window"): (403, 403, 403, None), ("POST", "/shutdown"): (403, 403, 403, None),
-    ("POST", "/api/v2/lan-sync/push"): (401,)*4,
+    ("POST", "/api/v2/lan-sync/push"): (401,)*4, ("POST", "/backup/restore-file"): (403, 403, 403, 400),
 }
 def test_table_covers_every_inner_route():
     assert set(TABLE) | {("POST", "/api/v2/lan-sync/push")} == set(OTHER) | {("POST", "/api/v2/lan-sync/push")}

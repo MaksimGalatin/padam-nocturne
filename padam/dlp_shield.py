@@ -25,7 +25,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.hashes import SHA256
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from . import config, integrity, safety
+from . import config, integrity, net_guard, safety
 from .memory import Memory
 from .store import now_iso
 
@@ -291,7 +291,7 @@ def make_dlp_proxy_server(
     отправляет наружу ТОЛЬКО санитизированный слепок.
     """
     host_clean = (host or "127.0.0.1").strip().lower()
-    if host_clean not in ("127.0.0.1", "localhost", "::1") and not host_clean.startswith("127."):
+    if not net_guard.is_loopback_host(host_clean):
         raise ValueError("DLP proxy server is restricted to 127.0.0.1 / localhost only")
 
     tok = (token or os.environ.get("PADAM_API_TOKEN") or "").strip()

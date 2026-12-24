@@ -127,6 +127,17 @@ def _is_safe_lan_url(raw_url: str) -> bool:
     return isinstance(ip, ipaddress.IPv4Address) and ip in cgnat
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Адрес проверен до запроса; перенаправление увело бы на непроверенный, поэтому это ошибка."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_LAN_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+_LAN_ANSWER_LIMIT = 32_000_000      # пачка в 200 записей; больше — не ответ PADAM
+
+
 def sync_lan_with_pc(qr_payload_or_uri: str) -> str:
     """Синхронизирует дельту памяти с ПК по LAN QR-коду (AES-256-GCM, Фишка 18)."""
     if _MEMORY is None:
@@ -149,34 +160,36 @@ def sync_lan_with_pc(qr_payload_or_uri: str) -> str:
         if not _is_safe_lan_url(base_url):
             return json.dumps({"ok": False, "error": "unsafe_lan_url"}, ensure_ascii=False)
 
-        pull_url = f"{base_url}/api/v2/lan-sync/pull?token={urllib.parse.quote(token)}&limit=100"
-        with urllib.request.urlopen(pull_url, timeout=8) as resp:
-            envelope = json.loads(resp.read().decode("utf-8"))
-        if not envelope.get("ok"):
-            return json.dumps({"ok": False, "error": envelope.get("error") or "pull_failed"}, ensure_ascii=False)
-
         import base64
         key = base64.urlsafe_b64decode(key_b64 + "=" * (-len(key_b64) % 4))
-        items = qr_svg.decrypt_lan_payload(key, envelope["nonce_b64"], envelope["ciphertext_b64"])
-        imported = 0
-        quarantined = 0
-        for it in items:
-            txt = str(it.get("content") or "").strip()
-            if not txt:
-                continue
-            outcome, _ = _MEMORY.remember(
-                txt,
-                kind=str(it.get("kind") or "fact"),
-                scope=str(it.get("scope") or "global"),
-                origin="agent",
-                guarded=True,
-                agent_id="pc_lan_sync",
-            )
-            if outcome == "quarantined":
-                quarantined += 1
-            elif outcome != "duplicate":
-                imported += 1
-        return json.dumps({"ok": True, "imported": imported, "quarantined": quarantined, "received": len(items)}, ensure_ascii=False)
+        total = {"received": 0, "imported": 0, "quarantined": 0, "too_long": 0}
+        after, remaining = 0, 0
+        while True:      # компьютер отдаёт память пачками; прежние версии PADAM присылают одну и поля next не знают
+            pull_url = f"{base_url}/api/v2/lan-sync/pull?token={urllib.parse.quote(token)}&limit=200&after={after}"
+            try:
+                with _LAN_OPENER.open(pull_url, timeout=20) as resp:
+                    body = resp.read(_LAN_ANSWER_LIMIT + 1)
+                if len(body) > _LAN_ANSWER_LIMIT:
+                    return json.dumps({"ok": False, "error": "answer_too_large"}, ensure_ascii=False)
+                envelope = json.loads(body.decode("utf-8"))
+            except OSError:
+                if not total["received"]:
+                    raise
+                break      # код истёк или связь пропала посередине: принятое уже сохранено, остаток назван в ответе
+            if not envelope.get("ok"):
+                if not total["received"]:
+                    return json.dumps({"ok": False, "error": envelope.get("error") or "pull_failed"}, ensure_ascii=False)
+                break
+            items = qr_svg.decrypt_lan_payload(key, envelope["nonce_b64"], envelope["ciphertext_b64"])
+            total["received"] += len(items)
+            for name, count in qr_svg.store_incoming(_MEMORY, items, agent_id="pc_lan_sync").items():
+                total[name] += count
+            remaining = int(envelope.get("remaining") or 0)
+            place = int(envelope.get("next") or 0)
+            if not remaining or not items or place <= 0 or (after and place >= after):
+                break
+            after = place
+        return json.dumps({"ok": True, **total, "remaining": remaining}, ensure_ascii=False)
     except Exception as exc:
         return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
 

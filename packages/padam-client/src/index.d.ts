@@ -14,6 +14,8 @@ export type PadamOrigin = "user" | "agent" | "external";
 export interface PadamClientOptions {
   /** Base URL of local PADAM API (default: http://127.0.0.1:8077) */
   baseUrl?: string;
+  /** Send the token over plain http:// to a host other than this computer. Off by default. */
+  allowInsecureHttp?: boolean;
   /** Bearer API token (PADAM_API_TOKEN) */
   token?: string;
   /** Optional default X-Agent-ID header sent with writes and searches */
@@ -152,6 +154,7 @@ export declare class PadamRestClient {
 export interface PadamCloudMcpOptions {
   /** Cloud MCP endpoint (default: https://aifa.works/api/mcp) */
   endpoint?: string;
+  allowInsecureHttp?: boolean;
   /** Personal MCP API key (Bearer token) */
   apiKey: string;
   /** Default agent identifier */
@@ -168,8 +171,9 @@ export declare class PadamCloudMcpClient {
   callTool(name: string, args?: Record<string, unknown>): Promise<{ text: string; isError: boolean; raw: unknown }>;
   write(input: PadamWriteInput): Promise<{ text: string; isError: boolean; raw: unknown }>;
   search(input: PadamSearchInput): Promise<{ text: string; isError: boolean; raw: unknown }>;
-  profile(scope?: string): Promise<{ text: string; isError: boolean; raw: unknown }>;
-  forget(id: string, withDerived?: boolean): Promise<{ text: string; isError: boolean; raw: unknown }>;
+  profile(): Promise<{ text: string; isError: boolean; raw: unknown }>;
+  /** id: the number returned by search(). */
+  forget(id: number | string): Promise<{ text: string; isError: boolean; raw: unknown }>;
 }
 
 export declare function createVercelAiTools(client: PadamRestClient | PadamCloudMcpClient): Record<string, {

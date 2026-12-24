@@ -37,7 +37,7 @@ def test_top10v4_1_setup_clients_and_catalog_manifests(tmp_path):
     # Проверяем сохранность чужого сервера и создание .bak
     merged = json.loads(mcp_json.read_text(encoding="utf-8"))
     assert "other" in merged["mcpServers"]
-    assert merged["mcpServers"]["padam"]["command"] == "padam-mcp"
+    assert Path(merged["mcpServers"]["padam"]["command"]).stem == "padam-mcp"
     assert (proj / ".mcp.json.bak").exists()
 
     # Проверяем манифесты каталогов MCP в корне репозитория

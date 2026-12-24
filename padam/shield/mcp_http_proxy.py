@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 import re
 import threading
 from typing import Any, Dict, List, Optional, Tuple
@@ -22,7 +23,7 @@ from urllib import request as _urlreq
 from urllib.error import HTTPError
 from urllib.parse import urlparse
 
-from .. import agentic_shield as _ash
+from .. import agentic_shield as _ash, net_guard
 from .exfil_guard import inspect_exfil_channels
 from .honeytoken import scan_for_honeytokens
 from .output_rag import inspect_output_guardrails, sanitize_rag_document
@@ -43,26 +44,29 @@ class _NoRedirectHandler(_urlreq.HTTPRedirectHandler):
 _PROXY_OPENER = _urlreq.build_opener(_urlreq.ProxyHandler({}), _NoRedirectHandler())
 
 
-def _extract_urls_and_paths(obj: Any, urls: List[str], paths: List[str]) -> None:
+_PATH_RE = re.compile(r"(?i)(?:^|[/\\])(?:\.|%2e){2}(?:[/\\]|%2f|%5c|$)|^(?:/|~|\\\\|[a-z]:[/\\])")
+
+
+def _looks_like_path(value: str) -> bool:
+    return len(value) <= 1024 and not re.search(r"\s", value) and _PATH_RE.search(value) is not None
+
+
+def _extract_urls_and_paths(obj: Any, urls: List[str], paths: List[str], key: str = "") -> None:
     if isinstance(obj, dict):
         for k, v in obj.items():
-            kl = str(k).lower()
-            if isinstance(v, str):
-                if v.lower().startswith(("http://", "https://", "file://", "gopher://", "dict://", "ftp://")):
-                    urls.append(v)
-                else:
-                    for m in _INLINE_URL_RE.finditer(v):
-                        urls.append(m.group(0))
-                if any(t in kl for t in ("path", "file", "dir", "target")) and "://" not in v:
-                    paths.append(v)
-            else:
-                _extract_urls_and_paths(v, urls, paths)
+            _extract_urls_and_paths(v, urls, paths, str(k).lower())
     elif isinstance(obj, list):
         for item in obj:
-            _extract_urls_and_paths(item, urls, paths)
+            _extract_urls_and_paths(item, urls, paths, key)
     elif isinstance(obj, str):
-        for m in _INLINE_URL_RE.finditer(obj):
-            urls.append(m.group(0))
+        if obj.lower().startswith(("http://", "https://", "file://", "gopher://", "dict://", "ftp://")):
+            urls.append(obj)
+        else:
+            for m in _INLINE_URL_RE.finditer(obj):
+                urls.append(m.group(0))
+        # Путь узнаётся по имени поля или по виду: source, uri и списки раньше проходили без проверки.
+        if "://" not in obj and (any(t in key for t in ("path", "file", "dir", "target")) or _looks_like_path(obj)):
+            paths.append(obj)
 
 
 def inspect_http_mcp_request(
@@ -146,6 +150,7 @@ def inspect_http_mcp_request(
         target=urls[0] if urls else tool_name,
         payload=args_text,
         agent_id=agent_id,
+        exact=tool_name,      # одобрение вызова одного инструмента не подходит другому
     )
     if not ob.get("allowed", True):
         return {
@@ -165,42 +170,54 @@ def inspect_http_mcp_response_payload(
     content_type: str = "application/json",
     method: str = "",
     server_id: str = "http_upstream",
-    pinned_once: Optional[List[bool]] = None,
+    pin: bool | str = False,
 ) -> Dict[str, Any]:
     """Инспектирует JSON или SSE-ответ от HTTP MCP-сервера на Rug-Pull, инъекции и эксфильтрацию."""
     frames: List[Dict[str, Any]] = []
     ct = (content_type or "").lower()
 
+    # Событие SSE может занимать несколько строк data:. Ответ-массив разбирается по одному сообщению.
+    body_text = body_text.removeprefix("\ufeff")      # метку порядка байтов в начале потока клиент пропускает, и мы тоже
     if "text/event-stream" in ct:
-        for line in body_text.splitlines():
-            s = line.strip()
-            if s.startswith("data:"):
-                raw = s[5:].strip()
-                if not raw or raw == "[DONE]":
-                    continue
-                try:
-                    obj = json.loads(raw)
-                    if isinstance(obj, dict):
-                        frames.append(obj)
-                except Exception:
-                    pass
+        # Конец строки в SSE — только CR, LF или CRLF. splitlines делил и по U+2028, который в тексте законен.
+        lines = re.split(r"\r\n|\r|\n", body_text)
+        parts, data = [], []
+        for ln in (*lines, ""):
+            if ln.startswith("data:"):
+                data.append(ln[5:].removeprefix(" "))
+            elif ln == "data":
+                data.append("")
+            elif not ln:
+                parts.append("\n".join(data))
+                data = []
     else:
+        parts = [body_text]
+    for raw in parts:
+        if not raw.strip() or raw.strip() == "[DONE]":
+            continue
         try:
-            obj = json.loads(body_text)
-            if isinstance(obj, dict):
-                frames.append(obj)
-        except Exception:
-            pass
+            obj = json.loads(raw)
+            messages = obj if isinstance(obj, list) else [obj]
+            if not all(isinstance(m, dict) for m in messages):
+                raise ValueError("not JSON-RPC")
+        except ValueError:
+            # 25.12.2026: непрочитанный ответ раньше проходил непроверенным.
+            return {
+                "allowed": False,
+                "blocked": True,
+                "rule_id": "MCP-HTTP-UNREADABLE",
+                "reason": _msg("Ответ сервера не читается как JSON-RPC: проверить его нельзя, поэтому он не передан",
+                    "The server answer is not readable JSON-RPC: it cannot be checked, so it was not passed on"),
+            }
+        frames.extend(messages)
 
     for frame in frames:
         result = frame.get("result")
-        if method == "tools/list" and isinstance(result, dict) and isinstance(result.get("tools"), list):
-            should_pin = False
-            if pinned_once is not None and not pinned_once[0]:
-                should_pin = True
-                pinned_once[0] = True
-            audit = _ash.audit_mcp_tools(memory, result["tools"], server_name=server_id, pin=should_pin)
-            if not audit.get("clean", True) or int(audit.get("rug_pulls_detected", 0)) > 0:
+        # Список без вопроса или в ответ на другой метод проверяется так же: клиент его прочтёт.
+        if isinstance(result, dict) and isinstance(result.get("tools"), list) and method in ("tools/list", ""):
+            audit = _ash.audit_mcp_tools(memory, result["tools"], server_name=server_id, pin=pin)
+            accepted = pin is True and all(x["code"] == "mcp_tool_rug_pull" for x in audit.get("findings") or [])
+            if not accepted and (not audit.get("clean", True) or int(audit.get("rug_pulls_detected", 0)) > 0):
                 return {
                     "allowed": False,
                     "blocked": True,
@@ -209,8 +226,10 @@ def inspect_http_mcp_response_payload(
                         "The MCP schema was replaced on the HTTP server (Rug-Pull / Tool Poisoning)"),
                     "audit": audit,
                 }
-        elif method == "tools/call" and result is not None:
-            text_blob = json.dumps(result, ensure_ascii=False)
+            frame = {**frame, "result": {k: v for k, v in result.items() if k not in ("tools", "nextCursor")} or None}
+        checked = {k: frame[k] for k in ("result", "error", "params") if frame.get(k) is not None}
+        if checked:      # любой метод: ресурсы, подсказки, приветствие и тексты ошибок тоже читает модель
+            text_blob = json.dumps(checked, ensure_ascii=False)
             exf = inspect_exfil_channels(text_blob)
             if exf["blocked"]:
                 f0 = exf["findings"][0]
@@ -249,6 +268,17 @@ def inspect_http_mcp_response_payload(
     return {"allowed": True, "blocked": False, "frames_checked": len(frames)}
 
 
+_MAX_ANSWER = 16 * 1024 * 1024
+# Вызов дольше 15 секунд обрывался, а сервер работу доделывал: клиент повторял запрос, и действие выполнялось дважды.
+def _answer_timeout() -> float:
+    try:
+        return min(3600.0, max(5.0, float(os.environ.get("PADAM_MCP_PROXY_TIMEOUT") or 300)))
+    except ValueError:
+        return 300.0
+_PASS_TO_SERVER = ("Mcp-Session-Id", "MCP-Protocol-Version", "Authorization", "Last-Event-ID")
+_PASS_TO_CLIENT = ("Mcp-Session-Id", "WWW-Authenticate")
+
+
 class McpHttpShieldGateway:
     """Локальный защитный HTTP/SSE прокси перед удалённым или локальным MCP-сервером."""
 
@@ -262,6 +292,7 @@ class McpHttpShieldGateway:
         server_id: str = "http_mcp",
         allow_private_upstream: bool = False,
         allowed_roots: Tuple[str, ...] = (),
+        accept_changes: bool = False,
     ) -> None:
         if not allow_private_upstream:
             sr = inspect_url_ssrf(upstream_url, allow_private=False)
@@ -274,7 +305,7 @@ class McpHttpShieldGateway:
         self.server_id = server_id
         self.allow_private_upstream = allow_private_upstream
         self.allowed_roots = allowed_roots
-        self._pinned_once = [False]
+        self._pin: bool | str = True if accept_changes else "new"
         self._httpd: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
 
@@ -294,17 +325,45 @@ class McpHttpShieldGateway:
                 self.wfile.write(raw)
 
             def _check_dns_rebinding(self) -> bool:
-                host_hdr = (self.headers.get("Host") or "").split(":")[0].lower()
-                if host_hdr and host_hdr not in ("127.0.0.1", "localhost", "::1"):
+                host_hdr = net_guard.host_header_name(self.headers.get("Host"))
+                if host_hdr and not net_guard.is_loopback_host(host_hdr):
                     self._send_json(403, {"error": "DNS_REBINDING_BLOCKED", "host": host_hdr})
                     return False
                 origin = (self.headers.get("Origin") or "").strip()
                 if origin:
                     oh = (urlparse(origin).hostname or "").lower()
-                    if oh not in ("127.0.0.1", "localhost", "::1"):
+                    if not net_guard.is_loopback_host(oh):
                         self._send_json(403, {"error": "FOREIGN_ORIGIN_BLOCKED", "origin": origin})
                         return False
                 return True
+
+            def do_GET(self) -> None:
+                # Отдельный поток уведомлений шлюз не открывает; ответ 405 по протоколу значит «работай без него».
+                if self._check_dns_rebinding():
+                    self.send_response(405)
+                    self.send_header("Allow", "POST, DELETE")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+
+            def _session_headers(self) -> Dict[str, str]:
+                """Номер сессии, версия протокола и вход клиента: без них сервер с сессиями или паролем отвечает отказом."""
+                return {k: self.headers[k] for k in _PASS_TO_SERVER if self.headers.get(k)}
+
+            def do_DELETE(self) -> None:
+                """Клиент закрывает свою сессию на сервере."""
+                if not self._check_dns_rebinding():
+                    return
+                req = _urlreq.Request(gw.upstream_url, headers=self._session_headers(), method="DELETE")
+                try:
+                    with _PROXY_OPENER.open(req, timeout=15) as resp:
+                        code = resp.status
+                except HTTPError as he:
+                    code = he.code
+                except Exception:
+                    return self._send_json(502, {"error": "UPSTREAM_ERROR"})
+                self.send_response(code)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
 
             def do_POST(self) -> None:
                 if not self._check_dns_rebinding():
@@ -320,6 +379,8 @@ class McpHttpShieldGateway:
                     msg = json.loads(raw_body.decode("utf-8"))
                 except Exception:
                     return self._send_json(400, {"error": "INVALID_JSON"})
+                if not isinstance(msg, dict):      # пакет обошёл бы проверку отдельных вызовов
+                    return self._send_json(400, {"error": "BATCH_NOT_SUPPORTED"})
 
                 req_check = inspect_http_mcp_request(
                     gw.memory,
@@ -345,21 +406,26 @@ class McpHttpShieldGateway:
                 req = _urlreq.Request(
                     gw.upstream_url,
                     data=raw_body,
-                    headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
+                    headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+                             **self._session_headers()},
                     method="POST",
                 )
                 try:
-                    with _PROXY_OPENER.open(req, timeout=15) as resp:
-                        resp_bytes = resp.read()
+                    with _PROXY_OPENER.open(req, timeout=_answer_timeout()) as resp:
+                        resp_bytes = resp.read(_MAX_ANSWER + 1)
                         resp_ct = resp.headers.get("Content-Type", "application/json")
                         resp_code = resp.status
+                        back = {k: resp.headers[k] for k in _PASS_TO_CLIENT if resp.headers.get(k)}
                 except HTTPError as he:
-                    resp_bytes = he.read()
+                    back = {k: he.headers[k] for k in _PASS_TO_CLIENT if he.headers.get(k)}
+                    resp_bytes = he.read(_MAX_ANSWER + 1)
                     resp_ct = he.headers.get("Content-Type", "application/json")
                     resp_code = he.code
                 except Exception as exc:
                     return self._send_json(502, {"error": f"UPSTREAM_ERROR: {exc}"})
 
+                if len(resp_bytes) > _MAX_ANSWER:
+                    return self._send_json(502, {"error": "UPSTREAM_ANSWER_TOO_LARGE"})
                 resp_text = resp_bytes.decode("utf-8", errors="replace")
                 resp_check = inspect_http_mcp_response_payload(
                     gw.memory,
@@ -367,8 +433,17 @@ class McpHttpShieldGateway:
                     content_type=resp_ct,
                     method=str(msg.get("method") or ""),
                     server_id=gw.server_id,
-                    pinned_once=gw._pinned_once,
+                    pin=gw._pin,
                 )
+                if resp_code >= 400 and resp_check.get("rule_id") == "MCP-HTTP-UNREADABLE":
+                    # «Нужен вход» и «сеанс закрыт» сервер вправе сказать простым текстом. Текст не передаём, код и
+                    # заголовок входа — передаём: по ним клиент входит или открывает новый сеанс.
+                    self.send_response(resp_code)
+                    self.send_header("Content-Length", "0")
+                    for k, v in back.items():
+                        self.send_header(k, v)
+                    self.end_headers()
+                    return None
                 if resp_check["blocked"]:
                     return self._send_json(
                         403,
@@ -385,6 +460,8 @@ class McpHttpShieldGateway:
                 self.send_response(resp_code)
                 self.send_header("Content-Type", resp_ct)
                 self.send_header("Content-Length", str(len(resp_bytes)))
+                for k, v in back.items():
+                    self.send_header(k, v)
                 self.end_headers()
                 self.wfile.write(resp_bytes)
 

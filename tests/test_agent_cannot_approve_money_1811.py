@@ -12,6 +12,7 @@ from padam.store import Store
 def mem(tmp_path, monkeypatch):
     m = Memory(user_id="u", store=Store(tmp_path / "m.db"))
     monkeypatch.setattr(mcp_server, "_memory", m)
+    monkeypatch.setenv("PADAM_MCP_ARK_TOOLS", "1")
     yield m
     m.close()
 

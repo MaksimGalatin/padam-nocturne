@@ -34,6 +34,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import hmac
 import json
 import zipfile
@@ -50,7 +51,7 @@ from ._httpserver import ThreadingHTTPServer  # без DNS при запуске
 from urllib.parse import parse_qs, urlsplit
 from . import code_freshness as _code_freshness  # noqa: F401  — отпечаток кода в момент запуска
 
-from . import __version__, cabinet, config, connectors, housekeeping, logo, roles, safety, settings_store, studio, viewer
+from . import __version__, cabinet, config, connectors, housekeeping, logo, net_guard, roles, safety, settings_store, studio, viewer
 from .i18n import human_error as _словами_человека, input_error as _внятно, t, using_lang
 from .memory import Memory, decay, parse_ts
 from .nocturne import Nocturne
@@ -59,7 +60,7 @@ from .i18n import t as _msg
 
 _state: dict = {"memory": None, "token": None, "local": True}
 # Действия владельца: без токена недоступны. Тот, кто дотянулся до порта, владельцем не считается.
-OWNER_POST = {"/api/v2/guard/test", "/api/v2/guard/payment", "/forget", "/approve", "/reject", "/restore", "/import", "/import-external", "/export-md", "/trust-protected", "/settings", "/l3-verify", "/l3-local-checkpoint", "/ask", "/link", "/workspaces", "/workspaces/members", "/workspaces/revoke", "/records/visibility", "/connectors/configure", "/connectors/sync", "/backup", "/backup/restore", "/api/v2/procedures/approve", "/api/v2/playground/demo", "/api/v2/bridge/ingest", "/api/v2/aifa-security/run", "/migrate/preview", "/migrate/run", "/migrate/undo", "/api/v2/cabinet/auth/send-code", "/api/v2/cabinet/auth/verify-code", "/api/v2/cabinet/auth/logout", "/api/v2/cabinet/aifa/chat", "/api/v2/cabinet/open-upgrade", "/v1/chat/completions", "/api/v2/brain/distill", "/api/v2/brain/phoenix-restore", "/api/v2/brain/phoenix-pack", "/api/v2/brain/treasury/quote", "/api/v2/brain/mode", "/api/v2/brain/warmup", "/api/v2/brain/canary", "/api/v2/ark/phoenix-drill", "/api/v2/ark/jobs", "/api/v2/ark/genesis", "/api/v2/ark/shamir-split", "/api/v2/ark/council", "/api/v2/ark/roles", "/api/v2/ark/audit-repair", "/api/v2/ark/mesh/delta", "/api/v2/ark/mesh/apply", "/api/v2/ark/mesh/pair-init", "/api/v2/ark/mesh/pair-accept", "/api/v2/ark/mesh/pair-confirm", "/api/v2/ark/proof", "/api/v2/ark/branches", "/api/v2/ark/drift", "/api/v2/ark/handover", "/api/v2/ark/self-heal", "/api/v2/ark/portable", "/api/v2/ark/siblings", "/api/v2/ark/coop", "/api/v2/ark/conflicts", "/api/v2/ark/budget/action", "/api/v2/ark/freelance/action", "/api/v2/ark/stores/action", "/api/v2/ark/wizard/action", "/api/v2/ark/partner/action", "/api/v2/ark/phoenix-beacon/action", "/api/v2/local-model", "/api/v2/family/post", "/api/v2/family/reflex/decide", "/api/v2/quarantine/council", "/api/v2/shield/kill-switch", "/api/v2/shield/outbound/check", "/api/v2/shield/outbound/decide", "/api/v2/shield/allowlist", "/api/v2/shield/supply-chain/scan", "/api/v2/shield/scan-mcp", "/api/v2/shield/scan-unicode", "/api/v2/shield/profile", "/api/v2/shield/webhook", "/api/v2/shield/webhook/test", "/api/v2/shield/output/check", "/api/v2/shield/replay/verify", "/api/v2/shield/pentest", "/api/v2/shield/learn", "/api/v2/shield/inspect", "/api/v2/shield/model-scan", "/api/v2/shield/policy/eval", "/api/v2/shield/semantic", "/api/v2/shield/web3", "/api/v2/shield/taint", "/api/v2/shield/rag-sanitize", "/api/v2/shield/a2a", "/api/v2/shield/update-db", "/api/v2/shield/replay", "/api/v2/shield/verify-seal", "/api/v2/shield/scan-deps", "/api/v2/shield/timelock", "/api/v2/shield/dow", "/api/v2/shield/exfil", "/api/v2/shield/capabilities", "/api/v2/shield/scan-rules", "/api/v2/shield/inspect-dom", "/api/v2/shield/crescendo", "/api/v2/shield/inspect-resource", "/api/v2/shield/scan-media", "/api/v2/shield/aibom", "/api/v2/shield/honeytokens", "/api/v2/shield/pipeline", "/api/v2/shield/inspect-sql", "/api/v2/shield/approval", "/api/v2/shield/scan-diff", "/api/v2/shield/broker", "/api/v2/shield/hierarchy", "/api/v2/shield/inspect-inbound", "/api/v2/shield/inspect-command", "/api/v2/shield/export-policy", "/api/v2/shield/benchmark", "/api/v2/bench/compare", "/api/v2/shield/attestation", "/api/v2/shield/scan-iac", "/api/v2/shield/scan-archive", "/api/v2/shield/stego-dlp", "/api/v2/shield/inspect-voice", "/api/v2/shield/goal-drift", "/api/v2/shield/scan-reward-hack", "/api/v2/shield/swarm-breaker", "/api/v2/shield/fleet/policy", "/api/v2/shield/fleet/attest", "/api/v2/shield/registry", "/api/v2/chats", "/api/v2/chats/import", "/api/v2/chats/sync-local", "/api/v2/media/generate", "/api/v2/shield/canary", "/api/v2/shield/lease", "/api/v2/wallets", "/api/v2/verify-claims", "/api/v2/ark/terms", "/api/v2/ark/passports/action", "/api/v2/ark/agora/action", "/api/v2/ark/automation/action", "/api/v2/shield/sales/action", "/api/v2/setup/clients/action", "/api/v2/memory/pro/action", "/api/v2/import/universal", "/api/v2/power/action", "/api/v2/swarm/coop/action", "/api/v2/quarantine/approve-clean", "/api/v2/quarantine/reject-similar", "/api/v2/cloud/sync", "/api/v2/agents/canonicalize", "/api/v2/lan-sync/offer", "/api/v2/voice/command", "/api/v2/sleep/run", "/api/v2/sleep/rollback", "/api/v2/sleep/resolve_conflict", "/api/v2/sleep/insight_action", "/api/v2/sleep/verify_dreams"}
+OWNER_POST = {"/records/correct", "/unlink", "/backup/restore-file", "/backup/recovery-code", "/api/v2/guard/test", "/api/v2/guard/payment", "/forget", "/approve", "/reject", "/restore", "/import", "/import-external", "/export-md", "/trust-protected", "/settings", "/l3-verify", "/l3-local-checkpoint", "/ask", "/link", "/workspaces", "/workspaces/members", "/workspaces/revoke", "/records/visibility", "/connectors/configure", "/connectors/sync", "/backup", "/backup/restore", "/api/v2/procedures/approve", "/api/v2/playground/demo", "/api/v2/bridge/ingest", "/api/v2/aifa-security/run", "/migrate/preview", "/migrate/run", "/migrate/undo", "/api/v2/cabinet/auth/send-code", "/api/v2/cabinet/auth/verify-code", "/api/v2/cabinet/auth/logout", "/api/v2/cabinet/aifa/chat", "/api/v2/cabinet/open-upgrade", "/v1/chat/completions", "/api/v2/brain/distill", "/api/v2/brain/phoenix-restore", "/api/v2/brain/phoenix-pack", "/api/v2/brain/treasury/quote", "/api/v2/brain/mode", "/api/v2/brain/warmup", "/api/v2/brain/canary", "/api/v2/ark/phoenix-drill", "/api/v2/ark/jobs", "/api/v2/ark/genesis", "/api/v2/ark/shamir-split", "/api/v2/ark/council", "/api/v2/ark/roles", "/api/v2/ark/audit-repair", "/api/v2/ark/mesh/delta", "/api/v2/ark/mesh/apply", "/api/v2/ark/mesh/forgets", "/api/v2/ark/mesh/pair-init", "/api/v2/ark/mesh/pair-accept", "/api/v2/ark/mesh/pair-confirm", "/api/v2/ark/proof", "/api/v2/ark/branches", "/api/v2/ark/drift", "/api/v2/ark/handover", "/api/v2/ark/self-heal", "/api/v2/ark/portable", "/api/v2/ark/siblings", "/api/v2/ark/coop", "/api/v2/ark/conflicts", "/api/v2/ark/budget/action", "/api/v2/ark/freelance/action", "/api/v2/ark/stores/action", "/api/v2/ark/wizard/action", "/api/v2/ark/partner/action", "/api/v2/ark/phoenix-beacon/action", "/api/v2/local-model", "/api/v2/family/post", "/api/v2/family/reflex/decide", "/api/v2/quarantine/council", "/api/v2/shield/kill-switch", "/api/v2/shield/outbound/check", "/api/v2/shield/outbound/decide", "/api/v2/shield/allowlist", "/api/v2/shield/supply-chain/scan", "/api/v2/shield/scan-mcp", "/api/v2/shield/scan-unicode", "/api/v2/shield/profile", "/api/v2/shield/webhook", "/api/v2/shield/webhook/test", "/api/v2/shield/output/check", "/api/v2/shield/replay/verify", "/api/v2/shield/pentest", "/api/v2/shield/learn", "/api/v2/shield/inspect", "/api/v2/shield/model-scan", "/api/v2/shield/policy/eval", "/api/v2/shield/semantic", "/api/v2/shield/web3", "/api/v2/shield/taint", "/api/v2/shield/rag-sanitize", "/api/v2/shield/a2a", "/api/v2/shield/update-db", "/api/v2/shield/replay", "/api/v2/shield/verify-seal", "/api/v2/shield/scan-deps", "/api/v2/shield/timelock", "/api/v2/shield/dow", "/api/v2/shield/exfil", "/api/v2/shield/capabilities", "/api/v2/shield/scan-rules", "/api/v2/shield/inspect-dom", "/api/v2/shield/crescendo", "/api/v2/shield/inspect-resource", "/api/v2/shield/scan-media", "/api/v2/shield/aibom", "/api/v2/shield/honeytokens", "/api/v2/shield/pipeline", "/api/v2/shield/inspect-sql", "/api/v2/shield/approval", "/api/v2/shield/scan-diff", "/api/v2/shield/broker", "/api/v2/shield/hierarchy", "/api/v2/shield/inspect-inbound", "/api/v2/shield/inspect-command", "/api/v2/shield/export-policy", "/api/v2/shield/benchmark", "/api/v2/bench/compare", "/api/v2/shield/attestation", "/api/v2/shield/scan-iac", "/api/v2/shield/scan-archive", "/api/v2/shield/stego-dlp", "/api/v2/shield/inspect-voice", "/api/v2/shield/goal-drift", "/api/v2/shield/scan-reward-hack", "/api/v2/shield/swarm-breaker", "/api/v2/shield/fleet/policy", "/api/v2/shield/fleet/attest", "/api/v2/shield/registry", "/api/v2/chats", "/api/v2/chats/import", "/api/v2/chats/sync-local", "/api/v2/media/generate", "/api/v2/shield/canary", "/api/v2/shield/lease", "/api/v2/wallets", "/api/v2/verify-claims", "/api/v2/ark/terms", "/api/v2/ark/passports/action", "/api/v2/ark/agora/action", "/api/v2/ark/automation/action", "/api/v2/shield/sales/action", "/api/v2/setup/clients/action", "/api/v2/memory/pro/action", "/api/v2/import/universal", "/api/v2/power/action", "/api/v2/swarm/coop/action", "/api/v2/quarantine/approve-clean", "/api/v2/quarantine/reject-similar", "/api/v2/cloud/sync", "/api/v2/agents/canonicalize", "/api/v2/lan-sync/offer", "/api/v2/voice/command", "/api/v2/sleep/run", "/api/v2/sleep/rollback", "/api/v2/sleep/resolve_conflict", "/api/v2/sleep/insight_action", "/api/v2/sleep/verify_dreams"}
 OWNER_GET = {"/api/v2/guard/status", "/export", "/doctor", "/overview", "/forget-receipts", "/forget-preview", "/settings", "/l3", "/graph", "/profile", "/audit", "/events", "/entities", "/workspaces", "/connectors", "/api/v2/access", "/api/v2/communities", "/api/v2/cabinet/status", "/api/v2/cabinet/aifa/history", "/api/v2/cabinet/plans", "/attacks", "/api/v2/aifa-security", "/api/v2/aifa-security/sarif", "/api/v2/aifa-security/html", "/api/v2/aifa-security/fuzz", "/api/v2/aifa-security/verify", "/api/v2/qa-benchmark", "/api/v2/brain/status", "/v1/models", "/api/v2/brain/voice/status", "/api/v2/ark/wakeup", "/api/v2/ark/morning-pulse", "/api/v2/ark/health", "/api/v2/ark/audit-verify", "/api/v2/ark/jobs", "/api/v2/ark/guardian-tick", "/api/v2/ark/branches", "/api/v2/ark/mesh/peers", "/api/v2/ark/readiness", "/api/v2/ark/reflex", "/api/v2/ark/siblings", "/api/v2/ark/roles", "/api/v2/ark/coop", "/api/v2/ark/session-pack", "/api/v2/ark/mcp-telemetry", "/api/v2/ark/budget", "/api/v2/ark/freelance", "/api/v2/ark/stores", "/api/v2/ark/wizard", "/api/v2/ark/partner", "/api/v2/local-model", "/api/v2/family/feed", "/api/v2/family/reflexes", "/api/v2/quarantine/council", "/api/v2/family/dialogs", "/api/v2/redteam/rounds", "/api/v2/code-version", "/api/v2/shield/status", "/api/v2/shield/proof-pack", "/api/v2/shield/webhook", "/api/v2/shield/agent-budget", "/api/v2/shield/graph", "/api/v2/shield/ueba", "/api/v2/shield/compliance", "/api/v2/shield/policy/templates", "/api/v2/shield/a2a", "/api/v2/shield/sigdb", "/api/v2/shield/capabilities", "/api/v2/shield/forensics", "/api/v2/shield/honeytokens", "/api/v2/shield/broker", "/api/v2/shield/attestation", "/api/v2/shield/swarm-breaker", "/api/v2/shield/scorecard", "/api/v2/shield/key-vault", "/api/v2/shield/fleet", "/api/v2/shield/discovery", "/api/v2/shield/registry", "/api/v2/agents", "/api/v2/chats", "/api/v2/chats/thread", "/api/v2/chats/hour", "/api/v2/chats/compact-hour", "/api/v2/media/engines", "/api/v2/media/file", "/api/v2/wallets", "/api/v2/ark/terms", "/api/v2/ark/fee-invoices", "/api/v2/ark/passports", "/api/v2/ark/agora", "/api/v2/ark/automation", "/api/v2/shield/sales", "/api/v2/setup/clients", "/api/v2/mcp/inspector", "/api/v2/memory/pro", "/api/v2/import/sources", "/api/v2/power/status", "/api/v2/swarm/coop", "/api/v2/pulse/recent", "/api/v2/pulse/stream", "/api/v2/quarantine/inspect", "/api/v2/cloud/status", "/api/v2/sleep/journal", "/api/v2/sleep/galaxy", "/api/v2/pqc/benchmark"}
 # 16.12.2026 (аудит Анкаа): в режиме --no-token список выше пропускал маршруты, которые внутри зовут
 # require_owner (живой откат снимков, почта, побочные таблицы, читаемые при пробуждении). Дополнено,
@@ -81,6 +82,7 @@ def _owner_route(path: str, routes: set[str]) -> bool:
 
 
 NEEDS_TOKEN = {"error": "this action is the owner's: start the API with --token or PADAM_API_TOKEN"}
+МАКС_КОПИЯ = 8 * 1024 ** 3
 MAX_BODY = 16 * 1024 * 1024  # 16 МБ JSON-транспорт, чтобы вложения до 10 МБ в base64 проходили целиком
 
 
@@ -440,6 +442,38 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("body must be a JSON object")
         return data, False
 
+    def _восстановить_из_файла(self) -> None:
+        """Копия приходит телом запроса как есть и пишется на диск частями. В JSON помещалось только около 12 МБ (24.12.2026).
+        С заголовком X-Padam-Check ничего не меняется: ответ говорит, что будет после восстановления."""
+        import base64
+        import tempfile
+        from . import backup as _backup
+        try:
+            roles.require_owner(getattr(self, "_actor", None), "backup_restore")
+            осталось = int(self.headers.get("Content-Length") or 0)
+            if not 0 < осталось <= МАКС_КОПИЯ:
+                self.close_connection = True
+                return self._send(413, {"error": t("файл пустой или больше 8 ГБ", "the file is empty or larger than 8 GB")})
+            пароль = base64.b64decode(self.headers.get("X-Padam-Passphrase") or "").decode("utf-8") or None
+            self._тело_прочитано = self.headers
+            with tempfile.TemporaryDirectory(prefix="padam_restore_") as td:
+                файл = Path(td) / "upload.padambak"
+                with open(файл, "wb") as f:
+                    while осталось:
+                        часть = self.rfile.read(min(1 << 20, осталось))
+                        if not часть:
+                            return self._send(400, {"error": t("файл пришёл не целиком", "the file did not arrive completely")})
+                        f.write(часть)
+                        осталось -= len(часть)
+                if self.headers.get("X-Padam-Check") == "1":
+                    return self._send(200, _backup.preview_restore(mem(), файл, passphrase=пароль))
+                return self._send(200, _backup.restore_backup_file(mem(), файл, passphrase=пароль))
+        except PermissionError as e:
+            self._дочитать_тело()
+            return self._send(403, {"error": str(e)})
+        except (ValueError, OSError, sqlite3.Error) as e:
+            return self._send(400, {"error": _внятно(e)})
+
     def _дочитать_тело(self) -> None:
         """Отказ до чтения тела (403, 401, 415…) — тело всё равно дочитывается, если оно в пределе.
         Найдено 11.11.2026: на Windows закрытие сокета с непрочитанными входными данными шлёт клиенту RST, и
@@ -523,9 +557,7 @@ class Handler(BaseHTTPRequestHandler):
         чужому адресу без предварительного запроса, на который мы не отвечаем разрешением).
         """
         if _state.get("local"):
-            host = (self.headers.get("Host") or "").strip().lower()
-            имя = host.rsplit(":", 1)[0] if not host.startswith("[") else host.split("]")[0] + "]"
-            if имя not in ("127.0.0.1", "localhost", "[::1]") and not имя.startswith("127."):
+            if not net_guard.is_loopback_host(net_guard.host_header_name(self.headers.get("Host"))):
                 return False
         origin = (self.headers.get("Origin") or "").strip().lower()
         if origin:
@@ -542,7 +574,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            return self._send(200, {"status": "ok", "version": __version__})
+            # Чужой странице (подменённый Host, другой Origin) версию не называем: по ней подбирают известные ошибки.
+            return self._send(200, {"status": "ok", "version": __version__} if self._trusted() else {"status": "ok"})
         if not self._trusted():
             return self._send(403, {"error": "forbidden origin or host"})
         путь = urlsplit(self.path)
@@ -631,9 +664,10 @@ class Handler(BaseHTTPRequestHandler):
             # 15.12.2026: limit разбирался до проверки кода и вне общего обработчика ошибок — нечисло обрывало соединение.
             try:
                 lim_ls = max(1, min(500, int((qs_ls.get("limit") or ["200"])[0])))
+                after_ls = max(0, min(10 ** 18, int((qs_ls.get("after") or ["0"])[0])))
             except ValueError:
-                return self._send(400, {"ok": False, "error": "limit must be a number"})
-            return self._send(200, _qrs.export_encrypted_delta(mem(), tok_ls, since=since_ls, limit=lim_ls))
+                return self._send(400, {"ok": False, "error": "limit and after must be numbers"})
+            return self._send(200, _qrs.export_encrypted_delta(mem(), tok_ls, since=since_ls, limit=lim_ls, after=after_ls))
         if not self._authorized():
             return self._send(401, {"error": "unauthorized"})
         actor = getattr(self, "_actor", None)
@@ -675,6 +709,7 @@ class Handler(BaseHTTPRequestHandler):
                     scope=q.get("scope", [None])[0] or None,
                     agent_id=q.get("agent_id", [None])[0] or None,
                     hide_dialogs=q.get("hide_dialogs", ["0"])[0] == "1",
+                    ids=[x for x in q.get("ids", [""])[0].split(",") if x] or None,
                     actor=actor))
             if путь.path == "/profile":
                 roles.require_owner(actor, "profile")
@@ -1558,6 +1593,8 @@ class Handler(BaseHTTPRequestHandler):
                     query=q.get("q", [None])[0] or None,
                     limit=int(q.get("limit", ["100"])[0]),
                     actor=actor,
+                    key=q.get("key", [None])[0] or None,
+                    with_records=q.get("records", ["1"])[0] != "0",
                 ))
             if путь.path == "/forget-preview":
                 q = parse_qs(путь.query)
@@ -1586,13 +1623,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, _gr.status(mem()))
             if путь.path == "/settings":
                 roles.require_owner(actor, "settings")
-                from . import desktop as _desktop
+                from . import chats as _чаты, desktop as _desktop
                 settings_store.apply(mem())
 
                 return self._send(200, {
                     "guard": settings_store.guard_state(settings_store.read(mem()))[0],
                     "locked_by_environment": settings_store.locked_by_environment(),
                     "auto_backup": housekeeping.backup_plan(mem()),
+                    "chat_autosync": _чаты.autosync_state(mem()),
+                    "chat_sources": [k for k, v in _чаты.discover_local_chat_sources(mem()).items() if v],
                     "strict": config.STRICT,
                     "mcp_review_all": config.MCP_REVIEW_ALL,
                     "search_feedback": config.SEARCH_FEEDBACK,
@@ -1742,7 +1781,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as e:   # ошибка ввода (пустое поле, неверный формат) — 400, а не «внутренняя» 500
             return self._send(400, {"error": _внятно(e)})
         except Exception as e:
-            return self._send(500, {"error": str(e)})
+            return self._send(500, {"error": str(e) or type(e).__name__})
 
     def do_POST(self):
         # 24.12.2026: окно Studio называет свой язык, и отказ приходит на нём. Раньше слова брались по языку
@@ -1832,7 +1871,7 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as e_oa:
                     return self._send(400, {"error": "invalid_grant", "error_description": str(e_oa)})
         ctype = (self.headers.get("Content-Type") or "").lower()
-        if int(self.headers.get("Content-Length") or 0) and "application/json" not in ctype:
+        if int(self.headers.get("Content-Length") or 0) and "application/json" not in ctype and self.path != "/backup/restore-file":
             return self._send(415, {"error": "Content-Type must be application/json"})
         if not self._authorized():
             return self._send(401, {"error": "unauthorized"})
@@ -1849,6 +1888,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(403, {"error": "insufficient_scope", "required_scope": need_sc})
         if not _state["token"] and (actor is None or not actor.via_token) and _owner_route(self.path, OWNER_POST):
             return self._send(403, NEEDS_TOKEN)
+        if self.path == "/backup/restore-file":
+            return self._восстановить_из_файла()
         try:
             try:
                 data = self._body()
@@ -1878,12 +1919,17 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/search":
                 if "query" not in data:
                     return self._send(400, {"error": "query is required"})
-                found = m.recall(data["query"], scope=data.get("scope", "global"),
-                                 kind=data.get("kind"),
-                                 limit=max(1, min(int(data.get("limit", 5)), config.MAX_RECALL_LIMIT)),
-                                 as_of=data.get("as_of") or None,
-                                 agent_id=data.get("agent_id") or None,
-                                 actor=actor)
+                if data.get("scope") == "*" and not data.get("agent_id"):
+                    found = m.recall_many(data["query"], m.active_scopes(), kind=data.get("kind"),
+                                          limit=max(1, min(int(data.get("limit", 5)), config.MAX_RECALL_LIMIT)),
+                                          as_of=data.get("as_of") or None, actor=actor)
+                else:
+                    found = m.recall(data["query"], scope=data.get("scope", "global"),
+                                     kind=data.get("kind"),
+                                     limit=max(1, min(int(data.get("limit", 5)), config.MAX_RECALL_LIMIT)),
+                                     as_of=data.get("as_of") or None,
+                                     agent_id=data.get("agent_id") or None,
+                                     actor=actor)
                 return self._send(200, {"results": [
                     {"id": r.id, "kind": r.kind, "content": r.content,
                      "score": round(r.score, 5),
@@ -1902,7 +1948,7 @@ class Handler(BaseHTTPRequestHandler):
                 if "content" not in data:
                     return self._send(400, {"error": "content is required"})
                 if len(str(data["content"])) > config.MAX_CONTENT_CHARS:
-                    return self._send(413, {"error": "content too large"})
+                    return self._send(413, {"error": t(f"текст длиннее {config.MAX_CONTENT_CHARS} знаков: {len(str(data['content']))}", f"content too large: {len(str(data['content']))} characters, the limit is {config.MAX_CONTENT_CHARS}")})
                 # Без поля origin запись считается словами владельца, как и раньше. Клиент, указавший
                 # agent или external, проходит те же проверки, что и агент через MCP.
                 origin = data.get("origin", "user")
@@ -1922,7 +1968,11 @@ class Handler(BaseHTTPRequestHandler):
                 req_origin = (self.headers.get("Origin") or "").strip().lower()
                 if req_origin.startswith(("chrome-extension://", "moz-extension://")):
                     origin = "external"
-                if actor is not None and not actor.is_owner:
+                _oa = getattr(self, "_oauth_grant", None)
+                if _oa is not None:
+                    # Приложение подписывается своим именем: иначе его запись выглядела бы словом владельца или Сестры.
+                    agent_id = "oauth:" + (re.sub(r"[^\w .-]", "", str(_oa.get("client_name") or "")).strip()[:50] or str(_oa["client_id"])[:50])
+                elif actor is not None and not actor.is_owner:
                     # Не-владелец не может подменить субъекта через заголовок X-Agent-ID или поле agent_id.
                     agent_id = actor.subject
                 else:
@@ -1994,6 +2044,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, m.link(src, dst, relation=rel, actor=actor))
                 except ValueError as e:
                     return self._send(400, {"error": _внятно(e)})
+
+            if self.path == "/records/correct":
+                roles.require_owner(actor, "correct")
+                try:
+                    return self._send(200, {"ok": True, "id": m.correct(str(data.get("id") or ""), str(data.get("content") or ""))})
+                except ValueError as e:
+                    return self._send(400, {"error": _внятно(e)})
+
+            if self.path == "/unlink":
+                roles.require_owner(actor, "unlink")
+                return self._send(200, {"ok": m.unlink(str(data.get("source") or ""), str(data.get("target") or ""),
+                                                       str(data.get("relation") or "derived"))})
 
             if self.path == "/confirm":
                 return self._send(200, {"ok": m.confirm(data["id"], actor=actor, by_agent=actor is not roles.OWNER_ACTOR)})
@@ -3000,6 +3062,8 @@ class Handler(BaseHTTPRequestHandler):
                     settings_store.save(m, changes, actor="studio")
                 from . import desktop as _desktop
 
+                if data.get("chat_autosync") is True:
+                    _start_chat_autosync_daemon()
                 if "auto_backup" in data:
                     from . import studio_power as _spw
                     _cfg = _spw.get_backup_schedule(m)
@@ -3170,6 +3234,12 @@ class Handler(BaseHTTPRequestHandler):
                 roles.require_owner(actor, "import")
                 added = m.import_(data, overwrite=bool(data.get("overwrite")))
                 return self._send(200, {"imported": added})
+
+            if self.path == "/backup/recovery-code":
+                from . import backup as _backup
+                roles.require_owner(actor, "backup")
+                m._log_audit("backup_recovery_code_shown", m.user_id, actor="owner", outcome="ok")
+                return self._send(200, {"code": _backup.recovery_code(m)})
 
             if self.path == "/backup":
                 import base64
@@ -3410,7 +3480,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not backup_path:
                     return self._send(400, {"error": "backup_path is required for local Phoenix restore"})
                 from . import backup as _backup
-                res = _backup.restore_backup_file(backup_path, mem().store.path, passphrase=data.get("passphrase") or None)
+                res = _backup.restore_backup_file(mem(), backup_path, passphrase=data.get("passphrase") or None)
                 return self._send(200, res)
 
             if self.path == "/api/v2/brain/treasury/quote":
@@ -3466,7 +3536,7 @@ class Handler(BaseHTTPRequestHandler):
                 # 17.11.2026: доли КЛЮЧА ВЛАДЕЛЬЦА уходят в ответе — только запросу с этого же компьютера.
                 # API можно поднять на сетевом адресе с токеном (обычный HTTP); доли ключа по сети не отдаём.
                 _клиент = str((self.client_address or ("",))[0])
-                if not (_клиент.startswith("127.") or _клиент in ("::1", "localhost")):
+                if not net_guard.is_loopback_host(_клиент):
                     return self._send(403, {"error": "shamir-split is available only from this computer (loopback)"})
                 from . import integrity as _int, shamir as _sh
                 k = max(2, min(10, int(data.get("k") or 3)))
@@ -3545,6 +3615,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(403, {"error": "encrypted PQC envelope required"})
                 return self._send(200, _mesh.apply_mesh_delta(mem(), pkt))
 
+            if self.path == "/api/v2/ark/mesh/forgets":
+                roles.require_owner(actor, "ark_mesh")
+                from . import live_mesh as _mesh
+                return self._send(200, _mesh.confirm_pending_forgets(mem(), owner_approved=data.get("confirm") is True))
+
             if self.path == "/api/v2/crypto/keypair":
                 roles.require_owner(actor, "ark_mesh")
                 from . import sealed_chat as _sc
@@ -3615,7 +3690,7 @@ class Handler(BaseHTTPRequestHandler):
                 roles.require_owner(actor, "ark_portable")
                 # 17.11.2026: Ковчег пишется на диск этого компьютера, рядом — закрытые ключи. Только с loopback.
                 _клиент = str((self.client_address or ("",))[0])
-                if not (_клиент.startswith("127.") or _клиент in ("::1", "localhost")):
+                if not net_guard.is_loopback_host(_клиент):
                     return self._send(403, {"error": "portable ark is available only from this computer (loopback)"})
                 from . import portable_ark as _pa
                 try:
@@ -3627,7 +3702,7 @@ class Handler(BaseHTTPRequestHandler):
                 roles.require_owner(actor, "settings")
                 # 18.11.2026: путь к файлу модели на этом компьютере — только с loopback.
                 _клиент = str((self.client_address or ("",))[0])
-                if not (_клиент.startswith("127.") or _клиент in ("::1", "localhost")):
+                if not net_guard.is_loopback_host(_клиент):
                     return self._send(403, {"error": "local model settings are available only from this computer (loopback)"})
                 from . import local_model as _lm
                 try:
@@ -3651,7 +3726,7 @@ class Handler(BaseHTTPRequestHandler):
                 roles.require_owner(actor, "settings")
                 # Включить рефлекс может только владелец и только с этого компьютера: это меняет поведение Совета.
                 _клиент = str((self.client_address or ("",))[0])
-                if not (_клиент.startswith("127.") or _клиент in ("::1", "localhost")):
+                if not net_guard.is_loopback_host(_клиент):
                     return self._send(403, {"error": "reflex decisions are available only from this computer (loopback)"})
                 from . import family_feeds as _ff
                 try:
@@ -3929,7 +4004,7 @@ class Handler(BaseHTTPRequestHandler):
                         res_ag = _ag.complete_agora_subcontract(
                             mem(),
                             post_id=str(data.get("post_id") or ""),
-                            deliverable_summary=str(data.get("deliverable_summary") or data.get("body") or "Done"),
+                            deliverable_summary=str(data.get("deliverable_summary") or data.get("body") or ""),
                             agent_id=str(data.get("agent_id") or "aifa"),
                             confirm_release=bool(data.get("confirm_release", False)),
                             rating=float(data.get("rating") or 5.0),
@@ -3989,7 +4064,7 @@ class Handler(BaseHTTPRequestHandler):
                         mem(),
                         client_name=str(data.get("client_name") or "Demo Corp"),
                         seats=int(data.get("seats") or 25),
-                        findings_count=int(data.get("findings_count") or 4),
+                        findings_count=int(data.get("findings_count") or 0),
                         currency=str(data.get("currency") or "USDT_TRC20"),
                     )
                 elif act_ss == "key_hygiene":
@@ -4064,7 +4139,7 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 elif act_ea == "store_listings":
                     res_ea = _ea.generate_store_listing_pack(
-                        str(data.get("product_title") or "PADAM AI Security Kit"),
+                        str(data.get("product_title") or ""),
                         category=str(data.get("category") or "ai_security"),
                         base_price_usdt=float(data.get("base_price_usdt") or 49.0),
                     )
@@ -4085,7 +4160,7 @@ class Handler(BaseHTTPRequestHandler):
                         mem(),
                         order_id=str(data.get("order_id") or "ord-1"),
                         client_name=str(data.get("client_name") or "Client"),
-                        deliverable_text=str(data.get("deliverable_text") or "Completed deliverable."),
+                        deliverable_text=str(data.get("deliverable_text") or ""),
                         gross_usdt=float(data.get("gross_usdt") or 150.0),
                         product_sold=str(data.get("product_sold") or "Security Audit"),
                     )
@@ -4241,6 +4316,8 @@ class Handler(BaseHTTPRequestHandler):
                             prefer_windows_hello=bool(data.get("prefer_windows_hello", True)),
                             actor=actor,
                         )
+                    elif act_pw == "pin_status":
+                        res_pw = _spw.get_lock_status(mem())
                     elif act_pw == "pin_lock":
                         res_pw = _spw.lock_studio_now(mem())
                     elif act_pw == "pin_verify":
@@ -4260,8 +4337,9 @@ class Handler(BaseHTTPRequestHandler):
                     elif act_pw == "preinstall_scan":
                         res_pw = _spw.scan_preinstall_mcp_package(mem(), str(data.get("spec") or data.get("raw_spec") or ""))
                     elif act_pw == "qr_pairing":
-                        srv_port = int(getattr(self.server, "server_port", 8078) or 8078)
-                        res_pw = _spw.build_android_qr_pairing(mem(), port=srv_port)
+                        # Сервер, открытый в сеть, телефон видит сам; закрытому нужна временная дверь.
+                        home_only = net_guard.is_loopback_host(str(self.server.server_address[0]))
+                        res_pw = _spw.build_android_qr_pairing(mem(), port=None if home_only else int(self.server.server_address[1]))
                     elif act_pw == "exec_report":
                         res_pw = _spw.build_executive_report_html(
                             mem(),
@@ -4957,9 +5035,9 @@ class Handler(BaseHTTPRequestHandler):
                             mem(),
                             platform_id=str(data.get("platform_id") or "upwork"),
                             order_id=str(data.get("order_id") or ""),
-                            title=str(data.get("title") or "Autopilot Job"),
-                            brief=str(data.get("brief") or "Build AI website"),
-                            budget_usdt=float(data.get("budget_usdt") or 300.0),
+                            title=str(data.get("title") or ""),
+                            brief=str(data.get("brief") or ""),
+                            budget_usdt=float(data.get("budget_usdt") or 0.0),
                             paid_action_cost_usdt=float(data.get("paid_action_cost_usdt") or 0.0),
                             owner_approved_paid_usdt=float(data.get("owner_approved_paid_usdt") or 0.0),
                             simulated_http_status=int(data.get("simulated_http_status") or 200),
@@ -5472,6 +5550,8 @@ class Handler(BaseHTTPRequestHandler):
                 port_ls = int(self.server.server_address[1])
                 ttl_ls = max(60, min(900, int(data.get("ttl_sec") or 300)))
                 host_ls = str(data.get("host") or "").strip() or None
+                if net_guard.is_loopback_host(str(self.server.server_address[0])):
+                    host_ls, port_ls = _qrs.open_lan_door(mem, host=host_ls, ttl_sec=ttl_ls)
                 return self._send(200, _qrs.create_lan_pairing_offer(port=port_ls, host=host_ls, ttl_sec=ttl_ls))
 
             if self.path == "/api/v2/lan-sync/push":
@@ -5499,12 +5579,16 @@ class Handler(BaseHTTPRequestHandler):
         except (TypeError, AttributeError, sqlite3.InterfaceError, sqlite3.ProgrammingError) as e:
             # 15.12.2026: список или объект там, где ждали текст, — ошибка запроса. Раньше отвечали 500 словами Python.
             поля = [str(k)[:40] for k, v in data.items() if isinstance(v, (dict, list))] if isinstance(data, dict) else []
+            # 25.12.2026: то же для null и числа вместо текста: {"limit": null}, {"content": 5}.
+            if not поля and isinstance(data, dict) and re.search(
+                    r"argument must be|expected str|string or bytes|NoneType|'(?:int|float|bool)' object", str(e)):
+                поля = [str(k)[:40] for k, v in data.items() if v is None] or [str(k)[:40] for k, v in data.items() if not isinstance(v, str)]
             if поля:
                 return self._send(400, {"error": t("поле неверного вида, ждали текст или число: ", "a field has the wrong type, text or a number is expected: ")
                                         + ", ".join(поля[:8])})
-            return self._send(500, {"error": str(e)})
+            return self._send(500, {"error": str(e) or type(e).__name__})
         except Exception as e:
-            return self._send(500, {"error": str(e)})
+            return self._send(500, {"error": str(e) or type(e).__name__})
 
 
 # Порты, на которые Chromium не пускает (net/base/port_util.cc, kRestrictedPorts). Studio открывается в браузере,
@@ -5520,13 +5604,34 @@ _BROWSER_UNSAFE_PORTS = frozenset((
 
 def _bind_browser_safe(port: int, handler) -> ThreadingHTTPServer:
     """Сервер на 127.0.0.1; при port=0 перевыбирает порт, пока не выпадет разрешённый браузером."""
-    srv = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    try:
+        srv = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    except OSError as exc:
+        raise OSError(exc.errno, t(f"порт {port} занят: Студия, скорее всего, уже запущена. Откройте её окно или выберите другой порт (--port)",
+                                   f"port {port} is in use: Studio is probably running already. Open its window or choose another port (--port)")) from exc
     for _ in range(32):
         if port != 0 or srv.server_address[1] not in _BROWSER_UNSAFE_PORTS:
             return srv
         srv.server_close()
         srv = ThreadingHTTPServer(("127.0.0.1", port), handler)
     return srv
+
+
+def _сменился_токен(token: str) -> int:
+    """Постоянный токен владельца сменён — выданные приложениям доступы отзываются: с прежним токеном их мог получить чужой."""
+    from . import settings_store
+    m = mem()
+    prev = str(settings_store.read(m).get("api_token_mark") or "")
+    salt = bytes.fromhex(prev.split(":")[0]) if ":" in prev else secrets.token_bytes(16)
+    mark = salt.hex() + ":" + hashlib.scrypt(token.encode("utf-8"), salt=salt, n=2 ** 14, r=8, p=1).hex()
+    if hmac.compare_digest(mark, prev):
+        return 0
+    n = _studio_oauth().revoke_all() if prev else 0
+    settings_store.save(m, {"api_token_mark": mark}, actor="owner")
+    if n:
+        print(t(f"Токен владельца сменился: отозваны доступы приложений — {n}. Подключите их заново.",
+                f"The owner token changed: {n} app grants revoked. Connect the apps again."), file=sys.stderr)
+    return n
 
 
 def make_viewer_server(memory: Memory | None = None, port: int = 8078) -> tuple[ThreadingHTTPServer, str]:
@@ -5633,8 +5738,10 @@ def _start_chat_autosync_daemon() -> None:
         while True:
             try:
                 m_obj = _state.get("memory")
-                if m_obj is not None:
-                    from . import chats as _chats
+                from . import chats as _chats
+                from . import terms_gate as _tg
+                # Переписки читаются только после согласия с Лицензией и решения владельца.
+                if m_obj is not None and _tg.license_gate_message(m_obj) is None and _chats.autosync_state(m_obj) == "on":
                     _chats.sync_family_chats_from_disk(m_obj, use_default_paths=True, max_files=25, parse_in_subprocess=True)
                     # 26.11.2026: новые сообщения → искомая память (слова владельца, отчёты агентов), порциями
                     _chats.distill_dialogs_to_memory(m_obj, limit=200, pause_s=1.0)
@@ -5681,7 +5788,7 @@ def main(argv=None, memory: Memory | None = None) -> int:
                           "enable PADAM Studio web interface (/studio and /ui)"))
     a = p.parse_args(argv)
 
-    local = a.host in ("127.0.0.1", "localhost", "::1") or a.host.startswith("127.")
+    local = net_guard.is_loopback_host(a.host)
     if not local and not a.token:
         print(t("Отказ: при выходе за пределы localhost нужен --token.",
                 "Refused: --token is required beyond localhost."), file=sys.stderr)
@@ -5707,6 +5814,8 @@ def main(argv=None, memory: Memory | None = None) -> int:
         a.token, создан = secrets.token_urlsafe(24), True
     _state["token"] = a.token
     _state["local"] = local
+    if a.token and not создан:
+        _сменился_токен(a.token)
     if a.ui:
         _state["ui"] = True
         _state["studio_default"] = True

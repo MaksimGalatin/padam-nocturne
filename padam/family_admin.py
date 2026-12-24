@@ -658,7 +658,7 @@ def _wrap_wallet_secret(memory, wallet_id: str, secret_text: str) -> str:
     aes_k = hashlib.sha256(b"padam-owner-wallet-v1|" + k_raw).digest()
     nonce = _sec.token_bytes(12)
     ct = AESGCM(aes_k).encrypt(nonce, raw_b, wallet_id.encode("utf-8"))
-    return "w1:" + (nonce + ct).hex()
+    return "k1:" + (nonce + ct).hex()      # k1 — ключом базы, w1 — паролем: одна метка на оба вида путала смену пароля
 
 
 def generate_offline_wallet(
@@ -776,6 +776,8 @@ def remove_wallet(memory, wallet_id: str, *, actor: Any = None) -> dict[str, Any
     roles.require_owner(actor, "wallet_manage")
     _ensure_tables(memory)
     with memory.store._lock:
+        row = memory.store.conn.execute(
+            "SELECT address FROM owner_wallets WHERE id = ? AND user_id = ?", (wallet_id, memory.user_id)).fetchone()
         cur = memory.store.conn.execute(
             "DELETE FROM owner_wallets WHERE id = ? AND user_id = ?",
             (wallet_id, memory.user_id),
@@ -783,7 +785,17 @@ def remove_wallet(memory, wallet_id: str, *, actor: Any = None) -> dict[str, Any
         memory.store.conn.commit()
     if cur.rowcount == 0:
         raise ValueError(f"Wallet {wallet_id!r} not found")
-    return {"ok": True, "removed_id": wallet_id, "wallets": list_wallets(memory)}
+    # Адрес попал в доверенные вместе с кошельком и уходит вместе с ним: иначе платёж на убранный адрес проходил бы без вопросов.
+    address = str(row["address"]) if row else ""
+    left = list_wallets(memory)
+    trust_removed = 0
+    if address and all(w["address"] != address for w in left):
+        from . import agentic_shield
+        for entry in agentic_shield.list_allowlist(memory):
+            if entry["entry_type"] == "wallet" and entry["value"] == address:
+                trust_removed += agentic_shield.remove_allowlist_entry(memory, entry["id"], actor=actor or roles.OWNER_ACTOR)["removed"]
+    audit_chain.append_audit(memory, "owner_wallet_removed", {"address_tail": address[-6:], "trust_removed": trust_removed}, agent_id="owner")
+    return {"ok": True, "removed_id": wallet_id, "trust_removed": bool(trust_removed), "wallets": left}
 
 
 # ==================== ЛОКАЛЬНЫЙ MERKLE-ЧЕКПОИНТ L3 ($0) И РЕМОНТ ЦЕПИ ====================

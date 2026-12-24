@@ -100,7 +100,7 @@ def anchor_fact_to_file(
     _ensure(memory)
     target = _safe_resolve_under_root(repo_root, file_path)
     if not target.is_file():
-        raise FileNotFoundError(f"Anchor file not found: {target}")
+        raise FileNotFoundError(f"Anchor file not found: {file_path!r}")
     rel_norm = target.relative_to(Path(repo_root).resolve()).as_posix()
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
     now = time.time()

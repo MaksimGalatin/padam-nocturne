@@ -14,6 +14,7 @@ _LAYOUT_REF = "pelquin-6131bd"
 
 import os
 import random
+import contextlib
 import sqlite3
 import atexit
 import threading
@@ -22,6 +23,7 @@ import weakref
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -95,7 +97,8 @@ CREATE TABLE IF NOT EXISTS memory (
     -- конфликтов поиск по вектору находил около 51.
     факт_ключ         TEXT,
     visibility        TEXT NOT NULL DEFAULT 'private',
-    workspace_id      TEXT
+    workspace_id      TEXT,
+    edited_at         TEXT       -- когда правили текст этой записи: по нему устройства решают, чья правка свежее
 );
 CREATE INDEX IF NOT EXISTS memory_active
     ON memory (user_id, scope, kind, status);
@@ -434,8 +437,11 @@ def add_column_safe(conn, table: str, name: str, decl: str) -> bool:
     18.11.2026: два запроса Studio (GET /l3 и POST /l3-verify) одновременно увидели, что столбца нет, оба сделали
     ALTER TABLE, второй упал «duplicate column name» — пользователь получил 500. Теперь проверка и ALTER идут под
     одним замком, а «duplicate column» от другого процесса не считается ошибкой. Возвращает True, если столбец добавлен.
+
+    24.12.2026: замок базы берётся первым. Иначе один запрос держал замок столбцов и ждал базу, а второй держал базу
+    и ждал замок столбцов: Студия зависала насмерть при открытии окна.
     """
-    with _ALTER_LOCK:
+    with getattr(conn, "_l", None) or contextlib.nullcontext(), _ALTER_LOCK:
         есть = {r[1] for r in conn.execute('PRAGMA table_info("%s")' % table).fetchall()}
         if name in есть:
             return False
@@ -462,6 +468,13 @@ def parse_ts(s: str) -> datetime:
 
 def new_id() -> str:
     return str(uuid.uuid4())
+
+
+def like_any_case(column: str, text: str) -> tuple[str, list[str]]:
+    """Условие «содержит» без учёта регистра. LIKE в SQLite уравнивает только латиницу: «мадрид» не находил «Мадрид»."""
+    варианты = {text} if text.isascii() else {text, text.lower(), text.upper(), text.capitalize(), text.title(), text[:1].upper() + text[1:]}
+    хвосты = ["%" + в.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%" for в in sorted(варианты)]
+    return "(" + " OR ".join([f"{column} LIKE ? ESCAPE '\\'"] * len(хвосты)) + ")", хвосты
 
 
 def pack(vec: np.ndarray | None) -> bytes | None:
@@ -644,6 +657,16 @@ class Store:
         self.conn = _ConnUnderLock(sqlite3.connect(str(self.path), timeout=15.0, check_same_thread=False,
                                                     isolation_level="IMMEDIATE"), self._lock)
         self.conn.row_factory = sqlite3.Row
+        # 24.12.2026: при ошибке открытия соединение закрывается сразу. Иначе Windows не даёт отложить испорченный файл
+        # («файл занят другим процессом»), и `padam restore` не мог вернуть память ровно тогда, когда он нужен.
+        try:
+            self._открыть()
+        except BaseException:
+            self.conn.close()
+            raise
+
+    def _открыть(self) -> None:
+        """Настройки соединения и схема базы."""
         # 18.11.2026: при 20 процессах в один файл хвост очереди писателей изредка превышал 5 с — часть записей
         # терялась с «database is locked». 30 с ожидания срабатывают только при давке; замер 20 и 40 процессов: 0 ошибок.
         self.conn.execute(f"PRAGMA busy_timeout = {ОЖИДАНИЕ_МС}")
@@ -676,10 +699,17 @@ class Store:
         self.conn.executescript("BEGIN IMMEDIATE;" + _тело + FTS_TRIGGERS)
         try:
             self._дополнить_схему()
+            from . import erase
+            следы = erase.clean_old_traces(self.conn)
             self.conn.commit()
         except BaseException:
             self.conn.rollback()
             raise
+        if следы:                      # старые байты лежат ещё и в журнале; занят другой программой — уйдут при её чистке
+            try:
+                self._очистить_журнал(0)
+            except sqlite3.Error:
+                pass
 
     def _дополнить_схему(self) -> None:
         """Досоздаёт колонки, которых нет в уже существующих базах.
@@ -693,7 +723,7 @@ class Store:
         """
         НУЖНЫЕ = {"memory": {"embedding_model": "TEXT", "факт_ключ": "TEXT",
                              "origin": "TEXT", "quarantine_reason": "TEXT", "owner_sig": "TEXT",
-                             "agent_id": "TEXT", "visibility": "TEXT DEFAULT 'private'", "workspace_id": "TEXT",
+                             "agent_id": "TEXT", "visibility": "TEXT DEFAULT 'private'", "workspace_id": "TEXT", "edited_at": "TEXT",
                              "learned_at": "TEXT", "invalidated_at": "TEXT"},
                   "memory_link": {"relation": "TEXT DEFAULT 'derived'",
                                   "learned_at": "TEXT", "invalidated_at": "TEXT"},
@@ -907,6 +937,9 @@ class Store:
                 pass
             if str(self.path) != ":memory:":
                 try:
+                    # Чистка журнала при закрытии — любезность, а не обязанность: последнюю сделает сама SQLite. Если рядом
+                    # пишет другая программа, ждать её полминуты нельзя: `padam recall` зависал на выходе (24.12.2026).
+                    self.conn.execute("PRAGMA busy_timeout = 250")
                     self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
                 except sqlite3.Error:
                     pass
@@ -938,10 +971,24 @@ class Store:
             return int(row[0]) if row is not None else None
 
     def execute(self, sql: str, params: tuple = ()):
+        return self.execute_with(sql, params, ())
+
+    def execute_with(self, sql: str, params: tuple, затем) -> Any:
+        """Команда и зависящие от неё (`затем` — список пар SQL и параметров) одной транзакцией. Если первая ничего не
+        изменила, остальные не выполняются. Ошибка отменяет всё и отпускает замок записи."""
         with self._lock:
-            cur = self.conn.execute(sql, params)
-            self._влить_счётчики()        # отложенные счётчики уходят тем же коммитом — без лишней записи на диск
-            self.conn.commit()
+            своя = not self.conn.in_transaction
+            try:
+                cur = self.conn.execute(sql, params)
+                if cur.rowcount:
+                    for sql2, params2 in затем:
+                        self.conn.execute(sql2, params2)
+                self._влить_счётчики()        # отложенные счётчики уходят тем же коммитом — без лишней записи на диск
+                self.conn.commit()
+            except Exception:
+                if своя and self.conn.in_transaction:
+                    self.conn.rollback()      # иначе открытая транзакция держит замок записи для всех процессов
+                raise
             self.writes += 1
             return cur
 

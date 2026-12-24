@@ -171,12 +171,24 @@ def ensure_keys(memory: Memory) -> int:
         """SELECT m.id FROM memory m LEFT JOIN anchor_key k ON k.memory_id = m.id
            WHERE m.user_id = ? AND m.status = 'active' AND m.content IS NOT NULL
              AND k.memory_id IS NULL""", (memory.user_id,))
-    for r in rows:
-        # с включённой защитой (keyvault) ключ ложится в базу завёрнутым паролем, иначе — hex, как прежде
-        memory.store.execute(
-            """INSERT INTO anchor_key (memory_id, key_ref, shard_count, threshold, created_at)
-               VALUES (?, ?, 1, 1, ?)""",
-            (r["id"], keyvault.store_form(memory, r["id"], secrets.token_bytes(32)), now_iso()))
+    if not rows:
+        return 0
+    keyvault.is_enabled(memory)
+    with memory.store._lock:
+        conn = memory.store.conn
+        if conn.in_transaction:
+            conn.commit()
+        conn.execute("BEGIN IMMEDIATE")      # пароль ключей не сменится между обёрткой и записью
+        try:
+            # с включённой защитой (keyvault) ключ ложится в базу завёрнутым паролем, иначе — hex, как прежде
+            conn.executemany(
+                """INSERT OR IGNORE INTO anchor_key (memory_id, key_ref, shard_count, threshold, created_at)
+                   VALUES (?, ?, 1, 1, ?)""",
+                [(r["id"], keyvault.store_form(memory, r["id"], secrets.token_bytes(32)), now_iso()) for r in rows])
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
     return len(rows)
 
 

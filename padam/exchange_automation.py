@@ -425,8 +425,8 @@ def route_order_to_best_passport(
     for p in pass_list:
         aid = str(p.get("agent_id") or "")
         aname = str(p.get("agent_name") or "").lower()
-        rating = float(p.get("avg_rating") or 5.0)
         orders_done = int(p.get("orders_completed") or 0)
+        rating = float(p.get("avg_rating") or 0.0) if orders_done else 0.0   # без заказов оценки нет, а не «5,0»
         tier_val = str(p.get("tier") or "free")
         fit = rating * 15.0 + min(25.0, orders_done * 2.5)
         for tok in skill_tokens:
@@ -442,7 +442,7 @@ def route_order_to_best_passport(
             "agent_name": p.get("agent_name"),
             "passport_number": p.get("passport_number"),
             "short_ce_code": p.get("short_ce_code"),
-            "avg_rating": rating,
+            "avg_rating": rating or None,
             "orders_completed": orders_done,
             "fit_score": round(fit, 2),
         })
@@ -453,9 +453,9 @@ def route_order_to_best_passport(
         "agent_name": "aifa",
         "passport_number": "",
         "short_ce_code": "",
-        "avg_rating": 5.0,
+        "avg_rating": None,
         "orders_completed": 0,
-        "fit_score": 75.0,
+        "fit_score": 0.0,
     }
     return {
         "ok": True,

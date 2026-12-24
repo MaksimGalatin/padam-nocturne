@@ -132,7 +132,8 @@ class SovereignPolicyVault:
             if p.is_symlink():
                 raise VaultError("db_symlink", "vault database path cannot be a symlink")
             p.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(self.db_path, isolation_level="IMMEDIATE", check_same_thread=False)
+        self._conn = sqlite3.connect(self.db_path, isolation_level="IMMEDIATE", check_same_thread=False,
+                                     timeout=30)     # как у основной базы: при давке запись журнала не теряется
         self._conn.row_factory = sqlite3.Row
         self._init_schema()
 

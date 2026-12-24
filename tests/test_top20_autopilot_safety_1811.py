@@ -19,12 +19,12 @@ def test_потолок_ставки_и_симуляция(tmp_path, monkeypatch
     try:
         platform_wizard.set_platform_autopilot(m, platform_id="upwork", autopilot_enabled=True, daily_bid_limit=10, min_pause_s=0.0)
         monkeypatch.setenv("PADAM_AUTOPILOT_MAX_BID_USDT", "500")
-        дорого = platform_wizard.dispatch_platform_autopilot_action(m, platform_id="upwork", title="Big", budget_usdt=900.0)
+        дорого = platform_wizard.dispatch_platform_autopilot_action(m, platform_id="upwork", title="Big", brief="Test brief", budget_usdt=900.0)
         assert дорого["sent"] is False and дорого["status"] == "bid_over_ceiling_needs_owner"
         assert not отправлено
 
         platform_wizard.set_autopilot_simulation(m, True)
-        сим = platform_wizard.dispatch_platform_autopilot_action(m, platform_id="upwork", title="Sim", budget_usdt=250.0)
+        сим = platform_wizard.dispatch_platform_autopilot_action(m, platform_id="upwork", title="Sim", brief="Test brief", budget_usdt=250.0)
         assert сим["status"] == "simulated" and сим["sent"] is False
         assert not отправлено                               # наружу ничего не ушло
         сводка = platform_wizard.autopilot_simulation_report(m)
@@ -62,7 +62,7 @@ def test_catalog_autopilot_simulation_per_platform(tmp_path, pid):
         platform_wizard.set_platform_autopilot(memory, platform_id=pid, autopilot_enabled=True)
         platform_wizard.set_autopilot_simulation(memory, True)
         result = platform_wizard.dispatch_platform_autopilot_action(
-            memory, platform_id=pid, title="Local catalog check", budget_usdt=250.0)
+            memory, platform_id=pid, title="Local catalog check", brief="Test brief", budget_usdt=250.0)
         assert result["sent"] is False
         assert result["status"] == "simulated"
         assert platform_wizard.autopilot_simulation_report(memory)["would_send_bids"] == 1
@@ -79,7 +79,7 @@ def test_missing_external_receipt_does_not_repeat(tmp_path):
     platform_wizard.set_browser_session_transport(transport)
     try:
         platform_wizard.set_platform_autopilot(memory, platform_id="freelancer", autopilot_enabled=True)
-        first = platform_wizard.dispatch_platform_autopilot_action(memory, platform_id="freelancer")
+        first = platform_wizard.dispatch_platform_autopilot_action(memory, platform_id="freelancer", title="Test job", brief="Test brief")
         assert first["status"] == "reconcile_bid" and not first["sent"]
         again = platform_wizard.dispatch_platform_autopilot_action(
             memory, platform_id="freelancer", order_id=first["order_id"])

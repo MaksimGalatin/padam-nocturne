@@ -193,7 +193,7 @@ def _save_audit_watermark(memory, seq: int, head_hash: str, key: bytes) -> None:
     u_rec["hmac"] = hmac.new(key, f"wm|{memory.user_id}|{seq}|{head_hash}".encode("utf-8"), hashlib.sha256).hexdigest()
     users[memory.user_id] = u_rec
     wpath.write_text(json.dumps({"users": users}, ensure_ascii=False, sort_keys=True), encoding="utf-8")
-    net_guard.restrict_file_to_owner(wpath)
+    _owner_only_once(store, wpath)
 
 
 def _load_audit_watermark_seq(memory) -> int:
@@ -260,6 +260,13 @@ def compute_audit_log_hash(
     return hashlib.sha256(b"auditlog-v1|" + payload.encode("utf-8")).hexdigest()
 
 
+def _owner_only_once(store, path) -> None:
+    """Права ставятся один раз на открытую базу: запись в тот же файл их не меняет, а на Windows каждый вызов — отдельная программа."""
+    done = store.__dict__.setdefault("_padam_owner_only", set())
+    if str(path) not in done and net_guard.restrict_file_to_owner(path):
+        done.add(str(path))
+
+
 def sign_audit_log_head(key: bytes, user_id: str, head_seq: int, head_hash: str) -> str:
     return hmac.new(
         key,
@@ -286,7 +293,7 @@ def save_audit_log_watermark(memory, seq: int, head_hash: str, key: bytes) -> No
     al_users[memory.user_id] = rec
     data["audit_log_users"] = al_users
     wpath.write_text(json.dumps(data, ensure_ascii=False, sort_keys=True), encoding="utf-8")
-    net_guard.restrict_file_to_owner(wpath)
+    _owner_only_once(store, wpath)
 
 
 def _load_audit_log_watermark_seq(memory) -> int:

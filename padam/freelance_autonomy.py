@@ -544,10 +544,15 @@ def _unseal_secret(memory, blob: str) -> str:
         return ""
     key = _derive_vault_key(memory)
     raw = base64.urlsafe_b64decode(b[8:].encode("ascii"))
+    from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     nonce, ct = raw[:12], raw[12:]
-    return AESGCM(key).decrypt(nonce, ct, b"padam-freelance-secret").decode("utf-8")
+    try:
+        return AESGCM(key).decrypt(nonce, ct, b"padam-freelance-secret").decode("utf-8")
+    except InvalidTag as e:
+        raise ValueError(_msg("Сохранённый ключ доступа зашифрован другим ключом владельца. Введите его заново.",
+                              "The saved access key was encrypted with another owner key. Enter it again.")) from e
 
 
 def _strip_local_paths(text: str) -> str:
@@ -1779,7 +1784,8 @@ def dispatch_bid_http(
     from . import guard_runtime
     try:      # 23.12.2026: текст заявки проверяет Guard до брони отправки, иначе заказ остался бы «в отправке»
         guard_runtime.check_outgoing(memory, action="freelance_bid", target=str(order.get("platform") or ""),
-                                     text=str(res.get("bid_text") or ""), agent_id="freelance")
+                                     text=str(res.get("bid_text") or ""), agent_id="freelance",
+                                     exact=f"{order_id}:{order.get('external_job_id')}", shown=f"amount_usdt={res['proposed_usdt']}")
     except guard_runtime.GuardBlocked as exc:
         return {**res, "ok": False, "http_dispatched": False, "status": "guard_held" if exc.needs_owner else "guard_blocked",
                 "gate_id": exc.gate_id, "error": str(exc)}

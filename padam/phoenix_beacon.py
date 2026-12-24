@@ -25,6 +25,7 @@ import time
 import uuid
 from typing import Any
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -106,6 +107,34 @@ def _vault_key(store) -> bytes:
     return hashlib.sha256(b"padam-beacon-vault:" + raw_owner).digest()
 
 
+def _read_key(memory) -> bytes | None:
+    """Ключ маяка из файла; None — файла нет или он зашифрован ключом другого компьютера (тогда он отложен рядом)."""
+    kpath = _beacon_key_path(memory.store)
+    if kpath is None or not kpath.exists():
+        return None
+    try:
+        box = json.loads(kpath.read_text(encoding="utf-8"))
+        return AESGCM(_vault_key(memory.store)).decrypt(base64.b64decode(box["nonce"]), base64.b64decode(box["ct"]), b"beacon-sk")
+    except (InvalidTag, ValueError, KeyError, TypeError):
+        integrity.set_aside(kpath)
+        return None
+
+
+def _write_key(memory, sk_raw: bytes) -> None:
+    kpath = _beacon_key_path(memory.store)
+    nonce = os.urandom(12)
+    ct = AESGCM(_vault_key(memory.store)).encrypt(nonce, sk_raw, b"beacon-sk")
+    kpath.write_text(
+        json.dumps({"nonce": base64.b64encode(nonce).decode("ascii"), "ct": base64.b64encode(ct).decode("ascii")}),
+        encoding="utf-8",
+    )
+    if os.name == "posix":
+        try:
+            os.chmod(kpath, 0o600)
+        except OSError:
+            pass
+
+
 def _load_or_create_ed25519(memory) -> tuple[Ed25519PrivateKey, str]:
     """Загружает приватный ключ Ed25519 из внешнего шифр-файла (не из SQLite)."""
     kpath = _beacon_key_path(memory.store)
@@ -114,11 +143,7 @@ def _load_or_create_ed25519(memory) -> tuple[Ed25519PrivateKey, str]:
         if cached:
             sk = Ed25519PrivateKey.from_private_bytes(base64.b64decode(cached["sk_b64"]))
             return sk, cached["pub_b64"]
-    elif kpath.exists():
-        box = json.loads(kpath.read_text(encoding="utf-8"))
-        nonce = base64.b64decode(box["nonce"])
-        ct = base64.b64decode(box["ct"])
-        sk_bytes = AESGCM(_vault_key(memory.store)).decrypt(nonce, ct, b"beacon-sk")
+    elif (sk_bytes := _read_key(memory)) is not None:
         sk = Ed25519PrivateKey.from_private_bytes(sk_bytes)
         pub_b64 = base64.b64encode(
             sk.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
@@ -133,17 +158,7 @@ def _load_or_create_ed25519(memory) -> tuple[Ed25519PrivateKey, str]:
     if kpath is None:
         memory.store.__dict__["_padam_beacon_key"] = {"sk_b64": base64.b64encode(sk_raw).decode("ascii"), "pub_b64": pub_b64}
     else:
-        nonce = os.urandom(12)
-        ct = AESGCM(_vault_key(memory.store)).encrypt(nonce, sk_raw, b"beacon-sk")
-        kpath.write_text(
-            json.dumps({"nonce": base64.b64encode(nonce).decode("ascii"), "ct": base64.b64encode(ct).decode("ascii")}),
-            encoding="utf-8",
-        )
-        if os.name == "posix":
-            try:
-                os.chmod(kpath, 0o600)
-            except OSError:
-                pass
+        _write_key(memory, sk_raw)
     return sk, pub_b64
 
 
@@ -159,9 +174,15 @@ def get_or_init_phoenix_identity(
     sk, pub_b64 = _load_or_create_ed25519(memory)
     del sk
     row = memory.store.conn.execute("SELECT * FROM ark_phoenix_identity WHERE user_id = ?", (memory.user_id,)).fetchone()
+    phx_id = "phx-" + hashlib.sha256(pub_b64.encode("ascii")).hexdigest()[:12]
+    if row and row["pub_key_b64"] != pub_b64:
+        # Память пришла из копии другого компьютера: паспорт показывает ключ, которым здесь на самом деле подписывают.
+        memory.store.conn.execute("UPDATE ark_phoenix_identity SET phoenix_id = ?, pub_key_b64 = ? WHERE user_id = ?",
+                                  (phx_id, pub_b64, memory.user_id))
+        memory.store.conn.commit()
+        return {**dict(row), "phoenix_id": phx_id, "pub_key_b64": pub_b64}
     if row:
         return dict(row)
-    phx_id = "phx-" + hashlib.sha256(pub_b64.encode("ascii")).hexdigest()[:12]
     clean_name, _ = safety.redact(str(agent_name or "aifa").strip())
     clean_arch, _ = safety.redact(str(archetype or "digital_phoenix").strip())
     now = time.time()

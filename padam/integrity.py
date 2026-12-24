@@ -44,12 +44,40 @@ def owner_key(store) -> tuple[bytes, bool]:
     if путь.exists():
         текст = путь.read_text(encoding="ascii").strip()
         ключ = _распечатать(текст)
+        if len(ключ) != 32:
+            raise ValueError(f"owner key file is damaged ({len(ключ)} of 32 bytes): {путь}; restore it from a backup")
         if _печать_включена() and not текст.startswith("dpapi:"):
             _записать_ключ(путь, ключ)                # открытый ключ запечатывается на месте по желанию владельца
         return ключ, False
     ключ = secrets.token_bytes(32)
     _записать_ключ(путь, ключ)
     return ключ, True
+
+
+def replace_owner_key(memory, ключ: bytes) -> None:
+    """Ставит ключ владельца из копии. Файлы ключей этого компьютера (узел сети, маяк) перешифровываются под него же:
+    раньше после восстановления копии с другого компьютера они не открывались и вкладка «Заработок» падала."""
+    путь = key_path(memory.store)
+    if путь is None:
+        return
+    from . import live_mesh, phoenix_beacon
+    свои = []
+    for файл, читать, писать in ((live_mesh._node_key_path(memory.store), live_mesh._load_node_secrets, live_mesh._save_node_secrets),
+                                 (phoenix_beacon._beacon_key_path(memory.store), phoenix_beacon._read_key, phoenix_beacon._write_key)):
+        if файл is not None and файл.exists():
+            свои.append((писать, читать(memory)))
+    _записать_ключ(путь, ключ)
+    for писать, секрет in свои:
+        if секрет:
+            писать(memory, секрет)
+
+
+def set_aside(файл: Path) -> Path:
+    """Файл не открывается нынешним ключом: он не стирается, а откладывается рядом."""
+    from datetime import datetime, timezone
+    новое = файл.with_name(f"{файл.name}.unreadable_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')}")
+    os.replace(файл, новое)
+    return новое
 
 
 # 14.12.2026 (документы 12–13.12, «Evil Maid / холодный диск»): на Windows ключ владельца можно запечатать DPAPI
@@ -78,7 +106,9 @@ def _записать_ключ(путь: Path, ключ: bytes) -> None:
         if _распечатать(путь.read_text(encoding="ascii").strip()) != ключ:   # не читается обратно — вернуть прежнее
             путь.write_text(прежнее if прежнее is not None else ключ.hex(), encoding="ascii")
     else:
-        путь.write_text(ключ.hex(), encoding="ascii")
+        врем = путь.with_name(f"{путь.name}.{os.getpid()}.tmp")
+        врем.write_text(ключ.hex(), encoding="ascii")
+        os.replace(врем, путь)
     if os.name == "posix":
         try:
             os.chmod(путь, 0o600)
@@ -130,7 +160,7 @@ def sign(
     status: str | None = None,
 ) -> str:
     if _размыта_граница(memory_id, kind, content, scope, user_id, created_at, status):
-        # Гипотеза Lauren от 22.12.2026: сдвиг границы между соседними полями оставлял подпись верной.
+        # 22.12.2026: сдвиг границы между соседними полями оставлял подпись верной.
         return "v3:{}:{}".format(
             _hmac_v3(key, "core", memory_id, kind, content or ""),
             _hmac_v3(key, "full", memory_id, kind, content or "", scope or "global", user_id or "",

@@ -59,7 +59,7 @@ def test_offline_wallet_keygen_5_networks_and_binding(tmp_path: Path):
         assert all("one_time_secret" not in w for w in listed)
         sec_rows = mem.store.conn.execute("SELECT secret_enc FROM owner_wallet_secrets").fetchall()
         assert len(sec_rows) == 5
-        assert all(str(r["secret_enc"]).startswith(("w1:", "kv1:", "aesgcm")) for r in sec_rows)
+        assert all(str(r["secret_enc"]).startswith("k1:") for r in sec_rows)
 
         # Последний сгенерированный кошелёк привязан к настройкам выплат и к белому списку Shield
         prefs = freelance_autonomy.get_freelance_prefs(mem)

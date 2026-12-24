@@ -14,12 +14,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
 from typing import Any
 
-from . import __version__, audit_chain, net_guard, safety
+from . import __version__, audit_chain, erase, net_guard, safety
 
 DEFAULT_CLOUD_MCP_URL = "https://aifa.works/api/mcp"
 
@@ -169,6 +170,10 @@ def _extract_tool_text(rpc_resp: dict[str, Any]) -> str:
     return "\n".join(parts)
 
 
+_CLOUD_HEAD = re.compile(r"^###[ \t]*\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\][ \t]*([^\n\r]+)$", re.M)
+_CLOUD_NOTE = re.compile(r"\[(?:saved via MCP by an AI agent|removed at the owner's request)\]")
+
+
 def _parse_recent_records(raw_text: str) -> list[dict[str, str]]:
     """Извлекает текстовые записи из ответа memory_recent (JSON или fenced-строки)."""
     out: list[dict[str, str]] = []
@@ -189,6 +194,17 @@ def _parse_recent_records(raw_text: str) -> list[dict[str, str]]:
             return out
     except Exception:
         pass
+    # Настоящий вид ответа облака: «### [дата] Кто», ниже — реплика целиком. 25.12.2026: раньше она резалась по строкам,
+    # и в память падали заголовки, служебные пометки и обрывки списков.
+    heads = list(_CLOUD_HEAD.finditer(cleaned))
+    for i, head in enumerate(heads):
+        body = cleaned[head.end():heads[i + 1].start() if i + 1 < len(heads) else len(cleaned)]
+        body = re.sub(r"</?memory-data[^>]*>\s*$", "", body.strip()).strip()
+        body = body[:-3].strip() if body.endswith("---") else body
+        if len(body) >= 8 and not _CLOUD_NOTE.fullmatch(body):
+            out.append({"text": body, "role": "assistant" if head[1].strip() in ("AIfa", "assistant") else "user"})
+    if heads:
+        return out
     # Разбор текстового/маркдаун-формата (пропускаем теги ограждения <memory-data>)
     for line in cleaned.splitlines():
         s = line.strip()
@@ -290,8 +306,16 @@ def sync_bidirectional(
                 "SELECT 1 FROM ark_cloud_sync_map WHERE user_id = ? AND content_sha256 = ?",
                 (memory.user_id, digest),
             ).fetchone()
-            return r is not None
+            if r is not None:
+                return True
+            # Забытое здесь хранит в сверке надгробие вместо отпечатка: без него облако вернуло бы стёртый текст.
+            salt = erase.salt_of(_rows, "ark_cloud_sync_map", "content_sha256", memory.user_id)
+            return bool(salt and _rows("SELECT 1 FROM ark_cloud_sync_map WHERE user_id = ? AND content_sha256 = ?",
+                                       (memory.user_id, erase.tomb(digest, salt))))
         return _q() if lock is None else _with_lock(lock, _q)
+
+    def _rows(sql: str, params: tuple = ()) -> list:
+        return memory.store.conn.execute(sql, params).fetchall()
 
     def _mark_synced(dir_name: str, local_id: str, digest: str, local_hash: str = "") -> None:
         if dry_run:

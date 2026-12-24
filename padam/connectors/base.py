@@ -22,7 +22,7 @@ from typing import Any, Callable
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from .. import integrity, keyvault
+from .. import erase, integrity, keyvault
 from ..i18n import t
 from ..store import now_iso
 
@@ -318,7 +318,8 @@ class BaseConnector:
                        WHERE user_id = ? AND provider = ? AND external_id = ?""",
                     (memory.user_id, self.provider, item.external_id),
                 )
-                if prev and prev["content_hash"] == chash:
+                # Забытая запись хранит вместо отпечатка надгробие: тот же текст из источника не возвращается.
+                if prev and (prev["content_hash"] == chash or erase.tomb_matches(prev["content_hash"], chash)):
                     skipped += 1
                     if progress_cb is not None:
                         progress_cb(idx + 1, total_items, item.external_id)

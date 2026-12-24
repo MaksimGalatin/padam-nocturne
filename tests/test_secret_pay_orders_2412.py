@@ -241,7 +241,8 @@ def test_отпечаток_лицензии_с_концами_строк_window
     windows = hashlib.sha256(байты.replace(b"\n", b"\r\n")).hexdigest()
     assert windows != sha and windows in tg._license_file_hashes(sha)
     (пакет / "LICENSE.txt").write_bytes(байты.replace(b"\n", b"\r\n") + b"extra terms")      # чужой текст не засчитывается
-    assert tg._license_file_hashes(sha) == {sha}
+    чужой = hashlib.sha256(байты.replace(b"\n", b"\r\n") + b"extra terms").hexdigest()
+    assert чужой not in tg._license_file_hashes(sha) and tg._license_file_hashes(sha) == {sha, windows}
 
 
 def _наружу(tmp_path, monkeypatch, текст):

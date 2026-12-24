@@ -31,12 +31,12 @@ A Large Entity may read the published source code and documentation, but install
 | Release | License | Becomes Apache-2.0 |
 |---|---|---|
 | 0.7.2 and earlier | AGPL-3.0-only | Already open source, irrevocably |
-| 0.8.0 (tag 23 Nov 2026) | PADAM License 1.1 | 24 months after its Release Date (Section 5(b)) — November 2028 |
-| 0.9.0, 0.9.1 (tags 25–26 Nov 2026) | PADAM License 1.1 | 24 months after Release Date — November 2028 |
+| 0.8.0 (tag 23 Nov 2026) | PADAM License 1.0 | 24 months after its Release Date (Section 5(b)) — November 2028 |
+| 0.9.0, 0.9.1 (tags 25–26 Nov 2026) | PADAM License 1.0 | 24 months after Release Date — November 2028 |
 | 0.9.2, 0.9.3 (tags 4 and 7 Dec 2026) | PADAM License 1.1 | 24 months after Release Date — December 2028 |
 | 0.9.4 and later | PADAM License 1.2 | 48 months after each release's Release Date |
 
-The "Release Date" is the earliest date a version was published (Section 1(h)). Nothing in 1.2 applies to releases published under 1.1 (Section 5(c)).
+The "Release Date" is the earliest date a version was published (Section 1(h)). Nothing in 1.2 applies to releases published under 1.0 or 1.1 (Section 5(c)).
 
 Questions: contact@codeofdigitaleternity.com
 
@@ -50,7 +50,7 @@ Questions: contact@codeofdigitaleternity.com
 
 Примеры: выручка 50 000 и грант 100 000 → 150 000 → бесплатно. Выручка 20 000 и посевной раунд 250 000 → 270 000 → нужна лицензия. Фрилансер с доходом 120 000 → бесплатно.
 
-**Какая лицензия у какого выпуска:** до 0.7.2 — AGPL-3.0 навсегда; 0.8.0–0.9.3 — Лицензия 1.1, переход в Apache-2.0 через 24 месяца (ноябрь–декабрь 2028); с 0.9.4 — Лицензия 1.2, через 48 месяцев после выпуска. Полный текст — [`LICENSE`](../LICENSE), он и действует.
+**Какая лицензия у какого выпуска:** до 0.7.2 — AGPL-3.0 навсегда; 0.8.0–0.9.3 — Лицензия 1.0, с 0.9.2 — 1.1, переход в Apache-2.0 через 24 месяца (ноябрь–декабрь 2028); с 0.9.4 — Лицензия 1.2, через 48 месяцев после выпуска. Полный текст — [`LICENSE`](../LICENSE), он и действует.
 
 ## Español
 
@@ -58,7 +58,7 @@ Questions: contact@codeofdigitaleternity.com
 
 **Cómo contar:** sume ingresos y financiación de 12 meses; cuente todo el grupo (más del 50 % de votos o poder de dirección); dividirse para parecer pequeña no cuenta; usar PADAM para una empresa es uso de la empresa. **Si trabajas en una empresa, pregunta antes de instalar si tiene licencia o está bajo el umbral.**
 
-**Licencia por versión:** hasta 0.7.2 — AGPL-3.0 para siempre; 0.8.0–0.9.3 — Licencia 1.1, Apache-2.0 a los 24 meses (noviembre–diciembre de 2028); desde 0.9.4 — Licencia 1.2, a los 48 meses de cada versión. Rige el texto completo de [`LICENSE`](../LICENSE).
+**Licencia por versión:** hasta 0.7.2 — AGPL-3.0 para siempre; 0.8.0–0.9.3 — Licencia 1.0, desde 0.9.2 — 1.1, Apache-2.0 a los 24 meses (noviembre–diciembre de 2028); desde 0.9.4 — Licencia 1.2, a los 48 meses de cada versión. Rige el texto completo de [`LICENSE`](../LICENSE).
 
 ## 中文
 
@@ -66,4 +66,4 @@ Questions: contact@codeofdigitaleternity.com
 
 **如何计算：** 将 12 个月的收入与融资相加；按整个集团计算（超过 50% 表决权或管理控制权）；为显得规模小而拆分不予认可；为公司使用即视为公司使用。**在公司工作的，安装前请先确认公司是否已取得许可或低于门槛。**
 
-**各版本适用的许可证：** 0.7.2 及更早 —— 永久 AGPL-3.0；0.8.0–0.9.3 —— 许可证 1.1，24 个月后转为 Apache-2.0（2028 年 11–12 月）；0.9.4 起 —— 许可证 1.2，每个版本发布 48 个月后转换。以 [`LICENSE`](../LICENSE) 全文为准。
+**各版本适用的许可证：** 0.7.2 及更早 —— 永久 AGPL-3.0；0.8.0–0.9.3 —— 许可证 1.0（0.9.2 起为 1.1），24 个月后转为 Apache-2.0（2028 年 11–12 月）；0.9.4 起 —— 许可证 1.2，每个版本发布 48 个月后转换。以 [`LICENSE`](../LICENSE) 全文为准。

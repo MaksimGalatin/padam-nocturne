@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import erase, restore_guard
+
 CAPSULE_SCHEMA = "padam-phoenix-capsule-v1"
 
 
@@ -111,7 +113,7 @@ def _collect_forgetting(db: Path) -> tuple[list[dict], set[str]]:
             except ValueError:
                 pass
         try:
-            ids.update(str(r[0]) for r in con.execute("SELECT id FROM memory WHERE status = 'revoked'"))
+            ids.update(str(r[0]) for r in con.execute("SELECT id FROM memory WHERE status IN ('revoked', 'forgotten')"))
         except sqlite3.Error:
             pass
         return receipts, ids
@@ -127,29 +129,26 @@ def _reapply_forgetting(db: Path, receipts: list[dict], ids: set[str]) -> int:
         return 0
     now = datetime.now(timezone.utc).isoformat()
     con = sqlite3.connect(str(db))
+    con.row_factory = sqlite3.Row
     try:
         # Затёртые байты не должны остаться в освобождённых страницах файла.
         con.execute("PRAGMA secure_delete = ON")
         cols = [r[1] for r in con.execute("PRAGMA table_info(forget_receipt)")]
         for r in receipts:
             keep = {k: v for k, v in r.items() if k in cols}
+            if "content_hash_sha256" in keep:
+                keep["content_hash_sha256"] = erase.safe_receipt_hash(keep["content_hash_sha256"])
             if keep:
                 con.execute(f"INSERT OR IGNORE INTO forget_receipt ({', '.join(keep)}) VALUES ({', '.join('?' * len(keep))})",
                             tuple(keep.values()))
         затёрто = 0
         for mid in ids:
-            row = con.execute("SELECT source_episode_id, content FROM memory WHERE id = ?", (mid,)).fetchone()
+            row = con.execute("SELECT id, content, source_episode_id, user_id FROM memory WHERE id = ?", (mid,)).fetchone()
             if row is None:
                 continue
-            cur = con.execute("""UPDATE memory SET status = 'revoked', content = NULL, embedding = NULL,
-                                 факт_ключ = NULL, owner_sig = NULL WHERE id = ?""", (mid,))
-            затёрто += cur.rowcount or 0
-            con.execute("UPDATE anchor_key SET key_ref = 'destroyed', destroyed_at = COALESCE(destroyed_at, ?) "
-                        "WHERE memory_id = ?", (now, mid))
-            if row[0]:
-                con.execute("UPDATE episode SET content = '', embedding = NULL, processed = 1 WHERE id = ?", (row[0],))
-            if row[1]:
-                con.execute("UPDATE episode SET content = '', embedding = NULL, processed = 1 WHERE content = ?", (row[1],))
+            for sql, params in erase.record_ops(lambda s, p=(): con.execute(s, p).fetchall(), str(row["user_id"]), [row], now):
+                con.execute(sql, params)
+            затёрто += 1
         con.commit()
         try:
             con.execute("INSERT INTO memory_fts(memory_fts) VALUES('rebuild')")
@@ -217,6 +216,7 @@ def unpack_phoenix_capsule(
         else:
             key_action = "installed"
     receipts, forgotten_ids = _collect_forgetting(target_db)
+    decisions = None
     backup = None
     if target_db.exists():
         import sqlite3 as _sq
@@ -224,18 +224,44 @@ def unpack_phoenix_capsule(
         _s = _sq.connect(f"file:{target_db}?mode=ro", uri=True); _d = _sq.connect(str(backup))
         try:
             _s.backup(_d)
+            decisions = restore_guard.collect(_d)      # из снимка: он уже не изменится
         finally:
             _d.close(); _s.close()
+        # Журнал прежней базы к новому файлу не относится: SQLite приложил бы его страницы и испортил восстановленное.
+        # Всё из журнала уже есть в страховочной копии. Файл занят (открыта Студия) — отказ до подмены базы.
+        for _ext in ("-wal", "-shm"):
+            _side = target_db.with_name(target_db.name + _ext)
+            if _side.exists():
+                os.replace(_side, backup.with_name(backup.name + ".old" + _ext))
 
     # Атомарная запись после полной проверки целостности всех файлов
     tmp_db = target_db.with_name(f".{target_db.name}.{os.getpid()}.tmp")
     tmp_db.write_bytes(verified["memory.db"])
     os.replace(tmp_db, target_db)
+    kept: dict[str, Any] = {}
+    if decisions is not None:
+        import sqlite3 as _sq
+        _c = _sq.connect(str(target_db))
+        try:
+            kept = restore_guard.apply(_c, decisions)
+            _c.commit()
+        finally:
+            _c.close()
     reforgotten = _reapply_forgetting(target_db, receipts, forgotten_ids)
 
     if key_action in ("installed", "rotated"):
         if key_action == "rotated":
             key_dst.with_name(key_dst.name + f".before_phoenix_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}").write_bytes(key_dst.read_bytes())
+        if key_action == "rotated":          # токены и секреты остались нынешними: закрываем их ключом из капсулы
+            import sqlite3 as _sq
+            from . import integrity, reseal
+            _c = _sq.connect(str(target_db))
+            try:
+                kept["sealed_lost"] = reseal.carry(_c, integrity._распечатать(key_dst.read_text("ascii").strip()),
+                                                   integrity._распечатать(cap_key.decode("ascii").strip()))
+                _c.commit()
+            finally:
+                _c.close()
         key_dst.write_bytes(cap_key)
         try:
             from . import net_guard as _ng
@@ -268,6 +294,10 @@ def unpack_phoenix_capsule(
         "restored_files": restored_files,
         "owner_key": key_action,
         "reforgotten": reforgotten,
+        "kept_decisions": kept.get("kept", []),
+        "sealed_lost": kept.get("sealed_lost", []),
+        "keys_plain": kept.get("keys_plain", 0),
+        "keys_old": kept.get("keys_old", 0),
         "backup": str(backup) if backup else None,
     }
 
@@ -276,7 +306,7 @@ def run_phoenix_drill(db_path: str | Path) -> dict[str, Any]:
     """Полностью бесплатная ($0) симуляция катастрофы: упаковка -> Шамир 3/5 -> распаковка -> проверка."""
     import sqlite3
     import tempfile
-    from . import canary, shamir
+    from . import canary, integrity, shamir
 
     src_db = Path(db_path).resolve()
     if not src_db.exists():
@@ -290,7 +320,7 @@ def run_phoenix_drill(db_path: str | Path) -> dict[str, Any]:
         steps.append({"step": "pack_capsule", "ok": pack_res["ok"], "sha256": pack_res["capsule_sha256"]})
 
         key_file = src_db.with_name(src_db.name + ".owner.key")
-        key_bytes = bytes.fromhex(key_file.read_text(encoding="ascii").strip()) if key_file.exists() else b"drill-test-key-32-bytes-00000000"
+        key_bytes = integrity._распечатать(key_file.read_text(encoding="ascii").strip()) if key_file.exists() else b"drill-test-key-32-bytes-00000000"
         shares = shamir.split_secret(key_bytes, 3, 5)
         recovered_key = shamir.combine_shares([shares[0], shares[2], shares[4]])
         shamir_ok = _hmac.compare_digest(recovered_key, key_bytes)  # SIDE-02: за постоянное время

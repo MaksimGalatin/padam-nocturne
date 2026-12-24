@@ -42,7 +42,7 @@ def test_real_license_gate_blocks_tools_until_accepted(monkeypatch, tmp_path):
     r = _call("padam_search", {"query": "x"})
     assert r["result"]["isError"] is True
     txt = r["result"]["content"][0]["text"]
-    assert "has not been accepted" in txt and "padam terms" in txt and "PADAM_ACCEPT_LICENSE_SHA256" in txt
+    assert "has not been accepted" in txt and "padam --db" in txt and " terms`" in txt and "PADAM_ACCEPT_LICENSE_SHA256" in txt
     assert "USD 200,000" in txt
     # справка по инструменту работает и без согласия
     активные = mcp_server._active_tools_by_name()

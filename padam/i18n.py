@@ -101,6 +101,11 @@ _ERRORS: dict[str, tuple[str, str, str, str]] = {
         "Paste the encrypted package received from your other device.",
         "Pegue el paquete cifrado recibido de su otro dispositivo.",
         "请粘贴从您另一台设备收到的加密包。"),
+    "Pairing code of an older version": (
+        "Приглашение создала прежняя версия PADAM с коротким кодом. Обновите PADAM на обоих устройствах и создайте приглашение заново.",
+        "This invitation was created by an older PADAM version with a short code. Update PADAM on both devices and create a new invitation.",
+        "Esta invitación la creó una versión anterior de PADAM con un código corto. Actualice PADAM en ambos dispositivos y cree otra invitación.",
+        "此邀请由旧版 PADAM 使用短代码创建。请在两台设备上更新 PADAM，然后重新创建邀请。"),
     "SAS verification code mismatch": (
         "Код сверки не совпал. Сравните коды на обоих устройствах и введите код ещё раз; если они разные, не подтверждайте.",
         "The verification code does not match. Compare the codes on both devices and enter it again; if they differ, do not confirm.",

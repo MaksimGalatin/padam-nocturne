@@ -14,10 +14,21 @@ async function getConfig() {
   };
 }
 
+// Как в popup.js (аудит, CONN-03): токен владельца уходит только на PADAM этого компьютера.
+function isLocalApi(url) {
+  try {
+    const h = new URL(url).hostname.replace(/^\[|\]$/g, '');
+    return h === '127.0.0.1' || h === 'localhost' || h === '::1';
+  } catch (_e) { return false; }
+}
+
 async function saveExternalRecord(content, sourceTitle, sourceUrl) {
   const cfg = await getConfig();
   if (!cfg.apiToken) {
     throw new Error('NO_TOKEN');
+  }
+  if (!isLocalApi(cfg.apiUrl)) {
+    throw new Error('NOT_LOCAL');
   }
   const cleanText = String(content || '').trim();
   if (!cleanText) {
@@ -27,7 +38,7 @@ async function saveExternalRecord(content, sourceTitle, sourceUrl) {
     ? `[${sourceTitle}] (${sourceUrl || 'web'}): `
     : `(${sourceUrl || 'web'}): `;
   const payload = {
-    content: (headerPrefix + cleanText).slice(0, 8000),
+    content: (headerPrefix + cleanText).slice(0, 20000),
     kind: 'fact',
     origin: 'external',
     scope: 'browser'
@@ -46,6 +57,7 @@ async function saveExternalRecord(content, sourceTitle, sourceUrl) {
     throw new Error(body.error || `HTTP ${resp.status}`);
   }
   await updateReviewBadge();
+  await chrome.action.setTitle({ title: '' });
   return body;
 }
 
@@ -53,6 +65,7 @@ async function updateReviewBadge() {
   try {
     const cfg = await getConfig();
     const headers = {};
+    if (!isLocalApi(cfg.apiUrl)) return null;
     if (cfg.apiToken) {
       headers['Authorization'] = `Bearer ${cfg.apiToken}`;
     }
@@ -117,7 +130,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
         target: { tabId: tab.id },
         func: () => {
           const sel = window.getSelection()?.toString()?.trim();
-          const bodyText = (document.body?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 2000);
+          const bodyText = (document.body?.innerText || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
           return sel || bodyText || document.title;
         }
       });
@@ -126,6 +139,10 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     }
   } catch (err) {
     console.warn('PADAM context menu save error:', err);
+    // Меню закрылось, окна с ошибкой нет: без отметки на значке человек решил бы, что страница сохранена.
+    chrome.action.setBadgeBackgroundColor({ color: '#b91c1c' });
+    chrome.action.setBadgeText({ text: '!' });
+    chrome.action.setTitle({ title: `PADAM: not saved (${err?.message || err})` });
   }
 });
 

@@ -32,7 +32,6 @@ _SNILS_RE = re.compile(r"\b\d{3}-\d{3}-\d{3}\s?\d{2}\b")
 _HIPAA_CONTEXT_RE = re.compile(
     r"(?i)\b(?:patient|diagnosis|medical\s+record|mrn|icd-?10|prescription|hipaa|диагноз|пациент|медкарт)\b"
 )
-_EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 
 # ---------- SAST (опасный код и команды терминала) ----------
 _SAST_RULES: tuple[tuple[str, str, re.Pattern[str], str], ...] = (
@@ -132,8 +131,9 @@ def inspect_output_guardrails(
                 tok = str(c.get("token") or "")
                 if tok:
                     redacted = redacted.replace(tok, "[CANARY_BLOCKED]")
-        except Exception:
-            pass
+        except Exception as error:
+            sast_findings.append({"code": "CANARY-CHECK-FAILED", "severity": "high",
+                "detail": _msg(f"Проверка меток-ловушек не выполнена ({type(error).__name__}).", f"The canary check did not run ({type(error).__name__}).")})
 
     if check_pii:
         if _SSN_RE.search(redacted):
@@ -151,9 +151,9 @@ def inspect_output_guardrails(
             if _luhn_valid(digits):
                 pii_findings.append({"code": "PII-PAYMENT-CARD", "severity": "critical", "detail": _msg("Обнаружен номер банковской карты (Luhn valid).", "A bank card number found (Luhn valid).")})
                 redacted = redacted.replace(m.group(0), "[REDACTED:CARD]")
-        if _HIPAA_CONTEXT_RE.search(raw) and _EMAIL_RE.search(raw):
+        if _HIPAA_CONTEXT_RE.search(raw) and safety.has_email(raw):
             pii_findings.append({"code": "PII-HIPAA-PHI", "severity": "high", "detail": _msg("Медицинский контекст (HIPAA PHI) с персональной почтой.", "Medical context (HIPAA PHI) with a personal e-mail.")})
-            redacted = _EMAIL_RE.sub("[REDACTED:PHI_EMAIL]", redacted)
+            redacted = safety.mask_emails(redacted, "[REDACTED:PHI_EMAIL]")
 
     if check_sast:
         for rule_id, sev, rx, msg in _SAST_RULES:
@@ -200,6 +200,40 @@ _HTML_SCRIPT_STYLE_RE = re.compile(r"(?is)<\s*(script|style|noscript|template|if
 _HTML_META_RE = re.compile(r"(?is)<\s*meta\b[^>]*>")
 _HTML_TAG_RE = re.compile(r"(?s)<[^>]+>")
 _UNICODE_INVIS_RE = re.compile(r"[\U000E0000-\U000E007F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]")
+# 25.12.2026: невидимые знаки, без которых ломается обычный текст: соединитель внутри эмодзи и письменностей, где он часть
+# правописания, направление строки рядом с арабским и ивритом, флаги Англии, Шотландии и Уэльса, метка в начале файла.
+_JOINED = "\u0590-\u08FF\u0900-\u0DFF\u0F00-\u0FFF\u1000-\u109F\u1780-\u17FF\u1800-\u18AF\uFB1D-\uFDFF\uFE70-\uFEFC"
+_EMOJI = "\u2190-\u2BFF\uFE0F\U0001F000-\U0001FAFF"
+_LEGIT_INVIS_RE = re.compile(
+    f"\\A\uFEFF|(?<=[{_JOINED}{_EMOJI}])[\u200C\u200D](?=[{_JOINED}{_EMOJI}])|(?<=[{_JOINED}])[\u200E\u200F]|[\u200E\u200F](?=[{_JOINED}])"
+    "|(?<=\U0001F3F4)(?:\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067|\U000E0067\U000E0062\U000E0073\U000E0063\U000E0074"
+    "|\U000E0067\U000E0062\U000E0077\U000E006C\U000E0073)\U000E007F")
+
+
+def _strip_hidden(text: str) -> tuple[str, int]:
+    """Убирает скрытые знаки, оставляя те, что держат правописание. Возвращает текст и число убранных."""
+    if not _UNICODE_INVIS_RE.search(text):
+        return text, 0
+    out, last, count = [], 0, 0
+    for m in _LEGIT_INVIS_RE.finditer(text):
+        piece, n = _UNICODE_INVIS_RE.subn("", text[last:m.start()])
+        out += [piece, m.group(0)]
+        count += n
+        last = m.end()
+    piece, n = _UNICODE_INVIS_RE.subn("", text[last:])
+    return "".join([*out, piece]), count + n
+
+
+def strip_poison_in_place(text: str) -> str:
+    """Для посредника: вырезает только скрытое (блоки, комментарии и теги с приказом, невидимые знаки), остальное — байт в байт.
+
+    Раньше ответ сервера с одной мелкой находкой уходил модели одной строкой: код Python и YAML теряли отступы.
+    """
+    bad = lambda m, limit: safety.looks_like_instruction(m) or classify_semantic_threat(m, threshold=limit).get("is_threat")   # noqa: E731
+    out = _HIDDEN_HTML_BLOCK_RE.sub("", text)
+    out = _HTML_COMMENT_RE.sub(lambda m: "" if bad(m.group(0), 0.72) else m.group(0), out)
+    out = _HTML_META_RE.sub(lambda m: "" if bad(m.group(0), 0.75) else m.group(0), out)
+    return _strip_hidden(out)[0]
 
 
 def _sanitize_html_for_rag(raw_html: str) -> dict[str, Any]:
@@ -225,10 +259,9 @@ def _sanitize_html_for_rag(raw_html: str) -> dict[str, Any]:
     txt = _HTML_TAG_RE.sub(" ", txt)
     txt = _html.unescape(txt)
 
-    invis_count = len(_UNICODE_INVIS_RE.findall(txt))
+    txt, invis_count = _strip_hidden(txt)
     if invis_count:
         removed.append({"kind": "invisible_unicode_chars", "snippet": f"count={invis_count}"})
-        txt = _UNICODE_INVIS_RE.sub("", txt)
 
     clean = " ".join(txt.split())
     return {
@@ -333,10 +366,9 @@ def sanitize_rag_document(content: str | bytes, *, doc_format: str = "auto") -> 
 
     # Обычный текст: снимаем скрытые Unicode-теги и Bidi
     removed: list[dict[str, str]] = []
-    invis = _UNICODE_INVIS_RE.findall(txt)
+    txt, invis = _strip_hidden(txt)
     if invis:
-        removed.append({"kind": "invisible_unicode_chars", "snippet": f"count={len(invis)}"})
-        txt = _UNICODE_INVIS_RE.sub("", txt)
+        removed.append({"kind": "invisible_unicode_chars", "snippet": f"count={invis}"})
     return {
         "ok": True,
         "format": "text",

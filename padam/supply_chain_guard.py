@@ -890,7 +890,7 @@ def scan_url_supply_chain(
         raise ValueError(_msg("Пустой URL для проверки JS Supply-Chain.", "The URL for the JS Supply-Chain check is empty."))
     if "://" not in raw:
         low = raw.lower()
-        scheme = "http" if (allow_localhost and (low.startswith("127.0.0.1") or low.startswith("localhost"))) else "https"
+        scheme = "http" if (allow_localhost and net_guard.is_loopback_host(net_guard.host_header_name(low.split("/")[0]))) else "https"
         raw = f"{scheme}://{raw}"
     clean_url = net_guard.validate_outbound_url(
         raw,

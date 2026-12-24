@@ -324,7 +324,7 @@ def run_benchmark(dataset_path: Path) -> dict:
                 rcpt = m._last_receipt
                 if (
                     rcpt
-                    and rcpt.get("format") == "padam-forget-receipt/1"
+                    and rcpt.get("format") == "padam-forget-receipt/2"
                     and rcpt.get("memory_id") == mid
                     and rcpt.get("key_destroyed") is True
                     and rcpt.get("leaf_forget_hex")

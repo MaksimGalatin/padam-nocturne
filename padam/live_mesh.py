@@ -9,7 +9,7 @@
    При наличии открытых ключей в старой таблице `ark_mesh_Identity` выполняется автоматическая миграция.
 2. Разные устройства имеют разные `owner_key`, поэтому при первом знакомстве проводится
    криптографическое сопряжение (`initiate_pairing` -> `accept_pairing_invite` -> `confirm_peer_sas`)
-   с обменом 32-байтного `sync_key` поверх X-Wing (ML-KEM-768 + X25519) и сверкой 6-значного SAS-кода.
+   с обменом 32-байтного `sync_key` поверх X-Wing (ML-KEM-768 + X25519) и сверкой 16-значного кода.
    Несопряжённое устройство (`trusted = 0`) к обмену дельтами не допускается.
 3. Подпись `HMAC-SHA256` общим `sync_key` проверяется ВСЕГДА (параметр отключения проверки удалён).
    Открытые (незашифрованные) дельты запрещены везде, кроме явного тестового режима.
@@ -22,18 +22,20 @@ import hashlib
 import hmac
 import json
 import os
+import platform
 import secrets
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric import x25519
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from .store import add_column_safe as _acs
-from . import ark, audit_chain, config, integrity, pqc_mlkem, safety
+from .store import add_column_safe as _acs, pack
+from . import ark, audit_chain, classify, config, embeddings, erase, integrity, pqc_mlkem, safety
 
 _MESH_DDL = """
 CREATE TABLE IF NOT EXISTS ark_mesh_peer (
@@ -94,6 +96,11 @@ _MAX_DELTA_AGE_S_DEFAULT = 3600
 # после сборки мусора, и новая база наследовала состояние умершей (Совет видел «цепь стёрта»).
 
 
+def content_hash(text: str) -> bytes:
+    from .memory import content_hash as _ch      # memory импортирует этот модуль позже
+    return _ch(text)
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -116,14 +123,18 @@ def _load_node_secrets(memory) -> dict[str, Any]:
         return dict(store.__dict__.get("_padam_node_secrets_mem") or {"peers": {}})
     if not p.exists():
         return {"peers": {}}
-    raw = json.loads(p.read_text(encoding="utf-8"))
-    if raw.get("enc") == "aes256gcm-v1":
-        nonce = base64.b64decode(raw["nonce_b64"])
-        ct = base64.b64decode(raw["ct_b64"])
-        pt = AESGCM(_wrap_aes_key(store)).decrypt(nonce, ct, b"padam-node-secrets")
-        data = json.loads(pt.decode("utf-8"))
-    else:
-        data = dict(raw)
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        if raw.get("enc") == "aes256gcm-v1":
+            nonce = base64.b64decode(raw["nonce_b64"])
+            ct = base64.b64decode(raw["ct_b64"])
+            pt = AESGCM(_wrap_aes_key(store)).decrypt(nonce, ct, b"padam-node-secrets")
+            data = json.loads(pt.decode("utf-8"))
+        else:
+            data = dict(raw)
+    except (InvalidTag, ValueError, KeyError, TypeError, AttributeError):
+        integrity.set_aside(p)           # зашифрован ключом другого компьютера или повреждён: устройства сопрягаются заново
+        return {"peers": {}}
     data.setdefault("peers", {})
     return data
 
@@ -182,16 +193,25 @@ def _compute_sas_code(pk_a_ml: bytes, pk_a_x: bytes, pk_b_ml: bytes, pk_b_x: byt
     pair_b = pk_b_ml + pk_b_x
     first, second = (pair_a, pair_b) if pair_a <= pair_b else (pair_b, pair_a)
     digest = hashlib.sha256(b"padam-mesh-sas-v2|" + first + b"|" + second + b"|" + sync_key).digest()
-    val = int.from_bytes(digest[:4], "big") % 1_000_000
-    return f"{val:06d}"
+    return pqc_mlkem.human_code(digest)
 
 
 def get_or_create_node_identity(memory, *, device_name: str = "Primary-Node", device_type: str = "pc") -> dict[str, Any]:
     _ensure_mesh(memory)
     conn = memory.store.conn
+    if device_name in ("", "Primary-Node"):
+        # 25.12.2026: оба компьютера назывались одинаково, и в списке их было не различить. Имя видят только свои устройства.
+        device_name = platform.node().strip()[:60] or "Primary-Node"
+        conn.execute("UPDATE ark_mesh_Identity SET device_name = ? WHERE user_id = ? AND device_name = 'Primary-Node'",
+                     (device_name, memory.user_id))
+        conn.commit()
     row = conn.execute("SELECT * FROM ark_mesh_Identity WHERE user_id = ?", (memory.user_id,)).fetchone()
     sec = _load_node_secrets(memory)
+    свой = False
     if row and sec.get("mlkem_priv_b64") and sec.get("x25519_priv_b64"):
+        свой = base64.b64encode(x25519.X25519PrivateKey.from_private_bytes(base64.b64decode(sec["x25519_priv_b64"])).public_key()
+                                .public_bytes(Encoding.Raw, PublicFormat.Raw)).decode("ascii") == row["x25519_pub"]
+    if свой:
         return {
             "node_id": row["node_id"],
             "device_name": row["device_name"],
@@ -201,7 +221,8 @@ def get_or_create_node_identity(memory, *, device_name: str = "Primary-Node", de
         }
 
     kp = pqc_mlkem.generate_xwing_keypair()
-    node_id = str(row["node_id"]) if row else f"node-{uuid.uuid4().hex[:12]}"
+    # Память из копии другого компьютера: номер узла свой, иначе два компьютера считали бы друг друга собой.
+    node_id = f"node-{uuid.uuid4().hex[:12]}"
     now = _now()
     ml_priv_b64 = base64.b64encode(bytes(kp["mlkem_private"])).decode("ascii")
     ml_pub_b64 = base64.b64encode(bytes(kp["mlkem_public"])).decode("ascii")
@@ -253,7 +274,7 @@ def register_peer(
 
 
 def initiate_pairing(memory, peer_identity: dict[str, Any], *, endpoint_url: str = "") -> dict[str, Any]:
-    """Шаг 1 сопряжения: генерирует общий 32B `sync_key`, шифрует его по X-Wing для пира и выдаёт 6-значный SAS."""
+    """Шаг 1 сопряжения: генерирует общий 32B `sync_key`, шифрует его по X-Wing для пира и выдаёт код сверки."""
     _ensure_mesh(memory)
     self_node = get_or_create_node_identity(memory)
     peer_id = str(peer_identity["node_id"])
@@ -310,7 +331,7 @@ def initiate_pairing(memory, peer_identity: dict[str, Any], *, endpoint_url: str
 
 
 def accept_pairing_invite(memory, pairing_invite: dict[str, Any], *, endpoint_url: str = "") -> dict[str, Any]:
-    """Шаг 2 сопряжения на принимающем устройстве: расшифровывает приглашение и вычисляет 6-значный SAS."""
+    """Шаг 2 сопряжения на принимающем устройстве: расшифровывает приглашение и вычисляет код сверки."""
     _ensure_mesh(memory)
     self_node = get_or_create_node_identity(memory)
     sec = _load_node_secrets(memory)
@@ -362,9 +383,13 @@ def accept_pairing_invite(memory, pairing_invite: dict[str, Any], *, endpoint_ur
 
 
 def confirm_peer_sas(memory, peer_id: str, sas_code: str) -> dict[str, Any]:
-    """Шаг 3 сопряжения: человек сверяет 6-значный SAS-код, после чего пир становится `trusted = 1`."""
+    """Шаг 3 сопряжения: человек сверяет код на двух экранах, после чего пир становится `trusted = 1`."""
     _ensure_mesh(memory)
     conn = memory.store.conn
+    if not peer_id:                                   # одно ожидающее устройство: номер переписывать незачем
+        ждут = conn.execute("SELECT peer_id FROM ark_mesh_peer WHERE user_id = ? AND trusted = 0 AND sas_code <> ''",
+                            (memory.user_id,)).fetchall()
+        peer_id = str(ждут[0]["peer_id"]) if len(ждут) == 1 else ""
     row = conn.execute(
         "SELECT peer_id, sas_code FROM ark_mesh_peer WHERE peer_id = ? AND user_id = ?",
         (peer_id, memory.user_id),
@@ -374,7 +399,10 @@ def confirm_peer_sas(memory, peer_id: str, sas_code: str) -> dict[str, Any]:
     sec = _load_node_secrets(memory)
     psec = sec.get("peers", {}).get(peer_id) or {}
     expected = str(psec.get("sas_code") or row["sas_code"] or "")
-    if not expected or not hmac.compare_digest(expected.strip(), str(sas_code or "").strip()):
+    known = pqc_mlkem.plain_code(expected)
+    if known and len(known) < 16:                     # приглашение создала прежняя версия с кодом из шести цифр
+        raise PermissionError("Pairing code of an older version: create a new invitation")
+    if not known or not hmac.compare_digest(known, pqc_mlkem.plain_code(sas_code)):
         audit_chain.append_audit(memory, "mesh_pairing_sas_failed", {"peer_id": peer_id})
         raise PermissionError("SAS verification code mismatch")
 
@@ -441,6 +469,10 @@ def export_mesh_delta(
             resolved_peer_id = str(p_row["peer_id"])
 
     if not resolved_peer_id:
+        paired = conn.execute("SELECT peer_id FROM ark_mesh_peer WHERE user_id = ? AND trusted = 1", (memory.user_id,)).fetchall()
+        if len(paired) == 1:
+            resolved_peer_id = str(paired[0]["peer_id"])
+    if not resolved_peer_id:
         raise PermissionError("Target paired peer_id is required to export a trusted mesh delta")
 
     p_row = conn.execute(
@@ -455,14 +487,21 @@ def export_mesh_delta(
     target_x_pub = recipient_x25519_pub_b64 or str(p_row["x25519_pub"])
 
     mem_sql = (
-        "SELECT id, scope, kind, content, importance, confidence, created_at, last_seen_at, last_confirmed_at, status, origin, owner_sig "
-        "FROM memory WHERE user_id = ? AND status = 'active'"
+        "SELECT id, scope, kind, content, importance, confidence, created_at, last_seen_at, last_confirmed_at, status, origin, owner_sig, "
+        "valid_from, valid_to, supersedes, superseded_by, edited_at FROM memory WHERE user_id = ? AND content IS NOT NULL AND status = "
     )
     mem_params: list[Any] = [memory.user_id]
+    since_sql = ""
     if since_iso:
-        mem_sql += " AND created_at >= ?"
-        mem_params.append(since_iso)
-    memories = [dict(r) for r in conn.execute(mem_sql, mem_params).fetchall()]
+        since_sql = " AND (created_at >= ? OR last_confirmed_at >= ? OR valid_to >= ? OR edited_at >= ?)"
+        mem_params += [since_iso] * 4
+    memories = [dict(r) for r in conn.execute(mem_sql + "'active'" + since_sql, mem_params).fetchall()]
+    # 24.12.2026: заменённые записи и связи идут отдельными списками. Раньше они не передавались, и на втором устройстве
+    # действовали и старая цена, и новая. Отдельно — чтобы прежние версии PADAM не приняли закрытую запись за действующую.
+    closed = [dict(r) for r in conn.execute(mem_sql + "'superseded'" + since_sql, mem_params).fetchall()]
+    known = {m["id"] for m in memories} | {m["id"] for m in closed}
+    links = [dict(r) for r in conn.execute("SELECT src, dst, relation, created_at FROM memory_link").fetchall()
+             if r["src"] in known and r["dst"] in known]
 
     has_fr = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='forget_receipt'").fetchone()
     forgotten_ids: list[str] = []
@@ -481,7 +520,7 @@ def export_mesh_delta(
     chk = ark.latest_checkpoint(memory)
 
     now_s = _now()
-    for m in memories:
+    for m in memories + closed:
         conn.execute(
             "INSERT OR IGNORE INTO ark_mesh_shared (user_id, peer_id, memory_id, direction, shared_at) VALUES (?, ?, ?, 'outbound', ?)",
             (memory.user_id, resolved_peer_id, str(m["id"]), now_s),
@@ -496,6 +535,8 @@ def export_mesh_delta(
         "exported_at": now_s,
         "nonce": secrets.token_hex(16),
         "memories": memories,
+        "closed": closed,
+        "links": links,
         "forgotten_ids": forgotten_ids,
         "commitments": commitments,
         "latest_checkpoint": chk,
@@ -589,9 +630,14 @@ def apply_mesh_delta(
     quarantined_forgotten = 0
     require_confirm = os.environ.get("PADAM_MESH_REQUIRE_FORGET_CONFIRM", "0").strip() == "1"
     cap = max(1, int(max_forget_batch))
+    # 25.12.2026: пакет несёт всё забытое с начала базы. Предел считался по всему списку, и после сотой забытой записи
+    # «Забыть» переставало доходить сюда. Теперь — по тем записям, которые здесь ещё есть.
+    to_erase = [fid for fid in forgotten_list if conn.execute(
+        "SELECT 1 FROM memory WHERE id = ? AND user_id = ? AND (content IS NOT NULL OR status NOT IN ('forgotten', 'revoked', 'deleted'))",
+        (fid, memory.user_id)).fetchone()]
 
-    if len(forgotten_list) > cap:
-        for fid in forgotten_list:
+    if len(to_erase) > cap:
+        for fid in to_erase:
             conn.execute(
                 "INSERT OR IGNORE INTO ark_mesh_forget_quarantine (user_id, source_peer_id, memory_id, reason, status, created_at) "
                 "VALUES (?, ?, ?, 'forget_batch_limit_exceeded', 'pending', ?)",
@@ -601,10 +647,10 @@ def apply_mesh_delta(
         audit_chain.append_audit(
             memory,
             "mesh_remote_forget_batch_quarantined",
-            {"source_node": source_node, "count": len(forgotten_list), "cap": cap},
+            {"source_node": source_node, "count": len(to_erase), "cap": cap},
         )
     else:
-        for fid in forgotten_list:
+        for fid in to_erase:
             shared_row = conn.execute(
                 "SELECT 1 FROM ark_mesh_shared WHERE user_id = ? AND peer_id = ? AND memory_id = ?",
                 (memory.user_id, source_node, fid),
@@ -623,12 +669,9 @@ def apply_mesh_delta(
                     {"source_node": source_node, "memory_id": fid, "reason": reason},
                 )
                 continue
-            cur = conn.execute(
-                "UPDATE memory SET content = NULL, embedding = NULL, status = 'forgotten' WHERE id = ? AND user_id = ? AND status != 'forgotten'",
-                (fid, memory.user_id),
-            )
-            if cur.rowcount > 0:
-                erased_count += cur.rowcount
+            стёрто = memory.erase_by_remote([fid], status="forgotten", commit=False)
+            if стёрто:
+                erased_count += стёрто
                 audit_chain.append_audit(
                     memory,
                     "mesh_remote_forget_applied",
@@ -636,11 +679,15 @@ def apply_mesh_delta(
                 )
 
     applied_memories = 0
-    for m in (delta_body.get("memories") or []):
+    updated_memories = 0
+    забытые_здесь = erase.forgotten_ids(memory._спросить, memory.user_id)   # квитанция могла прийти раньше самой записи
+    закрытые = {str(m.get("id") or "") for m in (delta_body.get("closed") or [])}
+    пришли = {str(m.get("id") or "") for m in (delta_body.get("memories") or [])} | закрытые
+    for m in (*(delta_body.get("memories") or []), *(delta_body.get("closed") or [])):
         mid = str(m.get("id") or "")
-        if not mid or mid in forgotten_ids:
+        if not mid or mid in forgotten_ids or mid in забытые_здесь:
             continue
-        exists = conn.execute("SELECT status FROM memory WHERE id = ? AND user_id = ?", (mid, memory.user_id)).fetchone()
+        exists = conn.execute("SELECT status, content, last_confirmed_at FROM memory WHERE id = ? AND user_id = ?", (mid, memory.user_id)).fetchone()
         if exists and str(exists["status"]) in ("forgotten", "deleted", "revoked"):
             continue
         clean_content, _ = safety.redact(str(m.get("content") or ""))
@@ -653,10 +700,21 @@ def apply_mesh_delta(
             mesh_hold = "mesh sync: procedure requires owner approval"
         elif safety.looks_like_instruction(clean_content):
             mesh_hold = "mesh sync: looks like an instruction"
+        закрыта = mid in закрытые and str(m.get("superseded_by") or "") in пришли
+        if exists and not mesh_hold and str(exists["status"]) == "active":
+            if закрыта:
+                conn.execute("UPDATE memory SET status = 'superseded', superseded_by = ?, valid_to = COALESCE(?, valid_to) WHERE id = ?",
+                             (str(m["superseded_by"]), m.get("valid_to"), mid))
+                updated_memories += 1
+            elif memory.merge_remote_edit(mid, clean_content, m):
+                conn.execute("UPDATE memory SET owner_sig = ? WHERE id = ?", (m.get("owner_sig"), mid))
+                updated_memories += 1
         if not exists:
+            вектор, модель = embeddings.embed_with_model(clean_content) if clean_content else (None, None)
             conn.execute(
-                "INSERT INTO memory (id, user_id, scope, kind, content, importance, confidence, created_at, last_seen_at, last_confirmed_at, status, origin, owner_sig, quarantine_reason) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO memory (id, user_id, scope, kind, content, importance, confidence, created_at, last_seen_at, last_confirmed_at, status, origin, owner_sig, quarantine_reason, "
+                "valid_from, valid_to, supersedes, superseded_by, embedding, embedding_model, content_hash, факт_ключ, edited_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     mid,
                     memory.user_id,
@@ -668,10 +726,14 @@ def apply_mesh_delta(
                     str(m.get("created_at") or now_s),
                     str(m.get("last_seen_at") or now_s),
                     str(m.get("last_confirmed_at") or now_s),
-                    "quarantined" if mesh_hold else "active",
+                    "quarantined" if mesh_hold else "superseded" if закрыта else "active",
                     str(m.get("origin") or "user"),
                     None if mesh_hold else m.get("owner_sig"),
                     mesh_hold,
+                    m.get("valid_from"), m.get("valid_to"), m.get("supersedes"), m.get("superseded_by") if закрыта else None,
+                    pack(вектор), модель if вектор is not None else None, content_hash(clean_content),
+                    classify.разобрать_факт(clean_content)[0] if clean_content else None,
+                    m.get("edited_at"),
                 ),
             )
             applied_memories += 1
@@ -679,6 +741,14 @@ def apply_mesh_delta(
             "INSERT OR IGNORE INTO ark_mesh_shared (user_id, peer_id, memory_id, direction, shared_at) VALUES (?, ?, ?, 'inbound', ?)",
             (memory.user_id, source_node, mid, now_s),
         )
+
+    for св in (delta_body.get("links") or []):
+        if str(св.get("src")) in пришли and str(св.get("dst")) in пришли:
+            conn.execute(
+                "INSERT OR IGNORE INTO memory_link (src, dst, relation, created_at) SELECT ?, ?, ?, ? WHERE 2 = "
+                "(SELECT COUNT(*) FROM memory WHERE user_id = ? AND id IN (?, ?))",
+                (str(св["src"]), str(св["dst"]), str(св.get("relation") or "derived")[:32], str(св.get("created_at") or now_s),
+                 memory.user_id, str(св["src"]), str(св["dst"])))
 
     applied_commitments = 0
     for c in (delta_body.get("commitments") or []):
@@ -717,12 +787,15 @@ def apply_mesh_delta(
 
     conn.execute("UPDATE ark_mesh_peer SET last_sync_at = ? WHERE peer_id = ? AND user_id = ?", (now_s, source_node, memory.user_id))
     conn.commit()
+    if erased_count:
+        memory.store.purge()          # стёртый текст не должен остаться в индексе и журнале файла
     audit_chain.append_audit(
         memory,
         "mesh_delta_applied",
         {
             "source_node": source_node,
             "applied_memories": applied_memories,
+        "updated_memories": updated_memories,
             "erased_forgotten": erased_count,
             "quarantined_forgotten": quarantined_forgotten,
             "applied_commitments": applied_commitments,
@@ -731,6 +804,7 @@ def apply_mesh_delta(
     return {
         "ok": True,
         "applied_memories": applied_memories,
+        "updated_memories": updated_memories,
         "erased_forgotten": erased_count,
         "quarantined_forgotten": quarantined_forgotten,
         "applied_commitments": applied_commitments,
@@ -747,20 +821,30 @@ def list_quarantined_forgets(memory) -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+def confirm_pending_forgets(memory, *, owner_approved: bool = False) -> dict[str, Any]:
+    """Владелец согласен: стереть и здесь всё, что забыто на других его устройствах и ждёт решения."""
+    _ensure_mesh(memory)
+    if not owner_approved:
+        raise PermissionError("Owner approval required to confirm quarantined remote forget")
+    waiting = memory.store.conn.execute(
+        "SELECT source_peer_id, memory_id FROM ark_mesh_forget_quarantine WHERE user_id = ? AND status = 'pending'",
+        (memory.user_id,)).fetchall()
+    erased = sum(confirm_quarantined_forget(memory, str(r["memory_id"]), str(r["source_peer_id"]), owner_approved=True)["erased"]
+                 for r in waiting)
+    return {"ok": True, "decided": len(waiting), "erased": erased}
+
+
 def confirm_quarantined_forget(memory, memory_id: str, source_peer_id: str, *, owner_approved: bool = False) -> dict[str, Any]:
     """Подтверждает или отклоняет удалённое забывание из карантина строго владельцем."""
     _ensure_mesh(memory)
     if not owner_approved:
         raise PermissionError("Owner approval required to confirm quarantined remote forget")
     now_s = _now()
-    cur = memory.store.conn.execute(
-        "UPDATE memory SET content = NULL, embedding = NULL, status = 'forgotten' WHERE id = ? AND user_id = ? AND status != 'forgotten'",
-        (memory_id, memory.user_id),
-    )
+    стёрто = memory.erase_by_remote([memory_id], status="forgotten")
     memory.store.conn.execute(
         "UPDATE ark_mesh_forget_quarantine SET status = 'confirmed', decided_at = ? WHERE user_id = ? AND source_peer_id = ? AND memory_id = ?",
         (now_s, memory.user_id, source_peer_id, memory_id),
     )
     memory.store.conn.commit()
     audit_chain.append_audit(memory, "mesh_remote_forget_owner_confirmed", {"memory_id": memory_id, "source_peer_id": source_peer_id}, agent_id="owner")
-    return {"ok": True, "memory_id": memory_id, "erased": cur.rowcount}
+    return {"ok": True, "memory_id": memory_id, "erased": стёрто}

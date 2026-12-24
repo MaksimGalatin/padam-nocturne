@@ -325,7 +325,9 @@ def _license_file_hashes(sha: str) -> set[str]:
     """
     from pathlib import Path
     здесь = Path(__file__).resolve().parent
-    годные = {sha}
+    # Хеш могли посчитать у другой копии: клон на Windows хранит тот же текст с CRLF, а пакет с PyPI — с LF.
+    текст, _ = license_full_text()
+    годные = {sha, hashlib.sha256(текст.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8")).hexdigest()}
     for путь in (здесь / "LICENSE.txt", здесь.parent / "LICENSE"):
         try:
             байты = путь.read_bytes()
@@ -359,9 +361,13 @@ def license_gate_message(memory) -> str | None:
         return None
     подсказка = (" PADAM_ACCEPT_LICENSE_SHA256 is set but does not match the SHA-256 of this installation's LICENSE file."
                  if заявлено else "")
-    return ("PADAM License 1.2 has not been accepted on this installation yet, so PADAM tools stay off. "
+    база = str(getattr(memory.store, "path", ""))
+    команда = f'padam --db "{база}" --user {memory.user_id} terms'
+    return ("PADAM License 1.2 has not been accepted for this memory yet, so PADAM tools stay off. "
+            f"Memory file: {база}, user: {memory.user_id}. "
             "A person must read the full License once and accept it: open PADAM Studio (the window shows the whole "
-            "text), or run `padam terms` in a terminal (page by page to the end). On a server without a screen, read "
+            f"text), or run `{команда}` in a terminal (page by page to the end); without a permanent installation: "
+            f"`uvx --from padam-nocturne {команда}`. On a server without a screen, read "
             "the LICENSE file and set PADAM_ACCEPT_LICENSE_SHA256 to its SHA-256 before starting PADAM; that records, "
             "in your name, all three confirmations of the window: the License 1.2, the 15%/20% commission on Earning "
             "(charged only if you use the Earning features) and the rule not to bypass the commission controls. "
@@ -375,7 +381,7 @@ def earning_gate(memory) -> dict[str, Any]:
     return require_terms_accepted(memory)
 
 
-def interactive_accept(memory, *, input_fn=input, out=None, page_lines: int = 40, lang: str = "en") -> bool | None:
+def interactive_accept(memory, *, input_fn=input, out=None, page_lines: int | None = None, lang: str = "en") -> bool | None:
     """Р5 в терминале (09.12.2026): полный текст LICENSE постранично, до последней строки, затем три пункта и ввод.
 
     Нельзя перейти к согласию, не пролистав все страницы: каждая следующая открывается только по Enter.
@@ -391,7 +397,13 @@ def interactive_accept(memory, *, input_fn=input, out=None, page_lines: int = 40
     if not текст:
         print("Full LICENSE text not found in this installation: " + LICENSE_URL, file=out)
         return False
-    строки = текст.split("\n")
+    import shutil as _sh
+    import textwrap as _tw
+    окно = _sh.get_terminal_size((100, 42))
+    if page_lines is None:
+        page_lines = max(10, окно.lines - 2)
+    # Абзацы лицензии длиннее экрана: без переноса одна «страница» занимала до 323 строк (24.12.2026).
+    строки = [ч for с in текст.split("\n") for ч in (_tw.wrap(с, max(40, окно.columns - 1), break_on_hyphens=False) or [""])]
     всего = max(1, (len(строки) + page_lines - 1) // page_lines)
     print("=== PADAM LICENSE 1.2 — read the full text to the end (the English text governs, Section 10(d)) ===", file=out)
     for н in range(всего):
@@ -406,7 +418,7 @@ def interactive_accept(memory, *, input_fn=input, out=None, page_lines: int = 40
     for chk in st["copy"]["checks"]:
         print(" * " + chk["label"], file=out)
     try:
-        ответ = input_fn("Type I ACCEPT (or YES) to accept all 3 terms: ").strip().lower()
+        ответ = input_fn("Type I ACCEPT (or YES) to accept all 3 terms: ").strip().lower().rstrip(".!")
     except EOFError:
         return None
     if ответ not in ("i accept", "yes", "y", "да", "принимаю"):

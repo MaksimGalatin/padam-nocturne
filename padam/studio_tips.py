@@ -508,6 +508,11 @@ BTN_TIPS: dict[str, dict[str, str]] = {
         "en": "Creates an encrypted backup of all memory (AES-256-GCM). If you set a passphrase, the backup cannot be opened without it.",
         "es": "Crea una copia cifrada de toda la memoria (AES-256-GCM). Con frase de paso, no se abre sin ella.",
         "zh": "创建整个记忆的加密备份（AES-256-GCM）。设置口令后，没有口令无法打开。"},
+    "backup-code-btn": {
+        "ru": "Показывает код восстановления: с ним копии этой памяти открываются на другом компьютере. Запишите его и храните отдельно от копий.",
+        "en": "Shows the recovery code: with it, backups of this memory open on another computer. Write it down and keep it apart from the backups.",
+        "es": "Muestra el código de recuperación: con él, las copias de esta memoria se abren en otro ordenador. Anótelo y guárdelo aparte de las copias.",
+        "zh": "显示恢复码：凭此码可在另一台电脑上打开此记忆的备份。请记下来，并与备份分开保存。"},
     "backup-restore-btn": {
         "ru": "Восстанавливает память из выбранного файла копии. Сначала выберите файл.",
         "en": "Restores memory from the chosen backup file. Pick the file first.",
@@ -2004,10 +2009,10 @@ BTN_TIPS: dict[str, dict[str, str]] = {
         "zh": "立即创建加密 .padambak 快照并自动运行恢复演练校验完整性。",
     },
     "mesh-qr-btn": {
-        "ru": "Генерирует локальный SVG QR-код и 6-значный SAS-код для мгновенного постквантового спаривания ПК с приложением Android по Wi-Fi.",
-        "en": "Generates a local SVG QR code and 6-digit SAS code for instant PQC Wi-Fi pairing with Android APK.",
-        "es": "Genera un código QR SVG local y SAS de 6 dígitos para emparejar con Android vía Wi-Fi PQC.",
-        "zh": "生成本地 SVG 二维码与 6 位 SAS 验证码，实现电脑与 Android 应用局域网后量子直连同步。",
+        "ru": "Показывает QR-код для приложения PADAM на Android: телефон в той же сети Wi-Fi забирает записи памяти зашифрованными. Код действует 5 минут.",
+        "en": "Shows a QR code for the PADAM Android app: a phone on the same Wi-Fi receives memory records encrypted. The code is valid for 5 minutes.",
+        "es": "Muestra un código QR para la app PADAM de Android: un teléfono en la misma red Wi-Fi recibe los registros cifrados. Válido durante 5 minutos.",
+        "zh": "显示供 PADAM Android 应用扫描的二维码：同一 Wi-Fi 内的手机以加密方式接收记忆记录。二维码 5 分钟内有效。",
     },
     "sh-insp-btn": {
         "ru": "Показывает живую ленту вызовов MCP-Инспектора: какой агент, какой инструмент, задержка в мс и заблокированные попытки.",

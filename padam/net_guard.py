@@ -133,6 +133,27 @@ def get_egress_log(limit: int = 50) -> list[dict[str, Any]]:
     with _EGRESS_LOCK:
         return list(_EGRESS_LOG)[-lim:][::-1]
 
+def is_loopback_host(host: str) -> bool:
+    """Имя — это сам этот компьютер: localhost, 127.0.0.0/8 или ::1. Имя вида 127.evil.example сюда не подходит."""
+    name = str(host or "").strip().lower()
+    if name.startswith("[") and name.endswith("]"):
+        name = name[1:-1]
+    if name == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
+
+
+def host_header_name(header: str) -> str:
+    """Имя узла из заголовка Host без порта; адрес IPv6 — без скобок."""
+    value = str(header or "").strip().lower()
+    if value.startswith("["):
+        return value[1:].split("]")[0]
+    return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
+
+
 def _is_canonical_v4_literal(host: str) -> bool:
     """Проверяет, что строка является строго стандартной 4-октетной IPv4 без ведущих нулей/hex."""
     parts = host.split(".")
@@ -141,6 +162,29 @@ def _is_canonical_v4_literal(host: str) -> bool:
     if not all(_CANONICAL_DECIMAL_V4_PART_RE.fullmatch(p) for p in parts):
         return False
     return all(0 <= int(p) <= 255 for p in parts)
+
+
+def plain_host(host: str) -> str:
+    """Один вид для всех записей одного адреса: 2852039166, 0xa9.0xfe.169.254 и [::ffff:169.254.169.254] — это 169.254.169.254."""
+    h = str(host or "").strip().lower().strip("[]").split("%")[0].rstrip(".")
+    try:
+        ip = ipaddress.ip_address(h)
+        return str(getattr(ip, "ipv4_mapped", None) or ip)
+    except ValueError:
+        pass
+    parts = h.split(".")
+    if len(parts) <= 4 and all(re.fullmatch(r"0x[0-9a-f]*|[0-9]+", p) for p in parts):
+        try:
+            nums = [int(p[2:] or "0", 16) if p.startswith("0x") else int(p, 8) if len(p) > 1 and p[0] == "0" else int(p) for p in parts]
+            value = nums[-1]
+            for i, n in enumerate(nums[:-1]):
+                if n > 255:
+                    return h
+                value += n << (24 - 8 * i)
+            return str(ipaddress.IPv4Address(value))
+        except (ValueError, ipaddress.AddressValueError):
+            return h
+    return h
 
 
 def _check_ip_allowed(

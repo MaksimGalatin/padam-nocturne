@@ -7,7 +7,7 @@
 
 ## Why This Agreement Exists
 
-`PADAM NOCTURNE` (`v0.9.4+`; `0.8.0`–`0.9.3` under `PADAM License 1.1`) is distributed under [`PADAM License 1.2`](LICENSE) (`LicenseRef-PADAM-1.2`), which combines source-available transparency, an automatic **48-month delayed conversion to Apache-2.0**, and **Dual Lock** commercial terms on Earning and Enterprise deployments (`COMMERCIAL-LICENSE.md`).  
+`PADAM NOCTURNE` (`v0.9.4+`; `0.8.0`–`0.9.3` under `PADAM License 1.0, from 0.9.2 — 1.1`) is distributed under [`PADAM License 1.2`](LICENSE) (`LicenseRef-PADAM-1.2`), which combines source-available transparency, an automatic **48-month delayed conversion to Apache-2.0**, and **Dual Lock** commercial terms on Earning and Enterprise deployments (`COMMERCIAL-LICENSE.md`).  
 To guarantee **100% IP purity**, clean copyright enforcement, dual-licensing rights, and future `Apache-2.0` conversions across every release without third-party copyleft contamination, **every Pull Request or code contribution requires both**:
 1. **DCO Sign-off (`Signed-off-by:` in every commit)**; and
 2. **Execution / acceptance of this CLA** (except where excluded below).

@@ -31,6 +31,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from .i18n import t
 from .memory import Memory
 from .store import HW_SEAL_MAGIC, HardwareLockedError, Store
 
@@ -429,10 +430,50 @@ def _unwrap_dek_fido2(sealed_hex: str, hmac_secret: bytes, salt: bytes, rp_id: s
         raise HardwareAuthError("FIDO2 hmac-secret failed to unwrap DEK") from exc
 
 
+def _require_sole_user(db_path: Path) -> None:
+    """Базой пользуется только эта команда. Смена вида журнала проходит, лишь когда других соединений нет."""
+    try:
+        conn = sqlite3.connect(str(db_path), timeout=2)
+        try:
+            conn.execute("PRAGMA journal_mode = WAL").fetchone()
+            mode = str(conn.execute("PRAGMA journal_mode = DELETE").fetchone()[0]).lower()
+        finally:
+            conn.close()
+    except sqlite3.OperationalError as exc:
+        raise HardwareSealError(_busy_text()) from exc
+    except sqlite3.DatabaseError as exc:
+        raise HardwareSealError(t("Это не база памяти PADAM или она повреждена: запечатывать нечего, файл не тронут.",
+                                  "This is not a PADAM memory database, or it is damaged: nothing was sealed, the file is unchanged.")) from exc
+    if mode != "delete":
+        raise HardwareSealError(_busy_text())
+
+
+def _busy_text() -> str:
+    return t("База открыта другой программой (Studio, MCP-сервер или вторая команда). Закройте её и повторите: файл не тронут.",
+             "Another program has this database open (Studio, an MCP server or a second command). Close it and try again: the file is unchanged.")
+
+
+def _swap_in(sealed: Path, target: Path) -> None:
+    """Ставит запечатанный файл на место базы. Прежняя база затирается только после удачной замены."""
+    old = target.with_name(f"{target.name}.{secrets.token_hex(6)}.old")
+    try:
+        os.replace(target, old)
+    except OSError as exc:
+        sealed.unlink(missing_ok=True)
+        raise HardwareSealError(_busy_text()) from exc
+    try:
+        os.replace(sealed, target)
+    except OSError as exc:
+        os.replace(old, target)
+        sealed.unlink(missing_ok=True)
+        raise HardwareSealError(_busy_text()) from exc
+    _secure_delete(old)
+
+
 def _checkpoint_sqlite_if_openable(db_path: Path) -> None:
     """Сливает WAL в основной SQLite-файл и удаляет побочные -wal/-shm, не оставляя открытых копий."""
     try:
-        conn = sqlite3.connect(str(db_path))
+        conn = sqlite3.connect(str(db_path), timeout=30)
         try:
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             conn.commit()
@@ -584,6 +625,7 @@ def seal_database(
     if clean_mode in ("dpapi", "fido2+dpapi") and not probe_hardware_capabilities()["dpapi_available"]:
         raise HardwareSealError("Windows DPAPI is not available on this host")
 
+    _require_sole_user(p)
     _checkpoint_sqlite_if_openable(p)
     plain_bytes = bytearray(p.read_bytes())
     try:
@@ -686,10 +728,12 @@ def seal_database(
                 + db_nonce
                 + ct
             )
-            tmp_out = p.with_name(p.name + ".hwseal.tmp")
-            tmp_out.write_bytes(container)
-            _secure_delete(p)
-            tmp_out.replace(p)
+            tmp_out = p.with_name(f"{p.name}.hwseal.{secrets.token_hex(6)}.tmp")
+            with tmp_out.open("xb") as fh:
+                fh.write(container)
+                fh.flush()
+                os.fsync(fh.fileno())
+            _swap_in(tmp_out, p)
             _save_hw_monotonic_state(p, header, owner_sk)
             return {
                 "status": "sealed",

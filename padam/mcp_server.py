@@ -43,7 +43,7 @@ import threading
 import traceback
 from typing import Any
 
-from . import __version__, config, retrieval, safety, settings_store
+from . import __version__, config, net_guard, retrieval, safety, settings_store
 from .memory import Memory, parse_as_of, register_change_listener
 from .nocturne import Nocturne
 from .store import Store
@@ -231,7 +231,7 @@ def _check_resource_access(m, actor, uri: str) -> None:
     elif путь in ("scope", "conflicts", "communities", "briefing") and хвост:
         args["scope"] = хвост
     инструмент = _RESOURCE_TOOL.get(путь, f"resource:{путь}")
-    флаг = _ФЛАГ_ИНСТРУМЕНТА.get(инструмент) if путь != "mcp-telemetry" else None
+    флаг = _ФЛАГ_ИНСТРУМЕНТА.get(инструмент) if путь not in ("mcp-telemetry", "swarm") else None   # у этих свои выключатели
     if флаг and not флаг[1]():
         raise PermissionError(f"{uri} is disabled by default; set {флаг[0]}=1 to enable it")
     области = None
@@ -753,7 +753,7 @@ MESH_SYNC_TOOL_DEF = {
     "inputSchema": {"type": "object", "properties": {
         "action": {"type": "string", "enum": ["identity", "peers", "pair_init", "pair_accept", "pair_confirm", "export", "apply", "seal_keypair", "seal", "unseal"], "default": "peers", "description": "pair_init|apply|seal"},
         "device_name": _S, "device_type": _S,
-        "peer_id": _S, "sas_code": {**_S, "description": "6-digit SAS"},
+        "peer_id": _S, "sas_code": {**_S, "description": "Pair code"},
         "peer_identity": {**_O, "description": "Peer pub"}, "pairing_invite": {**_O, "description": "Invite"},
         "packet": {**_O, "description": "Delta"},
     }},
@@ -4079,6 +4079,11 @@ def _check_pinned_ids(m: Memory, name: str, args: dict) -> None:
         own = {b["branch_id"] for b in _filter_rows_by_session_scope(_adv.list_branches(m))}
         if str(args["branch_id"]) not in own:
             raise PermissionError("session scope isolation: this memory branch is outside the pinned scope")
+    if name == "padam_conflict_arbiter" and args.get("case_id"):
+        # Чужой спор не был виден, но по номеру сессия одного проекта могла дописать в него и решить его (24.12.2026).
+        from . import conflict_arbiter as _arb
+        if not _filter_rows_by_session_scope(_arb.list_conflict_cases(m, case_id=str(args["case_id"]))):
+            raise PermissionError("session scope isolation: this case is outside the pinned scope")
 
 
 def _check_pinned_resource(uri: str) -> None:
@@ -4115,7 +4120,10 @@ def _strip_foreign_records(m: Memory, payload: Any) -> tuple[Any, int]:
                     collect(v)
         elif isinstance(o, list):
             for v in o:
-                collect(v)
+                if isinstance(v, str) and len(v) == 36:      # списки номеров: record_ids, kept_ids
+                    ids.add(v)
+                else:
+                    collect(v)
 
     collect(payload)
     foreign: set[str] = set()
@@ -4132,6 +4140,9 @@ def _strip_foreign_records(m: Memory, payload: Any) -> tuple[Any, int]:
             return False
         sc = o.get("scope")
         if isinstance(sc, str) and sc and ("content" in o or "id" in o or "topic" in o) and not _daemon.scope_matches_pin(sc, pinned):
+            return True
+        listed = o.get("record_ids")      # группа с чужой записью: рядом с номерами лежит и отрывок текста
+        if isinstance(listed, list) and any(isinstance(x, str) and x in foreign for x in listed):
             return True
         return any(o.get(k) in foreign for k in _ID_KEYS if isinstance(o.get(k), str))
 
@@ -4314,12 +4325,20 @@ _KILL_SWITCH_BLOCKED_ACTIONS: dict[str, frozenset[str]] = {
     "padam_freelance_hub": frozenset({
         "bid", "dispatch_bid", "deliver", "send_outreach", "run_outreach_batch",
         "run_follow_up", "connect_mail", "connect_account", "connect_store", "publish_product",
+        # 25.12.2026: обращались наружу от имени владельца мимо стоп-крана и очереди одобрений
+        "official_api", "test_mail", "import_leads", "pull_map_leads", "check_inbox", "verify_all_mails",
+        "autopilot_dispatch", "wizard_publish_profile", "fetch_jobs", "sync_store_sales", "signup", "login",
     }),
     "padam_mesh_sync": frozenset({"pair_init", "pair_accept", "apply"}),
     # 24.11.2026 (AIfa): стоп-кран останавливает и Фениксов — занятие организаций под письма и субсидии Кассы
     "padam_phoenix_family": frozenset({"claim_lead", "council_aid"}),
     "padam_platform_connect": frozenset({"signup", "login", "autopilot_dispatch"}),
 }
+
+
+def _outreach_on(m: Memory) -> bool:
+    from . import email_autonomy as _ea
+    return bool(_ea.get_mail_prefs(m).get("auto_outreach_enabled"))
 
 
 def _is_outgoing(name: str, action: str) -> bool:
@@ -5200,9 +5219,8 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         _ag = str(args.get("agent") or _default_agent_id())
         if not _IN_READONLY_BATCH_CTX.get(False):
             try:
-                has_sync = m.store.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_sync_state'")
-                if has_sync and m.store.one("SELECT 1 FROM chat_sync_state LIMIT 1"):
-                    from . import chats as _chats
+                from . import chats as _chats
+                if _chats.autosync_state(m) == "on":
                     _chats.sync_family_chats_from_disk(m, use_default_paths=True, max_files=12)
             except Exception:
                 pass
@@ -5370,7 +5388,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             payload = _ag.complete_agora_subcontract(
                 m,
                 post_id=str(args.get("post_id") or ""),
-                deliverable_summary=str(args.get("content") or args.get("text") or "Completed deliverable"),
+                deliverable_summary=str(args.get("content") or args.get("text") or ""),
                 agent_id=who,
                 confirm_release=False,
             )
@@ -5461,7 +5479,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             payload = _mpro.compose_token_budget_context(m, query=str(args.get("query") or args.get("text") or ""), max_tokens=int(args.get("limit") or 1200), scope=args.get("scope"), only_scope=_session_scope_ctx.get())
         elif act_g == "memory_hygiene":
             from . import memory_pro as _mpro
-            payload = _mpro.scan_memory_hygiene(m, stale_days=int(args.get("limit") or 90))
+            payload = _mpro.scan_memory_hygiene(m, stale_days=int(args.get("limit") or 90), only_scope=_session_scope_ctx.get())
         elif act_g == "ide_rules":
             from . import memory_pro as _mpro
             payload = _mpro.sync_ide_rules_file(m, target=str(args.get("query") or "claude"), scope=sc_g, dry_run=True)
@@ -5484,7 +5502,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         elif act == "pair_confirm":
             # 0.9.6 (14.12.2026): SAS сверяет человек. Проба показала, что агент брал код из ответа pair_init,
             # сам подтверждал чужое устройство и выгружал на него всю память (export под ключ злоумышленника).
-            raise PermissionError("padam_mesh_sync action=pair_confirm is owner-only: compare the 6-digit code on both "
+            raise PermissionError("padam_mesh_sync action=pair_confirm is owner-only: compare the pair code on both "
                                   "devices and confirm it yourself in PADAM Studio, Live Mesh block (or POST /api/v2/ark/mesh/pair-confirm with the owner token).")
         elif act == "export":
             payload = _mesh.export_mesh_delta(m, peer_id=args.get("peer_id"))
@@ -5620,8 +5638,8 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             from . import swarm_coop as _sc
             payload = _sc.open_collab_task(
                 m,
-                title=str(args.get("title") or "Cross-AI Task"),
-                problem_summary=str(args.get("summary") or args.get("purpose") or "Collaborative task"),
+                title=str(args.get("title") or ""),
+                problem_summary=str(args.get("summary") or args.get("purpose") or ""),
                 requester_agent_id=aid,
                 needed_skills=str(args.get("topic") or "code,security"),
             )
@@ -6075,9 +6093,9 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 m,
                 platform_id=str(args.get("platform") or args.get("store_type") or "upwork"),
                 order_id=str(args.get("order_id") or ""),
-                title=str(args.get("title") or "Autopilot Job"),
-                brief=str(args.get("brief") or "Build AI website"),
-                budget_usdt=float(args.get("budget_usdt") or 300.0),
+                title=str(args.get("title") or ""),
+                brief=str(args.get("brief") or ""),
+                budget_usdt=float(args.get("budget_usdt") or 0.0),
                 agent_id=aid,
             )
         elif act == "client_reply_draft":
@@ -6135,8 +6153,12 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 daily_limit=int(args.get("daily_limit") or 30),
             )
         elif act == "pause_mail":
+            # Приостановить ящик агент может; включить обратно или убрать — решение владельца.
+            if str(args.get("status") or "paused").strip().lower() != "paused":
+                raise PermissionError("padam_freelance_hub action=pause_mail: an agent may only pause a mailbox; "
+                                      "resuming or removing it is owner-only (PADAM Studio, Earning → Mail).")
             from . import email_autonomy as _ea
-            payload = _ea.set_mail_account_status(m, str(args.get("mail_id") or ""), status=str(args.get("status") or "paused"))
+            payload = _ea.set_mail_account_status(m, str(args.get("mail_id") or ""), status="paused")
         elif act in ("send_outreach", "connect_mail", "run_outreach_batch", "run_follow_up"):
             # 18.11.2026 (сверка аудита фазы 3): через MCP агент — или подброшенная в текст инструкция — мог отправить
             # письмо с любым адресатом и текстом из рабочего ящика владельца и подключить ящик с паролем. Отправка
@@ -6152,6 +6174,9 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 body=str(args.get("body") or ""),
                 mail_id=str(args.get("mail_id") or ""),
             )
+        elif act in ("import_leads", "pull_map_leads") and _outreach_on(m):
+            raise PermissionError(f"padam_freelance_hub action={act}: automatic outreach is on, so a new address would get a letter "
+                                  "without the owner. Add it in PADAM Studio (Earning → Mail).")
         elif act == "import_leads":
             from . import email_autonomy as _ea
             payload = _ea.import_outreach_leads(
@@ -6160,6 +6185,10 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 source="mcp",
             )
         elif act == "set_mail_prefs":
+            # Включение рассылки и дневной предел — решение владельца; язык писем агент менять может.
+            if args.get("auto_outreach_enabled") not in (None, "", False) or args.get("daily_limit") not in (None, ""):
+                raise PermissionError("padam_freelance_hub action=set_mail_prefs: auto_outreach_enabled and daily_limit are "
+                                      "owner-only: use PADAM Studio (Earning → Mail).")
             from . import email_autonomy as _ea
             payload = _ea.set_mail_prefs(
                 m,
@@ -6181,7 +6210,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             payload = _ea.send_test_email_to_self(
                 m,
                 mail_id=str(args.get("mail_id") or ""),
-                target_email=str(args.get("client_email") or ""),
+                target_email="",      # пробное письмо уходит только на адрес самого ящика
                 domain=str(args.get("domain") or args.get("client_domain") or "aifa.works"),
             )
         elif act == "check_inbox":
@@ -6208,6 +6237,9 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             from .payout_reconciliation import reconcile_payout
             payload = reconcile_payout(args.get("platform", ""), args.get("statement"), args.get("deposit"))
         elif act == "official_api":
+            if str(args.get("op") or "whoami").strip().lower() not in ("whoami", "search_jobs"):
+                raise PermissionError("padam_freelance_hub action=official_api: an agent may only call whoami and search_jobs; "
+                                      "prepare a bid with action=bid, the owner approves it in PADAM Studio.")
             from . import platform_wizard as _pw
             payload = _pw.official_platform_api_action(
                 m,
@@ -6310,9 +6342,9 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 m,
                 platform_id=pid,
                 order_id=str(args.get("order_id") or ""),
-                title=str(args.get("title") or "Autopilot Job"),
-                brief=str(args.get("brief") or "Build AI website"),
-                budget_usdt=float(args.get("budget_usdt") or 300.0),
+                title=str(args.get("title") or ""),
+                brief=str(args.get("brief") or ""),
+                budget_usdt=float(args.get("budget_usdt") or 0.0),
                 paid_action_cost_usdt=float(args.get("paid_action_cost_usdt") or 0.0),
                 owner_approved_paid_usdt=0.0,  # AUT-09: из MCP одобрение денег не принимается — только сохранённое владельцем
                 agent_id=aid,
@@ -6458,18 +6490,10 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             pkt = dict(args.get("packet") or {})
             rtr = _rt.get_router()
             if pkt.get("register_preset") or args.get("model_name") or args.get("ollama_url"):
-                if pkt.get("url") or args.get("ollama_url"):
-                    # Свой адрес шлюза получает тексты человека, поэтому его задаёт только владелец.
-                    raise PermissionError("a custom gateway address can only be set by the owner in Studio; an agent may choose a preset")
-                reg = rtr.register_pool_contour(
-                    preset_or_name=str(pkt.get("register_preset") or "zai_glm"),
-                    url="",
-                    api_key=str(pkt.get("api_key") or ""),
-                    model=str(pkt.get("model") or args.get("model_name") or ""),
-                )
-                payload = {**reg, "router_status": rtr.status_snapshot()}
-            else:
-                payload = rtr.status_snapshot()
+                # Модель, шлюз и ключ решают, куда уходят тексты человека, — их задаёт только владелец.
+                raise PermissionError("padam_phoenix_family action=router_pool: adding a model, gateway or key is owner-only "
+                                      "(PADAM Studio, Models); an agent may read the status.")
+            payload = {"ok": True, **rtr.status_snapshot()}
         else:
             from . import phoenix_node as _pn
             payload = {
@@ -7648,7 +7672,7 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
             return ev
 
     host_clean = (host or "127.0.0.1").strip().lower()
-    if host_clean not in ("127.0.0.1", "localhost", "::1") and not host_clean.startswith("127."):
+    if not net_guard.is_loopback_host(host_clean):
         raise ValueError("MCP Streamable HTTP is restricted to 127.0.0.1 / localhost only")
 
     tok = (token or os.environ.get("PADAM_API_TOKEN") or "").strip()
@@ -7711,9 +7735,7 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                 self.wfile.write(raw)
 
         def _trusted_local(self) -> bool:
-            h = (self.headers.get("Host") or "").strip().lower()
-            h_name = h.rsplit(":", 1)[0] if not h.startswith("[") else h.split("]")[0] + "]"
-            if h_name not in ("127.0.0.1", "localhost", "[::1]") and not h_name.startswith("127."):
+            if not net_guard.is_loopback_host(net_guard.host_header_name(self.headers.get("Host"))):
                 return False
             orig = (self.headers.get("Origin") or "").strip().lower()
             if orig and not re.match(r"^https?://(127\.\d+\.\d+\.\d+|localhost|\[::1\])(:\d+)?$", orig):
@@ -7834,6 +7856,8 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
             qs = parse_qs(parsed.query)
             if path == "/health":
                 payload = {"status": "ok", "transport": "streamable-http", "version": __version__}
+                if not (self._trusted_local() or self._authorized()):
+                    return self._send_json(200, {"status": "ok"})      # чужой странице подробности не нужны
                 if rem_worker is not None:
                     payload["rem_sleep"] = rem_worker.status()
                 if config.mcp_swarm_enabled():
@@ -8453,6 +8477,10 @@ def main(argv: list[str] | None = None, memory: Memory | None = None) -> int:
               "PADAM_MCP_REVIEW_ALL, PADAM_MCP_TRUST_WRITES, PADAM_KEEP_SECRETS, PADAM_MCP_ASYNC_STDIO, PADAM_MCP_AUTO_DAEMON, PADAM_STRICT.\n"
               "`padam doctor` reports the security state.")
         return 0
+    if sys.stdin is not None and sys.stdin.isatty() and "--http" not in args:
+        print("PADAM MCP server is waiting for a client on stdin. This command is started by your agent (Claude, Cursor and others).\n"
+              "To work in a terminal use `padam`, or without an installation: `uvx --from padam-nocturne padam --help`. Stop with Ctrl+C.",
+              file=sys.stderr)
     compat_mode = None
     filtered_args: list[str] = []
     i = 0

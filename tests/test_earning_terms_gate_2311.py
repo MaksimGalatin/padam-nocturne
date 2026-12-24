@@ -129,7 +129,8 @@ def test_р5_терминал_листает_весь_текст_до_согла
     вывод = _io.StringIO()
     assert terms_gate.interactive_accept(m, input_fn=ввод, out=вывод, page_lines=40) is True
     страниц = (len(текст.split("\n")) + 39) // 40
-    assert sum("press Enter" in з for з in запросы) == страниц - 1
+    # Длинные строки переносятся по ширине окна, поэтому страниц не меньше, чем строк файла на 40.
+    assert страниц - 1 <= sum("press Enter" in з for з in запросы) == len(запросы) - 1
     assert вывод.getvalue().count("SPDX identifier: LicenseRef-PADAM-1.2") == 1
     st = terms_gate.terms_status(m)
     assert st["accepted"] is True and st["signature_verified"] is True

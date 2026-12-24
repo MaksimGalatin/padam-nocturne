@@ -38,10 +38,10 @@ Measured locally (all scripts in repo, $0 telemetry):
 - `214/214` public red-team cases held; `1,200/1,200` attacks / `250/250` benign synthetic guard benchmark
 - `2,803` automated tests passed on Linux and on Windows (`19/19` CI jobs green)
 
-Core engine (0.9.4+) uses PADAM License 1.2 (free for individuals, research and organizations under $200,000 a year; automatic conversion to Apache-2.0 after 48 months; 0.8.0–0.9.3: PADAM License 1.1, 24 months; optional Earning modules carry a 15%/20% ledger commission). The stateless CI Action & `padam-shield-mcp` gateway are pure Apache-2.0.
+Core engine (0.9.4+) uses PADAM License 1.2 (free for individuals, research and organizations under $200,000 a year; automatic conversion to Apache-2.0 after 48 months; 0.8.0–0.9.3: PADAM License 1.0, from 0.9.2 — 1.1, 24 months; optional Earning modules carry a 15%/20% ledger commission). The stateless CI Action & `padam-shield-mcp` gateway are pure Apache-2.0.
 
 Repo: https://github.com/MaksimGalatin/padam-nocturne
-Try locally: `uvx padam-nocturne inspect .` or `pip install padam-nocturne && padam setup --all`
+Try locally: `uvx --from padam-nocturne padam inspect .` or `pip install padam-nocturne && padam setup --all`
 ```
 
 ---

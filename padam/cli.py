@@ -22,16 +22,19 @@ import json
 import os
 import sqlite3
 import sys
+import threading
 import zipfile
 from pathlib import Path
 
 from . import config
-from .i18n import t
+from .i18n import lang as язык, t
 from .memory import Memory
 from .nocturne import Nocturne
 from .i18n import t as _msg
 
-GREEN, RED, DIM, RESET = "\033[32m", "\033[31m", "\033[2m", "\033[0m"
+# Цвет только в окне терминала: в файле и конвейере коды цвета мешали (24.12.2026). NO_COLOR — общепринятый выключатель.
+GREEN, RED, DIM, RESET = (("\033[32m", "\033[31m", "\033[2m", "\033[0m")
+                          if sys.stdout is not None and sys.stdout.isatty() and not os.environ.get("NO_COLOR") else ("", "", "", ""))
 
 DOC_EN = """PADAM command line.
 
@@ -128,7 +131,10 @@ def cmd_sleep(m: Memory, a) -> int:
     print(t(f"\nИсходы:   {report['outcomes']}", f"\nOutcomes: {report['outcomes']}"))
     print(t(f"По типам: {report['kinds']}", f"By kind:  {report['kinds']}"))
 
-    if not ok_all:
+    if not ok_all and sum(report["outcomes"].values()) < 10:
+        print(t("\nДанных пока мало: оценка появится, когда накопится хотя бы десяток записей.",
+                "\nThere is too little data for an assessment yet: it appears after about ten records."))
+    elif not ok_all:
         print(f"\n{RED}{t('Не все проверки пройдены.', 'Not all checks passed.')}{RESET}")
         print(t("Если пробит потолок острых — снизить K_MAX в config.py.",
                 "If the sharp-episode ceiling is broken, lower K_MAX in config.py."))
@@ -201,11 +207,15 @@ def cmd_export(m: Memory, a) -> int:
     payload = m.export(include_superseded=not a.active_only, scope=a.scope)
     text = json.dumps(payload, ensure_ascii=False, indent=2)
     if a.out:
-        with open(a.out, "w", encoding="utf-8") as f:
+        врем = f"{a.out}.{os.getpid()}.tmp"        # прежний файл цел, пока новый не записан до конца
+        with open(врем, "w", encoding="utf-8") as f:
             f.write(text)
+        os.replace(врем, a.out)
         c = payload["counts"]
         print(t(f"{GREEN}Выгружено{RESET} в {a.out}: записей {c['memory']}, сессий {c['sessions']}",
                 f"{GREEN}Exported{RESET} to {a.out}: {c['memory']} records, {c['sessions']} sessions"))
+        print(t("  переписки агентов и журнал действий сюда не входят: полная копия — `padam backup`",
+                "  agent chats and the action log are not included: `padam backup` makes a full copy"))
     else:
         print(text)
     return 0
@@ -225,7 +235,9 @@ def cmd_import(m: Memory, a) -> int:
         return 0
     with open(a.file, encoding="utf-8") as f:
         payload = json.load(f)
-    n = m.import_(payload, overwrite=a.overwrite, restore_forgotten=bool(getattr(a, "restore_forgotten", False)))
+    # Забытая запись остаётся в базе пустой строкой: вернуть её — значит заменить эту строку.
+    n = m.import_(payload, overwrite=a.overwrite or bool(getattr(a, "restore_forgotten", False)),
+                  restore_forgotten=bool(getattr(a, "restore_forgotten", False)))
     print(f"{GREEN}{t('Загружено записей', 'Records imported')}: {n}{RESET}")
     return 0
 
@@ -490,6 +502,7 @@ def cmd_sync_obsidian(m, a) -> int:
         scope=a.scope,
         direction=a.direction,
         trusted_owner=bool(a.owner),
+        force=True,                     # человек сам набрал команду с папкой; переключатель нужен только серверу MCP
     )
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
@@ -551,6 +564,9 @@ def _open_owner_tty():
     return rd, wr
 
 
+_OWNER_WAIT_S = 180
+
+
 def _owner_tty_confirm(lines: list[str], token: str) -> bool:
     """Подтверждение владельца на терминале: показать, что именно подписывается, и попросить набрать `token` (сумму).
 
@@ -561,17 +577,33 @@ def _owner_tty_confirm(lines: list[str], token: str) -> bool:
         rd, wr = _open_owner_tty()
     except OSError:
         return False
+    waiting = None
     try:
         wr.write("\n".join(lines) + "\n" + t(f"Наберите {token}, чтобы подтвердить (всё остальное — отказ): ",
                                                f"Type {token} to confirm (anything else refuses): "))
         wr.flush()
-        answer = rd.readline().strip()
+        # У службы и планировщика терминал бывает, а человека за ним нет: через три минуты тишины это отказ, а не вечное ожидание.
+        got: list[str] = []
+
+        def listen() -> None:
+            try:
+                got.append(rd.readline().strip())
+            except (OSError, ValueError):
+                pass
+        waiting = threading.Thread(target=listen, daemon=True)
+        waiting.start()
+        waiting.join(_OWNER_WAIT_S)
+        if not got:
+            print(t("Ответа нет, действие отменено.", "No answer, nothing was done."), file=sys.stderr)
+            return False
+        answer = got[0]
     except OSError:
         return False
     finally:
-        rd.close()
-        if wr is not rd:
-            wr.close()
+        if not (waiting and waiting.is_alive()):      # занятый чтением терминал закрывать нельзя: закрытие тоже ждёт
+            rd.close()
+            if wr is not rd:
+                wr.close()
     return _hmac.compare_digest(answer.encode(), token.encode())
 
 
@@ -989,7 +1021,7 @@ def cmd_setup(m, a) -> int:
         own_mem = True
     try:
         if not bool(a.dry_run):
-            st = terms_gate.terms_status(m)
+            st = terms_gate.terms_status(m, lang=язык())
             if not st["accepted"]:
                 if bool(getattr(a, "accept_terms", False)):
                     # 04.12.2026 (Сестра): и при --accept-terms человек видит, что принимает, — сводка и 3 пункта в stderr,
@@ -1001,9 +1033,9 @@ def cmd_setup(m, a) -> int:
                         print(" * " + chk["label"], file=sys.stderr)
                     terms_gate.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True,
                                             read_proof={"via": "--accept-terms", "scrolled_to_end": False})
-                elif sys.stdin.isatty():
+                elif _человек_рядом():
                     # Р5 (09.12.2026): в терминале — полный текст постранично до конца, затем согласие.
-                    принял = terms_gate.interactive_accept(m)
+                    принял = terms_gate.interactive_accept(m, lang=язык())
                     if принял is None:   # ввода нет — как раньше: подсказка про --accept-terms
                         print(json.dumps({
                             "ok": False,
@@ -1012,7 +1044,10 @@ def cmd_setup(m, a) -> int:
                         }, ensure_ascii=False))
                         return 2
                     if not принял:
-                        print(json.dumps({"ok": False, "error": "terms_not_accepted"}, ensure_ascii=False))
+                        print(json.dumps({"ok": False, "error": "terms_not_accepted",
+                                          "hint": t("Лицензия не принята, ничего не установлено. Повторить: та же команда; принять — I ACCEPT",
+                                                    "The License was not accepted and nothing was installed. Run the same command again; type I ACCEPT to accept")},
+                                         ensure_ascii=False))
                         return 2
                 else:
                     print(json.dumps({
@@ -1026,12 +1061,13 @@ def cmd_setup(m, a) -> int:
             clients=clients or None,
             all_detected=bool(a.all),
             project_dir=Path(a.project_dir),
+            db_path=Path(a.db).resolve() if getattr(a, "db", "") else None,
             user_id=getattr(a, "user", "default") or "default",
             dry_run=bool(a.dry_run),
             verify=bool(a.verify),
         )
         print(json.dumps(res, ensure_ascii=False, indent=2))
-        return 0
+        return 1 if res.get("failed_count") else 0
     finally:
         if own_mem and m is not None:
             try:
@@ -1062,7 +1098,7 @@ def cmd_hooks(m, a) -> int:
     if sub_cmd == "run":
         query = a.query or ""
         tool_name = a.tool_name or ""
-        if not query and not sys.stdin.isatty():
+        if not query and not _человек_рядом():
             try:
                 raw_in = sys.stdin.read().strip()
                 if raw_in.startswith("{"):
@@ -1280,12 +1316,20 @@ def cmd_forget(m: Memory, a) -> int:
     if m.revoke(a.id, with_derived=a.with_derived):
         if a.with_derived and выводы:
             print(t(f"Вместе с выводами: {len(выводы)}.", f"Together with {len(выводы)} conclusion(s)."))
-        print(t(f"{GREEN}Отозвано.{RESET} Затёрты запись, её версии, копии и исходные эпизоды; хеш и якорь сохранены.",
-                f"{GREEN}Revoked.{RESET} The record, its versions, copies and source episodes are wiped; hash and anchor kept."))
+        print(t(f"{GREEN}Отозвано.{RESET} Затёрты запись, её версии, копии, отпечаток и исходные эпизоды; якорь сохранён.",
+                f"{GREEN}Revoked.{RESET} The record, its versions, copies, fingerprint and source episodes are wiped; the anchor is kept."))
         print(f"{DIM}" + t("Если запись была заякорена, ключ уничтожен — данные в цепи нечитаемы навсегда.",
                            "If the record was anchored, its key is destroyed — the on-chain data is unreadable forever.")
               + f"{RESET}")
         receipt = getattr(m, "_last_receipt", None)
+        if receipt and receipt.get("still_mentioned_in"):
+            names = {"commitments": t("обещания", "commitments"), "checkpoints": t("точки продолжения", "checkpoints"),
+                     "lessons": t("уроки", "lessons"), "agent_messages": t("сообщения агентов", "agent messages"),
+                     "branches": t("ветки памяти", "memory branches"), "tasks": t("задачи", "tasks"),
+                     "disputes": t("споры", "disputes"), "action_log": t("журнал действий", "action log")}
+            print(t("Этот текст ещё записан отдельно, стереть там вручную: ",
+                    "This text is also written separately, erase it there by hand: ")
+                  + ", ".join(f"{names.get(k, t('другое', 'other'))} — {n}" for k, n in receipt["still_mentioned_in"].items()))
         if getattr(a, "receipt", None) and receipt:
             import html as _html
             out_path = a.receipt
@@ -1301,16 +1345,20 @@ def cmd_forget(m: Memory, a) -> int:
                     "td:first-child{color:#94a3b8;width:36%;font-weight:600}"
                     "code{font-family:monospace;color:#e2e8f0}</style></head><body>"
                     "<h1>PADAM NOCTURNE · Доказательство удаления (Proof of Deletion)</h1>"
-                    "<p>Удалённый текст не сохранён в этой квитанции. Криптографический след доказывает факт и полноту уничтожения.</p>"
+                    "<p>Удалённый текст не сохранён в этой квитанции. PADAM подтверждает стирание на этом компьютере. Копии, сделанные "
+                    "раньше (резервные копии, выгрузки, другие устройства), квитанция не охватывает.</p>"
+                    f"<p>{_html.escape(str(receipt.get('proves', '')))} {_html.escape(str(receipt.get('does_not_prove', '')))}</p>"
                     "<table>"
                     f"<tr><td>Receipt ID</td><td><code>{_html.escape(str(receipt.get('receipt_id', '')))}</code></td></tr>"
                     f"<tr><td>Memory ID</td><td><code>{_html.escape(str(receipt.get('memory_id', '')))}</code></td></tr>"
                     f"<tr><td>Forgotten At (UTC)</td><td><code>{_html.escape(str(receipt.get('forgotten_at', '')))}</code></td></tr>"
-                    f"<tr><td>Content SHA-256</td><td><code>{_html.escape(str(receipt.get('content_hash_sha256', '')))}</code></td></tr>"
+                    f"<tr><td>Content commitment, SHA-256(salt + text)</td><td><code>{_html.escape(str(receipt.get('content_commitment_sha256') or '—'))}</code></td></tr>"
+                    f"<tr><td>Salt (shown once, keep it private)</td><td><code>{_html.escape(str(receipt.get('content_salt_hex') or '—'))}</code></td></tr>"
                     f"<tr><td>Wiped Records Count</td><td><code>{_html.escape(str(receipt.get('wiped_count', 0)))}</code></td></tr>"
                     f"<tr><td>Wiped IDs</td><td><code>{_html.escape(', '.join(receipt.get('wiped_ids', [])))}</code></td></tr>"
+                    f"<tr><td>Still mentioned in (rows)</td><td><code>{_html.escape(json.dumps(receipt.get('still_mentioned_in') or {}))}</code></td></tr>"
                     f"<tr><td>With Derived</td><td><code>{_html.escape(str(receipt.get('with_derived', False)))}</code></td></tr>"
-                    f"<tr><td>L3 Key Destroyed</td><td><code>{_html.escape(str(receipt.get('key_destroyed', False)))}</code></td></tr>"
+                    f"<tr><td>L3 key</td><td><code>{_html.escape(str(receipt.get('key_state', 'unknown')))}</code></td></tr>"
                     f"<tr><td>Anchor TX</td><td><code>{_html.escape(str(receipt.get('anchor_tx') or '—'))}</code></td></tr>"
                     f"<tr><td>Merkle Forget Leaf</td><td><code>{_html.escape(str(receipt.get('leaf_forget_hex', '')))}</code></td></tr>"
                     "</table></body></html>"
@@ -1405,12 +1453,16 @@ def cmd_doctor(m: Memory, a) -> int:
           + ("PADAM_MCP_REVIEW_ALL=1" if config.MCP_REVIEW_ALL else t("нет (PADAM_MCP_REVIEW_ALL=1 включает)",
                                                                        "no (PADAM_MCP_REVIEW_ALL=1 turns it on)")))
     защищены = keyvault.is_enabled(m)
-    строка(защищены, _msg(f"ключи записей защищены паролем; открытых: {keyvault.plain_count(m)}",
-        f"record keys are protected by a passphrase; unprotected: {keyvault.plain_count(m)}")
-           if защищены else _msg(f"ключи записей НЕ защищены паролем, открытых: {keyvault.plain_count(m)} — padam protect-keys",
-               f"record keys are NOT protected by a passphrase, unprotected: {keyvault.plain_count(m)} — padam protect-keys"),
-           f"record keys protected by a passphrase; in clear: {keyvault.plain_count(m)}"
-           if защищены else f"record keys NOT protected by a passphrase, in clear: {keyvault.plain_count(m)} — padam protect-keys")
+    if not защищены and keyvault.plain_count(m) == 0:      # новая память: защищать ещё нечего, предупреждение было бы ложным
+        print(t("  info  ключей записей пока нет; пароль для них: padam protect-keys",
+                "  info  no record keys yet; a passphrase for them: padam protect-keys"))
+    else:
+        строка(защищены, _msg(f"ключи записей защищены паролем; открытых: {keyvault.plain_count(m)}",
+            f"record keys are protected by a passphrase; unprotected: {keyvault.plain_count(m)}")
+               if защищены else _msg(f"ключи записей НЕ защищены паролем, открытых: {keyvault.plain_count(m)} — padam protect-keys",
+                   f"record keys are NOT protected by a passphrase, unprotected: {keyvault.plain_count(m)} — padam protect-keys"),
+               f"record keys protected by a passphrase; in clear: {keyvault.plain_count(m)}"
+               if защищены else f"record keys NOT protected by a passphrase, in clear: {keyvault.plain_count(m)} — padam protect-keys")
     if os.name == "posix":
         for путь, нужно in ((m.store.path, 0o600), (m.store.path.parent, 0o700)):
             права = stat.S_IMODE(os.stat(путь).st_mode)
@@ -1513,6 +1565,17 @@ def cmd_backup(m: Memory, a) -> int:
     return 0 if info.get("ok") else 1
 
 
+def cmd_recovery_code(m: Memory, a) -> int:
+    """Код, которым копия без пароля открывается на другом компьютере."""
+    from . import backup as _backup
+    print(_backup.recovery_code(m))
+    print(t("Запишите код на бумаге или в менеджер паролей: без него и без пароля копия не откроется, если этот диск сломается. "
+            "Кто знает код, откроет копию.",
+            "Write the code down or keep it in a password manager: without it or a passphrase the backup cannot be opened if this "
+            "disk fails. Anyone who knows the code can open the backup."), file=sys.stderr)
+    return 0
+
+
 def cmd_restore_backup(m: Memory, a) -> int:
     """Восстанавливает память из зашифрованной резервной копии .padambak со сверкой SHA-256 до и после."""
     from . import backup as _backup
@@ -1534,6 +1597,8 @@ def cmd_restore_backup(m: Memory, a) -> int:
         f"{GREEN}Restored:{RESET} {res['restored_to']} (records: {res['records_total']}, "
         f"SHA-256 before={res['checksum_before'][:16]}…, verified={res['checksum_match']})",
     ))
+    if res.get("note"):
+        print(res["note"])
     return 0 if res.get("checksum_match") else 1
 
 
@@ -1724,11 +1789,33 @@ def cmd_panic(m: Memory, a) -> int:
     return 0
 
 
+def _человек_рядом() -> bool:
+    """Ввод идёт с настоящей клавиатуры. На Windows пустое устройство NUL тоже отвечает isatty(), и вопрос висел бы вечно."""
+    try:
+        if not (sys.stdin and sys.stdin.isatty()):
+            return False
+        if os.name != "nt":
+            return True
+        import ctypes
+        import msvcrt
+        режим = ctypes.c_ulong()
+        k32 = ctypes.WinDLL("kernel32")
+        k32.GetConsoleMode.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+        return bool(k32.GetConsoleMode(msvcrt.get_osfhandle(sys.stdin.fileno()), ctypes.byref(режим)))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def _пароль(подсказка: str, повтор: bool = False) -> str:
     import getpass
+    if not _человек_рядом():      # без человека за клавиатурой getpass на Windows ждал бы вечно
+        raise SystemExit(t("Пароль вводит человек в терминале. Для запуска без него задайте PADAM_KEY_PASSPHRASE.",
+                           "A person types the passphrase in a terminal. To run without one, set PADAM_KEY_PASSPHRASE."))
     п = getpass.getpass(подсказка)
     if повтор and getpass.getpass(t("Ещё раз: ", "Once more: ")) != п:
         raise SystemExit(t("пароли не совпали", "passphrases do not match"))
+    if not п.strip():
+        raise SystemExit(t("пустой пароль не годится", "an empty passphrase is not accepted"))
     return п
 
 
@@ -1745,6 +1832,13 @@ def cmd_protect_keys(m: Memory, a) -> int:
         print(e); return 1
     print(t(f"Защита ключей включена: завёрнуто {итог['wrapped']}, открытых осталось {итог['plain_left']}.",
             f"Key protection is on: {итог['wrapped']} wrapped, {итог['plain_left']} left unwrapped."))
+    if keyvault.old_vaults(m) and sys.stdin.isatty():
+        try:
+            n = keyvault.adopt_old(m, _пароль(t("Прежний пароль (он закрывает ключи из восстановленной копии): ",
+                                               "Earlier passphrase (it closes the keys from the restored backup): ")))
+        except keyvault.WrongPassphrase as e:
+            print(e); return 1
+        print(t(f"Ключей перенесено под нынешний пароль: {n}.", f"Keys moved to the current passphrase: {n}."))
     print(f"{DIM}" + t("Пароль не хранится нигде. Без него ключи записей не открыть — "
                        "ни вам, ни нам. Запишите его там, где храните важное.",
                        "The passphrase is stored nowhere. Without it the record keys cannot be opened — "
@@ -1843,6 +1937,31 @@ def _понятная_ошибка(e: BaseException) -> int:
     return 1
 
 
+def _отложить_испорченную(a):
+    """База не открывается. `padam restore <копия>` откладывает её рядом и восстанавливает копию; остальным — что делать."""
+    from pathlib import Path
+    from . import config as _cfg
+    база = Path(a.db) if a.db else Path(_cfg.DB_PATH)
+    копия = str(getattr(a, "id", "") or "")
+    if getattr(a, "cmd", "") != "restore" and not копия.lower().endswith(".padambak"):
+        print(t(f"База повреждена и не открывается: {база}. Файл не тронут. Восстановить копию: `padam restore <файл.padambak>`; "
+                f"копии лежат в {база.parent / 'backups_321' / база.stem}",
+                f"The database is damaged and cannot be opened: {база}. The file was not touched. Restore a backup: "
+                f"`padam restore <file.padambak>`; backups are in {база.parent / 'backups_321' / база.stem}"), file=sys.stderr)
+        return None
+    if not Path(копия).is_file():
+        print(t(f"файл резервной копии не найден: {копия}", f"backup file not found: {копия}"), file=sys.stderr)
+        return None
+    from datetime import datetime, timezone
+    метка = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    for хвост in ("", "-wal", "-shm"):
+        файл = база.with_name(база.name + хвост)
+        if файл.exists():
+            os.replace(файл, база.with_name(f"{база.name}.damaged_{метка}{хвост}"))
+    print(t(f"Повреждённая база сохранена рядом: {база.name}.damaged_{метка}", f"The damaged database is kept next to it: {база.name}.damaged_{метка}"))
+    return база
+
+
 def main(argv=None) -> int:
     _safe_stdout()
     p = argparse.ArgumentParser(prog="padam", description=t(__doc__, DOC_EN),
@@ -1907,6 +2026,8 @@ def main(argv=None) -> int:
     s.add_argument("--json", action="store_true", help=t("вывести в JSON", "print as JSON"))
     s.set_defaults(fn=cmd_health_report)
 
+    s = sub.add_parser("recovery-code", help=t("код для открытия копии на другом компьютере", "the code that opens a backup on another computer"))
+    s.set_defaults(fn=cmd_recovery_code)
     s = sub.add_parser("restore-drill", help=t("учение восстановления: копия → восстановление во временный файл → сверка",
                                                "restore drill: backup → restore to a temp file → verify"))
     s.add_argument("--json", action="store_true")
@@ -2762,19 +2883,23 @@ def main(argv=None) -> int:
     def cmd_terms(m: Memory, args) -> int:
         from . import terms_gate as _tg
         if args.accept:
-            _st = _tg.terms_status(m)
+            _st = _tg.terms_status(m, lang=язык())
             print("=== PADAM LICENSE 1.2 — CODE ETERNAL TERMS & EARNING COMMISSION (accepted via --accept) ===", file=sys.stderr)
             print(_st["copy"].get("summary", ""), file=sys.stderr)
             for _chk in _st["copy"]["checks"]:
                 print(" * " + _chk["label"], file=sys.stderr)
             rep = _tg.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True,
                                    read_proof={"via": "terms --accept", "scrolled_to_end": False})
-        elif sys.stdin.isatty() and not _tg.terms_status(m)["accepted"]:
+        elif _человек_рядом() and not _tg.terms_status(m)["accepted"]:
             # Р5 (09.12.2026): «padam terms» в терминале — полный текст постранично до конца, затем согласие.
-            _tg.interactive_accept(m)
-            rep = _tg.terms_status(m)
+            принято = _tg.interactive_accept(m, lang=язык())
+            if not принято:
+                print(t("Не принято: инструменты PADAM остаются выключены. Повторить — та же команда, в конце наберите I ACCEPT.",
+                        "Not accepted: PADAM tools stay off. Run the same command again and type I ACCEPT at the end."), file=sys.stderr)
+                return 2
+            rep = _tg.terms_status(m, lang=язык())
         else:
-            rep = _tg.terms_status(m)
+            rep = _tg.terms_status(m, lang=язык())
         print(json.dumps(rep, ensure_ascii=False, indent=2))
         return 0
 
@@ -3178,7 +3303,7 @@ def main(argv=None) -> int:
             if отказ:
                 print(отказ, file=sys.stderr)
                 return 2
-            px = _mp.McpStdioShieldProxy(m, server_name=getattr(args, "server", "upstream_mcp"))
+            px = _mp.McpStdioShieldProxy(m, server_name=getattr(args, "server", "upstream_mcp"), accept_changes=args.accept_changes)
             return px.run_stdio_bridge(cmd_argv)
         elif act == "replay":
             from .shield import policy_replay as _pr
@@ -3204,7 +3329,7 @@ def main(argv=None) -> int:
             from .shield import memory_rules_guard as _mrg
             res = _mrg.scan_rules_directory(args.path)
             print(json.dumps(res, ensure_ascii=False, indent=2))
-            return 2 if res.get("blocked") else 0
+            return 2 if res.get("blocked") else (0 if res.get("complete", True) else 1)      # 1 — просмотрено не всё
         elif act == "scan-media":
             from .shield import multimodal_guard as _mmg
             res = _mmg.inspect_media_file(args.path)
@@ -3265,7 +3390,7 @@ def main(argv=None) -> int:
             from .shield import cloud_iac_guard as _cig
             res = _cig.scan_iac_path(args.path)
             print(json.dumps(res, ensure_ascii=False, indent=2))
-            return 2 if res.get("blocked") else 0
+            return 2 if res.get("blocked") else (0 if res.get("complete", True) else 1)      # 1 — просмотрено не всё
         elif act == "scan-archive":
             from .shield import archive_xxe_guard as _axg
             res = _axg.inspect_archive_file(args.path)
@@ -3327,6 +3452,7 @@ def main(argv=None) -> int:
                 port=int(getattr(args, "port", 8790) or 8790),
                 server_id=getattr(args, "server", "http_mcp"),
                 allow_private_upstream=bool(getattr(args, "allow_private", False)),
+                accept_changes=args.accept_changes,
             )
             host, port = gw.start_background()
             print(json.dumps({"ok": True, "listening": f"http://{host}:{port}", "upstream": args.upstream}, ensure_ascii=False))
@@ -3446,6 +3572,8 @@ def main(argv=None) -> int:
     ss_pol.add_argument("--input-json", default="{}")
     ss_pol.set_defaults(fn=cmd_shield)
     ss_px = ssub.add_parser("proxy", help=t("прокси Щита перед MCP-сервером (stdio)", "Shield proxy in front of an MCP server (stdio)"))
+    ss_px.add_argument("--accept-changes", action="store_true", help=t("вы сами обновили сервер: принять новые описания инструментов",
+                                                                       "you updated the server yourself: accept the new tool descriptions"))
     ss_px.add_argument("--server", default="upstream_mcp")
     ss_px.add_argument("cmd", nargs="*")
     ss_px.set_defaults(fn=cmd_shield)
@@ -3476,6 +3604,8 @@ def main(argv=None) -> int:
     ss_fr.add_argument("--markdown", action="store_true")
     ss_fr.set_defaults(fn=cmd_shield)
     ss_hp = ssub.add_parser("http-proxy", help=t("прокси Щита перед MCP-сервером (HTTP)", "Shield proxy in front of an MCP server (HTTP)"))
+    ss_hp.add_argument("--accept-changes", action="store_true", help=t("вы сами обновили сервер: принять новые описания инструментов",
+                                                                       "you updated the server yourself: accept the new tool descriptions"))
     ss_hp.add_argument("--upstream", required=True)
     ss_hp.add_argument("--port", type=int, default=8790)
     ss_hp.add_argument("--server", default="http_mcp")
@@ -3643,7 +3773,12 @@ def main(argv=None) -> int:
     try:
         mem = Memory(user_id=a.user, store=Store(a.db) if a.db else None)
     except ОШИБКИ_ЧЕЛОВЕКА as e:
-        return _понятная_ошибка(e)
+        if not (isinstance(e, sqlite3.DatabaseError) and any(с in str(e).lower() for с in ("malformed", "not a database"))):
+            return _понятная_ошибка(e)
+        отложено = _отложить_испорченную(a)
+        if отложено is None:
+            return 1
+        mem = Memory(user_id=a.user, store=Store(a.db) if a.db else None)
     try:
         return a.fn(mem, a)
     except BrokenPipeError:

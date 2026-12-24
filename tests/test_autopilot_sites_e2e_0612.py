@@ -43,7 +43,7 @@ def test_six_autopilot_sites_readiness_stores_delivery_and_localhost_sync(tmp_pa
 
         # Попытка диспетчера для неподключённой витрины честно просит подключить API-ключ
         platform_wizard.set_platform_autopilot(mem, platform_id="gumroad", autopilot_enabled=True, min_pause_s=0.0)
-        no_key = platform_wizard.dispatch_platform_autopilot_action(mem, platform_id="gumroad", budget_usdt=19.0)
+        no_key = platform_wizard.dispatch_platform_autopilot_action(mem, platform_id="gumroad", title="Test job", brief="Test brief", budget_usdt=19.0)
         assert no_key["ok"] is False and no_key["sent"] is False
         assert no_key["status"] == "store_api_key_required"
 
@@ -78,7 +78,7 @@ def test_six_autopilot_sites_readiness_stores_delivery_and_localhost_sync(tmp_pa
 
         # 3. Проверяем dispatch с allow_localhost=True для Gumroad (синхронизирует продажи и подбирает delivery_url)
         res_gum = platform_wizard.dispatch_platform_autopilot_action(
-            mem, platform_id="gumroad", budget_usdt=29.0, allow_localhost=True,
+            mem, platform_id="gumroad", title="Test job", brief="Test brief", budget_usdt=29.0, allow_localhost=True,
         )
         assert res_gum["ok"] is True
         assert res_gum["status"] == "store_sales_synced"
@@ -87,7 +87,7 @@ def test_six_autopilot_sites_readiness_stores_delivery_and_localhost_sync(tmp_pa
         # И для Payhip: без sales_pull возвращает awaiting_store_webhook с webhook_endpoint_path
         platform_wizard.set_platform_autopilot(mem, platform_id="payhip", autopilot_enabled=True, min_pause_s=0.0)
         res_ph = platform_wizard.dispatch_platform_autopilot_action(
-            mem, platform_id="payhip", budget_usdt=19.0, allow_localhost=True,
+            mem, platform_id="payhip", title="Test job", brief="Test brief", budget_usdt=19.0, allow_localhost=True,
         )
         assert res_ph["ok"] is True
         assert res_ph["status"] == "awaiting_store_webhook"
@@ -186,7 +186,7 @@ def test_fetch_agentverse_post_search_and_url_audit_autopilot_delivery(tmp_path:
         platform_wizard.set_platform_autopilot(mem, platform_id="fetch_agentverse", autopilot_enabled=True, min_pause_s=0.0)
 
         disp_av = platform_wizard.dispatch_platform_autopilot_action(
-            mem, platform_id="fetch_agentverse", title="WCAG Agent Service", allow_localhost=True,
+            mem, platform_id="fetch_agentverse", title="WCAG Agent Service", brief="Test brief", allow_localhost=True,
         )
         assert disp_av["ok"] is True
         assert disp_av["status"] == "agentverse_almanac_synced"

@@ -32,8 +32,10 @@ def _check_fts(mem: Memory) -> tuple[bool, str]:
     try:
         with mem.store._lock:
             mem.store.conn.execute("INSERT INTO memory_fts(memory_fts) VALUES('integrity-check')")
+            mem.store.conn.commit()     # проверка индекса начинает запись: без этого база оставалась занятой для других программ
         return True, "ok"
     except Exception as exc:
+        mem.store.conn.rollback()
         return False, f"fts_error: {exc}"
 
 

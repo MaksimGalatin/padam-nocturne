@@ -30,6 +30,28 @@ def test_buttons_do_not_send_invented_statements(fake):
     assert fake not in SRC
 
 
+@pytest.mark.parametrize("fake", ["Studio commitment", "Studio verified lesson", "Studio shared task", "Studio conflict case", "Position A'",
+                                  "Owner evidence", "Owner resolution", "branch fact", "Kin ping", "client@example.com'", "CODE-REF'",
+                                  "Completed via Studio", "Complex cross-AI architecture", "Client brief: audit", "budget_usdt || 10"])
+def test_an_empty_field_never_becomes_a_ready_phrase(fake):
+    assert fake not in SRC
+
+
+def test_every_button_that_writes_asks_for_the_text():
+    ready = re.findall(r"\$\('([\w-]+)'\)\.value \|\| ''\)\.trim\(\) \|\| '([^']+)'", SRC)
+    # Имена и пути по умолчанию допустимы, фразы — нет.
+    assert not [x for x in ready if " " in x[1]], ready
+    assert "action: 'autopilot_dispatch', platform_id: pid, title, brief" in SRC, "отклик без настоящего заказа не уходит"
+
+
+def test_offer_to_a_client_names_no_risks_without_a_check():
+    from padam import security_sales
+    empty = security_sales.build_b2b_security_proposal(None, client_name="Acme")["proposal_markdown"]
+    assert "ROI" not in empty and "$12,000" not in empty and ("неизвестно" in empty or "unknown" in empty)
+    checked = security_sales.build_b2b_security_proposal(None, client_name="Acme", findings_count=3)["proposal_markdown"]
+    assert "**3**" in checked and ("а не замер" in checked or "not a measurement" in checked)
+
+
 def test_window_code_has_no_untranslated_russian_phrases():
     allowed = re.compile(r"currentLang === 'ru'|\{ru: '|AG_WORDS|^  (en|es|zh): \{|детектор|усмотрение|деловой, конкретный|"
                          r"Вручную: |квит|_позже")
@@ -49,3 +71,16 @@ def test_every_window_refusal_has_four_languages():
             with i18n.using_lang(code):
                 assert i18n.human_error(start + " tail") == want
     assert i18n.human_error("something else") == "something else"
+
+
+def test_people_see_words_not_field_names():
+    keys = set()
+    for call in re.finditer(r"_kv\([^;]*?\{(.*?)\n?\s*\}\s*(, k => [^)]*)?\);", SRC, re.S):
+        if not call.group(2):
+            keys |= set(re.findall(r"(?:^|[{,\n])\s*(\w+): ", call.group(1)))
+    assert len(keys) > 60, "the tables must be found"
+    for lang in studio.STRINGS:
+        words = studio.STRINGS[lang]
+        assert not [k for k in keys if not words.get("kv_" + k)], lang
+        assert not [k for k in ("evaluated", "in_progress", "paid", "rejected_security") if not words.get("ost_" + k)], lang
+    assert "'score=" not in SRC and "' · fee='" not in SRC

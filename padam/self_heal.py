@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -118,7 +119,56 @@ def _try_sqlite_recover_to_copy(corrupted_copy: Path, target_copy: Path) -> tupl
     except Exception:
         pass
 
+    # Шаг D: построчно в чистую базу. iterdump падает на поисковой таблице memory_fts даже у здоровой базы
+    # («no such table: memory_fts»), а одна битая страница обрывает его целиком.
+    try:
+        got, lost = _salvage_rows(corrupted_copy, target_copy.with_name(target_copy.name + ".rows"))
+        if got:
+            os.replace(target_copy.with_name(target_copy.name + ".rows"), target_copy)
+            return True, f"row_salvage:rows={got},unreadable={lost}"
+    except Exception:
+        pass
+
     return False, "sqlite_recover_failed"
+
+
+def _salvage_rows(src_path: Path, dst_path: Path) -> tuple[int, int]:
+    """Читает каждую таблицу по одной строке и переносит всё читаемое в новую базу; индексы и поиск строятся заново."""
+    from .store import Store
+    st = Store(str(dst_path))
+    dst, got, lost = st.conn.raw, 0, 0
+    try:
+        dst.execute("PRAGMA foreign_keys = OFF")
+        with contextlib.closing(sqlite3.connect(str(src_path))) as src:
+            tables = src.execute("SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' "
+                                 "AND name NOT LIKE 'memory_fts%'").fetchall()
+            for name, sql in tables:
+                if not dst.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone():
+                    dst.execute(sql)
+                have = {r[1] for r in dst.execute(f'PRAGMA table_info("{name}")')}
+                cols = [r[1] for r in src.execute(f'PRAGMA table_info("{name}")') if r[1] in have]
+                lst = ",".join('"' + c + '"' for c in cols)
+                ins = f'INSERT OR REPLACE INTO "{name}" (rowid,{lst}) VALUES ({",".join("?" * (len(cols) + 1))})'
+                try:
+                    top = int(src.execute(f'SELECT MAX(rowid) FROM "{name}"').fetchone()[0] or 0)
+                except Exception:
+                    lost += 1
+                    continue
+                for rid in range(1, top + 1):
+                    try:
+                        row = src.execute(f'SELECT rowid,{lst} FROM "{name}" WHERE rowid = ?', (rid,)).fetchone()
+                        if row is not None:
+                            dst.execute(ins, tuple(row))
+                            got += 1
+                    except sqlite3.Error:
+                        lost += 1
+        dst.commit()
+        dst.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        if dst.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            return 0, lost
+    finally:
+        st.conn.close()
+    return got, lost
 
 
 def _capsule_records_count(capsule_path: str | Path | None) -> int | None:

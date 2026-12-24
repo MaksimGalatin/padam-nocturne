@@ -9,16 +9,20 @@
 """
 from __future__ import annotations
 
+import base64
+import errno
 import hashlib
 import io
 import json
 import os
+import re
 import secrets
 import shutil
 import sqlite3
 import struct
 import tempfile
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -61,9 +65,28 @@ def _canonical_records_sha256(conn: sqlite3.Connection, user_id: str | None = No
     return h.hexdigest()
 
 
+def recovery_code(memory) -> str:
+    """Код восстановления: им открываются копии без пароля на другом компьютере. Это сам ключ владельца, поэтому хранить
+    его надо как пароль. 24.12.2026: без кода автоматическая копия была бесполезна после поломки диска — ключ погибал с ним."""
+    raw, _ = integrity.owner_key(memory.store)
+    s = base64.b32encode(raw + hashlib.sha256(b"padam-recovery|" + raw).digest()[:3]).decode("ascii").rstrip("=")
+    return "PADAM-" + "-".join(s[i:i + 4] for i in range(0, len(s), 4))
+
+
+def _key_from_code(code: str | None) -> bytes | None:
+    s = re.sub(r"[^A-Z2-7]", "", str(code or "").strip().upper().removeprefix("PADAM"))
+    if len(s) != 56:
+        return None
+    raw = base64.b32decode(s)
+    return raw[:32] if raw[32:] == hashlib.sha256(b"padam-recovery|" + raw[:32]).digest()[:3] else None
+
+
 def _derive_key(passphrase: str | None, salt: bytes, memory=None, *, kdf_override: str | None = None, iters: int = PBKDF2_ITERS) -> tuple[bytes, str]:
     """Получает 256-битный ключ шифрования архива из пароля или локального мастер-ключа."""
-    if passphrase and passphrase.strip():
+    raw_owner = _key_from_code(passphrase) if kdf_override == "owner-key" else None
+    if raw_owner is not None:
+        return hashlib.sha256(b"padam-backup-v1|" + salt + raw_owner).digest(), "owner-key"
+    if passphrase and passphrase.strip() and kdf_override != "owner-key":
         dk = hashlib.pbkdf2_hmac("sha256", passphrase.encode("utf-8"), salt, iters, dklen=32)
         return dk, "pbkdf2-sha256"
     if kdf_override == "pbkdf2-sha256":
@@ -108,7 +131,8 @@ def create_backup_bytes(memory, passphrase: str | None = None) -> tuple[bytes, d
     key_sha256: str | None = None
     kpath = integrity.key_path(memory.store)
     if kpath is not None and kpath.exists():
-        key_bytes = kpath.read_bytes()
+        # Ключ, запечатанный Windows, на другом компьютере не открыть: в зашифрованную копию идёт сам ключ.
+        key_bytes = integrity.owner_key(memory.store)[0].hex().encode("ascii")
         key_sha256 = hashlib.sha256(key_bytes).hexdigest()
 
     manifest = {
@@ -244,6 +268,11 @@ def _decrypt_backup_container(data: bytes, passphrase: str | None, memory=None) 
     try:
         zip_bytes = AESGCM(dec_key).decrypt(nonce, ct, aad)
     except InvalidTag as exc:
+        if kdf_mode == "owner-key":
+            raise ValueError(t("эта копия закрыта ключом другой базы: введите в поле пароля код восстановления (PADAM-…). Его показывает "
+                               "команда `padam recovery-code` или Студия на том компьютере, где копия сделана",
+                               "this backup is locked with the key of another database: enter the recovery code (PADAM-…) in the "
+                               "passphrase field. `padam recovery-code` or Studio shows it on the computer that made the backup")) from exc
         raise ValueError(t("неверный пароль или повреждённая резервная копия", "wrong passphrase or corrupted backup")) from exc
 
     with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
@@ -262,12 +291,104 @@ def _decrypt_backup_container(data: bytes, passphrase: str | None, memory=None) 
     return manifest, db_bytes, key_bytes
 
 
+def preview_restore(memory, path: str | Path, *, passphrase: str | None = None) -> dict[str, Any]:
+    """Что изменит восстановление: сколько записей в копии и сколько действующих записей в ней нет."""
+    manifest, db_bytes, _ = _decrypt_backup_container(Path(path).read_bytes(), passphrase, memory=memory)
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td) / "preview.db"
+        tmp.write_bytes(db_bytes)
+        con = sqlite3.connect(str(tmp))
+        try:
+            в_копии = {r[0] for r in con.execute("SELECT id FROM memory WHERE user_id = ? AND status = 'active'", (memory.user_id,))}
+        finally:
+            con.close()
+    здесь = {r["id"]: r["status"] for r in memory.store.query("SELECT id, status FROM memory WHERE user_id = ?", (memory.user_id,))}
+    return {"ok": True, "created_at": manifest.get("created_at"), "active_in_copy": len(в_копии),
+            "will_disappear": sum(1 for i, st in здесь.items() if st == "active" and i not in в_копии),
+            "stay_forgotten": sum(1 for i in в_копии if здесь.get(i) in ("revoked", "forgotten"))}
+
+
+def _примечание(решения: dict[str, Any]) -> str:
+    if решения.get("payments_unknown"):
+        return t("В копии есть оплаты, а нынешнего реестра нет: счета, оплаченные после этой копии, программе неизвестны. Внешние "
+                 "действия остановлены. Сверьте оплаты и снимите остановку в «Защите».",
+                 "The backup contains payments and there is no current ledger: invoices paid after this backup are unknown. "
+                 "Outgoing actions are stopped. Check the payments, then release the stop in Protection.") + _про_ключи(решения)
+    ключи = _про_ключи(решения)
+    if решения.get("kept"):
+        текст = t("Память взята из копии. Оплаты, стоп-кран, доступы, отозванные ключи, кошельки, почта, площадки и настройки защиты остались нынешними.",
+                  "Memory comes from the backup. Payments, the kill switch, access, revoked keys, wallets, mail, marketplaces and protection "
+                  "settings stay as they are now.")
+        было = [имя for имена in (решения.get("left_out") or {}).values() for имя in имена]
+        if было:
+            текст += " " + t("В копии есть то, чего сейчас нет, само оно не вернулось: ", "The backup holds items you do not have now, they were not brought back: ")
+            текст += ", ".join(было[:10]) + ". " + t("Если нужно, добавьте заново.", "Add them again if you need them.")
+        return текст + ключи
+    return ключи.strip()
+
+
+def _про_ключи(решения: dict[str, Any]) -> str:
+    """Что из секретов требует действия владельца: промолчать — значит он узнает об этом при первой оплате."""
+    текст = ""
+    if решения.get("sealed_lost"):
+        текст += " " + t("Не открылись и ждут повторного ввода: ", "Could not be opened, enter them again: ") + ", ".join(решения["sealed_lost"][:10]) + "."
+    if решения.get("keys_plain"):
+        текст += " " + t(f"Ключей записей без пароля: {решения['keys_plain']}. Закройте их командой padam protect-keys.",
+                         f"Record keys without a passphrase: {решения['keys_plain']}. Close them with padam protect-keys.")
+    if решения.get("keys_old"):
+        текст += " " + t(f"Ключей записей под прежним паролем: {решения['keys_old']}. Команда padam protect-keys спросит его и перенесёт их под нынешний.",
+                         f"Record keys under the earlier passphrase: {решения['keys_old']}. padam protect-keys asks for it and moves them to the current one.")
+    return текст
+
+
+def _страховка(memory) -> tuple[Path | None, list, set]:
+    """Копия нынешней базы рядом с ней и список забытого: восстановление не теряет новое и не возвращает забытое."""
+    путь = Path(memory.store.path)
+    if str(путь) == ":memory:" or not путь.exists():
+        return None, [], set()
+    from . import phoenix
+    квитанции, забытые = phoenix._collect_forgetting(путь)
+    копия = путь.with_name(f"{путь.name}.before_restore_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')}")
+    dst = sqlite3.connect(str(копия))
+    try:
+        memory.store.conn.backup(dst)
+    finally:
+        dst.close()
+    ключ = integrity.key_path(memory.store)
+    if ключ is not None and ключ.exists():       # без прежнего ключа не проверить подписи прежней базы
+        integrity._записать_ключ(копия.with_name(копия.name + ".owner.key"), integrity.owner_key(memory.store)[0])
+    if os.name == "posix":
+        os.chmod(копия, 0o600)
+    return копия, квитанции, забытые
+
+
+def _решения(memory) -> dict[str, Any]:
+    """Учёт и решения владельца из нынешней базы; если она чистая после поломки — из отложенной рядом повреждённой."""
+    from . import restore_guard
+    сейчас = restore_guard.collect(memory.store.conn)
+    путь = Path(memory.store.path)
+    if сейчас["lived"] or str(путь) == ":memory:":
+        return сейчас
+    отложенные = [p for p in путь.parent.glob(путь.name + ".damaged_*") if not p.name.endswith(("-wal", "-shm"))]
+    if not отложенные:
+        return сейчас
+    try:
+        con = sqlite3.connect(str(max(отложенные, key=lambda p: p.name)))      # журнал -wal рядом: последние записи в нём
+        try:
+            return restore_guard.collect(con)
+        finally:
+            con.close()
+    except (sqlite3.Error, OSError):
+        return сейчас
+
+
 def restore_backup_bytes(
     memory,
     data: bytes,
     *,
     passphrase: str | None = None,
     target_db_path: str | Path | None = None,
+    restore_forgotten: bool = False,
 ) -> dict[str, Any]:
     """Расшифровывает резервную копию, сверяет SHA-256 до и после и восстанавливает память."""
     manifest, db_bytes, key_bytes = _decrypt_backup_container(data, passphrase, memory=memory)
@@ -282,10 +403,27 @@ def restore_backup_bytes(
             qc = src_conn.execute("PRAGMA quick_check").fetchone()[0]
             if qc != "ok":
                 raise ValueError(f"backup database failed integrity check: {qc}")
+            # Чужая копия узнаётся ДО подмены: раньше отказ приходил, когда память уже была стёрта (24.12.2026).
+            люди = {str(r[0]): r[1] for r in src_conn.execute("SELECT user_id, COUNT(*) FROM memory GROUP BY user_id")}
+            if люди and memory.user_id not in люди and target_db_path is None:
+                raise ValueError(t(f"в этой копии нет памяти пользователя «{memory.user_id}», ничего не изменено",
+                                   f"this backup has no memory of user \"{memory.user_id}\"; nothing was changed"))
+            ключ = None
+            if key_bytes is not None:
+                try:
+                    ключ = integrity._распечатать(key_bytes.decode("ascii").strip())
+                except Exception as e:
+                    raise ValueError(t("ключ владельца в этой копии запечатан другим компьютером Windows, ничего не изменено",
+                                       "the owner key in this backup is sealed by another Windows computer; nothing was changed")) from e
             before_records_sha = expected_records_sha or _canonical_records_sha256(src_conn, memory.user_id)
 
+            прежняя = None
+            повторно_забыто = 0
+            решения: dict[str, Any] = {}
             if target_db_path is not None:
                 dest = Path(target_db_path).expanduser()
+                if dest.exists() and dest.stat().st_size:
+                    raise FileExistsError(errno.EEXIST, t("файл уже есть, выберите другое имя", "the file already exists, choose another name"), str(dest))
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dst_conn = sqlite3.connect(str(dest))
                 try:
@@ -295,9 +433,12 @@ def restore_backup_bytes(
                     dst_conn.close()
                 after_db_sha = hashlib.sha256(dest.read_bytes()).hexdigest()
                 if key_bytes is not None:
-                    (dest.parent / (dest.stem + ".owner.key")).write_bytes(key_bytes)
+                    (dest.parent / (dest.name + ".owner.key")).write_bytes(key_bytes)
             else:
+                прежняя, квитанции, забытые = _страховка(memory)
+                from . import restore_guard
                 with memory.store._lock:
+                    нынешние = _решения(memory)
                     src_conn.backup(getattr(memory.store.conn, "raw", memory.store.conn))  # цель — настоящее соединение
                     after_records_sha = _canonical_records_sha256(memory.store.conn, memory.user_id)
                     snap_after = Path(td) / "after_check.db"
@@ -306,16 +447,27 @@ def restore_backup_bytes(
                         memory.store.conn.backup(chk_conn)
                     finally:
                         chk_conn.close()
+                    настоящее = getattr(memory.store.conn, "raw", memory.store.conn)
+                    решения = restore_guard.apply(настоящее, нынешние)
+                    if ключ is not None:        # токены и секреты остались нынешними: закрываем их ключом, который встаёт сейчас
+                        from . import reseal
+                        решения["sealed_lost"] = reseal.carry(настоящее, integrity.owner_key(memory.store)[0], ключ)
+                    if настоящее.in_transaction:
+                        настоящее.commit()
                 after_db_sha = hashlib.sha256(snap_after.read_bytes()).hexdigest()
-                if key_bytes is not None:
-                    kpath = integrity.key_path(memory.store)
-                    if kpath is not None:
-                        kpath.write_bytes(key_bytes)
-                        if os.name == "posix":
-                            os.chmod(kpath, 0o600)
+                if ключ is not None:
+                    integrity.replace_owner_key(memory, ключ)
+                if решения.get("keys_plain"):
+                    from . import keyvault
+                    решения["keys_plain"] = keyvault.wrap_plain(memory)
                 memory.__dict__.pop("_ккэш", None)
                 memory.__dict__.pop("_вкэш", None)   # векторы прежней базы
                 memory.__dict__.pop("_сущности", None)
+                for имя in ("_dlp_keys", "_conflicts_cache", "_graph_cache", "_graph_last", "_короткие_кэш", "_авто_споры_кэш"):
+                    memory.__dict__.pop(имя, None)
+                if (квитанции or забытые) and not restore_forgotten:
+                    from . import phoenix
+                    повторно_забыто = phoenix._reapply_forgetting(Path(memory.store.path), квитанции, забытые)
         finally:
             src_conn.close()
 
@@ -326,6 +478,13 @@ def restore_backup_bytes(
         raise ValueError(t("контрольная сумма после восстановления не совпала",
                            "checksum mismatch after restore"))
 
+    if решения.get("payments_unknown"):
+        # Чистая база и копия с оплатами: счета, оплаченные после копии, здесь неизвестны. До сверки оплаты стоят.
+        from . import agentic_shield
+        agentic_shield.trip_kill_switch(memory, reason="restored_backup_with_payments", agent_id="owner")
+    if решения:
+        from . import settings_store
+        settings_store.apply(memory, force=True)
     memory._log_audit(
         "backup_restore", memory.user_id, actor="owner", outcome="ok",
         detail=f"records_sha256={after_records_sha[:16]} db_sha256={expected_db_sha[:16]}",
@@ -339,6 +498,12 @@ def restore_backup_bytes(
         "checksum_match": checksum_match,
         "records_total": manifest.get("records_total", 0),
         "records_active": manifest.get("records_active", 0),
+        "previous_copy": str(прежняя) if прежняя else None,
+        "forgotten_again": повторно_забыто,
+        "kept_decisions": решения.get("kept", []),
+        "left_out": решения.get("left_out", {}),
+        "kill_switch": bool(решения.get("kill_switch_kept") or решения.get("payments_unknown")),
+        "note": _примечание(решения),
         "restored_to": str(target_db_path) if target_db_path is not None else str(memory.store.path),
     }
 
@@ -349,9 +514,11 @@ def restore_backup_file(
     *,
     passphrase: str | None = None,
     target_db_path: str | Path | None = None,
+    restore_forgotten: bool = False,
 ) -> dict[str, Any]:
     """Читает файл резервной копии (.padambak) с диска и восстанавливает его со сверкой SHA-256."""
     src = Path(backup_path).expanduser()
     if not src.is_file():
         raise FileNotFoundError(t(f"файл резервной копии не найден: {src}", f"backup file not found: {src}"))
-    return restore_backup_bytes(memory, src.read_bytes(), passphrase=passphrase, target_db_path=target_db_path)
+    return restore_backup_bytes(memory, src.read_bytes(), passphrase=passphrase, target_db_path=target_db_path,
+                                restore_forgotten=restore_forgotten)

@@ -1504,6 +1504,15 @@ def list_outreach_leads(memory, *, limit: int = 200) -> list[dict[str, Any]]:
     return out
 
 
+def _local_csv_rows() -> int:
+    """Сколько адресатов в местном файле: счёт строк, а не вписанное число (24.12.2026)."""
+    try:
+        with _DEFAULT_US_CSV.open("rb") as f:
+            return max(0, sum(1 for line in f if line.strip()) - 1)
+    except OSError:
+        return 0
+
+
 def mail_hub_snapshot(memory) -> dict[str, Any]:
     """Сводка почтового авто-конвейера для Studio и MCP."""
     _ensure_mail_schema(memory)
@@ -1535,7 +1544,7 @@ def mail_hub_snapshot(memory) -> dict[str, Any]:
             "has_mcp_token": bool(str(os.environ.get("PADAM_AIFA_MCP_TOKEN") or "").strip()),
             "mail_accounts_total": len(accounts),
             "mail_accounts_active": sum(1 for a in accounts if a.get("status") == "active"),
-            "leads_ready": leads_cnt + (2618 if local_csv_ok else 0),
+            "leads_ready": leads_cnt or (_local_csv_rows() if os.environ.get("PADAM_OUTREACH_ALLOW_STALE_CSV") == "1" else 0),
             "worker_running": bool(
                 freelance_autonomy._AUTOPILOT_WORKER_THREAD is not None
                 and freelance_autonomy._AUTOPILOT_WORKER_THREAD.is_alive()

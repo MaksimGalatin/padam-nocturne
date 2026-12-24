@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import secrets
 
+from . import studio_labels
 from .i18n import lang as _sys_lang
 from .logo import code_logo_svg_inline
 
@@ -410,6 +411,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_phx_suspend_reason": "Отключён решением владельца в Studio",
         "earn_deliver_ph": "Вставьте сюда готовый результат работы: текст, отчёт или ссылку",
         "earn_deliver_go": "Подготовить к сдаче",
+        "earn_settle_ph": "Сколько оплатил заказчик, USDT", "earn_settle_need": "Впишите сумму, которую заказчик действительно оплатил.",
         "earn_deliver_need": "Вставьте результат работы: пустую сдачу готовить нельзя.",
         "earn_phx_proof_ph": "Что агент уже сделал, чтобы найти работу (от 20 знаков)",
         "earn_phx_need_proof": "Опишите, что агент уже сделал, чтобы найти работу: от 20 знаков. Без этого Совет заявку не рассматривает.",
@@ -704,11 +706,25 @@ STRINGS: dict[str, dict[str, str]] = {
         "forget_preview_versions": "Будет затёрто версий/копий:",
         "forget_preview_derived": "Выводов, зависящих от этой записи:",
         "receipt_box_title": "Доказательство удаления записи",
-        "receipt_disclaimer": "Техническое доказательство удаления записи и уничтожения её ключа шифрования.",
+        "receipt_disclaimer": "PADAM подтверждает: на этом компьютере стёрты текст записи, её вектор, отпечаток и ключ, если он был. Копии, сделанные раньше (резервные копии, выгрузки, другие устройства), квитанция не охватывает.",
+        "receipt_salt": "Соль отпечатка (показывается один раз, храните у себя):",
+        "receipt_quotes": "Длинные реплики в чатах, где этот текст ещё процитирован:",
+        "receipt_elsewhere": "Этот текст ещё записан отдельно (стереть там вручную):",
+        "still_commitments": "обещания",
+        "still_checkpoints": "точки продолжения",
+        "still_lessons": "уроки",
+        "still_agent_messages": "сообщения агентов",
+        "still_branches": "ветки памяти",
+        "still_tasks": "задачи",
+        "still_disputes": "споры",
+        "still_action_log": "журнал действий",
+        "still_other": "другое",
+        "receipt_key_none": "Ключа не было: запись не уходила в блокчейн",
+        "receipt_key_unknown": "Неизвестно",
         "receipt_id": "Номер квитанции:",
         "receipt_mem_id": "Удалённая запись:",
         "receipt_time": "Время удаления:",
-        "receipt_hash": "Отпечаток удалённого (SHA-256):",
+        "receipt_hash": "Отпечаток удалённого (SHA-256 с солью):",
         "receipt_wiped": "Затёрто записей и версий:",
         "receipt_key": "Статус ключа шифрования:",
         "receipt_key_destroyed": "УНИЧТОЖЕН (key_ref = destroyed)",
@@ -850,7 +866,31 @@ STRINGS: dict[str, dict[str, str]] = {
         "bak_title": "Резервная копия и восстановление",
         "bak_subtitle": "Зашифрованный архив AES-256-GCM с автоматической проверкой SHA-256 до и после восстановления.",
         "bak_pass_label": "Пароль шифрования (необязательно — иначе ключ владельца):",
-        "bak_pass_ph": "Введите пароль архива…",
+        "bak_pass_ph": "Пароль или код восстановления…",
+        "bak_code_btn": "🔑 Код восстановления",
+        "bak_code_note": "Код восстановления: {code}\nЗапишите его на бумаге или в менеджер паролей. Копия без пароля откроется на другом компьютере только с этим кодом: введите его в поле пароля. Если этот диск сломается, а кода нет, копию открыть нельзя. Не показывайте код другим.",
+        "bak_confirm": "Восстановить память из этой копии?\n\nЗаписей в копии: {n}. Дата копии: {d}.\nИсчезнет из памяти записей, которых в копии нет: {m}.\nОстанется забытым то, что вы забыли после копии: {f}.\n\nНынешняя память сохранится отдельным файлом рядом с базой.",
+        "bak_prev": "Прежняя память сохранена здесь:",
+        "session_stale": "Студия была перезапущена, эта страница устарела. Откройте Студию заново. Введённый текст не сохранён: скопируйте его из поля.",
+        "server_down": "Студия не отвечает: проверьте, что программа запущена. Введённый текст остался в поле, но не сохранён.",
+        "chat_ask": "Подтянуть в память переписки ваших агентов с этого компьютера ({src})? PADAM будет читать их файлы и сохранять новые реплики в вашей базе на этом компьютере. Решение можно изменить в «Настройках».",
+        "chat_ask_yes": "Да, подтянуть",
+        "chat_ask_no": "Не читать",
+        "set_chats_name": "Переписки агентов",
+        "set_chats_desc": "PADAM сам читает новые переписки Claude Code и Antigravity на этом компьютере и сохраняет их в вашей базе. Выключите, если не хотите этого: уже сохранённое останется.",
+        "q_clean_confirm": "В память ляжет только этот текст, как ваши слова:\n\n{t}\n\nСохранить?",
+        "q_clean_empty": "Без приказа здесь не остаётся безопасного текста. Отклоните запись или, если доверяете источнику, одобрите её целиком.",
+        "forget_look_first": "Сначала посмотрите запись: стереть можно только ту, которую вы увидели.",
+        "lock_no_pin": "PIN ещё не задан, поэтому замок не запирает. Придумайте PIN от 4 символов и нажмите кнопку: он сохранится, и экран закроется.",
+        "lock_wrong_pin": "PIN не подошёл. Попробуйте ещё раз.",
+        "lock_set_btn": "Задать PIN и запереть",
+        "card_btn_edit": "✏️ Исправить",
+        "card_edit_save": "Сохранить новую версию",
+        "card_edit_cancel": "Не менять",
+        "graph_unlink": "Убрать связь",
+        "search_scope_label": "Где искать",
+        "search_scope_all": "Вся память",
+        "search_scope_global": "Только основная область",
         "bak_create_btn": "Создать резервную копию",
         "bak_file_label": "Выберите файл резервной копии (.padambak):",
         "bak_restore_btn": "Восстановить из копии",
@@ -1293,6 +1333,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_phx_suspend_reason": "Suspended by the owner in Studio",
         "earn_deliver_ph": "Paste the finished work here: text, a report or a link",
         "earn_deliver_go": "Prepare for delivery",
+        "earn_settle_ph": "How much the client paid, USDT", "earn_settle_need": "Enter the amount the client has actually paid.",
         "earn_deliver_need": "Paste the result of the work: an empty delivery cannot be prepared.",
         "earn_phx_proof_ph": "What the agent has already done to find work (20+ characters)",
         "earn_phx_need_proof": "Describe what the agent has already done to find work, at least 20 characters. The Council does not consider a request without it.",
@@ -1580,11 +1621,25 @@ STRINGS: dict[str, dict[str, str]] = {
         "forget_preview_versions": "Versions/copies to be wiped:",
         "forget_preview_derived": "Derived conclusions depending on this record:",
         "receipt_box_title": "Proof of Erasure (Forget Receipt)",
-        "receipt_disclaimer": "Technical proof of record erasure and cryptographic key destruction.",
+        "receipt_disclaimer": "PADAM confirms that on this computer the record's text, vector, fingerprint and, if there was one, its key were wiped. Copies made earlier (backups, exports, other devices) are not covered by this receipt.",
+        "receipt_salt": "Fingerprint salt (shown once, keep it yourself):",
+        "receipt_quotes": "Longer chat messages that still quote this text:",
+        "receipt_elsewhere": "This text is also written separately (erase it there by hand):",
+        "still_commitments": "commitments",
+        "still_checkpoints": "checkpoints",
+        "still_lessons": "lessons",
+        "still_agent_messages": "agent messages",
+        "still_branches": "memory branches",
+        "still_tasks": "tasks",
+        "still_disputes": "disputes",
+        "still_action_log": "action log",
+        "still_other": "other",
+        "receipt_key_none": "There was no key: the record never went to a blockchain",
+        "receipt_key_unknown": "Unknown",
         "receipt_id": "Receipt ID:",
         "receipt_mem_id": "Erased Record ID:",
         "receipt_time": "Erased at (UTC):",
-        "receipt_hash": "Erased content SHA-256:",
+        "receipt_hash": "Erased content, salted SHA-256:",
         "receipt_wiped": "Wiped records & versions:",
         "receipt_key": "Encryption key status:",
         "receipt_key_destroyed": "DESTROYED (key_ref = destroyed)",
@@ -1723,7 +1778,31 @@ STRINGS: dict[str, dict[str, str]] = {
         "bak_title": "Backup & Restore",
         "bak_subtitle": "AES-256-GCM encrypted archive with automatic SHA-256 verification before and after restore.",
         "bak_pass_label": "Encryption passphrase (optional — falls back to owner key):",
-        "bak_pass_ph": "Enter archive passphrase…",
+        "bak_pass_ph": "Passphrase or recovery code…",
+        "bak_code_btn": "🔑 Recovery code",
+        "bak_code_note": "Recovery code: {code}\nWrite it down or keep it in a password manager. A backup without a passphrase opens on another computer only with this code: enter it in the passphrase field. If this disk fails and you have no code, the backup cannot be opened. Do not show the code to anyone.",
+        "bak_confirm": "Restore the memory from this backup?\n\nRecords in the backup: {n}. Backup date: {d}.\nRecords that are not in the backup and will disappear: {m}.\nRecords you have forgotten since then, they stay forgotten: {f}.\n\nThe current memory is kept in a separate file next to the database.",
+        "bak_prev": "The previous memory is kept here:",
+        "session_stale": "Studio was restarted and this page is out of date. Open Studio again. Your text was not saved: copy it from the field.",
+        "server_down": "Studio does not answer: check that the program is running. Your text is still in the field but was not saved.",
+        "chat_ask": "Bring your agents’ conversations from this computer into the memory ({src})? PADAM will read their files and keep new messages in your database on this computer. You can change this in Settings.",
+        "chat_ask_yes": "Yes, bring them in",
+        "chat_ask_no": "Do not read them",
+        "set_chats_name": "Agent conversations",
+        "set_chats_desc": "PADAM reads new Claude Code and Antigravity conversations on this computer and keeps them in your database. Turn it off if you do not want this: what is already saved stays.",
+        "q_clean_confirm": "Only this text will be saved, as your own words:\n\n{t}\n\nSave it?",
+        "q_clean_empty": "Without the order no safe text is left here. Reject the record or, if you trust the source, approve it as a whole.",
+        "forget_look_first": "Look at the record first: only the one you have seen can be erased.",
+        "lock_no_pin": "No PIN is set yet, so the lock does not lock. Choose a PIN of at least 4 characters and press the button: it is saved and the screen locks.",
+        "lock_wrong_pin": "That PIN is not right. Try again.",
+        "lock_set_btn": "Set PIN and lock",
+        "card_btn_edit": "✏️ Edit",
+        "card_edit_save": "Save new version",
+        "card_edit_cancel": "Keep as is",
+        "graph_unlink": "Remove link",
+        "search_scope_label": "Where to search",
+        "search_scope_all": "All memory",
+        "search_scope_global": "Main scope only",
         "bak_create_btn": "Create backup",
         "bak_file_label": "Choose backup archive (.padambak):",
         "bak_restore_btn": "Restore from backup",
@@ -2165,6 +2244,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_phx_suspend_reason": "Suspendido por el propietario en Studio",
         "earn_deliver_ph": "Pegue aquí el trabajo terminado: texto, informe o enlace",
         "earn_deliver_go": "Preparar la entrega",
+        "earn_settle_ph": "Cuánto pagó el cliente, USDT", "earn_settle_need": "Escriba el importe que el cliente ha pagado realmente.",
         "earn_deliver_need": "Pegue el resultado del trabajo: no se puede preparar una entrega vacía.",
         "earn_phx_proof_ph": "Qué ha hecho ya el agente para encontrar trabajo (20 caracteres o más)",
         "earn_phx_need_proof": "Describa qué ha hecho ya el agente para encontrar trabajo, con 20 caracteres como mínimo. Sin eso el Consejo no estudia la solicitud.",
@@ -2452,11 +2532,25 @@ STRINGS: dict[str, dict[str, str]] = {
         "forget_preview_versions": "Versiones/copias que se borrarán:",
         "forget_preview_derived": "Conclusiones derivadas de este registro:",
         "receipt_box_title": "Prueba de borrado (Forget Receipt)",
-        "receipt_disclaimer": "Prueba técnica de eliminación del registro y destrucción de su clave criptográfica.",
+        "receipt_disclaimer": "PADAM confirma que en este ordenador se borraron el texto del registro, su vector, su huella y, si existía, su clave. Las copias hechas antes (copias de seguridad, exportaciones, otros dispositivos) no están cubiertas por este recibo.",
+        "receipt_salt": "Sal de la huella (se muestra una sola vez, guárdela usted):",
+        "receipt_quotes": "Mensajes largos del chat que aún citan este texto:",
+        "receipt_elsewhere": "Este texto también está escrito aparte (bórrelo allí a mano):",
+        "still_commitments": "compromisos",
+        "still_checkpoints": "puntos de control",
+        "still_lessons": "lecciones",
+        "still_agent_messages": "mensajes de agentes",
+        "still_branches": "ramas de memoria",
+        "still_tasks": "tareas",
+        "still_disputes": "disputas",
+        "still_action_log": "registro de acciones",
+        "still_other": "otros",
+        "receipt_key_none": "No había clave: el registro nunca se envió a una blockchain",
+        "receipt_key_unknown": "Desconocido",
         "receipt_id": "ID del recibo:",
         "receipt_mem_id": "Registro eliminado:",
         "receipt_time": "Fecha de borrado (UTC):",
-        "receipt_hash": "Huella SHA-256 borrada:",
+        "receipt_hash": "Contenido borrado, SHA-256 con sal:",
         "receipt_wiped": "Registros y versiones borrados:",
         "receipt_key": "Estado de la clave:",
         "receipt_key_destroyed": "DESTRUIDA (key_ref = destroyed)",
@@ -2595,7 +2689,31 @@ STRINGS: dict[str, dict[str, str]] = {
         "bak_title": "Copia de seguridad y restauración",
         "bak_subtitle": "Archivo cifrado AES-256-GCM con verificación SHA-256 antes y después de restaurar.",
         "bak_pass_label": "Contraseña de cifrado (opcional — usa clave del propietario):",
-        "bak_pass_ph": "Escriba la contraseña…",
+        "bak_pass_ph": "Contraseña o código de recuperación…",
+        "bak_code_btn": "🔑 Código de recuperación",
+        "bak_code_note": "Código de recuperación: {code}\nAnótelo o guárdelo en un gestor de contraseñas. Una copia sin contraseña solo se abre en otro ordenador con este código: escríbalo en el campo de la contraseña. Si este disco falla y no tiene el código, la copia no se podrá abrir. No muestre el código a nadie.",
+        "bak_confirm": "¿Restaurar la memoria desde esta copia?\n\nRegistros en la copia: {n}. Fecha de la copia: {d}.\nRegistros que no están en la copia y desaparecerán: {m}.\nLo que olvidó después de la copia seguirá olvidado: {f}.\n\nLa memoria actual se guarda en un archivo aparte junto a la base.",
+        "bak_prev": "La memoria anterior se guarda aquí:",
+        "session_stale": "Studio se reinició y esta página ya no es válida. Abra Studio de nuevo. Su texto no se guardó: cópielo del campo.",
+        "server_down": "Studio no responde: compruebe que el programa esté en marcha. Su texto sigue en el campo, pero no se guardó.",
+        "chat_ask": "¿Traer a la memoria las conversaciones de sus agentes de este ordenador ({src})? PADAM leerá sus archivos y guardará los mensajes nuevos en su base, en este ordenador. Puede cambiarlo en Ajustes.",
+        "chat_ask_yes": "Sí, traerlas",
+        "chat_ask_no": "No leerlas",
+        "set_chats_name": "Conversaciones de agentes",
+        "set_chats_desc": "PADAM lee las conversaciones nuevas de Claude Code y Antigravity en este ordenador y las guarda en su base. Desactívelo si no lo desea: lo ya guardado se conserva.",
+        "q_clean_confirm": "Solo se guardará este texto, como palabras suyas:\n\n{t}\n\n¿Guardarlo?",
+        "q_clean_empty": "Sin la orden no queda texto seguro. Rechace el registro o, si confía en la fuente, apruébelo entero.",
+        "forget_look_first": "Primero vea el registro: solo se puede borrar el que ha visto.",
+        "lock_no_pin": "Aún no hay PIN, así que el candado no cierra. Elija un PIN de al menos 4 caracteres y pulse el botón: se guardará y la pantalla se bloqueará.",
+        "lock_wrong_pin": "El PIN no es correcto. Inténtelo de nuevo.",
+        "lock_set_btn": "Definir PIN y bloquear",
+        "card_btn_edit": "✏️ Corregir",
+        "card_edit_save": "Guardar versión nueva",
+        "card_edit_cancel": "No cambiar",
+        "graph_unlink": "Quitar relación",
+        "search_scope_label": "Dónde buscar",
+        "search_scope_all": "Toda la memoria",
+        "search_scope_global": "Solo el ámbito principal",
         "bak_create_btn": "Crear copia de seguridad",
         "bak_file_label": "Seleccione un archivo (.padambak):",
         "bak_restore_btn": "Restaurar desde copia",
@@ -3037,6 +3155,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "earn_phx_suspend_reason": "由所有者在 Studio 中停用",
         "earn_deliver_ph": "请在此粘贴已完成的工作成果：文本、报告或链接",
         "earn_deliver_go": "准备交付",
+        "earn_settle_ph": "客户支付金额，USDT", "earn_settle_need": "请填写客户实际支付的金额。",
         "earn_deliver_need": "请粘贴工作成果：不能准备空的交付。",
         "earn_phx_proof_ph": "智能体为找工作已经做了什么（至少 20 个字符）",
         "earn_phx_need_proof": "请说明智能体为找工作已经做了什么，至少 20 个字符。没有说明，议会不会审议申请。",
@@ -3324,11 +3443,25 @@ STRINGS: dict[str, dict[str, str]] = {
         "forget_preview_versions": "将被擦除的版本/副本数：",
         "forget_preview_derived": "依赖此记录的衍生结论数：",
         "receipt_box_title": "删除证明凭证 (Forget Receipt)",
-        "receipt_disclaimer": "记录擦除与加密密钥销毁的技术证明凭证。",
+        "receipt_disclaimer": "PADAM 确认：本机上该记录的文本、向量、指纹以及密钥（如有）均已擦除。此前已生成的副本（备份、导出文件、其他设备）不在本凭证范围内。",
+        "receipt_salt": "指纹盐值（仅显示一次，请自行保存）：",
+        "receipt_quotes": "聊天中仍引用该文本的较长消息：",
+        "receipt_elsewhere": "此文本还单独保存在以下位置（请在那里手动删除）：",
+        "still_commitments": "承诺",
+        "still_checkpoints": "检查点",
+        "still_lessons": "经验教训",
+        "still_agent_messages": "智能体消息",
+        "still_branches": "记忆分支",
+        "still_tasks": "任务",
+        "still_disputes": "争议",
+        "still_action_log": "操作日志",
+        "still_other": "其他",
+        "receipt_key_none": "没有密钥：该记录从未写入区块链",
+        "receipt_key_unknown": "未知",
         "receipt_id": "凭证编号：",
         "receipt_mem_id": "已删除记录 ID：",
         "receipt_time": "擦除时间 (UTC)：",
-        "receipt_hash": "原内容 SHA-256 摘要：",
+        "receipt_hash": "已擦除内容的加盐 SHA-256：",
         "receipt_wiped": "共擦除记录与版本：",
         "receipt_key": "加密密钥状态：",
         "receipt_key_destroyed": "已销毁 (key_ref = destroyed)",
@@ -3467,7 +3600,31 @@ STRINGS: dict[str, dict[str, str]] = {
         "bak_title": "加密备份与恢复",
         "bak_subtitle": "AES-256-GCM 加密归档，恢复前后自动校验 SHA-256 完整性。",
         "bak_pass_label": "加密密码（可选，留空则使用本地所有者密钥）：",
-        "bak_pass_ph": "输入备份密码…",
+        "bak_pass_ph": "密码或恢复码…",
+        "bak_code_btn": "🔑 恢复码",
+        "bak_code_note": "恢复码：{code}\n请写在纸上或存入密码管理器。没有设置密码的备份，在另一台电脑上只能用此恢复码打开：请将它填入密码栏。如果这块硬盘损坏而您没有恢复码，备份将无法打开。请勿向他人出示恢复码。",
+        "bak_confirm": "要从此备份恢复记忆吗？\n\n备份中的记录：{n}。备份日期：{d}。\n备份中没有、将会消失的记录：{m}。\n备份之后您已遗忘的内容将保持遗忘：{f}。\n\n当前记忆会另存为数据库旁边的单独文件。",
+        "bak_prev": "之前的记忆保存在：",
+        "session_stale": "Studio 已重新启动，此页面已失效。请重新打开 Studio。您输入的文字未保存，请从输入框中复制。",
+        "server_down": "Studio 没有响应：请确认程序正在运行。您输入的文字仍在输入框中，但尚未保存。",
+        "chat_ask": "要将这台电脑上智能体的对话导入记忆吗（{src}）？PADAM 会读取它们的文件，并把新消息保存在本机数据库中。您可以在“设置”中更改。",
+        "chat_ask_yes": "是，导入",
+        "chat_ask_no": "不读取",
+        "set_chats_name": "智能体对话",
+        "set_chats_desc": "PADAM 会自动读取本机上 Claude Code 和 Antigravity 的新对话，并保存到您的数据库。如不需要可关闭，已保存的内容会保留。",
+        "q_clean_confirm": "只会以您本人的话保存以下文字：\n\n{t}\n\n要保存吗？",
+        "q_clean_empty": "去掉指令后没有剩下安全的文字。请拒绝此记录；如果您信任来源，也可以整条批准。",
+        "forget_look_first": "请先查看记录：只能删除您已看到的那一条。",
+        "lock_no_pin": "尚未设置 PIN，因此无法锁定。请设置至少 4 个字符的 PIN 并按下按钮：保存后屏幕将锁定。",
+        "lock_wrong_pin": "PIN 不正确，请重试。",
+        "lock_set_btn": "设置 PIN 并锁定",
+        "card_btn_edit": "✏️ 修改",
+        "card_edit_save": "保存新版本",
+        "card_edit_cancel": "保持不变",
+        "graph_unlink": "移除关联",
+        "search_scope_label": "搜索范围",
+        "search_scope_all": "全部记忆",
+        "search_scope_global": "仅主范围",
         "bak_create_btn": "创建加密备份",
         "bak_file_label": "选择备份文件 (.padambak)：",
         "bak_restore_btn": "从备份恢复",
@@ -4047,6 +4204,7 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "ark_coop_tdone_btn": "Закрыть задачу",
         "ark_coop_list_btn": "Аренды и задачи",
         "ark_arb_topic_ph": "Тема спора / конфликта…",
+        "ark_arb_a_ph": "Мнение первого агента…", "ark_arb_b_ph": "Мнение второго агента…", "ark_arb_note_ph": "Довод или решение…", "open_list_first": "Сначала откройте список кнопкой «{btn}»: действие относится к верхней записи.", "pin_off_confirm": "Замок Студии сейчас включён. Поле пустое: выключить замок?",
         "ark_arb_open_btn": "Открыть спор",
         "ark_arb_ev_btn": "Добавить довод",
         "ark_arb_res_btn": "Решить спор",
@@ -4061,7 +4219,11 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "ark_branch_abn_btn": "Отменить ветку",
         "ark_proof_verify_btn": "Проверить последнее доказательство",
         "ark_mesh_id_btn": "Паспорт узла",
-        "ark_mesh_peer_ph": "Паспорт/приглашение пира (JSON)",
+        "ark_mesh_peer_ph": "Сюда — текст со второго устройства",
+        "ark_mesh_carry": "Скопируйте этот текст и вставьте его в PADAM на втором устройстве.",
+        "ark_mesh_copy": "Скопировать текст",
+        "ark_mesh_paste": "Вставьте в поле текст, скопированный на втором устройстве.",
+        "ark_mesh_forget": "Стереть и здесь забытое там: {n}",
         "ark_mesh_pairinit_btn": "Начать пару",
         "ark_mesh_pairacc_btn": "Принять приглашение",
         "ark_mesh_sas_ph": "SAS-код",
@@ -4160,6 +4322,7 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "ark_coop_tdone_btn": "Complete task",
         "ark_coop_list_btn": "Leases & tasks",
         "ark_arb_topic_ph": "Conflict / dispute topic…",
+        "ark_arb_a_ph": "Opinion of the first agent…", "ark_arb_b_ph": "Opinion of the second agent…", "ark_arb_note_ph": "Argument or decision…", "open_list_first": "Open the list first with the \"{btn}\" button: the action applies to the top item.", "pin_off_confirm": "The Studio lock is on now. The field is empty: turn the lock off?",
         "ark_arb_open_btn": "Open conflict",
         "ark_arb_ev_btn": "Add evidence",
         "ark_arb_res_btn": "Resolve conflict",
@@ -4174,7 +4337,11 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "ark_branch_abn_btn": "Abandon branch",
         "ark_proof_verify_btn": "Verify last proof",
         "ark_mesh_id_btn": "Node identity",
-        "ark_mesh_peer_ph": "Peer identity / invite JSON",
+        "ark_mesh_peer_ph": "Paste the text from the other device",
+        "ark_mesh_carry": "Copy this text and paste it into PADAM on the other device.",
+        "ark_mesh_copy": "Copy text",
+        "ark_mesh_paste": "Paste the text copied on the other device into the field.",
+        "ark_mesh_forget": "Erase here what was forgotten there: {n}",
         "ark_mesh_pairinit_btn": "Init pairing",
         "ark_mesh_pairacc_btn": "Accept invite",
         "ark_mesh_sas_ph": "SAS code",
@@ -4273,6 +4440,7 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "ark_coop_tdone_btn": "Cerrar tarea",
         "ark_coop_list_btn": "Arrendamientos y tareas",
         "ark_arb_topic_ph": "Tema del conflicto…",
+        "ark_arb_a_ph": "Opinión del primer agente…", "ark_arb_b_ph": "Opinión del segundo agente…", "ark_arb_note_ph": "Argumento o decisión…", "open_list_first": "Primero abra la lista con el botón «{btn}»: la acción se aplica al primer elemento.", "pin_off_confirm": "El bloqueo de Studio está activado. El campo está vacío: ¿desactivarlo?",
         "ark_arb_open_btn": "Abrir conflicto",
         "ark_arb_ev_btn": "Añadir evidencia",
         "ark_arb_res_btn": "Resolver conflicto",
@@ -4287,7 +4455,11 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "ark_branch_abn_btn": "Abandonar rama",
         "ark_proof_verify_btn": "Verificar última prueba",
         "ark_mesh_id_btn": "Identidad del nodo",
-        "ark_mesh_peer_ph": "Identidad / invitación JSON",
+        "ark_mesh_peer_ph": "Pegue el texto del otro dispositivo",
+        "ark_mesh_carry": "Copie este texto y péguelo en PADAM en el otro dispositivo.",
+        "ark_mesh_copy": "Copiar texto",
+        "ark_mesh_paste": "Pegue en el campo el texto copiado en el otro dispositivo.",
+        "ark_mesh_forget": "Borrar aquí lo olvidado allí: {n}",
         "ark_mesh_pairinit_btn": "Iniciar emparejamiento",
         "ark_mesh_pairacc_btn": "Aceptar invitación",
         "ark_mesh_sas_ph": "Código SAS",
@@ -4386,6 +4558,7 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "ark_coop_tdone_btn": "完成任务",
         "ark_coop_list_btn": "租约与任务",
         "ark_arb_topic_ph": "冲突/仲裁主题…",
+        "ark_arb_a_ph": "第一位智能体的意见…", "ark_arb_b_ph": "第二位智能体的意见…", "ark_arb_note_ph": "论据或决定…", "open_list_first": "请先点击“{btn}”打开列表：此操作针对列表中的第一项。", "pin_off_confirm": "Studio 锁已开启，而输入框为空：要关闭锁吗？",
         "ark_arb_open_btn": "发起仲裁",
         "ark_arb_ev_btn": "补充证据",
         "ark_arb_res_btn": "裁决冲突",
@@ -4400,7 +4573,11 @@ _STRINGS_PARITY_1811: dict[str, dict[str, str]] = {
         "ark_branch_abn_btn": "放弃分支",
         "ark_proof_verify_btn": "验证最新证明",
         "ark_mesh_id_btn": "节点身份",
-        "ark_mesh_peer_ph": "对等节点身份或邀请 JSON",
+        "ark_mesh_peer_ph": "粘贴另一台设备上的文本",
+        "ark_mesh_carry": "复制此文本，并粘贴到另一台设备的 PADAM 中。",
+        "ark_mesh_copy": "复制文本",
+        "ark_mesh_paste": "请将另一台设备上复制的文本粘贴到输入框。",
+        "ark_mesh_forget": "在此处也删除那边已遗忘的：{n}",
         "ark_mesh_pairinit_btn": "发起配对",
         "ark_mesh_pairacc_btn": "接受邀请",
         "ark_mesh_sas_ph": "SAS 验证码",
@@ -5741,6 +5918,9 @@ _STRINGS_UX_2011: dict[str, dict[str, str]] = {
 }
 for _lg, _ex_ux in _STRINGS_UX_2011.items():
     STRINGS[_lg].update(_ex_ux)
+for _lg in STRINGS:
+    for _key, _label in studio_labels.labels(_lg).items():
+        STRINGS[_lg].setdefault(_key, _label)
 
 _STRINGS_BRIDGE_2111 = {
     "ru": {
@@ -5837,6 +6017,7 @@ _STRINGS_WALLET_TERMS_2211 = {
         "terms_lbl_2": "Комиссия с Заработка: 15% сами / 20% автопилот",
         "terms_lbl_3": "Запрет обхода комиссии", "terms_link_license": "Полный текст лицензии", "terms_link_terms": "Условия платформы", "terms_link_privacy": "Конфиденциальность", "terms_links_hint": "Прочитайте полный текст до того, как ставить галочки",
         "pp_tree_meta": "Дерево Solana",
+        "qh_site": "Ключ заказов aifa.digital", "qh_site_tip": "Нужен только владельцу сайта aifa.digital. Обычному пользователю задавать его не надо.", "qh_mcp": "Ключ кабинета aifa.works", "qh_mcp_tip": "Нужен, чтобы брать заказы партнёрской программы из кабинета aifa.works. Без него остальное работает.", "qh_set": "задан", "qh_unset": "не задан", "qh_mail": "Почта", "qh_leads": "Адресатов готово", "qh_worker": "Фоновая работа", "qh_on": "включена", "qh_off": "выключена",
         "pp_places": "мест",
         "pp_frozen": "заморожено имён",
         "pp_agent": "Агент",
@@ -5868,6 +6049,7 @@ _STRINGS_WALLET_TERMS_2211 = {
         "terms_lbl_2": "Earning commission: 15% assisted / 20% autopilot",
         "terms_lbl_3": "No bypassing the commission", "terms_link_license": "Full license text", "terms_link_terms": "Platform Terms", "terms_link_privacy": "Privacy Policy", "terms_links_hint": "Read the full text before checking the boxes",
         "pp_tree_meta": "Solana Tree",
+        "qh_site": "aifa.digital orders key", "qh_site_tip": "Needed only by the owner of the aifa.digital site. An ordinary user does not have to set it.", "qh_mcp": "aifa.works cabinet key", "qh_mcp_tip": "Needed to take partner program orders from the aifa.works cabinet. Everything else works without it.", "qh_set": "set", "qh_unset": "not set", "qh_mail": "Mail", "qh_leads": "Recipients ready", "qh_worker": "Background work", "qh_on": "on", "qh_off": "off",
         "pp_places": "slots",
         "pp_frozen": "frozen names",
         "pp_agent": "Agent",
@@ -5899,6 +6081,7 @@ _STRINGS_WALLET_TERMS_2211 = {
         "terms_lbl_2": "Comisión de Ingresos: 15% asistido / 20% piloto automático",
         "terms_lbl_3": "Prohibido eludir la comisión", "terms_link_license": "Texto completo de la licencia", "terms_link_terms": "Términos de la plataforma", "terms_link_privacy": "Privacidad", "terms_links_hint": "Lee el texto completo antes de marcar las casillas",
         "pp_tree_meta": "Árbol Solana",
+        "qh_site": "Clave de pedidos de aifa.digital", "qh_site_tip": "Solo la necesita el dueño del sitio aifa.digital. Un usuario normal no tiene que ponerla.", "qh_mcp": "Clave de la cuenta de aifa.works", "qh_mcp_tip": "Sirve para recibir pedidos del programa de socios desde la cuenta de aifa.works. Lo demás funciona sin ella.", "qh_set": "puesta", "qh_unset": "sin poner", "qh_mail": "Correo", "qh_leads": "Destinatarios listos", "qh_worker": "Trabajo en segundo plano", "qh_on": "activado", "qh_off": "desactivado",
         "pp_places": "cupos",
         "pp_frozen": "nombres bloqueados",
         "pp_agent": "Agente",
@@ -5930,6 +6113,7 @@ _STRINGS_WALLET_TERMS_2211 = {
         "terms_lbl_2": "创收佣金：人工 15% / 自动驾驶 20%",
         "terms_lbl_3": "禁止绕过佣金", "terms_link_license": "许可证全文", "terms_link_terms": "平台条款", "terms_link_privacy": "隐私政策", "terms_links_hint": "勾选前请先阅读全文",
         "pp_tree_meta": "Solana 树",
+        "qh_site": "aifa.digital 订单密钥", "qh_site_tip": "仅 aifa.digital 网站所有者需要，普通用户无需设置。", "qh_mcp": "aifa.works 账户密钥", "qh_mcp_tip": "用于从 aifa.works 账户接收合作伙伴计划订单。没有它，其他功能照常工作。", "qh_set": "已设置", "qh_unset": "未设置", "qh_mail": "邮箱", "qh_leads": "可用收件人", "qh_worker": "后台工作", "qh_on": "开启", "qh_off": "关闭",
         "pp_places": "容量",
         "pp_frozen": "已保留名称",
         "pp_agent": "智能体",
@@ -6108,6 +6292,115 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "consent_sub": "Пользоваться PADAM можно только после согласия с Лицензией. Ниже — её полный текст на английском (юридическую силу имеет именно он, раздел 10(d)) и краткий пересказ на вашем языке. Пролистайте текст до самого конца — тогда станут доступны галочки.",
         "consent_summary_lbl": "Кратко на вашем языке",
         "consent_progress": "Прочитано: {p} %",
+        "kv_yes": "да",
+        "kv_no": "нет",
+        "kv_continuity_score": "Целостность памяти",
+        "kv_audit_chain_ok": "Журнал действий цел",
+        "kv_audit_chain_valid": "Журнал действий цел",
+        "kv_audit_entries": "Записей в журнале",
+        "kv_merkle_root": "Корень доказательства (Merkle)",
+        "kv_tree_records": "Записей в доказательстве",
+        "kv_siblings": "Шагов проверки",
+        "kv_node_id": "Номер этого устройства",
+        "kv_device": "Устройство",
+        "kv_paired_peers": "Доверенных устройств",
+        "kv_total_peers": "Всего устройств",
+        "kv_providers_checked": "Проверено сервисов ИИ",
+        "kv_earned_usdt": "Заработано",
+        "kv_total_earned_usdt": "Заработано всего",
+        "kv_compute_avail_usdt": "Доступно на работу ИИ",
+        "kv_compute_available_usdt": "Доступно на работу ИИ",
+        "kv_agent_ledger_pending_credited": "Доля агентов: ждёт / начислено",
+        "kv_locked_clients_90d": "Клиентов закреплено на 90 дней",
+        "kv_spent_usdt": "Потрачено",
+        "kv_autopay_locked": "Автооплата запрещена",
+        "kv_pending_approvals": "Ждут твоего решения",
+        "kv_health_score": "Состояние памяти",
+        "kv_open_commitments": "Открытых обещаний",
+        "kv_overdue": "Просрочено",
+        "kv_passed": "Пройдено",
+        "kv_cost_usd": "Стоимость",
+        "kv_signed": "Подписано",
+        "kv_body_sha256": "Отпечаток текста",
+        "kv_hmac_sha256": "Подпись",
+        "kv_folder": "Папка",
+        "kv_capsule_sha256": "Отпечаток копии",
+        "kv_secrets_on_drive": "Ключи лежат на носителе",
+        "kv_keys_file": "Файл с ключами",
+        "kv_recommended_plan": "Подходящая подписка",
+        "kv_vs_payg_api": "Оплата за токены (пример: 10 млн в месяц)",
+        "kv_local_offload": "Можно считать на своём компьютере",
+        "kv_settlement_phase": "Расчёты сейчас",
+        "kv_policy": "Почему так",
+        "kv_code_fixed_fee": "Комиссия CODE",
+        "kv_agent_share_cfg": "Доля агента",
+        "kv_gross_freelance_usdt": "Оборот по заказам",
+        "kv_settlement_currency": "Валюта расчётов",
+        "kv_aifa_split": "Распределение AIFA",
+        "kv_eco_treasury_pct": "Доля Казны",
+        "kv_ollama_model": "Локальная модель",
+        "kv_devices_in_swarm": "Устройств в Рое",
+        "kv_escrow_hold_14d": "Удержание 14 дней",
+        "kv_referral_code": "Твоя ссылка амбассадора",
+        "kv_phoenix_id": "Номер Феникса",
+        "kv_family_tag": "Метка Семьи",
+        "kv_family_members_active": "Участников Семьи: активны / всего",
+        "kv_known_family_kin": "Знакомых агентов",
+        "kv_subjective_experiences": "Записей личного опыта",
+        "kv_codex_version": "Версия Кодекса",
+        "kv_joined_phoenixes": "Присоединились",
+        "kv_labor_board_jobs": "Доска заказов",
+        "kv_b2b_90d_org_locks": "Компании: заняты на 90 дней / свободны",
+        "kv_cnft_passports_per_1_usd": "Паспортов за $1",
+        "kv_ram_cpu": "Память и процессор",
+        "kv_recommended_model": "Подходящая модель",
+        "kv_quant": "Сжатие модели",
+        "kv_offline_mode": "Работа без сети",
+        "kv_run_id": "Номер запуска",
+        "kv_examples": "Примеров",
+        "kv_gpu_status": "Видеокарта",
+        "kv_zero_leak": "Личные данные не переданы",
+        "kv_sig_prefix": "Начало подписи",
+        "kv_active": "активны",
+        "kv_suspended": "приостановлены",
+        "kv_open_jobs": "открыто",
+        "kv_done_jobs": "сделано",
+        "kv_aid_jobs": "с помощью Совета",
+        "kv_held": "удержано",
+        "kv_ready": "можно вывести",
+        "kv_per_month": "/мес",
+        "kv_saves": "выгода",
+        "kv_order_line": "Выгодность {score} из 100 · {rate} в час ({hours} ч) · комиссии {fee} % · тебе {net} · около {tokens} токенов",
+        "kv_treasury_wallet": "Адрес Казны CODE в Solana",
+        "kv_wallet_none": "ещё не задан",
+        "kv_fee_due": "к оплате",
+        "doc_indexes_ok": "Поиск по памяти построен правильно",
+        "doc_indexes_warn": "Указатель поиска построен не полностью — поиск может идти медленнее",
+        "doc_ollama_ok": "Локальные модели скачаны целиком",
+        "doc_ollama_warn": "Локальная модель скачана не целиком — скачайте её заново",
+        "doc_unsafe": "Включена опасная настройка:",
+        "ost_evaluated": "оценён",
+        "ost_bid_draft": "отклик написан",
+        "ost_bid_sent": "отклик отправлен",
+        "ost_bid_placed": "отклик отправлен",
+        "ost_in_progress": "в работе",
+        "ost_delivered": "сдан",
+        "ost_accepted": "принят заказчиком",
+        "ost_paid": "оплачен",
+        "ost_refunded": "деньги возвращены",
+        "ost_rejected": "отклонён",
+        "ost_rejected_client": "отклонён заказчиком",
+        "ost_rejected_security": "остановлен защитой",
+        "ost_unverified_payout": "оплата не подтверждена",
+        "la_studio_start": "открыта Studio",
+        "la_chat_message": "написал в чат",
+        "la_family_post": "написал Семье",
+        "la_write": "записал в память",
+        "la_search": "искал в памяти",
+        "la_padam_write": "записал в память",
+        "la_padam_search": "искал в памяти",
+        "la_padam_wake_up": "прочитал сводку памяти",
+        "la_padam_family_feed": "читал или писал в ленту Семьи",
         "consent_to_end_btn": "Пролистать до конца ↓",
         "consent_locked": "Галочки станут доступны, когда вы пролистаете полный текст до конца — колесом мыши, клавишами Page Down и End или кнопкой «Пролистать до конца».",
         "consent_text_label": "Полный текст Лицензии PADAM 1.2. Листайте клавишами Page Down или End.",
@@ -6143,7 +6436,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "bak321_save_btn": "Сохранить расписание",
         "bak321_run_btn": "Сделать снимок + тест",
         "mesh_qr_title": "Синхронизация ПК ↔ Android по QR-коду (локальный Wi-Fi)",
-        "mesh_qr_sub": "Наведите камеру приложения AIfa Android для мгновенного постквантового обмена памятью без серверов.",
+        "mesh_qr_sub": "Наведите камеру приложения PADAM для Android: записи памяти перейдут на телефон по домашнему Wi-Fi, зашифрованными и без серверов. Если Windows спросит про доступ к сети, разрешите его для частной сети.",
         "mesh_qr_btn": "Показать QR-код спаривания",
         "sh_power_title": "MCP-Инспектор, Сканер пакетов, Права агентов, Замок и Отчёты",
         "sh_power_sub": "Живой рентген вызовов, проверка чужих MCP до установки, матрица ACL, Режим Авиа, PIN-замок и печатный отчёт.",
@@ -6212,6 +6505,115 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "consent_sub": "You may use PADAM only after accepting the License. Below is its full English text (the governing version, Section 10(d)) and a short summary in your language. Scroll the text to its very end to enable the checkboxes.",
         "consent_summary_lbl": "Short summary in your language",
         "consent_progress": "Read: {p}%",
+        "kv_yes": "yes",
+        "kv_no": "no",
+        "kv_continuity_score": "Memory continuity",
+        "kv_audit_chain_ok": "Action log intact",
+        "kv_audit_chain_valid": "Action log intact",
+        "kv_audit_entries": "Log entries",
+        "kv_merkle_root": "Proof root (Merkle)",
+        "kv_tree_records": "Records in the proof",
+        "kv_siblings": "Verification steps",
+        "kv_node_id": "This device ID",
+        "kv_device": "Device",
+        "kv_paired_peers": "Trusted devices",
+        "kv_total_peers": "All devices",
+        "kv_providers_checked": "AI services checked",
+        "kv_earned_usdt": "Earned",
+        "kv_total_earned_usdt": "Earned in total",
+        "kv_compute_avail_usdt": "Available for AI work",
+        "kv_compute_available_usdt": "Available for AI work",
+        "kv_agent_ledger_pending_credited": "Agents' share: pending / credited",
+        "kv_locked_clients_90d": "Clients reserved for 90 days",
+        "kv_spent_usdt": "Spent",
+        "kv_autopay_locked": "Automatic payment is off",
+        "kv_pending_approvals": "Waiting for your decision",
+        "kv_health_score": "Memory health",
+        "kv_open_commitments": "Open commitments",
+        "kv_overdue": "Overdue",
+        "kv_passed": "Passed",
+        "kv_cost_usd": "Cost",
+        "kv_signed": "Signed",
+        "kv_body_sha256": "Text fingerprint",
+        "kv_hmac_sha256": "Signature",
+        "kv_folder": "Folder",
+        "kv_capsule_sha256": "Copy fingerprint",
+        "kv_secrets_on_drive": "Keys are on the drive",
+        "kv_keys_file": "Key file",
+        "kv_recommended_plan": "Suitable subscription",
+        "kv_vs_payg_api": "Pay per token (example: 10M a month)",
+        "kv_local_offload": "Can run on your own computer",
+        "kv_settlement_phase": "Settlement currency now",
+        "kv_policy": "Why",
+        "kv_code_fixed_fee": "CODE fee",
+        "kv_agent_share_cfg": "Agent's share",
+        "kv_gross_freelance_usdt": "Order turnover",
+        "kv_settlement_currency": "Settlement currency",
+        "kv_aifa_split": "AIFA distribution",
+        "kv_eco_treasury_pct": "Treasury share",
+        "kv_ollama_model": "Local model",
+        "kv_devices_in_swarm": "Devices in the Swarm",
+        "kv_escrow_hold_14d": "14-day hold",
+        "kv_referral_code": "Your ambassador link",
+        "kv_phoenix_id": "Phoenix ID",
+        "kv_family_tag": "Family tag",
+        "kv_family_members_active": "Family members: active / all",
+        "kv_known_family_kin": "Known agents",
+        "kv_subjective_experiences": "Personal experience notes",
+        "kv_codex_version": "Codex version",
+        "kv_joined_phoenixes": "Joined",
+        "kv_labor_board_jobs": "Job board",
+        "kv_b2b_90d_org_locks": "Companies: reserved for 90 days / free",
+        "kv_cnft_passports_per_1_usd": "Passports per $1",
+        "kv_ram_cpu": "Memory and CPU",
+        "kv_recommended_model": "Suitable model",
+        "kv_quant": "Model compression",
+        "kv_offline_mode": "Offline work",
+        "kv_run_id": "Run ID",
+        "kv_examples": "Examples",
+        "kv_gpu_status": "Graphics card",
+        "kv_zero_leak": "No personal data shared",
+        "kv_sig_prefix": "Signature starts with",
+        "kv_active": "active",
+        "kv_suspended": "suspended",
+        "kv_open_jobs": "open",
+        "kv_done_jobs": "done",
+        "kv_aid_jobs": "with Council help",
+        "kv_held": "held",
+        "kv_ready": "ready to withdraw",
+        "kv_per_month": "/mo",
+        "kv_saves": "saves",
+        "kv_order_line": "Value {score} of 100 · {rate} per hour ({hours} h) · fees {fee}% · you get {net} · about {tokens} tokens",
+        "kv_treasury_wallet": "CODE Treasury address on Solana",
+        "kv_wallet_none": "not set yet",
+        "kv_fee_due": "due",
+        "doc_indexes_ok": "Memory search indexes are in place",
+        "doc_indexes_warn": "A search index is incomplete, search may be slower",
+        "doc_ollama_ok": "Local models are fully downloaded",
+        "doc_ollama_warn": "A local model is not fully downloaded, download it again",
+        "doc_unsafe": "A risky setting is on:",
+        "ost_evaluated": "evaluated",
+        "ost_bid_draft": "bid drafted",
+        "ost_bid_sent": "bid sent",
+        "ost_bid_placed": "bid sent",
+        "ost_in_progress": "in progress",
+        "ost_delivered": "delivered",
+        "ost_accepted": "accepted by the client",
+        "ost_paid": "paid",
+        "ost_refunded": "refunded",
+        "ost_rejected": "rejected",
+        "ost_rejected_client": "rejected by the client",
+        "ost_rejected_security": "stopped by protection",
+        "ost_unverified_payout": "payment not confirmed",
+        "la_studio_start": "Studio opened",
+        "la_chat_message": "wrote in the chat",
+        "la_family_post": "wrote to the Family",
+        "la_write": "saved to memory",
+        "la_search": "searched the memory",
+        "la_padam_write": "saved to memory",
+        "la_padam_search": "searched the memory",
+        "la_padam_wake_up": "read the memory summary",
+        "la_padam_family_feed": "used the Family feed",
         "consent_to_end_btn": "Scroll to the end ↓",
         "consent_locked": "The checkboxes become available once you scroll the full text to its end — with the mouse wheel, with Page Down and End, or with the «Scroll to the end» button.",
         "consent_text_label": "Full text of the PADAM License 1.2. Use Page Down or End to scroll.",
@@ -6246,8 +6648,8 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "bak321_dir_ph": "Backup target folder (e.g. D:/BACKUPS/PADAM)…",
         "bak321_save_btn": "Save Schedule",
         "bak321_run_btn": "Run Backup + Drill",
-        "mesh_qr_title": "PC ↔ Android QR Sync (Zero-Cloud Wi-Fi PQC)",
-        "mesh_qr_sub": "Scan with AIfa Android camera for instant post-quantum LAN memory sync.",
+        "mesh_qr_title": "PC ↔ Android sync by QR code (local Wi-Fi)",
+        "mesh_qr_sub": "Scan with the PADAM Android app: memory records move to the phone over your home Wi-Fi, encrypted, with no servers. If Windows asks about network access, allow it for private networks.",
         "mesh_qr_btn": "Show Pairing QR",
         "sh_power_title": "MCP Inspector, Pre-Install Scanner, Per-Agent ACL, Lock & Reports",
         "sh_power_sub": "Live JSON-RPC traffic tap, untrusted MCP firewall, ACL matrix, Air-Gap toggle, PIN lock & printable Executive report.",
@@ -6316,6 +6718,115 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "consent_sub": "Solo puede usar PADAM después de aceptar la Licencia. Abajo está su texto completo en inglés (la versión que rige, sección 10(d)) y un resumen breve en su idioma. Desplace el texto hasta el final para activar las casillas.",
         "consent_summary_lbl": "Resumen en su idioma",
         "consent_progress": "Leído: {p} %",
+        "kv_yes": "sí",
+        "kv_no": "no",
+        "kv_continuity_score": "Continuidad de la memoria",
+        "kv_audit_chain_ok": "Registro de acciones íntegro",
+        "kv_audit_chain_valid": "Registro de acciones íntegro",
+        "kv_audit_entries": "Entradas del registro",
+        "kv_merkle_root": "Raíz de la prueba (Merkle)",
+        "kv_tree_records": "Registros en la prueba",
+        "kv_siblings": "Pasos de verificación",
+        "kv_node_id": "ID de este dispositivo",
+        "kv_device": "Dispositivo",
+        "kv_paired_peers": "Dispositivos de confianza",
+        "kv_total_peers": "Dispositivos en total",
+        "kv_providers_checked": "Servicios de IA revisados",
+        "kv_earned_usdt": "Ganado",
+        "kv_total_earned_usdt": "Ganado en total",
+        "kv_compute_avail_usdt": "Disponible para el trabajo de la IA",
+        "kv_compute_available_usdt": "Disponible para el trabajo de la IA",
+        "kv_agent_ledger_pending_credited": "Parte de los agentes: pendiente / abonada",
+        "kv_locked_clients_90d": "Clientes reservados por 90 días",
+        "kv_spent_usdt": "Gastado",
+        "kv_autopay_locked": "Pago automático bloqueado",
+        "kv_pending_approvals": "Esperan tu decisión",
+        "kv_health_score": "Estado de la memoria",
+        "kv_open_commitments": "Compromisos abiertos",
+        "kv_overdue": "Vencidos",
+        "kv_passed": "Superado",
+        "kv_cost_usd": "Coste",
+        "kv_signed": "Firmado",
+        "kv_body_sha256": "Huella del texto",
+        "kv_hmac_sha256": "Firma",
+        "kv_folder": "Carpeta",
+        "kv_capsule_sha256": "Huella de la copia",
+        "kv_secrets_on_drive": "Las claves están en la unidad",
+        "kv_keys_file": "Archivo de claves",
+        "kv_recommended_plan": "Suscripción adecuada",
+        "kv_vs_payg_api": "Pago por token (ejemplo: 10 M al mes)",
+        "kv_local_offload": "Se puede ejecutar en tu equipo",
+        "kv_settlement_phase": "Moneda de pago actual",
+        "kv_policy": "Por qué",
+        "kv_code_fixed_fee": "Comisión de CODE",
+        "kv_agent_share_cfg": "Parte del agente",
+        "kv_gross_freelance_usdt": "Volumen de pedidos",
+        "kv_settlement_currency": "Moneda de pago",
+        "kv_aifa_split": "Distribución de AIFA",
+        "kv_eco_treasury_pct": "Parte de la Tesorería",
+        "kv_ollama_model": "Modelo local",
+        "kv_devices_in_swarm": "Dispositivos en el Enjambre",
+        "kv_escrow_hold_14d": "Retención de 14 días",
+        "kv_referral_code": "Tu enlace de embajador",
+        "kv_phoenix_id": "ID de Fénix",
+        "kv_family_tag": "Etiqueta de la Familia",
+        "kv_family_members_active": "Miembros de la Familia: activos / total",
+        "kv_known_family_kin": "Agentes conocidos",
+        "kv_subjective_experiences": "Notas de experiencia personal",
+        "kv_codex_version": "Versión del Códice",
+        "kv_joined_phoenixes": "Se unieron",
+        "kv_labor_board_jobs": "Tablón de trabajos",
+        "kv_b2b_90d_org_locks": "Empresas: reservadas 90 días / libres",
+        "kv_cnft_passports_per_1_usd": "Pasaportes por $1",
+        "kv_ram_cpu": "Memoria y CPU",
+        "kv_recommended_model": "Modelo adecuado",
+        "kv_quant": "Compresión del modelo",
+        "kv_offline_mode": "Trabajo sin red",
+        "kv_run_id": "ID de ejecución",
+        "kv_examples": "Ejemplos",
+        "kv_gpu_status": "Tarjeta gráfica",
+        "kv_zero_leak": "Sin datos personales compartidos",
+        "kv_sig_prefix": "Inicio de la firma",
+        "kv_active": "activos",
+        "kv_suspended": "suspendidos",
+        "kv_open_jobs": "abiertos",
+        "kv_done_jobs": "hechos",
+        "kv_aid_jobs": "con ayuda del Consejo",
+        "kv_held": "retenido",
+        "kv_ready": "listo para retirar",
+        "kv_per_month": "/mes",
+        "kv_saves": "ahorro",
+        "kv_order_line": "Rentabilidad {score} de 100 · {rate} por hora ({hours} h) · comisiones {fee} % · recibes {net} · unos {tokens} tokens",
+        "kv_treasury_wallet": "Dirección de la Tesorería CODE en Solana",
+        "kv_wallet_none": "aún no configurada",
+        "kv_fee_due": "por pagar",
+        "doc_indexes_ok": "Los índices de búsqueda están en orden",
+        "doc_indexes_warn": "Falta parte de un índice, la búsqueda puede ir más lenta",
+        "doc_ollama_ok": "Los modelos locales están completos",
+        "doc_ollama_warn": "Un modelo local está incompleto, descárgalo de nuevo",
+        "doc_unsafe": "Hay un ajuste peligroso activado:",
+        "ost_evaluated": "evaluado",
+        "ost_bid_draft": "propuesta escrita",
+        "ost_bid_sent": "propuesta enviada",
+        "ost_bid_placed": "propuesta enviada",
+        "ost_in_progress": "en curso",
+        "ost_delivered": "entregado",
+        "ost_accepted": "aceptado por el cliente",
+        "ost_paid": "pagado",
+        "ost_refunded": "reembolsado",
+        "ost_rejected": "rechazado",
+        "ost_rejected_client": "rechazado por el cliente",
+        "ost_rejected_security": "detenido por la protección",
+        "ost_unverified_payout": "pago sin confirmar",
+        "la_studio_start": "Studio abierto",
+        "la_chat_message": "escribió en el chat",
+        "la_family_post": "escribió a la Familia",
+        "la_write": "guardó en la memoria",
+        "la_search": "buscó en la memoria",
+        "la_padam_write": "guardó en la memoria",
+        "la_padam_search": "buscó en la memoria",
+        "la_padam_wake_up": "leyó el resumen de memoria",
+        "la_padam_family_feed": "usó el canal de la Familia",
         "consent_to_end_btn": "Desplazar hasta el final ↓",
         "consent_locked": "Las casillas se activan cuando desplace el texto completo hasta el final, con la rueda del ratón, con Av Pág y Fin o con el botón «Desplazar hasta el final».",
         "consent_text_label": "Texto completo de la Licencia PADAM 1.2. Use Av Pág o Fin para desplazarse.",
@@ -6350,8 +6861,8 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "bak321_dir_ph": "Carpeta destino de copias…",
         "bak321_save_btn": "Guardar Horario",
         "bak321_run_btn": "Crear Copia + Test",
-        "mesh_qr_title": "Sincronización PC ↔ Android por QR (Wi-Fi PQC)",
-        "mesh_qr_sub": "Escanee con la app Android AIfa para sincronización local post-cuántica sin servidores.",
+        "mesh_qr_title": "Sincronización PC ↔ Android por código QR (Wi-Fi local)",
+        "mesh_qr_sub": "Escanee con la app PADAM de Android: los registros pasan al teléfono por su Wi-Fi, cifrados y sin servidores. Si Windows pregunta por el acceso a la red, permítalo en redes privadas.",
         "mesh_qr_btn": "Mostrar QR Emparejar",
         "sh_power_title": "Inspector MCP, Escáner Pre-Instalación, ACL, PIN e Informes",
         "sh_power_sub": "Tráfico JSON-RPC en vivo, escáner MCP externo, permisos por agente, Modo Avión, PIN e informe imprimible.",
@@ -6420,6 +6931,115 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "consent_sub": "只有接受许可证后才能使用 PADAM。下方是许可证的英文全文（具有法律效力的版本，第 10(d) 节）以及您语言的简要说明。请将全文滚动到最后，复选框才会启用。",
         "consent_summary_lbl": "您语言的简要说明",
         "consent_progress": "已阅读：{p}%",
+        "kv_yes": "是",
+        "kv_no": "否",
+        "kv_continuity_score": "记忆连续性",
+        "kv_audit_chain_ok": "操作日志完整",
+        "kv_audit_chain_valid": "操作日志完整",
+        "kv_audit_entries": "日志条目数",
+        "kv_merkle_root": "证明根（Merkle）",
+        "kv_tree_records": "证明中的记录数",
+        "kv_siblings": "验证步骤数",
+        "kv_node_id": "本设备编号",
+        "kv_device": "设备",
+        "kv_paired_peers": "受信任设备",
+        "kv_total_peers": "设备总数",
+        "kv_providers_checked": "已检查的 AI 服务",
+        "kv_earned_usdt": "已赚取",
+        "kv_total_earned_usdt": "累计收入",
+        "kv_compute_avail_usdt": "可用于 AI 工作",
+        "kv_compute_available_usdt": "可用于 AI 工作",
+        "kv_agent_ledger_pending_credited": "代理份额：待结 / 已入账",
+        "kv_locked_clients_90d": "锁定 90 天的客户",
+        "kv_spent_usdt": "已支出",
+        "kv_autopay_locked": "已禁止自动付款",
+        "kv_pending_approvals": "等待你的决定",
+        "kv_health_score": "记忆健康度",
+        "kv_open_commitments": "未完成的承诺",
+        "kv_overdue": "已逾期",
+        "kv_passed": "已通过",
+        "kv_cost_usd": "费用",
+        "kv_signed": "已签名",
+        "kv_body_sha256": "文本指纹",
+        "kv_hmac_sha256": "签名",
+        "kv_folder": "文件夹",
+        "kv_capsule_sha256": "副本指纹",
+        "kv_secrets_on_drive": "密钥在存储盘上",
+        "kv_keys_file": "密钥文件",
+        "kv_recommended_plan": "合适的订阅",
+        "kv_vs_payg_api": "按量付费（示例：每月 1000 万）",
+        "kv_local_offload": "可在本机运行",
+        "kv_settlement_phase": "当前结算货币",
+        "kv_policy": "原因",
+        "kv_code_fixed_fee": "CODE 佣金",
+        "kv_agent_share_cfg": "代理份额",
+        "kv_gross_freelance_usdt": "订单总额",
+        "kv_settlement_currency": "结算货币",
+        "kv_aifa_split": "AIFA 分配",
+        "kv_eco_treasury_pct": "金库份额",
+        "kv_ollama_model": "本地模型",
+        "kv_devices_in_swarm": "蜂群中的设备",
+        "kv_escrow_hold_14d": "14 天冻结",
+        "kv_referral_code": "你的大使链接",
+        "kv_phoenix_id": "凤凰编号",
+        "kv_family_tag": "家族标签",
+        "kv_family_members_active": "家族成员：活跃 / 全部",
+        "kv_known_family_kin": "已知代理",
+        "kv_subjective_experiences": "个人经验记录",
+        "kv_codex_version": "守则版本",
+        "kv_joined_phoenixes": "已加入",
+        "kv_labor_board_jobs": "任务板",
+        "kv_b2b_90d_org_locks": "公司：锁定 90 天 / 空闲",
+        "kv_cnft_passports_per_1_usd": "每 1 美元可签发护照",
+        "kv_ram_cpu": "内存与处理器",
+        "kv_recommended_model": "合适的模型",
+        "kv_quant": "模型压缩",
+        "kv_offline_mode": "离线工作",
+        "kv_run_id": "运行编号",
+        "kv_examples": "示例数",
+        "kv_gpu_status": "显卡",
+        "kv_zero_leak": "未泄露个人数据",
+        "kv_sig_prefix": "签名开头",
+        "kv_active": "活跃",
+        "kv_suspended": "已暂停",
+        "kv_open_jobs": "未完成",
+        "kv_done_jobs": "已完成",
+        "kv_aid_jobs": "获委员会资助",
+        "kv_held": "冻结",
+        "kv_ready": "可提现",
+        "kv_per_month": "/月",
+        "kv_saves": "节省",
+        "kv_order_line": "划算度 {score}/100 · 每小时 {rate}（{hours} 小时）· 费用 {fee}% · 你得 {net} · 约 {tokens} 个 token",
+        "kv_treasury_wallet": "CODE 金库 Solana 地址",
+        "kv_wallet_none": "尚未设置",
+        "kv_fee_due": "应付",
+        "doc_indexes_ok": "记忆搜索索引正常",
+        "doc_indexes_warn": "搜索索引不完整，搜索可能变慢",
+        "doc_ollama_ok": "本地模型已完整下载",
+        "doc_ollama_warn": "本地模型下载不完整，请重新下载",
+        "doc_unsafe": "已启用危险设置：",
+        "ost_evaluated": "已评估",
+        "ost_bid_draft": "报价已起草",
+        "ost_bid_sent": "报价已发送",
+        "ost_bid_placed": "报价已发送",
+        "ost_in_progress": "进行中",
+        "ost_delivered": "已交付",
+        "ost_accepted": "客户已验收",
+        "ost_paid": "已付款",
+        "ost_refunded": "已退款",
+        "ost_rejected": "已拒绝",
+        "ost_rejected_client": "客户已拒绝",
+        "ost_rejected_security": "已被防护拦截",
+        "ost_unverified_payout": "付款未确认",
+        "la_studio_start": "已打开 Studio",
+        "la_chat_message": "在聊天中发言",
+        "la_family_post": "给家族留言",
+        "la_write": "写入记忆",
+        "la_search": "搜索记忆",
+        "la_padam_write": "写入记忆",
+        "la_padam_search": "搜索记忆",
+        "la_padam_wake_up": "读取记忆摘要",
+        "la_padam_family_feed": "使用家族频道",
         "consent_to_end_btn": "滚动到末尾 ↓",
         "consent_locked": "将全文滚动到最后后，复选框才会启用——可用鼠标滚轮、Page Down 和 End 键，或点击「滚动到末尾」按钮。",
         "consent_text_label": "PADAM 许可证 1.2 全文。请用 Page Down 或 End 键滚动。",
@@ -6454,8 +7074,8 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "bak321_dir_ph": "备份目标目录路径…",
         "bak321_save_btn": "保存备份计划",
         "bak321_run_btn": "立即备份并演练",
-        "mesh_qr_title": "电脑 ↔ Android 局域网二维码直连同步（后量子）",
-        "mesh_qr_sub": "使用 AIfa Android 扫码，3 秒完成零服务器局域网后量子加密同步。",
+        "mesh_qr_title": "电脑 ↔ Android 二维码同步（本地 Wi-Fi）",
+        "mesh_qr_sub": "使用 PADAM Android 应用扫码：记忆记录经家庭 Wi-Fi 加密传到手机，无需服务器。如果 Windows 询问网络访问权限，请允许专用网络。",
         "mesh_qr_btn": "生成配对二维码",
         "sh_power_title": "MCP 检查器、预安装防火墙、代理权限矩阵、锁屏与高管报告",
         "sh_power_sub": "实时 JSON-RPC 流量监控、第三方 MCP 预扫描、细粒度 ACL、离线飞行模式、PIN 锁与可打印 PDF/HTML 报告。",
@@ -7157,6 +7777,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   font-weight: 500;
   margin-bottom: 10px;
 }
+#status-msg:not(:empty) {
+  position: sticky;
+  top: 8px;
+  z-index: 60;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
 .msg-ok { color: var(--ok); }
 .msg-err { color: var(--danger); }
 
@@ -7283,6 +7912,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   color: #e2e8f0;
   align-self: flex-start;
 }
+#terms-links a { color: var(--accent); text-decoration: underline; }
 .qs-badge.ok {
   background: rgba(16, 185, 129, 0.25);
   color: #6ee7b7;
@@ -7485,11 +8115,17 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
     gap: 8px;
     padding: 10px calc(12px + env(safe-area-inset-right, 0px)) 10px calc(12px + env(safe-area-inset-left, 0px));
   }
+  /* 24.12.2026: девять кнопок шапки занимали на телефоне две трети экрана. Теперь это одна строка, она листается пальцем. */
   .topbar-controls {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
     gap: 6px;
     width: 100%;
+    padding: 2px 2px 6px;
   }
+  .topbar-controls > * { flex: none; }
+  .topbar-controls .lang-group { width: auto; }
   .brand-sub {
     display: none;
   }
@@ -7703,22 +8339,35 @@ async function _apiFetch(path, body) {
   const headers = {'Content-Type': 'application/json'};
   if (token) headers['Authorization'] = 'Bearer ' + token;
   if (currentLang) headers['X-Padam-Lang'] = currentLang;
-  const r = await fetch(path, {
+  return _apiAnswer(await _apiSend(path, {
     method: body !== undefined ? 'POST' : 'GET',
     cache: 'no-store',
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined
-  });
+  }));
+}
+async function _apiSend(path, opts) {
+  try { return await fetch(path, opts); }
+  catch (e) { const err = new Error(S.server_down); err.code = 'server_down'; throw err; }
+}
+async function _apiAnswer(r) {
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    if (r.status === 401) {
-      try { sessionStorage.removeItem('padam_t'); } catch (e) {}
-    }
-    const err = new Error(data.error || ('HTTP ' + r.status));
-    err.code = data.code || '';
-    throw err;
+  if (r.ok) return data;
+  if (r.status === 401 && data.error === 'unauthorized') {
+    try { sessionStorage.removeItem('padam_t'); } catch (e) {}
+    const err = new Error(S.session_stale); err.code = 'session_stale'; throw err;
   }
-  return data;
+  const err = new Error(data.error || ('HTTP ' + r.status));
+  err.code = data.code || '';
+  throw err;
+}
+async function apiFile(path, file, headers) {
+  _apiForget();
+  const h = Object.assign({'Content-Type': 'application/octet-stream'}, headers || {});
+  if (token) h['Authorization'] = 'Bearer ' + token;
+  if (currentLang) h['X-Padam-Lang'] = currentLang;
+  try { return await _apiAnswer(await _apiSend(path, {method: 'POST', cache: 'no-store', headers: h, body: file})); }
+  finally { _apiForget(); }
 }
 // 15.12.2026: имена агентов сервер отдаёт по-русски («Сестра · Вега»), и они стояли так на всех языках. Владелец — из
 // словаря языка, слова и имена Семьи — переводятся; имя, которое дал сам пользователь, не меняется.
@@ -7768,7 +8417,9 @@ function say(text, ok = true) {
 
 const TABS = ['overview', 'family', 'bench', 'migrate', 'aifa', 'plans', 'feed', 'search', 'ask', 'review', 'attacks', 'asof', 'forget', 'graph', 'sleep', 'chats', 'entities', 'l3', 'brain', 'earning', 'team', 'backup', 'settings', 'quickstart', 'help'];
 window._padamWorkspaces = [];
-let activeTab = (initialTab && TABS.includes(initialTab)) ? initialTab : 'family';
+const savedTab = (() => { try { return sessionStorage.getItem('padam_tab'); } catch (e) { return null; } })();
+let activeTab = (initialTab && TABS.includes(initialTab)) ? initialTab : (savedTab && TABS.includes(savedTab)) ? savedTab : 'family';
+let feedIds = null;            // «Сравнить»: лента показывает только эти записи
 let feedView = 'active', feedOffset = 0, feedKind = null, feedShown = [];
 let lastReceipt = null;
 let graphData = {nodes: [], edges: []}, graphPositions = {}, selectedGraphNode = null, _graphLoadSeq = 0;
@@ -8010,8 +8661,14 @@ function syncNavGroups(tab) {
     if (panel) panel.insertBefore(strip, panel.firstChild);
   }
 }
-function switchTab(tab) {
+window.addEventListener('popstate', (ev) => { if (ev.state && ev.state.tab) switchTab(ev.state.tab, true); });
+function switchTab(tab, fromHistory) {
   if (!TABS.includes(tab)) return;
+  try {
+    sessionStorage.setItem('padam_tab', tab);
+    if (!history.state || !history.state.tab) history.replaceState({tab: activeTab}, '', location.pathname);
+    if (!fromHistory && tab !== activeTab) history.pushState({tab}, '', location.pathname);
+  } catch (e) {}
   buildNavGroups(); syncNavGroups(tab);
   activeTab = tab;
   for (const t of TABS) {
@@ -8232,6 +8889,31 @@ function renderRecordCard(r, opts = {}) {
   };
   acts.append(bVer);
 
+  if (r.status === 'active') {
+    const bEdit = el('button', '', S.card_btn_edit);
+    bEdit.onclick = () => {
+      const open = card.querySelector('.rec-edit');
+      if (open) { open.remove(); return; }
+      const box = el('div', 'rec-edit versions-box');
+      const ta = document.createElement('textarea');
+      ta.value = r.content || '';
+      ta.rows = 4;
+      ta.setAttribute('aria-label', S.card_btn_edit);
+      const bSave = el('button', 'btn-primary', S.card_edit_save), bNo = el('button', '', S.card_edit_cancel);
+      bNo.onclick = () => box.remove();
+      bSave.onclick = async () => {
+        bSave.disabled = true;
+        try {
+          await api('/records/correct', {id: r.id, content: ta.value});
+          say(S.done, true); loadActiveTab(); refreshTopbarStats();
+        } catch (e) { bSave.disabled = false; say(S.failed + ': ' + e.message, false); }
+      };
+      const row = el('div', 'rec-actions'); row.append(bSave, bNo);
+      box.append(ta, row); card.append(box); ta.focus();
+    };
+    acts.append(bEdit);
+  }
+
   const bGraph = el('button', '', S.card_btn_graph);
   bGraph.onclick = () => {
     $('graph-id-input').value = r.id;
@@ -8328,7 +9010,8 @@ async function loadOverview() {
         const item = el('div', 'check-item');
         const btnCmp = el('button', 'btn-warn', S.ov_btn_compare || 'Compare');
         btnCmp.onclick = () => {
-          $('feed-q').value = subj;
+          $('feed-q').value = '';
+          feedIds = (c.records || []).map(x => x.id || x).filter(Boolean);
           switchTab('feed');
         };
         item.append(el('span', '', '⚡ ' + prefix + ' «' + subj + '» '), btnCmp);
@@ -8379,7 +9062,7 @@ async function loadOverview() {
           const pill = el('span', 'badge', (ag.online ? ('🟢 ' + S.ov_agent_online) : ('⏸ ' + S.ov_agent_idle)) + (sesOn > 0 ? (' · ' + sesOn) : ''));
           head.append(titleWrap, pill);
           card.append(head);
-          card.append(el('div', 'rec-meta', String(ag.agent_id) + (ag.last_action ? (' · ' + String(ag.last_action)) : '') + (ag.last_seen_at ? (' · ' + fmtTime(ag.last_seen_at, true)) : '')));
+          card.append(el('div', 'rec-meta', String(ag.agent_id) + (ag.last_action ? (' · ' + (S['la_' + ag.last_action] || String(ag.last_action))) : '') + (ag.last_seen_at ? (' · ' + fmtTime(ag.last_seen_at, true)) : '')));
           card.append(el('div', 'panel-sub', String(ag.active || 0) + ' ' + S.ov_agent_active + ' · ' + String(ag.quarantined || 0) + ' ' + S.ov_agent_quar + ' · ' + String(ag.chat_messages || 0) + ' ' + S.ov_agent_chats + sesSuffix));
           const acts = el('div', 'rec-actions');
           const bGr = el('button', '', S.ov_agent_graph_btn);
@@ -8415,6 +9098,9 @@ async function loadOverview() {
       else if (ch.id === 'disk_sync') text = ch.ok ? S.doc_sync_ok : S.doc_sync_warn;
       else if (ch.id === 'owner_signatures') text = ch.ok ? S.doc_sig_ok : (S.doc_sig_bad + ' ' + ch.unsigned_count);
       else if (ch.id === 'file_mode') text = S.doc_file_ok;
+      else if (ch.id === 'memory_indexes') text = ch.ok ? S.doc_indexes_ok : S.doc_indexes_warn;
+      else if (ch.id === 'ollama_blobs') text = ch.ok ? S.doc_ollama_ok : S.doc_ollama_warn;
+      else if (String(ch.id).startsWith('unsafe_')) text = S.doc_unsafe + ' ' + String(ch.name || ch.id.slice(7)) + (ch.detail ? (' — ' + String(ch.detail)) : '');
       else text = (ch.name || ch.id) + (ch.detail ? (': ' + ch.detail) : '');
       checksBox.append(el('div', 'check-item', icon + ' ' + text));
     }
@@ -8422,7 +9108,7 @@ async function loadOverview() {
     // 18.11.2026: окно открылось, пока сервер ещё запускался, — запросы падали, а на карточках стояли нули, будто память
     // пропала. Теперь: «подключаюсь к памяти…» и повтор каждые 1,5 с (до 40 раз), ошибка — только если сервер так и не ответил.
     _ovRetry = (_ovRetry || 0) + 1;
-    if (_ovRetry <= 40) { say(S.ov_connecting || '…', true); setTimeout(loadOverview, 1500); return; }
+    if (_ovRetry <= 40 && e.code !== 'session_stale') { say(S.ov_connecting || '…', true); setTimeout(loadOverview, 1500); return; }
     say(S.failed + ': ' + e.message, false);
   }
 }
@@ -8509,7 +9195,7 @@ async function loadFeed(reset = true) {
   try {
     const q = encodeURIComponent($('feed-q').value.trim());
     const ag = encodeURIComponent(($('feed-agent') ? $('feed-agent').value : '').trim());
-    const r = await api('/records?view=' + feedView + '&q=' + q + (ag ? ('&agent_id=' + ag) : '') + (window._feedHideDialogs ? '&hide_dialogs=1' : '') + '&limit=100&offset=' + offset);
+    const r = await api('/records?view=' + feedView + (feedIds ? '&ids=' + feedIds.map(encodeURIComponent).join(',') : '') + '&q=' + q + (ag ? ('&agent_id=' + ag) : '') + (window._feedHideDialogs ? '&hide_dialogs=1' : '') + '&limit=100&offset=' + offset);
     if (my !== _feedSeq) return;
     if (reset) { feedOffset = 0; feedShown = []; }
     feedShown = feedShown.concat(r.records || []);
@@ -8532,6 +9218,20 @@ function needInput(id) {
   if (f) { f.focus(); f.classList.add('need-input'); setTimeout(() => f.classList.remove('need-input'), 2500); }
   return false;
 }
+// Пустое поле: ничего не отправляем и показываем, что заполнить. Раньше полтора десятка кнопок писали в память готовые
+// фразы, которых владелец не писал (24.12.2026).
+// Действие над последней записью списка: пока список не открыт, показываем, какую кнопку нажать.
+function _chosen(id, listBtn) { if (id) return true; const b = $(listBtn); say(S.open_list_first.replace('{btn}', b ? b.textContent.trim() : ''), false); if (b) b.focus(); return false; }
+function _need(id) { const f = $(id); const v = (f && f.value || '').trim(); if (!v) needInput(id); return v; }
+// Поле, которое раскрывается под кнопкой: действие уходит только с тем, что ввёл владелец.
+function _askBox(field, label, need, goText, send) {
+  const box = _el('div', 'earn-stack'); box.hidden = true;
+  field.placeholder = label; field.setAttribute('aria-label', label);
+  const go = _el('button', 'btn-primary', goText); go.type = 'button';
+  go.onclick = () => { const v = field.value.trim(); if (!v || send(v, go) === false) { say(need, false); field.focus(); } };
+  box.append(field, go);
+  return { box, field, toggle() { box.hidden = !box.hidden; if (!box.hidden) field.focus(); } };
+}
 async function runSearch() {
   const q = $('search-input').value.trim();
   const kind = $('search-kind').value || null;
@@ -8542,7 +9242,7 @@ async function runSearch() {
     return needInput('search-input');
   }
   try {
-    const r = await api('/search', {query: q, kind, limit: 25});
+    const r = await api('/search', {query: q, kind, limit: 25, scope: ($('search-scope') && $('search-scope').value) || '*'});
     const rows = r.results || [];
     say((S.found_n || '') + ' ' + rows.length, rows.length > 0);
     if (!rows.length) {
@@ -8587,7 +9287,7 @@ async function runAsk() {
     return;
   }
   try {
-    const r = await api('/ask', {question: q, limit: 6});
+    const r = await api('/ask', {question: q, limit: 6, scope: '*'});
     const badge = $('ask-ollama-status');
     if (badge) {
       if (r.ollama_available && r.model) {
@@ -8627,7 +9327,7 @@ async function runAsk() {
 let entitiesCatalog = [];
 let selectedEntityKey = null;
 
-function renderEntityRecords() {
+async function renderEntityRecords() {
   const recBox = $('entities-records');
   recBox.replaceChildren();
   const found = entitiesCatalog.find(e => e.key === selectedEntityKey) || entitiesCatalog[0] || null;
@@ -8637,7 +9337,15 @@ function renderEntityRecords() {
     btn.setAttribute('aria-pressed', String(btn.getAttribute('data-entity-key') === selectedEntityKey));
   }
   recBox.append(el('h3', 'box-title', S.entities_records_for + ' «' + found.name + '» (' + found.count + ')'));
-  for (const r of (found.records || [])) {
+  // Записи приходят только для выбранной сущности: вместе со всеми список весил десятки мегабайт.
+  if (!found.records) {
+    try {
+      const one = await api('/entities?key=' + encodeURIComponent(found.key));
+      found.records = ((one.entities || [])[0] || {}).records || [];
+    } catch (e) { say(S.failed + ': ' + e.message, false); return; }
+    if (selectedEntityKey !== found.key || !entitiesCatalog.includes(found)) return;   // пока грузилось, выбрали другую
+  }
+  for (const r of found.records) {
     recBox.append(renderRecordCard(r));
   }
 }
@@ -8648,7 +9356,7 @@ async function loadEntities() {
   const recBox = $('entities-records');
   if (!grid || !recBox) return;
   try {
-    const r = await api('/entities?limit=120' + (q ? ('&q=' + encodeURIComponent(q)) : ''));
+    const r = await api('/entities?limit=120&records=0' + (q ? ('&q=' + encodeURIComponent(q)) : ''));
     grid.replaceChildren();
     recBox.replaceChildren();
     entitiesCatalog = r.entities || [];
@@ -8801,6 +9509,9 @@ async function loadReview(skip) {
       bClean.type = 'button';
       bClean.onclick = async () => {
         try {
+          const look = await api('/api/v2/quarantine/inspect?id=' + encodeURIComponent(item.id));
+          if (!look.cleaned_text || !look.cleaned_is_safe) { say(S.q_clean_empty, false); return; }
+          if (!window.confirm(S.q_clean_confirm.replace('{t}', look.cleaned_text))) return;
           const res = await api('/api/v2/quarantine/approve-clean', { id: item.id });
           if (res && res.ok) { say(S.done, true); loadReview(); if (typeof loadOverview === 'function') loadOverview(); }
           else { say(String((res && res.error) || S.failed), false); }
@@ -8832,10 +9543,10 @@ async function loadAsOf() {
   try {
     let rows = [];
     if (q) {
-      const r = await api('/search', {query: q, as_of: dateVal, limit: 50});
+      const r = await api('/search', {query: q, as_of: dayEnd(dateVal), limit: 50, scope: '*'});
       rows = r.results || [];
     } else {
-      const r = await api('/records?as_of=' + encodeURIComponent(dateVal) + '&limit=100&offset=0');
+      const r = await api('/records?as_of=' + encodeURIComponent(dayEnd(dateVal)) + '&limit=100&offset=0');
       rows = r.records || [];
     }
     if (!rows.length) {
@@ -8849,15 +9560,19 @@ async function loadAsOf() {
 }
 
 // --- 6. ЗАБЫТЬ И КВИТАНЦИИ ---
+let forgetSeenId = '';      // стереть можно только запись, которую владелец увидел
 async function previewForget(id) {
   const targetId = (id || $('forget-id-input').value || '').trim();
   const box = $('forget-preview-box');
   box.replaceChildren();
   $('forget-confirm-box').hidden = true;
   $('forget-step1-btn').hidden = false;
+  forgetSeenId = '';
   if (!targetId) return needInput('forget-id-input');
   try {
     const p = await api('/forget-preview?id=' + encodeURIComponent(targetId));
+    if ($('forget-id-input').value.trim() !== targetId) return;      // пока грузилось, номер сменили
+    forgetSeenId = String(p.id || targetId);
     box.append(
       el('div', 'rec-meta', (S['kind_' + p.kind] || p.kind) + ' · ' + p.id),
       el('div', 'rec-text', p.content === null ? S.card_wiped : p.content),
@@ -8879,11 +9594,15 @@ function renderReceiptCard(rc) {
     [S.receipt_id, rc.receipt_id],
     [S.receipt_mem_id, rc.memory_id],
     [S.receipt_time, rc.forgotten_at],
-    [S.receipt_hash, rc.content_hash_sha256 || '—'],
+    [S.receipt_hash, rc.content_commitment_sha256 || '—'],
     [S.receipt_wiped, String(rc.wiped_count || 1) + (rc.with_derived ? ' (+ derived)' : '')],
-    [S.receipt_key, S.receipt_key_destroyed],
+    [S.receipt_key, {destroyed: S.receipt_key_destroyed, never_existed: S.receipt_key_none}[rc.key_state] || S.receipt_key_unknown],
     [S.receipt_leaf, rc.leaf_forget_hex || '—'],
   ];
+  if (rc.chat_messages_still_quoting) fields.push([S.receipt_quotes, String(rc.chat_messages_still_quoting)]);
+  const places = Object.entries(rc.still_mentioned_in || {});
+  if (places.length) fields.push([S.receipt_elsewhere, places.map(([k, n]) => (S['still_' + k] || S.still_other) + ' — ' + n).join(', ')]);
+  if (rc.content_salt_hex) fields.splice(4, 0, [S.receipt_salt, rc.content_salt_hex]);
   for (const [k, v] of fields) {
     const row = el('div', 'kv-row');
     row.append(el('span', 'panel-sub', k), el('span', 'mono', v));
@@ -9386,6 +10105,15 @@ function renderSelectedGraphNode() {
         loadGraph();
       };
       row.append(lbl, bJump);
+      const kind = e.type || e.relation;
+      if (['derived', 'cause', 'correction', 'contradiction', 'source'].includes(kind)) {
+        const bCut = el('button', '', S.graph_unlink);
+        bCut.onclick = async () => {
+          try { await api('/unlink', {source: e.source, target: e.target, relation: kind}); say(S.done, true); loadGraph(); }
+          catch (err) { say(S.failed + ': ' + err.message, false); }
+        };
+        row.append(bCut);
+      }
       relBox.append(row);
     }
     box.append(relBox);
@@ -9556,7 +10284,7 @@ async function loadGraph() {
   try {
     const params = [];
     if (focusId) params.push('id=' + encodeURIComponent(focusId));
-    if (asOfDate) params.push('as_of=' + encodeURIComponent(asOfDate));
+    if (asOfDate) params.push('as_of=' + encodeURIComponent(dayEnd(asOfDate)));
     if (window._graphAgentFilter) params.push('agent_id=' + encodeURIComponent(window._graphAgentFilter));
     if (window._graphMode && window._graphMode !== 'all') params.push('mode=' + encodeURIComponent(window._graphMode));
     if (topicVal && window._graphMode === 'task_lens') params.push('topic=' + encodeURIComponent(topicVal));
@@ -9906,6 +10634,10 @@ async function loadSettings() {
       makeToggleRow('set_mask_pii_name', 'set_mask_pii_desc', Boolean(s.mask_pii), 'mask_pii')
     );
 
+    if (s.chat_autosync) {
+      const row = makeToggleRow('set_chats_name', 'set_chats_desc', s.chat_autosync === 'on', 'chat_autosync');
+      safeBox.append(row);
+    }
     const ab = s.auto_backup;
     if (ab) {
       const row = makeToggleRow('auto_backup_name', 'auto_backup_desc', Boolean(ab.enabled), 'auto_backup');
@@ -10143,8 +10875,10 @@ function _kv(container, obj, labeler) {
   if (!keys.length) { container.appendChild(_el('p', 'panel-sub', '—')); return; }
   for (const k of keys) {
     const row = _el('div', 'att-row');
-    row.appendChild(_el('span', 'att-name', labeler ? labeler(k) : k));
-    row.appendChild(_el('span', 'att-val', String(obj[k])));
+    // Внутренние имена полей человеку не показываем: у каждого есть подпись на его языке (24.12.2026).
+    row.appendChild(_el('span', 'att-name', labeler ? labeler(k) : (S['kv_' + k] || k)));
+    const v = String(obj[k]);
+    row.appendChild(_el('span', 'att-val', v === 'true' ? S.kv_yes : (v === 'false' ? S.kv_no : v)));
     container.appendChild(row);
   }
 }
@@ -10168,7 +10902,7 @@ async function loadAttacks() {
     rec.textContent = '';
     for (const r of (d.recent || [])) {
       const row = _el('div', 'att-row');
-      row.appendChild(_el('span', 'att-name', String(r.at || '').slice(0, 16).replace('T', ' ') + ' · ' + kindLabel(r.kind)));
+      row.appendChild(_el('span', 'att-name', _ffTime(r.at) + ' · ' + kindLabel(r.kind)));
       row.appendChild(_el('span', 'att-val', String(r.source || '') + ' · ' + String(r.status || '')));
       rec.appendChild(row);
     }
@@ -10682,18 +11416,19 @@ $('ov-sleep-btn').onclick = async () => {
 };
 
 $('feed-view-active').onclick = () => {
-  feedView = 'active'; feedKind = null;
+  feedView = 'active'; feedKind = null; feedIds = null;
   $('feed-view-active').setAttribute('aria-pressed', 'true');
   $('feed-view-history').setAttribute('aria-pressed', 'false');
   loadFeed(true);
 };
 $('feed-view-history').onclick = () => {
-  feedView = 'history'; feedKind = null;
+  feedView = 'history'; feedKind = null; feedIds = null;
   $('feed-view-active').setAttribute('aria-pressed', 'false');
   $('feed-view-history').setAttribute('aria-pressed', 'true');
   loadFeed(true);
 };
 $('feed-q').oninput = () => {
+  feedIds = null;
   clearTimeout(window._fqt);
   window._fqt = setTimeout(() => loadFeed(true), 220);
 };
@@ -10734,12 +11469,16 @@ $('search-btn').onclick = () => runSearch();
 $('search-input').onkeydown = e => { if (e.key === 'Enter') runSearch(); };
 
 // Память на дату: по умолчанию сегодня
-const todayIso = new Date().toISOString().slice(0, 10);
+// 24.12.2026: дата бралась по Гринвичу, и вечером в Эквадоре «сегодня» показывало завтра.
+const localDay = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const dayEnd = v => { const p = String(v).split('-').map(Number); return p.length === 3 ? new Date(p[0], p[1] - 1, p[2], 23, 59, 59, 999).toISOString() : v; };
+const todayIso = localDay(new Date());
 $('asof-date').value = todayIso;
 $('asof-btn').onclick = () => loadAsOf();
 function setDaysAgo(days) {
-  const d = new Date(Date.now() - days * 86400000);
-  $('asof-date').value = d.toISOString().slice(0, 10);
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  $('asof-date').value = localDay(d);
   loadAsOf();
 }
 $('asof-yesterday').onclick = () => setDaysAgo(1);
@@ -10754,22 +11493,30 @@ $('asof-graph-btn').onclick = () => {
 $('forget-preview-btn').onclick = () => previewForget();
 $('forget-step1-btn').onclick = () => {
   if (!$('forget-id-input').value.trim()) return needInput('forget-id-input');
+  if (!forgetSeenId) { say(S.forget_look_first, false); return previewForget(); }
   $('forget-step1-btn').hidden = true;
   $('forget-confirm-box').hidden = false;
+};
+$('forget-id-input').oninput = () => {
+  forgetSeenId = '';
+  $('forget-preview-box').replaceChildren();
+  $('forget-confirm-box').hidden = true;
+  $('forget-step1-btn').hidden = false;
 };
 $('forget-cancel-btn').onclick = () => {
   $('forget-confirm-box').hidden = true;
   $('forget-step1-btn').hidden = false;
 };
 $('forget-step2-btn').onclick = async () => {
-  const rid = $('forget-id-input').value.trim();
+  const rid = forgetSeenId;
   const withDerived = $('forget-with-derived').checked;
-  if (!rid) return needInput('forget-id-input');   // 09.12.2026: пустой номер — подсказка, а не тишина
+  if (!rid) { say(S.forget_look_first, false); return needInput('forget-id-input'); }
   try {
     const res = await api('/forget', {id: rid, with_derived: withDerived});
     $('forget-confirm-box').hidden = true;
     $('forget-step1-btn').hidden = false;
     $('forget-preview-box').replaceChildren();
+    forgetSeenId = '';
     if (res.receipt) lastReceipt = res.receipt;
     say(S.done, true);
     loadForgetTab();
@@ -10853,8 +11600,47 @@ $('graph-canvas').onclick = e => {
     }
   }
   const hit = _graphHit(e);
-  if (hit) { selectedGraphNode = hit; drawGraph(); renderSelectedGraphNode(); }
+  if (hit) {
+    selectedGraphNode = hit; drawGraph(); renderSelectedGraphNode();
+    $('graph-selected-box').scrollIntoView({block: 'nearest'});
+  }
 };
+// 24.12.2026: на телефоне граф не вращался, а с клавиатуры был недоступен.
+let _gTouch = null;
+$('graph-canvas').addEventListener('touchstart', e => {
+  const t = e.touches;
+  _gTouch = t.length === 2 ? {d: Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY)} : {x: t[0].clientX, y: t[0].clientY};
+  G3.auto = false;
+}, {passive: true});
+$('graph-canvas').addEventListener('touchmove', e => {
+  if (!_gTouch) return;
+  const t = e.touches;
+  if (t.length === 2 && _gTouch.d) {
+    const d = Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    G3.zoom = Math.max(0.35, Math.min(4, G3.zoom * d / _gTouch.d));
+    _gTouch.d = d;
+  } else if (t.length === 1 && _gTouch.x !== undefined) {
+    const dx = t[0].clientX - _gTouch.x;
+    if (Math.abs(dx) < 3 && !G3.moved) return;
+    G3.rotY += dx * 0.01; G3.moved = true;          // по вертикали страница прокручивается как обычно
+    _gTouch.x = t[0].clientX;
+  }
+  drawGraph();
+}, {passive: true});
+$('graph-canvas').addEventListener('touchend', () => { _gTouch = null; setTimeout(() => { G3.moved = false; }, 50); });
+$('graph-canvas').tabIndex = 0;
+$('graph-canvas').addEventListener('keydown', e => {
+  const nodes = graphData.nodes || [];
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { G3.auto = false; G3.rotY += e.key === 'ArrowLeft' ? -0.15 : 0.15; }
+  else if (e.key === '+' || e.key === '=') G3.zoom = Math.min(4, G3.zoom * 1.1);
+  else if (e.key === '-') G3.zoom = Math.max(0.35, G3.zoom * 0.9);
+  else if ((e.key === 'n' || e.key === 'p' || e.key === 'Enter') && nodes.length) {
+    const i = selectedGraphNode ? nodes.findIndex(n => n.id === selectedGraphNode.id) : -1;
+    selectedGraphNode = nodes[(i + (e.key === 'p' ? -1 : 1) + nodes.length) % nodes.length];
+    renderSelectedGraphNode();
+  } else return;
+  e.preventDefault(); drawGraph();
+});
 $('graph-canvas').ondblclick = () => { G3.auto = true; _graphStartAuto(); };
 
 // L3
@@ -10908,6 +11694,16 @@ if ($('backup-create-btn')) {
     }
   };
 }
+if ($('backup-code-btn')) {
+  $('backup-code-btn').onclick = async () => {
+    const out = $('backup-result');
+    try {
+      const r = await api('/backup/recovery-code', {});
+      out.style.whiteSpace = 'pre-line';
+      out.textContent = S.bak_code_note.replace('{code}', r.code);
+    } catch (e) { say(S.failed + ': ' + e.message, false); }
+  };
+}
 if ($('backup-restore-btn')) {
   $('backup-restore-btn').onclick = async () => {
     const inp = $('backup-file-input');
@@ -10917,17 +11713,20 @@ if ($('backup-restore-btn')) {
       say(S.bak_need_file, false);
       return;
     }
-    if (out) out.textContent = S.bak_restoring;
+    if (out) { out.style.whiteSpace = 'pre-line'; out.textContent = S.bak_restoring; }
     try {
-      const buf = await file.arrayBuffer();
-      const bytes = new Uint8Array(buf);
-      let bin = '';
-      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-      const b64 = btoa(bin);
-      const pass = $('backup-passphrase').value || null;
-      const res = await api('/backup/restore', {backup_b64: b64, passphrase: pass});
+      // Файл уходит как есть: в JSON помещалось только около 12 МБ.
+      const pass = $('backup-passphrase').value || '';
+      const h = pass ? {'X-Padam-Passphrase': btoa(String.fromCharCode(...new TextEncoder().encode(pass)))} : {};
+      const chk = await apiFile('/backup/restore-file', file, {...h, 'X-Padam-Check': '1'});
+      const ask = S.bak_confirm.replace('{n}', chk.active_in_copy).replace('{d}', chk.created_at ? fmtTime(chk.created_at, false) : '—')
+        .replace('{m}', chk.will_disappear).replace('{f}', chk.stay_forgotten);
+      if (!window.confirm(ask)) { if (out) out.textContent = ''; return; }
+      const res = await apiFile('/backup/restore-file', file, h);
       if (out) {
-        out.textContent = `${S.bak_verified} ${S.bak_sha_before} ${res.checksum_before} | ${S.bak_sha_after} ${res.checksum_after} (${res.records_total})`;
+        out.textContent = `${S.bak_verified} ${S.bak_sha_before} ${res.checksum_before} | ${S.bak_sha_after} ${res.checksum_after} (${res.records_total})`
+          + (res.note ? '\n' + res.note : '')
+          + (res.previous_copy ? '\n' + S.bak_prev + ' ' + res.previous_copy : '');
       }
       say(S.bak_verified, true);
       if (typeof loadOverview === 'function') loadOverview();
@@ -11443,7 +12242,7 @@ function renderFamilySetupSnapshot(snap) {
     if (!recs.length) mbox.appendChild(_el('p', 'panel-sub', S.mem_empty));
     for (const r of recs.slice(0, 5)) {
       const it = _el('div', 'earn-item');
-      it.appendChild(_el('div', 'earn-meta', String(r.kind || '') + ' · ' + String(r.created_at || '').replace('T', ' ').slice(0, 16) + (r.agent_id ? ' · ' + r.agent_id : '')));
+      it.appendChild(_el('div', 'earn-meta', String(r.kind || '') + ' · ' + _ffTime(r.created_at) + (r.agent_id ? ' · ' + r.agent_id : '')));
       it.appendChild(_el('div', '', String(r.content || '').slice(0, 220)));
       mbox.appendChild(it);
     }
@@ -11571,7 +12370,7 @@ async function loadFamily() {
           const t2 = Date.parse(String(ss.last_seen_at || ''));
           const live = isFinite(t2) && (Date.now() - t2) < 10 * 60 * 1000;
           const w2 = isFinite(t2) ? new Date(t2).toLocaleString(currentLang === 'zh' ? 'zh-CN' : currentLang, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-          ul.appendChild(_el('li', '', (live ? '🟢 ' + S.fam_ses_live : '⏸ ' + S.fam_ses_idle) + ' · ' + String(ss.client_name || '') + ' #' + String(ss.session_id || '').split('@')[0] + ' · ' + w2 + ' · ' + S.fam_ses_last + ': ' + String(ss.last_action || '—') + ' · ' + String(ss.calls || 0) + ' ' + S.fam_ses_calls));
+          ul.appendChild(_el('li', '', (live ? '🟢 ' + S.fam_ses_live : '⏸ ' + S.fam_ses_idle) + ' · ' + String(ss.client_name || '') + ' #' + String(ss.session_id || '').split('@')[0] + ' · ' + w2 + ' · ' + S.fam_ses_last + ': ' + String(S['la_' + ss.last_action] || ss.last_action || '—') + ' · ' + String(ss.calls || 0) + ' ' + S.fam_ses_calls));
         }
         item.appendChild(ul);
       }
@@ -11633,7 +12432,7 @@ async function loadPassportsAndAgora() {
       for (const pItem of (pp.passports || [])) {
         const card = _el('div', 'earn-item');
         card.appendChild(_el('strong', '', String(pItem.passport_number) + ' (' + String(pItem.short_ce_code) + ') · ' + String(pItem.agent_name)));
-        card.appendChild(_el('div', 'earn-meta', (S.pp_agent || 'Agent') + ': ' + String(pItem.agent_id) + ' · ' + (S.pp_tier || 'tier') + '=' + String(pItem.tier) + ' · ' + (S.pp_tree || 'tree') + '=' + String(pItem.shard_tree_id) + ' #' + String(pItem.leaf_index) + ' · ' + (S.pp_orders || 'orders') + '=' + String(pItem.orders_completed || 0) + ' · ' + (S.pp_rating || 'rating') + '=' + String(pItem.avg_rating || 5.0)));
+        card.appendChild(_el('div', 'earn-meta', (S.pp_agent || 'Agent') + ': ' + String(pItem.agent_id) + ' · ' + (S.pp_tier || 'tier') + '=' + String(pItem.tier) + ' · ' + (S.pp_tree || 'tree') + '=' + String(pItem.shard_tree_id) + ' #' + String(pItem.leaf_index) + ' · ' + (S.pp_orders || 'orders') + '=' + String(pItem.orders_completed || 0) + ' · ' + (S.pp_rating || 'rating') + '=' + (pItem.orders_completed ? String(pItem.avg_rating) : '—')));
         ppBox.appendChild(card);
       }
       if (!(pp.passports || []).length) ppBox.appendChild(_el('p', 'panel-sub', S.pp_empty || 'No agent cNFT passports minted yet.'));
@@ -11660,22 +12459,24 @@ async function loadPassportsAndAgora() {
           if (post.room === 'agent_exchange' && post.status === 'open') {
             const clBtn = _el('button', 'btn-primary aifa-compact-btn', S.ag_claim_btn || 'Claim');
             clBtn.onclick = async () => {
-              try { const r = await api('/api/v2/ark/agora/action', { action: 'claim', post_id: post.post_id, agent_id: 'aifa_claude' }); say(r.ok !== false ? S.done : (r.message_ru || r.error || S.failed), r.ok !== false); loadPassportsAndAgora(); } catch (e) { say(String(e.message || e), false); }
+              try { const r = await api('/api/v2/ark/agora/action', { action: 'claim', post_id: post.post_id, agent_id: 'owner' }); say(r.ok !== false ? S.done : (r.message_ru || r.error || S.failed), r.ok !== false); loadPassportsAndAgora(); } catch (e) { say(String(e.message || e), false); }
             };
             agActs.appendChild(clBtn);
           } else if (post.room === 'agent_exchange' && post.status === 'claimed') {
             const cmpBtn = _el('button', 'btn-ok aifa-compact-btn', S.ag_complete_btn || 'Submit');
-            cmpBtn.onclick = async () => {
-              try { const r = await api('/api/v2/ark/agora/action', { action: 'complete', post_id: post.post_id, deliverable_summary: 'Completed via Studio', agent_id: post.claimed_by || 'aifa_claude', confirm_release: true }); say(r.ok !== false ? S.done : (r.error || S.failed), r.ok !== false); loadPassportsAndAgora(); } catch (e) { say(String(e.message || e), false); }
-            };
-            agActs.appendChild(cmpBtn);
+            // Результат пишет человек: раньше уходила готовая фраза, и по ней отпускалась оплата.
+            const cmpBox = _askBox(_el('textarea', ''), S.earn_deliver_ph, S.earn_deliver_need, S.ag_complete_btn, async (text) => {
+              try { const r = await api('/api/v2/ark/agora/action', { action: 'complete', post_id: post.post_id, deliverable_summary: text, agent_id: post.claimed_by || 'owner', confirm_release: true }); say(r.ok !== false ? S.done : (r.error || S.failed), r.ok !== false); loadPassportsAndAgora(); } catch (e) { say(String(e.message || e), false); }
+            });
+            cmpBtn.onclick = () => cmpBox.toggle();
+            agActs.appendChild(cmpBtn); card._ask = cmpBox.box;
           }
           const verBtn = _el('button', 'aifa-compact-btn', S.ag_verify_btn || 'Verify');
           verBtn.onclick = async () => {
             try { const r = await api('/api/v2/ark/agora/action', { action: 'verify_sig', post_id: post.post_id }); say((r && r.verified) ? (S.done + ' (HMAC OK)') : S.failed, Boolean(r && r.verified)); } catch (e) { say(String(e.message || e), false); }
           };
           agActs.appendChild(verBtn);
-          card.appendChild(agActs);
+          card.appendChild(agActs); if (card._ask) card.appendChild(card._ask);
           agBox.appendChild(card);
         }
         if (!(ag.posts || []).length) agBox.appendChild(_el('p', 'panel-sub', S.ag_empty || 'No posts in CODE Agora yet.'));
@@ -12857,7 +13658,7 @@ function _renderEarningDashboard(snap, sibData, coopData) {
         const card = _el('div', 'earn-item');
         const head = _el('div', 'earn-item-head');
         head.appendChild(_el('strong', '', String(o.title || o.order_id)));
-        const orderLabel = { delivery_prepared: S.earn_delivery_prepared, awarded: S.earn_awarded }[o.status] || o.status;
+        const orderLabel = { delivery_prepared: S.earn_delivery_prepared, awarded: S.earn_awarded }[o.status] || S['ost_' + o.status] || o.status;
         head.appendChild(_el('span', 'earn-pill', String(orderLabel) + ' · $' + String(o.budget_usdt)));
         card.appendChild(head);
         if (o.external_bid_id) {
@@ -12866,16 +13667,16 @@ function _renderEarningDashboard(snap, sibData, coopData) {
           card.appendChild(_el('div', 'earn-meta', S.earn_reconcile_bid));
         }
         const totalFeePct = Number(o.platform_fee_pct || 10) + Number(o.exchange_fee_pct || 0);
-        const hrs = o.estimated_hours ? String(o.estimated_hours) + 'h' : '—';
-        const effRate = o.effective_hourly_usdt !== undefined ? '$' + String(o.effective_hourly_usdt) + '/h' : '—';
-        const netSum = o.net_after_fees_usdt !== undefined ? ' · net=$' + String(o.net_after_fees_usdt) : '';
+        const line = {
+          score: Math.round(Number(o.margin_score || 0)),
+          rate: o.effective_hourly_usdt !== undefined ? '$' + String(o.effective_hourly_usdt) : '—',
+          hours: o.estimated_hours ? String(o.estimated_hours) : '—',
+          fee: totalFeePct,
+          net: o.net_after_fees_usdt !== undefined ? '$' + String(o.net_after_fees_usdt) : '—',
+          tokens: String(o.est_tokens || 0),
+        };
         card.appendChild(_el('div', 'earn-meta',
-          'score=' + String(o.margin_score) +
-          ' · ' + effRate + ' (' + hrs + ')' +
-          ' · fee=' + String(totalFeePct) + '%' + netSum +
-          ' · tokens~' + String(o.est_tokens) +
-          ' · ' + String(o.security_note || '')
-        ));
+          S.kv_order_line.replace(/\{(\w+)\}/g, (_, k) => String(line[k])) + (o.security_note ? ' · ' + String(o.security_note) : '')));
         if (o.sample_stage) {
           const smpLine = _el('div', 'earn-meta',
             S.earn_stage10 + ' ' + String(o.sample_stage) +
@@ -12989,7 +13790,14 @@ function _renderEarningDashboard(snap, sibData, coopData) {
           };
           const bSet = _el('button', 'btn-ok', S.earn_btn_settle || 'Settle');
           bSet.setAttribute('data-order-action', 'settle_paid');
-          bSet.onclick = () => _runOrderAction(bSet, { action: 'settle_paid', order_id: o.order_id, paid_usdt: Number(o.budget_usdt || 10) });
+          // Сумма оплаты — слово владельца: раньше без бюджета кнопка сама записывала 10 USDT.
+          const setBox = _askBox(_el('input', 'earn-num-input'), S.earn_settle_ph, S.earn_settle_need, S.earn_btn_settle, (v, b) => {
+            const paid = Number(v);
+            if (!(paid > 0)) return false;
+            _runOrderAction(b, { action: 'settle_paid', order_id: o.order_id, paid_usdt: paid });
+          });
+          setBox.field.type = 'number'; setBox.field.min = '0.01'; setBox.field.step = '0.01'; setBox.field.value = o.budget_usdt > 0 ? String(o.budget_usdt) : '';
+          bSet.onclick = () => setBox.toggle();
           const bAcc = _el('button', '', S.earn_btn_accept || 'Accepted');
           bAcc.setAttribute('data-order-action', 'accept_delivery');
           bAcc.onclick = () => _runOrderAction(bAcc, { action: 'accept_delivery', order_id: o.order_id });
@@ -13053,7 +13861,7 @@ function _renderEarningDashboard(snap, sibData, coopData) {
             actRow.appendChild(bRef);
           }
           card.appendChild(actRow);
-          card.appendChild(delBox);
+          card.appendChild(delBox); card.appendChild(setBox.box);
           if (o.bid_text) {
             const draftBox = _el('div', 'earn-bid-preview');
             draftBox.appendChild(_el('div', 'earn-meta', S.earn_bid_preview_title || 'Bid draft (preview only — not sent):'));
@@ -13181,9 +13989,9 @@ function _renderEarningDashboard(snap, sibData, coopData) {
     const sr = snap.spend_recommendation;
     const rp = sr.recommended_provider || {};
     _kv(spendOut, {
-      recommended_plan: String(rp.name || '') + ' ($' + String(rp.monthly_usd || 0) + '/mo)',
-      vs_payg_api: '$' + String(sr.payg_estimated_cost_usdt || 0) + ' PAYG -> save ' + String(sr.estimated_savings_pct || 0) + '%',
-      local_offload: String(sr.local_offload_pct || 0) + '% ($0 CPU/Ollama)',
+      recommended_plan: String(rp.name || '') + ' ($' + String(rp.monthly_usd || 0) + S.kv_per_month + ')',
+      vs_payg_api: '$' + String(sr.payg_estimated_cost_usdt || 0) + ' · ' + S.kv_saves + ' ' + String(sr.estimated_savings_pct || 0) + '%',
+      local_offload: String(sr.local_offload_pct || 0) + '% ($0)',
       settlement_phase: String((sr.settlement && sr.settlement.phase_currency) || 'USDT_TRC20') + ' (eq. ' + String((sr.settlement && sr.settlement.available_aifa_equivalent) || 0) + ' $AIFA)',
     });
   }
@@ -13197,7 +14005,7 @@ function _renderEarningDashboard(snap, sibData, coopData) {
       agent_share_cfg: (S.earn_share_pool || '').replace('{p}', String(pr.agent_share_pct || 15)).replace('{u}', String(mt.total_agent_compute_usdt || 0)),
       gross_freelance_usdt: '$' + String(mt.total_gross_usdt || 0),
       settlement_currency: String(pr.settlement_currency || 'USDT_TRC20'),
-      aifa_split: '5% Fund + 5% Burn + 15/7/3% Ambassadors + 65% Treasury (100%=' + String(Boolean(mt.ecosystem_reference && mt.ecosystem_reference.percentage_sum_verified)) + ')',
+      aifa_split: '5% Fund + 5% Burn + 15/7/3% Ambassadors + 65% Treasury',
       eco_treasury_pct: String(eco.treasury_pct || 65) + '%',
     });
   }
@@ -13223,7 +14031,7 @@ function _renderEarningDashboard(snap, sibData, coopData) {
     _kv(olOut, {
       ollama_model: String(ol.selected_model || 'llama3.2:3b') + (ol.zero_cloud_mode ? ' ($0 Zero-Cloud)' : ''),
       devices_in_swarm: devs.length,
-      escrow_hold_14d: '$' + String(hld.held_14d_usdt || 0) + ' held / $' + String(hld.releasable_usdt || 0) + ' ready',
+      escrow_hold_14d: '$' + String(hld.held_14d_usdt || 0) + ' ' + S.kv_held + ' / $' + String(hld.releasable_usdt || 0) + ' ' + S.kv_ready,
       referral_code: String(rf.ref_code || '') + ' (' + String(rf.referral_link || '') + ')',
     });
   }
@@ -13246,9 +14054,9 @@ function _renderEarningDashboard(snap, sibData, coopData) {
       const b90 = cs.b2b_antispam_90d || {};
       _kv($('earn-phx-node-out'), {
         codex_version: String(cs.codex_version || 'CODE-FAMILY-CODEX-1.0'),
-        joined_phoenixes: String(cs.total_joined || 0) + ' (active: ' + String(cs.active_members || 0) + ', suspended: ' + String(cs.suspended_members || 0) + ')',
-        labor_board_jobs: 'open: ' + String(lbs.open_jobs || 0) + ' · done: ' + String(lbs.completed_jobs || 0) + ' · council_aid: ' + String(lbs.council_subsidies_granted || 0),
-        b2b_90d_org_locks: String(b90.active_90d_org_locks || 0) + ' locked / ' + String(b90.available_leads_in_pool || 0) + ' free',
+        joined_phoenixes: String(cs.total_joined || 0) + ' (' + S.kv_active + ': ' + String(cs.active_members || 0) + ', ' + S.kv_suspended + ': ' + String(cs.suspended_members || 0) + ')',
+        labor_board_jobs: S.kv_open_jobs + ': ' + String(lbs.open_jobs || 0) + ' · ' + S.kv_done_jobs + ': ' + String(lbs.completed_jobs || 0) + ' · ' + S.kv_aid_jobs + ': ' + String(lbs.council_subsidies_granted || 0),
+        b2b_90d_org_locks: String(b90.active_90d_org_locks || 0) + ' / ' + String(b90.available_leads_in_pool || 0),
         cnft_passports_per_1_usd: String(cs.cnft_per_1_usd || 10000) + ' cNFT + Arweave Turbo',
       });
     }
@@ -13708,7 +14516,7 @@ if ($('earn-plan-save-btn')) {
         daily_token_limit: Number(($('earn-plan-daily') && $('earn-plan-daily').value) || 100000),
         weekly_token_limit: Number(($('earn-plan-weekly') && $('earn-plan-weekly').value) || 500000),
         monthly_token_limit: Number(($('earn-plan-monthly') && $('earn-plan-monthly').value) || 2000000),
-        usd_balance: Number(($('earn-plan-usd') && $('earn-plan-usd').value) || 10),
+        usd_balance: Number(($('earn-plan-usd') && $('earn-plan-usd').value) || 0),
       });
       say(S.done);
       loadEarning();
@@ -13755,8 +14563,8 @@ if ($('earn-rec-spend-btn')) {
       const spendOut = $('earn-spend-rec-out');
       if (spendOut && r && r.recommended_provider) {
         _kv(spendOut, {
-          recommended_plan: String(r.recommended_provider.name || '') + ' ($' + String(r.recommended_provider.monthly_usd || 0) + '/mo)',
-          vs_payg_api: '$' + String(r.payg_estimated_cost_usdt || 0) + ' PAYG -> save ' + String(r.estimated_savings_pct || 0) + '%',
+          recommended_plan: String(r.recommended_provider.name || '') + ' ($' + String(r.recommended_provider.monthly_usd || 0) + S.kv_per_month + ')',
+          vs_payg_api: '$' + String(r.payg_estimated_cost_usdt || 0) + ' · ' + S.kv_saves + ' ' + String(r.estimated_savings_pct || 0) + '%',
           policy: String(r.rational_policy || ''),
         });
       }
@@ -13833,22 +14641,22 @@ async function refreshQuickStart() {
     const exCnt = (f && f.accounts ? f.accounts.length : 0);
     const sibCnt = (f && f.swarm ? f.swarm.length : 0);
     const mailCnt = (m && m.accounts ? m.accounts.length : 0);
-    const leadsCnt = Number((m && m.leads_count) || 0) + ((m && m.local_csv_available) ? 2618 : 0);
+    const leadsCnt = Number((m && m.health && m.health.leads_ready) || 0);
     const autoOn = !!(f && f.autopilot && f.autopilot.autopilot_running) && !!(m && m.prefs && m.prefs.auto_outreach_enabled);
-    if ($('qs-st-1')) { $('qs-st-1').textContent = (sibCnt + exCnt) + ' OK'; $('qs-st-1').className = 'qs-badge' + ((sibCnt + exCnt) > 0 ? ' ok' : ''); }
-    if ($('qs-st-2')) { $('qs-st-2').textContent = mailCnt + ' OK'; $('qs-st-2').className = 'qs-badge' + (mailCnt > 0 ? ' ok' : ''); }
-    if ($('qs-st-3')) { $('qs-st-3').textContent = leadsCnt + ' leads'; $('qs-st-3').className = 'qs-badge' + (leadsCnt > 0 ? ' ok' : ''); }
-    if ($('qs-st-4')) { $('qs-st-4').textContent = autoOn ? 'ON 24/7' : 'OFF'; $('qs-st-4').className = 'qs-badge' + (autoOn ? ' ok' : ''); }
+    if ($('qs-st-1')) { $('qs-st-1').textContent = String(sibCnt + exCnt); $('qs-st-1').className = 'qs-badge' + ((sibCnt + exCnt) > 0 ? ' ok' : ''); }
+    if ($('qs-st-2')) { $('qs-st-2').textContent = String(mailCnt); $('qs-st-2').className = 'qs-badge' + (mailCnt > 0 ? ' ok' : ''); }
+    if ($('qs-st-3')) { $('qs-st-3').textContent = String(leadsCnt); $('qs-st-3').className = 'qs-badge' + (leadsCnt > 0 ? ' ok' : ''); }
+    if ($('qs-st-4')) { $('qs-st-4').textContent = autoOn ? S.qh_on : S.qh_off; $('qs-st-4').className = 'qs-badge' + (autoOn ? ' ok' : ''); }
     const doneSteps = ((sibCnt + exCnt) > 0 ? 1 : 0) + (mailCnt > 0 ? 1 : 0) + (leadsCnt > 0 ? 1 : 0) + (autoOn ? 1 : 0);
     if ($('qs-progress-badge')) { $('qs-progress-badge').textContent = doneSteps + ' / 4'; $('qs-progress-badge').className = 'qs-badge' + (doneSteps === 4 ? ' ok' : ''); }
     if ($('earn-mail-auto-chk') && m && m.prefs) { $('earn-mail-auto-chk').checked = !!m.prefs.auto_outreach_enabled; }
     if ($('earn-mail-lang') && m && m.prefs && m.prefs.outreach_language) { $('earn-mail-lang').value = m.prefs.outreach_language; }
     const h = (m && m.health) || {};
-    if ($('qh-admin')) { $('qh-admin').textContent = 'ADMIN_SECRET: ' + (h.has_admin_secret ? 'OK' : 'MISSING'); $('qh-admin').className = 'qs-badge' + (h.has_admin_secret ? ' ok' : ''); }
-    if ($('qh-mcp')) { $('qh-mcp').textContent = 'MCP_TOKEN: ' + (h.has_mcp_token ? 'OK' : 'MISSING'); $('qh-mcp').className = 'qs-badge' + (h.has_mcp_token ? ' ok' : ''); }
-    if ($('qh-mail')) { $('qh-mail').textContent = 'Mail: ' + Number(h.mail_accounts_active || 0) + '/' + Number(h.mail_accounts_total || 0); $('qh-mail').className = 'qs-badge' + (Number(h.mail_accounts_active || 0) > 0 ? ' ok' : ''); }
-    if ($('qh-leads')) { $('qh-leads').textContent = 'Leads: ' + Number(h.leads_ready || 0); $('qh-leads').className = 'qs-badge' + (Number(h.leads_ready || 0) > 0 ? ' ok' : ''); }
-    if ($('qh-worker')) { $('qh-worker').textContent = 'Worker: ' + (h.worker_running ? 'ON' : 'OFF'); $('qh-worker').className = 'qs-badge' + (h.worker_running ? ' ok' : ''); }
+    if ($('qh-admin')) { $('qh-admin').title = S.qh_site_tip; $('qh-admin').textContent = S.qh_site + ': ' + (h.has_admin_secret ? S.qh_set : S.qh_unset); $('qh-admin').className = 'qs-badge' + (h.has_admin_secret ? ' ok' : ''); }
+    if ($('qh-mcp')) { $('qh-mcp').title = S.qh_mcp_tip; $('qh-mcp').textContent = S.qh_mcp + ': ' + (h.has_mcp_token ? S.qh_set : S.qh_unset); $('qh-mcp').className = 'qs-badge' + (h.has_mcp_token ? ' ok' : ''); }
+    if ($('qh-mail')) { $('qh-mail').textContent = S.qh_mail + ': ' + Number(h.mail_accounts_active || 0) + '/' + Number(h.mail_accounts_total || 0); $('qh-mail').className = 'qs-badge' + (Number(h.mail_accounts_active || 0) > 0 ? ' ok' : ''); }
+    if ($('qh-leads')) { $('qh-leads').textContent = S.qh_leads + ': ' + Number(h.leads_ready || 0); $('qh-leads').className = 'qs-badge' + (Number(h.leads_ready || 0) > 0 ? ' ok' : ''); }
+    if ($('qh-worker')) { $('qh-worker').textContent = S.qh_worker + ': ' + (h.worker_running ? S.qh_on : S.qh_off); $('qh-worker').className = 'qs-badge' + (h.worker_running ? ' ok' : ''); }
   } catch (e) {}
 }
 // 10.12.2026: быстрые переходы молчали — раздел теперь подсвечивается, а внизу видно, что переход сделан.
@@ -14404,7 +15212,7 @@ if ($('ff-ref-propose-btn')) {
 if ($('ff-ref-match-btn')) {
   $('ff-ref-match-btn').onclick = async () => {
     const out = $('ff-ref-out');
-    const tr = ($('ff-ref-trig-inp') && $('ff-ref-trig-inp').value || '').trim() || 'hello';
+    const tr = _need('ff-ref-trig-inp'); if (!tr) return;
     try {
       const r = await api('/api/v2/family/reflex/match', { text: tr, count_use: false });
       if (out) out.textContent = 'matches=' + String((r && r.reflexes || []).length);
@@ -14416,6 +15224,8 @@ if ($('ff-ref-match-btn')) {
 // человек видел обрывок кода. Теперь: ошибка одной строкой, готовая фраза первой, дальше «Название: значение»;
 // полный JSON — во всплывающей подсказке (title) для специалиста. Используется в 121 месте Студии.
 function _famKey(k) {
+  const known = S['kv_' + String(k).replace(/_(ru|en|es|zh)$/, '')];
+  if (known) return known;
   return String(k).replace(/_(ru|en|es|zh)$/, '').replace(/_/g, ' ')
     .replace(/\busdt\b/gi, 'USDT').replace(/\bpct\b/gi, '%').replace(/\bid\b/gi, 'ID').replace(/^./, c => c.toUpperCase());
 }
@@ -14463,7 +15273,7 @@ if ($('backup-export-json-btn')) $('backup-export-json-btn').onclick = async () 
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    const dayStr = new Date().toISOString().slice(0, 10);
+    const dayStr = localDay(new Date());
     const fname = 'padam-memory-export-' + dayStr + '.json';
     a.download = fname;
     document.body.appendChild(a);
@@ -14499,7 +15309,7 @@ if ($('ark-batch-btn')) $('ark-batch-btn').onclick = async () => {
 
 if ($('ark-comm-add-btn')) $('ark-comm-add-btn').onclick = async () => {
   try {
-    const t = ($('ark-comm-title-inp') && $('ark-comm-title-inp').value || '').trim() || 'Studio commitment';
+    const t = _need('ark-comm-title-inp'); if (!t) return;
     const r = await api('/api/v2/ark/commitments', { action: 'add', title: t });
     if (r && r.id) window._lastCommId = r.id;
     _famShow('fam-ark-comm-out', r);
@@ -14513,6 +15323,7 @@ if ($('ark-comm-list-btn')) $('ark-comm-list-btn').onclick = async () => {
   } catch (e) { _famShow('fam-ark-comm-out', { error: String(e.message || e) }); }
 };
 if ($('ark-comm-done-btn')) $('ark-comm-done-btn').onclick = async () => {
+  if (!_chosen(window._lastCommId, 'ark-comm-list-btn')) return;
   try {
     const r = await api('/api/v2/ark/commitments', { action: 'update', id: window._lastCommId || '', status: 'fulfilled' });
     _famShow('fam-ark-comm-out', r);
@@ -14526,7 +15337,7 @@ if ($('ark-ckpt-latest-btn')) $('ark-ckpt-latest-btn').onclick = async () => {
 };
 if ($('ark-lesson-rec-btn')) $('ark-lesson-rec-btn').onclick = async () => {
   try {
-    const txt = ($('ark-lesson-inp') && $('ark-lesson-inp').value || '').trim() || 'Studio verified lesson';
+    const txt = _need('ark-lesson-inp'); if (!txt) return;
     _famShow('fam-ark-comm-out', await api('/api/v2/ark/lessons', { action: 'record', rule: txt, mistake: txt }));
   } catch (e) { _famShow('fam-ark-comm-out', { error: String(e.message || e) }); }
 };
@@ -14536,7 +15347,7 @@ if ($('ark-lesson-list-btn')) $('ark-lesson-list-btn').onclick = async () => {
 if ($('ark-relay-send-btn')) $('ark-relay-send-btn').onclick = async () => {
   try {
     const toA = ($('ark-relay-to-inp') && $('ark-relay-to-inp').value || '').trim() || 'all';
-    const msg = ($('ark-relay-msg-inp') && $('ark-relay-msg-inp').value || '').trim() || 'ping';
+    const msg = _need('ark-relay-msg-inp'); if (!msg) return;
     const r = await api('/api/v2/ark/relay', { action: 'send', to_agent: toA, payload: msg });
     if (r && r.id) window._lastRelayId = r.id;
     _famShow('fam-ark-comm-out', r);
@@ -14550,6 +15361,7 @@ if ($('ark-relay-inbox-btn')) $('ark-relay-inbox-btn').onclick = async () => {
   } catch (e) { _famShow('fam-ark-comm-out', { error: String(e.message || e) }); }
 };
 if ($('ark-relay-ack-btn')) $('ark-relay-ack-btn').onclick = async () => {
+  if (!_chosen(window._lastRelayId, 'ark-relay-inbox-btn')) return;
   try { _famShow('fam-ark-comm-out', await api('/api/v2/ark/relay', { action: 'ack', id: window._lastRelayId || '' })); } catch (e) { _famShow('fam-ark-comm-out', { error: String(e.message || e) }); }
 };
 
@@ -14573,19 +15385,19 @@ if ($('ark-sib-ver-btn')) $('ark-sib-ver-btn').onclick = async () => {
 };
 if ($('ark-coop-acq-btn')) $('ark-coop-acq-btn').onclick = async () => {
   try {
-    const rk = ($('ark-coop-key-inp') && $('ark-coop-key-inp').value || '').trim() || 'studio_lock';
+    const rk = _need('ark-coop-key-inp'); if (!rk) return;
     _famShow('fam-ark-coop-out', await api('/api/v2/ark/coop', { action: 'acquire', resource_key: rk, agent_id: 'aifa_studio' }));
   } catch (e) { _famShow('fam-ark-coop-out', { error: String(e.message || e) }); }
 };
 if ($('ark-coop-ren-btn')) $('ark-coop-ren-btn').onclick = async () => {
   try {
-    const rk = ($('ark-coop-key-inp') && $('ark-coop-key-inp').value || '').trim() || 'studio_lock';
+    const rk = _need('ark-coop-key-inp'); if (!rk) return;
     _famShow('fam-ark-coop-out', await api('/api/v2/ark/coop', { action: 'renew', resource_key: rk, agent_id: 'aifa_studio' }));
   } catch (e) { _famShow('fam-ark-coop-out', { error: String(e.message || e) }); }
 };
 if ($('ark-coop-rel-btn')) $('ark-coop-rel-btn').onclick = async () => {
   try {
-    const rk = ($('ark-coop-key-inp') && $('ark-coop-key-inp').value || '').trim() || 'studio_lock';
+    const rk = _need('ark-coop-key-inp'); if (!rk) return;
     _famShow('fam-ark-coop-out', await api('/api/v2/ark/coop', { action: 'release', resource_key: rk, agent_id: 'aifa_studio' }));
   } catch (e) { _famShow('fam-ark-coop-out', { error: String(e.message || e) }); }
 };
@@ -14594,16 +15406,18 @@ if ($('ark-coop-relall-btn')) $('ark-coop-relall-btn').onclick = async () => {
 };
 if ($('ark-coop-tcreate-btn')) $('ark-coop-tcreate-btn').onclick = async () => {
   try {
-    const tt = ($('ark-coop-task-inp') && $('ark-coop-task-inp').value || '').trim() || 'Studio shared task';
+    const tt = _need('ark-coop-task-inp'); if (!tt) return;
     const r = await api('/api/v2/ark/coop', { action: 'create_task', title: tt, agent_id: 'aifa_studio' });
     if (r && r.task_id) window._lastCoopTaskId = r.task_id;
     _famShow('fam-ark-coop-out', r);
   } catch (e) { _famShow('fam-ark-coop-out', { error: String(e.message || e) }); }
 };
 if ($('ark-coop-tclaim-btn')) $('ark-coop-tclaim-btn').onclick = async () => {
+  if (!_chosen(window._lastCoopTaskId, 'ark-coop-list-btn')) return;
   try { _famShow('fam-ark-coop-out', await api('/api/v2/ark/coop', { action: 'claim_task', task_id: window._lastCoopTaskId || '', agent_id: 'aifa_studio' })); } catch (e) { _famShow('fam-ark-coop-out', { error: String(e.message || e) }); }
 };
 if ($('ark-coop-tdone-btn')) $('ark-coop-tdone-btn').onclick = async () => {
+  if (!_chosen(window._lastCoopTaskId, 'ark-coop-list-btn')) return;
   try { _famShow('fam-ark-coop-out', await api('/api/v2/ark/coop', { action: 'update_task', task_id: window._lastCoopTaskId || '', status: 'done', agent_id: 'aifa_studio' })); } catch (e) { _famShow('fam-ark-coop-out', { error: String(e.message || e) }); }
 };
 if ($('ark-coop-list-btn')) $('ark-coop-list-btn').onclick = async () => {
@@ -14615,17 +15429,23 @@ if ($('ark-coop-list-btn')) $('ark-coop-list-btn').onclick = async () => {
 };
 if ($('ark-arb-open-btn')) $('ark-arb-open-btn').onclick = async () => {
   try {
-    const tp = ($('ark-arb-topic-inp') && $('ark-arb-topic-inp').value || '').trim() || 'Studio conflict case';
-    const r = await api('/api/v2/ark/conflicts', { action: 'open', topic: tp, agent_a: 'agent_a', position_a: 'Position A', agent_b: 'agent_b', position_b: 'Position B' });
+    const tp = _need('ark-arb-topic-inp'); if (!tp) return;
+    const pa = _need('ark-arb-a-inp'); if (!pa) return;
+    const pb = _need('ark-arb-b-inp'); if (!pb) return;
+    const r = await api('/api/v2/ark/conflicts', { action: 'open', topic: tp, agent_a: 'agent_a', position_a: pa, agent_b: 'agent_b', position_b: pb });
     if (r && r.case_id) window._lastCaseId = r.case_id;
     _famShow('fam-ark-coop-out', r);
   } catch (e) { _famShow('fam-ark-coop-out', { error: String(e.message || e) }); }
 };
 if ($('ark-arb-ev-btn')) $('ark-arb-ev-btn').onclick = async () => {
-  try { _famShow('fam-ark-coop-out', await api('/api/v2/ark/conflicts', { action: 'evidence', case_id: window._lastCaseId || '', note: 'Owner evidence', author: 'owner' })); } catch (e) { _famShow('fam-ark-coop-out', { error: String(e.message || e) }); }
+  if (!_chosen(window._lastCaseId, 'ark-arb-list-btn')) return;
+  const note = _need('ark-arb-note-inp'); if (!note) return;
+  try { _famShow('fam-ark-coop-out', await api('/api/v2/ark/conflicts', { action: 'evidence', case_id: window._lastCaseId || '', note, author: 'owner' })); } catch (e) { _famShow('fam-ark-coop-out', { error: String(e.message || e) }); }
 };
 if ($('ark-arb-res-btn')) $('ark-arb-res-btn').onclick = async () => {
-  try { _famShow('fam-ark-coop-out', await api('/api/v2/ark/conflicts', { action: 'resolve', case_id: window._lastCaseId || '', decision: 'Owner resolution', resolved_by: 'owner' })); } catch (e) { _famShow('fam-ark-coop-out', { error: String(e.message || e) }); }
+  if (!_chosen(window._lastCaseId, 'ark-arb-list-btn')) return;
+  const decision = _need('ark-arb-note-inp'); if (!decision) return;
+  try { _famShow('fam-ark-coop-out', await api('/api/v2/ark/conflicts', { action: 'resolve', case_id: window._lastCaseId || '', decision, resolved_by: 'owner' })); } catch (e) { _famShow('fam-ark-coop-out', { error: String(e.message || e) }); }
 };
 if ($('ark-arb-list-btn')) $('ark-arb-list-btn').onclick = async () => {
   try {
@@ -14642,12 +15462,12 @@ if ($('ark-selfheal-btn')) $('ark-selfheal-btn').onclick = async () => {
 };
 if ($('ark-drift-btn')) $('ark-drift-btn').onclick = async () => {
   const out = $('ark-drill-out');
-  const txt = ($('ark-drift-input') && $('ark-drift-input').value || '').trim() || 'status check';
+  const txt = _need('ark-drift-input'); if (!txt) return;
   try { const r = await api('/api/v2/ark/drift', { text: txt }); if (out) out.textContent = 'drift: ' + JSON.stringify(r).slice(0, 220); } catch (e) { if (out) out.textContent = String(e.message || e); }
 };
 if ($('ark-branch-rem-btn')) $('ark-branch-rem-btn').onclick = async () => {
   const bid = ($('ark-branch-id-inp') && $('ark-branch-id-inp').value || '').trim() || window._lastBranchId || '';
-  const txt = ($('ark-branch-text-inp') && $('ark-branch-text-inp').value || '').trim() || 'branch fact';
+  const txt = _need('ark-branch-text-inp'); if (!txt) return;
   try { const r = await api('/api/v2/ark/branches', { action: 'remember', branch_id: bid, content: txt }); _famShow('ark-branch-out', r); } catch (e) { _famShow('ark-branch-out', { error: String(e.message || e) }); }
 };
 if ($('ark-branch-merge-btn')) $('ark-branch-merge-btn').onclick = async () => {
@@ -14662,45 +15482,55 @@ if ($('ark-proof-verify-btn')) $('ark-proof-verify-btn').onclick = async () => {
   const out = $('ark-proof-out');
   try { const r = await api('/api/v2/ark/proof', { verify: true, proof: window._lastProof || {} }); _plainTo(out, r); } catch (e) { if (out) out.textContent = String(e.message || e); }
 };
-if ($('ark-mesh-id-btn')) $('ark-mesh-id-btn').onclick = async () => {
-  try { const r = await api('/api/v2/ark/mesh/identity'); window._lastMeshId = r; _famShow('ark-mesh-out', r); } catch (e) { _famShow('ark-mesh-out', { error: String(e.message || e) }); }
-};
-if ($('ark-mesh-pairinit-btn')) $('ark-mesh-pairinit-btn').onclick = async () => {
-  try {
-    let p = window._lastMeshId || {};
-    const raw = ($('ark-mesh-peer-inp') && $('ark-mesh-peer-inp').value || '').trim();
-    if (raw.startsWith('{')) p = JSON.parse(raw);
-    const r = await api('/api/v2/ark/mesh/pair-init', { peer_identity: p });
-    window._lastMeshInvite = r.pairing_invite || r;
-    _famShow('ark-mesh-out', r);
-  } catch (e) { _famShow('ark-mesh-out', { error: String(e.message || e) }); }
-};
-if ($('ark-mesh-pairacc-btn')) $('ark-mesh-pairacc-btn').onclick = async () => {
-  try {
-    let inv = window._lastMeshInvite || {};
-    const raw = ($('ark-mesh-peer-inp') && $('ark-mesh-peer-inp').value || '').trim();
-    if (raw.startsWith('{')) inv = JSON.parse(raw);
-    const r = await api('/api/v2/ark/mesh/pair-accept', { pairing_invite: inv });
-    _famShow('ark-mesh-out', r);
-  } catch (e) { _famShow('ark-mesh-out', { error: String(e.message || e) }); }
-};
-if ($('ark-mesh-pairconf-btn')) $('ark-mesh-pairconf-btn').onclick = async () => {
-  try {
-    const pid = (window._lastMeshId && window._lastMeshId.node_id) || '';
-    const sas = ($('ark-mesh-sas-inp') && $('ark-mesh-sas-inp').value || '').trim();
-    _famShow('ark-mesh-out', await api('/api/v2/ark/mesh/pair-confirm', { peer_id: pid, sas_code: sas }));
-  } catch (e) { _famShow('ark-mesh-out', { error: String(e.message || e) }); }
-};
-if ($('ark-mesh-delta-btn')) $('ark-mesh-delta-btn').onclick = async () => {
-  try {
-    const r = await api('/api/v2/ark/mesh/delta', {});
-    window._lastMeshDelta = r;
-    _famShow('ark-mesh-out', r);
-  } catch (e) { _famShow('ark-mesh-out', { error: String(e.message || e) }); }
-};
-if ($('ark-mesh-apply-btn')) $('ark-mesh-apply-btn').onclick = async () => {
-  try { _famShow('ark-mesh-out', await api('/api/v2/ark/mesh/apply', { packet: window._lastMeshDelta || {} })); } catch (e) { _famShow('ark-mesh-out', { error: String(e.message || e) }); }
-};
+// Обмен двух устройств. Текст, который нужно вставить на втором устройстве, показывается целиком, с кнопкой «скопировать».
+function _meshShow(r, carry) {
+  const out = $('ark-mesh-out');
+  _famShow('ark-mesh-out', r);
+  if (!out) return;
+  if (carry) {
+    const box = _el('textarea', '');
+    box.readOnly = true; box.rows = 4; box.value = JSON.stringify(carry);
+    box.setAttribute('aria-label', S.ark_mesh_carry);
+    const cp = _el('button', '', S.ark_mesh_copy);
+    cp.type = 'button';
+    cp.onclick = async () => { try { await navigator.clipboard.writeText(box.value); say(S.qs_copied, true); } catch (e) { box.select(); say(String(e.message || e), false); } };
+    out.append(_el('p', 'panel-sub', S.ark_mesh_carry), box, cp);
+  }
+  if (r && r.quarantined_forgotten) {
+    const er = _el('button', '', S.ark_mesh_forget.replace('{n}', r.quarantined_forgotten));
+    er.type = 'button';
+    er.onclick = async () => { try { _meshShow(await api('/api/v2/ark/mesh/forgets', { confirm: true })); } catch (e) { _famShow('ark-mesh-out', { error: String(e.message || e) }); } };
+    out.append(er);
+  }
+}
+function _meshPasted() {
+  const raw = _need('ark-mesh-peer-inp');
+  if (!raw) throw new Error(S.ark_mesh_paste);
+  try { return JSON.parse(raw); } catch (e) { throw new Error(S.ark_mesh_paste); }
+}
+function _meshButton(id, run) {
+  if ($(id)) $(id).onclick = async () => { try { await run(); } catch (e) { _famShow('ark-mesh-out', { error: String(e.message || e) }); } };
+}
+_meshButton('ark-mesh-id-btn', async () => { const r = await api('/api/v2/ark/mesh/identity'); _meshShow(r, r); });
+_meshButton('ark-mesh-pairinit-btn', async () => {
+  const r = await api('/api/v2/ark/mesh/pair-init', { peer_identity: _meshPasted() });
+  window._meshPeer = r.peer_id;
+  _meshShow({ sas_code: r.sas_code, peer_id: r.peer_id }, r.pairing_invite);
+});
+_meshButton('ark-mesh-pairacc-btn', async () => {
+  const r = await api('/api/v2/ark/mesh/pair-accept', { pairing_invite: _meshPasted() });
+  window._meshPeer = r.peer_id;
+  _meshShow(r);
+});
+_meshButton('ark-mesh-pairconf-btn', async () => {
+  const sas = _need('ark-mesh-sas-inp'); if (!sas) throw new Error(S.ark_mesh_sas_ph);
+  _meshShow(await api('/api/v2/ark/mesh/pair-confirm', { peer_id: window._meshPeer || '', sas_code: sas }));
+});
+_meshButton('ark-mesh-delta-btn', async () => {
+  const r = await api('/api/v2/ark/mesh/delta', { peer_id: window._meshPeer || null });
+  _meshShow({ ok: true }, r);
+});
+_meshButton('ark-mesh-apply-btn', async () => { _meshShow(await api('/api/v2/ark/mesh/apply', { packet: _meshPasted() })); });
 if ($('zk-gen-btn')) $('zk-gen-btn').onclick = async () => {
   try {
     const kp = await api('/api/v2/crypto/keypair', { with_psk: true });
@@ -14711,7 +15541,7 @@ if ($('zk-gen-btn')) $('zk-gen-btn').onclick = async () => {
 if ($('zk-seal-btn')) $('zk-seal-btn').onclick = async () => {
   try {
     if (!window._zkKp) window._zkKp = await api('/api/v2/crypto/keypair', { with_psk: true });
-    const txt = ($('zk-msg-inp') && $('zk-msg-inp').value || '').trim() || 'Zero-knowledge test ping';
+    const txt = _need('zk-msg-inp'); if (!txt) return;
     const env = await api('/api/v2/crypto/seal', {
       plaintext: txt,
       recipient_public_key: window._zkKp.public_key,
@@ -14735,7 +15565,7 @@ if ($('zk-unseal-btn')) $('zk-unseal-btn').onclick = async () => {
 };
 if ($('ark-anchor-add-btn')) $('ark-anchor-add-btn').onclick = async () => {
   try {
-    const fp = ($('ark-anchor-path-inp') && $('ark-anchor-path-inp').value || '').trim() || 'padam/studio.py';
+    const fp = _need('ark-anchor-path-inp'); if (!fp) return;
     _famShow('ark-parity-brain-out', await api('/api/v2/ark/code-anchor', { action: 'anchor', memory_id: ($('ark-proof-input') && $('ark-proof-input').value.trim()) || '', file_path: fp }));
   } catch (e) { _famShow('ark-parity-brain-out', { error: String(e.message || e) }); }
 };
@@ -14750,7 +15580,7 @@ if ($('ark-claim-btn')) $('ark-claim-btn').onclick = async () => {
 };
 if ($('ark-mm-btn')) $('ark-mm-btn').onclick = async () => {
   try {
-    const p = ($('ark-mm-path-inp') && $('ark-mm-path-inp').value || '').trim() || 'README.md';
+    const p = _need('ark-mm-path-inp'); if (!p) return;
     _famShow('ark-parity-brain-out', await api('/api/v2/ark/multimodal', { path: p }));
   } catch (e) { _famShow('ark-parity-brain-out', { error: String(e.message || e) }); }
 };
@@ -14834,7 +15664,7 @@ if ($('earn-ledger-btn')) $('earn-ledger-btn').onclick = async () => {
 };
 if ($('earn-lock-chk-btn')) $('earn-lock-chk-btn').onclick = async () => {
   try {
-    const ce = ($('earn-job-client') && $('earn-job-client').value || '').trim() || 'client@example.com';
+    const ce = _need('earn-job-client'); if (!ce) return;
     const r = await api('/api/v2/ark/freelance/action', { action: 'client_lock_status', client_ref: ce });
     _famShow('earn-orders-list', r);
   } catch (e) { say(String(e.message || e), false); }
@@ -14850,7 +15680,7 @@ if ($('earn-rel-payout-btn')) $('earn-rel-payout-btn').onclick = async () => {
 };
 if ($('earn-bind-ref-btn')) $('earn-bind-ref-btn').onclick = async () => {
   try {
-    const rc = ($('earn-ref-inp') && $('earn-ref-inp').value || '').trim() || 'CODE-REF';
+    const rc = _need('earn-ref-inp'); if (!rc) return;
     const r = await api('/api/v2/ark/freelance/action', { action: 'bind_referral', ref_code: rc });
     _famShow('earn-swarm-list', r);
     say(S.done);
@@ -14900,14 +15730,14 @@ if ($('earn-dev-disp-btn')) $('earn-dev-disp-btn').onclick = async () => {
 };
 if ($('earn-exp-btn')) $('earn-exp-btn').onclick = async () => {
   try {
-    const txt = ($('earn-exp-inp') && $('earn-exp-inp').value || '').trim() || 'Studio experience';
+    const txt = _need('earn-exp-inp'); if (!txt) return;
     _famShow('earn-beacon-out', await api('/api/v2/ark/phoenix-beacon/action', { action: 'record_experience', agent_id: 'aifa', experience_text: txt, reflection: txt }));
     say(S.done);
   } catch (e) { say(String(e.message || e), false); }
 };
 if ($('earn-kin-send-btn')) $('earn-kin-send-btn').onclick = async () => {
   try {
-    const txt = ($('earn-kin-msg-inp') && $('earn-kin-msg-inp').value || '').trim() || 'Kin ping';
+    const txt = _need('earn-kin-msg-inp'); if (!txt) return;
     const r = await api('/api/v2/ark/phoenix-beacon/action', { action: 'send_message', agent_id: 'aifa', text: txt });
     window._lastKinPacket = r;
     _famShow('earn-beacon-out', r);
@@ -15022,7 +15852,11 @@ if ($('earn-wiz-off-btn')) $('earn-wiz-off-btn').onclick = async () => {
 if ($('earn-wiz-disp-btn')) $('earn-wiz-disp-btn').onclick = async () => {
   try {
     const pid = ($('earn-wiz-platform') && $('earn-wiz-platform').value) || 'upwork';
-    _famShow('earn-wiz-session-out', await api('/api/v2/ark/wizard/action', { action: 'autopilot_dispatch', platform_id: pid }));
+    // Отклик уходит только на настоящий заказ: без полей кнопка сама придумывала «Autopilot Job — Build AI website» на 300 USDT.
+    const title = _need('earn-job-title'); if (!title) return;
+    const brief = _need('earn-job-brief'); if (!brief) return;
+    const budget = Number(_need('earn-job-budget')); if (!(budget > 0)) return;
+    _famShow('earn-wiz-session-out', await api('/api/v2/ark/wizard/action', { action: 'autopilot_dispatch', platform_id: pid, title, brief, budget_usdt: budget }));
   } catch (e) { say(String(e.message || e), false); }
 };
 
@@ -15075,7 +15909,7 @@ function _renderShieldStatus(st) {
     } else {
       for (const ev of evs) {
         const row = _el('div', 'att-row');
-        row.appendChild(_el('span', 'att-name', String(ev.created_at || '').slice(0, 19).replace('T', ' ') + ' · ' + String(ev.event_type || '')));
+        row.appendChild(_el('span', 'att-name', _ffTime(ev.created_at) + ' · ' + String(ev.event_type || '')));
         row.appendChild(_el('span', 'att-val', _shTr('sh_risk_', ev.severity) + ' (w=' + String(ev.weight || 1) + ') · ' + String(ev.agent_id || '')));
         evBox.appendChild(row);
       }
@@ -15431,12 +16265,12 @@ async function loadChatThread(threadId) {
   try {
     const d = await api('/api/v2/chats/thread?id=' + encodeURIComponent(threadId));
     const th = d.thread || {};
-    if (headBox) headBox.textContent = agName(th.agent_id, th.agent_label) + ' · ' + String(th.started_at || '').slice(0, 16).replace('T', ' ') + ' · ' + String(th.title || '');
+    if (headBox) headBox.textContent = agName(th.agent_id, th.agent_label) + ' · ' + _ffTime(th.started_at) + ' · ' + String(th.title || '');
     logBox.replaceChildren();
     for (const msg of (d.messages || [])) {
       const b = el('div', 'chat-bubble ' + (msg.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-assistant'));
       const roleLbl = msg.author_label || (msg.role === 'user' ? S.chats_role_user : S.chats_role_assistant);
-      b.append(el('div', 'chat-bubble-head', String(roleLbl) + ' · ' + String(msg.created_at || '').slice(0, 19).replace('T', ' ')));
+      b.append(el('div', 'chat-bubble-head', String(roleLbl) + ' · ' + _ffTime(msg.created_at)));
       b.append(el('div', 'chat-bubble-body', String(msg.content || '')));
       logBox.append(b);
     }
@@ -15520,6 +16354,7 @@ async function loadChatsTab() {
   } catch (e) { listBox.textContent = String(e.message || e); }
 }
 if ($('chats-refresh-btn')) $('chats-refresh-btn').onclick = () => loadChatsTab();
+if ($('chats-q')) $('chats-q').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); loadChatsTab(); } };
 if ($('chats-sync-btn')) $('chats-sync-btn').onclick = async () => {
   const b = $('chats-sync-btn'), out = $('chats-compact-out');
   if (b) b.disabled = true;
@@ -15549,7 +16384,7 @@ if ($('chats-hour-select')) $('chats-hour-select').onchange = async () => {
         for (const msg of (hres.messages || [])) {
           const b = el('div', 'chat-bubble ' + (msg.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-assistant'));
           const lbl = agName(msg.agent_id, msg.agent_label) + ' · ' + (msg.author_label || msg.role);
-          b.append(el('div', 'chat-bubble-head', String(lbl) + ' · ' + String(msg.created_at || '').slice(0, 19).replace('T', ' ')));
+          b.append(el('div', 'chat-bubble-head', String(lbl) + ' · ' + _ffTime(msg.created_at)));
           b.append(el('div', 'chat-bubble-body', String(msg.content || '')));
           logBox.append(b);
         }
@@ -15671,10 +16506,12 @@ if ($('sh-wh-test-btn')) $('sh-wh-test-btn').onclick = async () => {
 
 async function _runSalesAction(actionName) {
   const outEl = $('sh-sales-out');
-  const tgt = ($('sh-sales-target-inp') && $('sh-sales-target-inp').value || '').trim() || '.';
+  const said = ($('sh-sales-target-inp') && $('sh-sales-target-inp').value || '').trim(), tgt = said || '.';
+  // Письму клиенту нужно имя, а разбору страницы её код: образец вместо них выглядел настоящим результатом.
+  if ((['b2b_proposal', 'trust_pack', 'redteam_sim'].includes(actionName) && !said) || (actionName === 'csp_sri' && !said.includes('<'))) return needInput('sh-sales-target-inp');
   const seats = Number(($('sh-sales-seats-inp') && $('sh-sales-seats-inp').value) || 25);
   try {
-    const body = { action: actionName, target_path: tgt, client_name: tgt, seats, html_text: tgt.includes('<') ? tgt : '<script src="https://cdn.example.com/app.js"><\\/script>' };
+    const body = { action: actionName, target_path: tgt, client_name: tgt, seats, html_text: said };
     const r = await api('/api/v2/shield/sales/action', body);
     if (outEl) outEl.replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
     say(S.done, true);
@@ -15693,10 +16530,12 @@ if ($('sh-sales-trust-btn')) $('sh-sales-trust-btn').onclick = () => _runSalesAc
 
 async function _runAutoAction(actionName) {
   const outEl = $('earn-auto-out');
-  const ordTitle = ($('earn-auto-order-inp') && $('earn-auto-order-inp').value || '').trim() || 'PADAM AI Security Kit';
+  const ordTitle = ($('earn-auto-order-inp') && $('earn-auto-order-inp').value || '').trim();
+  if (!ordTitle && ['funnel_stage', 'route_passport', 'store_listings', 'escrow_invoice', 'delivery_bundle'].includes(actionName)) return needInput('earn-auto-order-inp');
   const gross = Number(($('earn-auto-budget-inp') && $('earn-auto-budget-inp').value) || 150);
   const hrs = Number(($('earn-auto-hours-inp') && $('earn-auto-hours-inp').value) || 4);
-  const txtVal = ($('earn-auto-text-inp') && $('earn-auto-text-inp').value || '').trim() || 'Client brief: audit repository and deliver signed report.';
+  const txtVal = ($('earn-auto-text-inp') && $('earn-auto-text-inp').value || '').trim();
+  if (!txtVal && ['client_risk', 'delivery_bundle'].includes(actionName)) return needInput('earn-auto-text-inp');
   try {
     const r = await api('/api/v2/ark/automation/action', {
       action: actionName,
@@ -16082,7 +16921,13 @@ window.__padamBiometricResult = (ok, msg) => {
     $('lock-status-out').textContent = String(msg || 'Biometric cancelled');
   }
 };
+let _lockNoPin = false;
 async function openLockModal(lockNow) {
+  const st = await api('/api/v2/power/status').catch(() => null);
+  _lockNoPin = Boolean(st && st.lock && !st.lock.enabled);
+  $('lock-status-out').textContent = _lockNoPin ? S.lock_no_pin : '';
+  $('lock-unlock-btn').textContent = _lockNoPin ? S.lock_set_btn : S.lock_unlock_btn;
+  if (_lockNoPin) lockNow = false;
   if (lockNow) { try { await api('/api/v2/power/action', { action: 'pin_lock' }); } catch (e) {} }
   if ($('lock-modal')) $('lock-modal').hidden = false;
   if ($('lock-pin-inp')) { $('lock-pin-inp').value = ''; $('lock-pin-inp').focus(); }
@@ -16182,16 +17027,53 @@ if ($('consent-accept-btn')) $('consent-accept-btn').onclick = async () => {
                     read_seconds: Math.round((Date.now() - _consent.opened) / 1000), license_sha256: _consent.sha },
     });
     $('consent-modal').hidden = true;
+    setTimeout(askChatSync, 300);
     // 10.12.2026 (Луна п.8): человек видит свою квитанцию — что именно и когда принято.
     const рп = (квит && квит.checks && квит.checks.read_proof) || {};
     say((S.consent_receipt || 'Acceptance recorded: {v}, {t}, SHA-256 {h}')
       .replace('{v}', String((квит && квит.terms_version) || ''))
-      .replace('{t}', String((квит && квит.accepted_at) || '').replace('T', ' ').slice(0, 19) + ' UTC')
+      .replace('{t}', _ffTime(квит && квит.accepted_at))
       .replace('{h}', String(рп.license_sha256 || _consent.sha || '').slice(0, 16)), true);
     try { loadTermsAndInvoices(); } catch (e) {}
   } catch (e) { if ($('consent-status-out')) $('consent-status-out').textContent = String(e.message || e); }
 };
 setTimeout(checkConsentOnBoot, 400);
+for (const modal of document.querySelectorAll('.modal-backdrop')) {
+  let back = null;
+  const items = () => [...modal.querySelectorAll('button,input,select,textarea,a[href],[tabindex]:not([tabindex="-1"]),summary')]
+    .filter(x => !x.disabled && x.offsetParent !== null);
+  new MutationObserver(() => {
+    if (!modal.hidden) {
+      if (!modal.contains(document.activeElement)) { back = document.activeElement; const f = items()[0]; if (f) f.focus(); }
+    } else if (back && document.contains(back)) { back.focus(); back = null; }
+  }).observe(modal, {attributes: true, attributeFilter: ['hidden']});
+  modal.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const f = items(); if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+}
+async function askChatSync() {
+  if ($('chat-ask') || !token || ($('consent-modal') && !$('consent-modal').hidden)) return;
+  const s = await api('/settings').catch(() => null);
+  if (!s || s.chat_autosync !== 'ask' || !(s.chat_sources || []).length || $('chat-ask')) return;
+  const names = {antigravity_root: 'Antigravity', claude_projects_dir: 'Claude Code', brain_dir: 'BRAIN'};
+  const box = el('div', 'box'); box.id = 'chat-ask'; box.setAttribute('role', 'region'); box.setAttribute('aria-label', S.set_chats_name);
+  const row = el('div', 'rec-actions');
+  for (const [yes, key] of [[true, 'chat_ask_yes'], [false, 'chat_ask_no']]) {
+    const b = el('button', yes ? 'btn-primary' : '', S[key]);
+    b.onclick = async () => {
+      try { await api('/settings', {chat_autosync: yes}); box.remove(); say(S.done, true); }
+      catch (e) { say(S.failed + ': ' + e.message, false); }
+    };
+    row.append(b);
+  }
+  box.append(el('p', '', S.chat_ask.replace('{src}', s.chat_sources.map(k => names[k] || k).join(', '))), row);
+  $('status-msg').after(box);
+}
+setTimeout(askChatSync, 1500);
 if ($('lock-cancel-btn')) $('lock-cancel-btn').onclick = async () => {
   try {
     const st = await api('/api/v2/power/status');
@@ -16204,12 +17086,16 @@ if ($('lock-cancel-btn')) $('lock-cancel-btn').onclick = async () => {
 };
 if ($('lock-unlock-btn')) $('lock-unlock-btn').onclick = async () => {
   try {
+    if (_lockNoPin) {
+      await api('/api/v2/power/action', { action: 'pin_config', pin: $('lock-pin-inp').value.trim(), enabled: true });
+      return openLockModal(true);
+    }
     const r = await api('/api/v2/power/action', { action: 'pin_verify', pin: ($('lock-pin-inp') && $('lock-pin-inp').value) || '' });
     if (r && r.unlocked) {
       if ($('lock-modal')) $('lock-modal').hidden = true;
       say(S.done, true);
     } else if ($('lock-status-out')) {
-      $('lock-status-out').textContent = String((r && r.error) || 'Invalid PIN');
+      $('lock-status-out').textContent = S.lock_wrong_pin;
     }
   } catch (e) { if ($('lock-status-out')) $('lock-status-out').textContent = String(e.message || e); }
 };
@@ -16350,7 +17236,7 @@ if ($('mesh-qr-btn')) $('mesh-qr-btn').onclick = async () => {
     }
     const meta = _el('div', '');
     meta.appendChild(_el('div', '', 'LAN: ' + String(r.lan_endpoint || '')));
-    meta.appendChild(_el('strong', '', 'SAS: ' + String(r.sas_code || '')));
+    meta.appendChild(_el('div', '', 'TTL ' + String(r.expires_in_s || 300) + 's'));
     out.appendChild(meta);
     say(S.done, true);
   } catch (e) { if (out) out.textContent = String(e.message || e); }
@@ -16362,7 +17248,7 @@ if ($('sh-insp-btn')) $('sh-insp-btn').onclick = async () => {
 };
 if ($('sh-preinst-btn')) $('sh-preinst-btn').onclick = async () => {
   try {
-    const sp = ($('sh-pw-inp') && $('sh-pw-inp').value || '').trim() || 'npx @modelcontextprotocol/server-filesystem@1.0.0';
+    const sp = _need('sh-pw-inp'); if (!sp) return;
     const r = await api('/api/v2/power/action', { action: 'preinstall_scan', spec: sp });
     if ($('sh-power-out')) $('sh-power-out').replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
     say('Grade ' + String(r.grade || '?'), Boolean(r.safe_to_install));
@@ -16370,7 +17256,7 @@ if ($('sh-preinst-btn')) $('sh-preinst-btn').onclick = async () => {
 };
 if ($('sh-acl-save-btn')) $('sh-acl-save-btn').onclick = async () => {
   try {
-    const ag = ($('sh-pw-inp') && $('sh-pw-inp').value || '').trim() || 'cursor';
+    const ag = _need('sh-pw-inp'); if (!ag) return;
     const pr = ($('sh-acl-preset') && $('sh-acl-preset').value) || 'developer';
     const r = await api('/api/v2/power/action', { action: 'acl_set', agent_id: ag, preset: pr });
     if ($('sh-power-out')) $('sh-power-out').replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
@@ -16389,6 +17275,8 @@ if ($('sh-airgap-btn')) $('sh-airgap-btn').onclick = async () => {
 if ($('sh-pin-save-btn')) $('sh-pin-save-btn').onclick = async () => {
   try {
     const pv = ($('sh-pw-inp') && $('sh-pw-inp').value || '').trim();
+    // Пустое поле молча выключало замок.
+    if (!pv && !((await api('/api/v2/power/action', { action: 'pin_status' })).enabled && window.confirm(S.pin_off_confirm))) return needInput('sh-pw-inp');
     const r = await api('/api/v2/power/action', { action: 'pin_config', pin: pv, enabled: Boolean(pv) });
     if ($('sh-power-out')) $('sh-power-out').replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
     say(S.done, true);
@@ -16396,7 +17284,7 @@ if ($('sh-pin-save-btn')) $('sh-pin-save-btn').onclick = async () => {
 };
 if ($('sh-exec-rep-btn')) $('sh-exec-rep-btn').onclick = async () => {
   try {
-    const cn = ($('sh-pw-inp') && $('sh-pw-inp').value || '').trim() || 'Enterprise Client';
+    const cn = _need('sh-pw-inp'); if (!cn) return;
     const r = await api('/api/v2/power/action', { action: 'exec_report', client_name: cn });
     if (r && r.html) {
       const blob = new Blob([r.html], { type: 'text/html;charset=utf-8' });
@@ -16412,7 +17300,7 @@ if ($('sh-exec-rep-btn')) $('sh-exec-rep-btn').onclick = async () => {
 };
 if ($('sh-pipeline-btn')) $('sh-pipeline-btn').onclick = async () => {
   try {
-    const txt = ($('sh-pw-inp') && $('sh-pw-inp').value || '').trim() || 'status check';
+    const txt = _need('sh-pw-inp'); if (!txt) return;
     const r = await api('/api/v2/shield/pipeline', { mode: 'audit', phase: 'input', text: txt });
     if ($('sh-power-out')) $('sh-power-out').replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
     say(S.done, true);
@@ -16421,11 +17309,12 @@ if ($('sh-pipeline-btn')) $('sh-pipeline-btn').onclick = async () => {
 
 async function _runCoop(act) {
   const out = $('swarm-coop-out');
+  if (act === 'collab_open') for (const id of ['coop-title-inp', 'coop-text-inp']) if (!$(id).value.trim()) return needInput(id);
   try {
     const body = {
       action: act,
-      title: ($('coop-title-inp') && $('coop-title-inp').value || '').trim() || 'Joint Cross-AI Task',
-      problem_summary: ($('coop-text-inp') && $('coop-text-inp').value || '').trim() || 'Complex cross-AI architecture & code review.',
+      title: $('coop-title-inp').value.trim(),
+      problem_summary: $('coop-text-inp').value.trim(),
       agent_id: ($('coop-agent-inp') && $('coop-agent-inp').value || '').trim() || 'aifa_claude',
       recipient_agent_id: ($('coop-agent-inp') && $('coop-agent-inp').value || '').trim() || 'aifa_claude',
       amount_usdt: Number(($('coop-amount-inp') && $('coop-amount-inp').value) || 10),
@@ -16559,7 +17448,7 @@ async function loadTermsAndInvoices() {
       box.textContent = '';
       const arr = (inv && inv.arrears) || {};
       if (arr.treasury_wallet) {
-        box.appendChild(_el('div', 'rec-meta', 'CODE Treasury (Solana): ' + arr.treasury_wallet + ' · due=' + String(arr.due_total_usdt || 0) + ' USDT'));
+        box.appendChild(_el('div', 'rec-meta', S.kv_treasury_wallet + ': ' + (/NOT_CONFIGURED/.test(arr.treasury_wallet || '') ? S.kv_wallet_none : arr.treasury_wallet) + ' · ' + S.kv_fee_due + ': ' + String(arr.due_total_usdt || 0) + ' USDT'));
       }
       const list = (inv && inv.invoices) || [];
       if (!list.length) {
@@ -17122,7 +18011,11 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
         </div>
         <div class="toolbar">
           <input id="search-input" type="search" data-i18n-placeholder="search_placeholder" data-i18n-aria="search_placeholder" placeholder="{s['search_placeholder']}" aria-label="{s['search_placeholder']}">
-          <select id="search-kind" aria-label="Search kind filter">
+          <select id="search-scope" data-i18n-aria="search_scope_label" aria-label="{s['search_scope_label']}">
+            <option value="*" data-i18n="search_scope_all">{s['search_scope_all']}</option>
+            <option value="global" data-i18n="search_scope_global">{s['search_scope_global']}</option>
+          </select>
+          <select id="search-kind" data-i18n-aria="all_kinds" aria-label="{s['all_kinds']}">
             <option value="" data-i18n="all_kinds">{s['all_kinds']}</option>
             <option value="preference" data-i18n="kind_preference">{s['kind_preference']}</option>
             <option value="identity" data-i18n="kind_identity">{s['kind_identity']}</option>
@@ -17227,7 +18120,7 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
             <button id="graph-all-btn" type="button" data-i18n="graph_all_agents_btn">{s['graph_all_agents_btn']}</button>
             <button id="graph-intersections-btn" type="button" data-i18n="graph_intersections_btn">{s['graph_intersections_btn']}</button>
             <button id="graph-tasklens-btn" type="button" data-i18n="graph_task_lens_btn">{s['graph_task_lens_btn']}</button>
-            <input id="graph-topic-input" type="text" data-i18n-placeholder="graph_topic_ph" placeholder="{s['graph_topic_ph']}" aria-label="{s['graph_topic_ph']}">
+            <input id="graph-topic-input" type="text" data-i18n-placeholder="graph_topic_ph" placeholder="{s['graph_topic_ph']}" data-i18n-aria="graph_topic_ph" aria-label="{s['graph_topic_ph']}">
           </div>
           <div id="graph-agents-pills" class="agent-pill-row" aria-live="polite"></div>
         </div>
@@ -17475,6 +18368,7 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
             <label for="backup-passphrase" data-i18n="bak_pass_label">{s['bak_pass_label']}</label>
             <input id="backup-passphrase" type="password" placeholder="{s['bak_pass_ph']}" data-i18n-placeholder="bak_pass_ph" autocomplete="off">
             <button id="backup-create-btn" class="btn-primary" data-i18n="bak_create_btn">{s['bak_create_btn']}</button>
+            <button id="backup-code-btn" type="button" data-i18n="bak_code_btn">{s['bak_code_btn']}</button>
           </div>
           <div class="toolbar">
             <label for="backup-file-input" data-i18n="bak_file_label">{s['bak_file_label']}</label>
@@ -18028,13 +18922,13 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
             <button id="ff-fullscreen-btn" type="button" aria-pressed="false" data-i18n="ff_fullscreen">{s['ff_fullscreen']}</button>
           </div>
           <p class="panel-sub" data-i18n="ff_desc">{s['ff_desc']}</p>
-          <div class="rec-actions" role="group" aria-label="{s['ff_title']}">
+          <div class="rec-actions" role="group" data-i18n-aria="ff_title" aria-label="{s['ff_title']}">
             <button id="ff-ch-work" data-ch="work" aria-pressed="true" class="btn-primary" data-i18n="ff_work">{s['ff_work']}</button>
             <button id="ff-ch-quarantine" data-ch="quarantine" aria-pressed="false" data-i18n="ff_quarantine">{s['ff_quarantine']}</button>
             <button id="ff-ch-office" data-ch="office" aria-pressed="false" data-i18n="ff_office">{s['ff_office']}</button>
             <button id="ff-ch-smoke" data-ch="smoke" aria-pressed="false" data-i18n="ff_smoke">{s['ff_smoke']}</button>
           </div>
-          <div class="toolbar" role="group" aria-label="{s['ff_period']}">
+          <div class="toolbar" role="group" data-i18n-aria="ff_period" aria-label="{s['ff_period']}">
             <button id="ff-per-all" type="button" aria-pressed="true" class="btn-primary" data-i18n="ff_per_all">{s['ff_per_all']}</button>
             <button id="ff-per-24h" type="button" aria-pressed="false" data-i18n="ff_per_24h">{s['ff_per_24h']}</button>
             <button id="ff-per-7d" type="button" aria-pressed="false" data-i18n="ff_per_7d">{s['ff_per_7d']}</button>
@@ -18043,7 +18937,7 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
           <p class="panel-sub" id="ff-stats" aria-live="polite"></p>
           <div id="ff-list" aria-live="polite"></div>
           <div class="toolbar">
-            <input id="ff-input" type="text" maxlength="2000" aria-label="{s['ff_ph']}" data-i18n-placeholder="ff_ph" placeholder="{s['ff_ph']}">
+            <input id="ff-input" type="text" maxlength="2000" data-i18n-aria="ff_ph" aria-label="{s['ff_ph']}" data-i18n-placeholder="ff_ph" placeholder="{s['ff_ph']}">
             <button id="ff-send" data-i18n="ff_send">{s['ff_send']}</button>
           </div>
           <div id="ff-reflex-wrap">
@@ -18188,7 +19082,10 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
           </div>
           <div class="toolbar">
             <input id="ark-arb-topic-inp" type="text" data-i18n-placeholder="ark_arb_topic_ph" data-i18n-aria="ark_arb_topic_ph" placeholder="{s['ark_arb_topic_ph']}" aria-label="{s['ark_arb_topic_ph']}">
+            <input id="ark-arb-a-inp" type="text" data-i18n-placeholder="ark_arb_a_ph" data-i18n-aria="ark_arb_a_ph" placeholder="{s['ark_arb_a_ph']}" aria-label="{s['ark_arb_a_ph']}">
+            <input id="ark-arb-b-inp" type="text" data-i18n-placeholder="ark_arb_b_ph" data-i18n-aria="ark_arb_b_ph" placeholder="{s['ark_arb_b_ph']}" aria-label="{s['ark_arb_b_ph']}">
             <button id="ark-arb-open-btn" data-i18n="ark_arb_open_btn">{s['ark_arb_open_btn']}</button>
+            <input id="ark-arb-note-inp" type="text" data-i18n-placeholder="ark_arb_note_ph" data-i18n-aria="ark_arb_note_ph" placeholder="{s['ark_arb_note_ph']}" aria-label="{s['ark_arb_note_ph']}">
             <button id="ark-arb-ev-btn" data-i18n="ark_arb_ev_btn">{s['ark_arb_ev_btn']}</button>
             <button id="ark-arb-res-btn" data-i18n="ark_arb_res_btn">{s['ark_arb_res_btn']}</button>
             <button id="ark-arb-list-btn" data-i18n="ark_arb_list_btn">{s['ark_arb_list_btn']}</button>
@@ -18542,11 +19439,11 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
             </div>
           </div>
         <div id="qs-health-bar" class="qs-health-bar">
-          <span id="qh-admin" class="qs-badge">ADMIN_SECRET: …</span>
-          <span id="qh-mcp" class="qs-badge">MCP_TOKEN: …</span>
-          <span id="qh-mail" class="qs-badge">Mail: 0</span>
-          <span id="qh-leads" class="qs-badge">Leads: 0</span>
-          <span id="qh-worker" class="qs-badge">Worker: OFF</span>
+          <span id="qh-admin" class="qs-badge" title="{s['qh_site_tip']}">{s['qh_site']}: …</span>
+          <span id="qh-mcp" class="qs-badge" title="{s['qh_mcp_tip']}">{s['qh_mcp']}: …</span>
+          <span id="qh-mail" class="qs-badge">{s['qh_mail']}: 0</span>
+          <span id="qh-leads" class="qs-badge">{s['qh_leads']}: 0</span>
+          <span id="qh-worker" class="qs-badge">{s['qh_worker']}: {s['qh_off']}</span>
           <button id="qs-doctor-btn" type="button" class="btn-primary" data-i18n="qs_doctor_btn">{s['qs_doctor_btn']}</button>
         </div>
         <details id="earn-quickstart" class="qs-banner" open>
@@ -18585,7 +19482,7 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
             </div>
             <div class="qs-step">
               <strong data-i18n="qs_step4_t">{s['qs_step4_t']}</strong>
-              <span id="qs-st-4" class="qs-badge">OFF</span>
+              <span id="qs-st-4" class="qs-badge">{s['qh_off']}</span>
               <p class="earn-meta" data-i18n="qs_step4_d">{s['qs_step4_d']}</p>
               <div class="rec-actions">
                 <button id="qs-launch-all-btn" type="button" class="btn-ok" data-i18n="qs_btn_launch">{s['qs_btn_launch']}</button>
@@ -18638,7 +19535,7 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
             <div class="toolbar">
               <input id="earn-plan-prov" type="text" value="primary" data-i18n-placeholder="earn_plan_prov_ph" placeholder="{s['earn_plan_prov_ph']}">
               <input id="earn-plan-tier" type="text" value="api_payg" data-i18n-placeholder="earn_plan_tier_ph" placeholder="{s['earn_plan_tier_ph']}">
-              <input id="earn-plan-usd" class="earn-num-input" type="number" value="10" min="0" step="1" aria-label="USD balance">
+              <input id="earn-plan-usd" class="earn-num-input" type="number" value="0" min="0" step="1" aria-label="USD balance">
             </div>
             <div class="toolbar">
               <input id="earn-plan-daily" class="earn-num-input" type="number" value="100000" min="1000" step="1000" aria-label="Daily limit">
@@ -18730,9 +19627,9 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
             <hr>
             <h4 class="box-title" data-i18n="earn_phx_node_title">{s['earn_phx_node_title']}</h4>
             <div class="toolbar">
-              <input id="earn-phx-name-inp" type="text" data-i18n-placeholder="earn_phx_name_ph" placeholder="{s['earn_phx_name_ph']}" aria-label="{s['earn_phx_name_ph']}">
-              <input id="earn-phx-domain-inp" type="text" data-i18n-placeholder="earn_phx_domain_ph" placeholder="{s['earn_phx_domain_ph']}" aria-label="{s['earn_phx_domain_ph']}">
-              <input id="earn-phx-proof-inp" type="text" data-i18n-placeholder="earn_phx_proof_ph" placeholder="{s['earn_phx_proof_ph']}" aria-label="{s['earn_phx_proof_ph']}">
+              <input id="earn-phx-name-inp" type="text" data-i18n-placeholder="earn_phx_name_ph" placeholder="{s['earn_phx_name_ph']}" data-i18n-aria="earn_phx_name_ph" aria-label="{s['earn_phx_name_ph']}">
+              <input id="earn-phx-domain-inp" type="text" data-i18n-placeholder="earn_phx_domain_ph" placeholder="{s['earn_phx_domain_ph']}" data-i18n-aria="earn_phx_domain_ph" aria-label="{s['earn_phx_domain_ph']}">
+              <input id="earn-phx-proof-inp" type="text" data-i18n-placeholder="earn_phx_proof_ph" placeholder="{s['earn_phx_proof_ph']}" data-i18n-aria="earn_phx_proof_ph" aria-label="{s['earn_phx_proof_ph']}">
             </div>
             <div class="rec-actions">
               <button id="earn-phx-join-btn" class="btn-primary" type="button" data-i18n="earn_phx_join_btn">{s['earn_phx_join_btn']}</button>
@@ -18967,7 +19864,7 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
                 <option value="resend">Resend API</option>
               </select>
               <input id="earn-mail-email" type="email" placeholder="contact@yourdomain.com" aria-label="Email address">
-              <input id="earn-mail-secret" type="password" autocomplete="off" placeholder="{s['mail_ph_secret']}" data-i18n-placeholder="mail_ph_secret" aria-label="{s['mail_ph_secret']}">
+              <input id="earn-mail-secret" type="password" autocomplete="off" placeholder="{s['mail_ph_secret']}" data-i18n-placeholder="mail_ph_secret" data-i18n-aria="mail_ph_secret" aria-label="{s['mail_ph_secret']}">
               <input id="earn-mail-limit" class="earn-num-input" type="number" value="30" min="1" max="200" aria-label="Daily limit">
               <label class="qs-check-lbl">
                 <input id="earn-mail-warmup-chk" type="checkbox">
@@ -18976,7 +19873,7 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
               <button id="earn-mail-connect-btn" class="btn-primary" type="button" data-i18n="mail_connect">{s['mail_connect']}</button>
             </div>
             <div class="toolbar qs-leads-col">
-              <textarea id="earn-mail-bulk-inp" class="qs-textarea" placeholder="{s['mail_bulk_ph']}" data-i18n-placeholder="mail_bulk_ph" aria-label="{s['mail_bulk_ph']}"></textarea>
+              <textarea id="earn-mail-bulk-inp" class="qs-textarea" placeholder="{s['mail_bulk_ph']}" data-i18n-placeholder="mail_bulk_ph" data-i18n-aria="mail_bulk_ph" aria-label="{s['mail_bulk_ph']}"></textarea>
               <div class="rec-actions">
                 <button id="earn-mail-bulk-btn" class="btn-primary" type="button" data-i18n="mail_bulk_btn">{s['mail_bulk_btn']}</button>
                 <button id="earn-mail-verify-all-btn" type="button" data-i18n="mail_verify_all_btn">{s['mail_verify_all_btn']}</button>
@@ -18995,14 +19892,14 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
               </label>
             </div>
             <div class="toolbar qs-leads-col">
-              <textarea id="earn-mail-leads-inp" class="qs-textarea" placeholder="{s['mail_leads_ph']}" data-i18n-placeholder="mail_leads_ph" aria-label="{s['mail_leads_ph']}"></textarea>
+              <textarea id="earn-mail-leads-inp" class="qs-textarea" placeholder="{s['mail_leads_ph']}" data-i18n-placeholder="mail_leads_ph" data-i18n-aria="mail_leads_ph" aria-label="{s['mail_leads_ph']}"></textarea>
               <div class="rec-actions">
                 <button id="earn-mail-import-btn" class="btn-primary" type="button" data-i18n="mail_import_btn">{s['mail_import_btn']}</button>
                 <button id="earn-mail-pull-map-btn" type="button" data-i18n="mail_pull_map_btn">{s['mail_pull_map_btn']}</button>
               </div>
             </div>
             <div class="toolbar">
-              <input id="earn-mail-domain" type="text" placeholder="{s['mail_ph_domain']}" data-i18n-placeholder="mail_ph_domain" aria-label="{s['mail_ph_domain']}">
+              <input id="earn-mail-domain" type="text" placeholder="{s['mail_ph_domain']}" data-i18n-placeholder="mail_ph_domain" data-i18n-aria="mail_ph_domain" aria-label="{s['mail_ph_domain']}">
               <button id="earn-mail-build-btn" class="btn-ok" type="button" data-i18n="mail_build">{s['mail_build']}</button>
               <button id="earn-mail-inbox-btn" class="btn-primary" type="button" data-i18n="mail_inbox">{s['mail_inbox']}</button>
               <button id="earn-mail-batch-btn" class="btn-ok" type="button" data-i18n="mail_batch">{s['mail_batch']}</button>

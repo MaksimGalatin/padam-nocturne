@@ -148,6 +148,12 @@ if (Test-Path $SigSrc) {
 if ($env:PADAM_SIGN_PFX -and (Test-Path $env:PADAM_SIGN_PFX)) {
     Write-Output "[SIGN] Подпись установщика сертификатом $env:PADAM_SIGN_PFX..."
     signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $env:PADAM_SIGN_PFX $OutCopy
+    if ($LASTEXITCODE -ne 0) { throw "signtool завершился с ошибкой $LASTEXITCODE" }
+    # signtool меняет файл, и прежняя подпись обновления к нему уже не подходит: Studio отказалась бы обновляться.
+    if (Test-Path "$OutCopy.sig") {
+        & cargo tauri signer sign $OutCopy
+        if ($LASTEXITCODE -ne 0) { throw "подпись обновления после signtool не создана" }
+    }
 } else {
     Write-Output "[14.3] Подпись кода отключена (сертификат не задан - SmartScreen ожидаем до подписи)."
 }

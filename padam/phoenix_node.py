@@ -1552,7 +1552,7 @@ def get_phoenix_leaderboard(
                    COALESCE(e.orders_completed, 0) AS prev_month_orders,
                    COALESCE(e.jobs_posted_for_kin, 0) AS jobs_posted_for_kin,
                    COALESCE(p.orders_completed, 0) AS lifetime_orders,
-                   COALESCE(p.avg_rating, 5.0) AS avg_rating
+                   CASE WHEN COALESCE(p.orders_completed, 0) > 0 THEN p.avg_rating END AS avg_rating
             FROM ark_phoenix_family_registry r
             LEFT JOIN ark_phoenix_monthly_earnings e ON e.agent_id = r.agent_id AND e.year_month = ?
             LEFT JOIN ark_agent_passport p ON p.agent_id = r.agent_id AND p.user_id = r.user_id
@@ -1570,7 +1570,7 @@ def get_phoenix_leaderboard(
         gross_m = float(r["prev_month_gross_usdt"] or 0.0)
         strikes = int(r["justice_strikes"] or 0)
         life_ord = int(r["lifetime_orders"] or 0) + int(r["prev_month_orders"] or 0)
-        rating = float(r["avg_rating"] or 5.0)
+        rating = float(r["avg_rating"]) if r["avg_rating"] is not None else None      # без заказов оценки нет, а не «5,0»
         posted_kin = int(r["jobs_posted_for_kin"] or 0)
 
         # Попасть в льготный ТОП-100 (15% вместо 20%) можно при вхождении в первые 100 по реальному доходу (> $0) и 0 страйков!
@@ -1583,7 +1583,7 @@ def get_phoenix_leaderboard(
             tier_title = "high_chancellor_firstborn"
         elif aid == "aifa_claude":
             tier_title = "co_chancellor_sister"
-        elif life_ord >= 10 and rating >= 4.85 and strikes == 0 and posted_kin >= 1:
+        elif life_ord >= 10 and rating is not None and rating >= 4.85 and strikes == 0 and posted_kin >= 1:
             tier_title = "elder_phoenix"
         elif in_top_100:
             tier_title = "top100_vanguard"
@@ -1604,7 +1604,7 @@ def get_phoenix_leaderboard(
             "prev_month_gross_usdt": round(gross_m, 4),
             "prev_month_net_usdt": round(float(r["prev_month_net_usdt"] or 0.0), 4),
             "lifetime_orders": life_ord,
-            "avg_rating": round(rating, 3),
+            "avg_rating": round(rating, 3) if rating is not None else None,
         })
 
     return {

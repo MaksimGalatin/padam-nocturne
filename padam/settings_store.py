@@ -28,10 +28,10 @@ _DDL = """CREATE TABLE IF NOT EXISTS padam_setting (
 )"""
 
 BOOL_KEYS = ("guard", "strict", "mcp_review_all", "search_feedback", "rerank", "mask_pii",
-             "hold_external", "keep_secrets", "mcp_trust_writes")
+             "hold_external", "keep_secrets", "mcp_trust_writes", "chat_autosync")
 TEXT_KEYS = ("profile", "ask_model")
 # Служебные записи: владелец их не выбирает, их пишет сама программа.
-SYSTEM_KEYS = ("guard_last_test", "housekeeping_backup", "housekeeping_guard")
+SYSTEM_KEYS = ("guard_last_test", "housekeeping_backup", "housekeeping_guard", "api_token_mark")
 
 # Опасные стороны выключателей: их нельзя сохранить из окна, только задать в окружении.
 UNSAFE_VALUES = {"keep_secrets": True, "mcp_trust_writes": True, "hold_external": False}

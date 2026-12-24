@@ -278,7 +278,10 @@ def test_studio_playwright_client_lock_and_agent_payout_all_langs(tmp_path: Path
                 card = page.locator("#earn-orders-list .earn-item", has_text=title_marker).first
                 card.wait_for(state="visible", timeout=10000)
 
-                card.locator("[data-order-action='settle_paid']").click()
+                card.locator("[data-order-action='settle_paid']").click()     # раскрывает поле суммы, отправляет вторая кнопка
+                box = card.locator(".earn-stack:visible").first
+                assert box.locator("input").input_value() == "300"
+                box.locator("button").click()
                 lock_el = card.locator("[data-order-client-lock='1']")
                 pay_el = card.locator("[data-order-agent-payout='1']")
                 lock_el.wait_for(state="visible", timeout=10000)

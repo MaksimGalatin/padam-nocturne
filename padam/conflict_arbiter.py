@@ -78,7 +78,7 @@ def open_conflict_case(
     audit_chain.append_audit(
         memory,
         "conflict_case_opened",
-        {"case_id": cid, "topic": clean_topic[:100], "agent_a": agent_a, "agent_b": agent_b},
+        {"case_id": cid, "agent_a": agent_a, "agent_b": agent_b},
         agent_id="conflict_arbiter",
     )
     return {"ok": True, "case_id": cid, "status": "open", "topic": clean_topic[:200]}
@@ -135,13 +135,16 @@ def resolve_conflict_case(
     return {"ok": True, "case_id": case_id, "status": new_status, "resolution_note": clean_dec[:500]}
 
 
-def list_conflict_cases(memory, *, status: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+def list_conflict_cases(memory, *, status: str | None = None, limit: int = 20, case_id: str | None = None) -> list[dict[str, Any]]:
     _ensure(memory)
     sql = "SELECT case_id, topic, scope, agent_a, position_a, agent_b, position_b, evidence_json, status, resolution_note, resolved_by FROM ark_conflict_case WHERE user_id = ?"
     params: list[Any] = [memory.user_id]
     if status:
         sql += " AND status = ?"
         params.append(status.strip().lower())
+    if case_id:
+        sql += " AND case_id = ?"
+        params.append(case_id)
     sql += " ORDER BY updated_at DESC LIMIT ?"
     params.append(max(1, min(100, int(limit))))
     rows = memory.store.conn.execute(sql, params).fetchall()

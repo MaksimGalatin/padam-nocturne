@@ -22,7 +22,10 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import re
+import secrets
 import threading
 import time
 from datetime import datetime, timezone
@@ -41,7 +44,15 @@ _SERVICE_KEYS = frozenset({"action", "scope", "limit", "offset", "agent_id", "ag
 # Секрет в этих полях — вход самого владельца в его же сервис, а не утечка.
 _CREDENTIAL_KEYS = frozenset({"app_password_or_token", "api_key", "webhook_secret", "oauth_token", "access_token",
                               "smtp_password", "imap_password", "token", "password"})
-_MAX_TEXT = 60_000
+_MAX_TEXT = 60_000        # столько знаков проверяется за один раз
+_OVERLAP = 2_000
+_MAX_TOTAL = 600_000      # длиннее — отказ, а не проверка одного начала
+_MAX_FIELDS = 5_000
+_SALT = secrets.token_bytes(16)
+_MAX_SHOWN = 1_200        # столько знаков о деньгах и адресатах видит владелец; не помещается — отказ, а не обрезка
+# Поля, от которых зависит, сколько уйдёт и кому: владелец видит их первыми и все до одного.
+_DECISIVE = re.compile(r"amount|price|sum\b|total|usd|eur|fee|cost|budget|qty|quantity|rate|currency|asset|mint|"
+                       r"\bto\b|^to_|_to$|recipient|payee|address|destination|wallet|iban|email|domain|target|url|platform|project|order|account|\bop\b", re.I)
 
 
 class GuardBlocked(PermissionError):
@@ -61,44 +72,120 @@ def is_on(memory: Any) -> bool:
     return settings_store.guard_state(rows if rows is not None else {})[0]
 
 
-def _walk(value: Any, key: str, out: list[tuple[str, str]], depth: int = 0) -> None:
-    if depth > 6 or len(out) > 200:
-        return
-    if isinstance(value, str):
-        if value.strip():
-            out.append((key, value))
-    elif isinstance(value, dict):
-        for k, v in value.items():
-            _walk(v, str(k), out, depth + 1)
-    elif isinstance(value, (list, tuple)):
-        for v in value:
-            _walk(v, key, out, depth + 1)
+def _walk(value: Any, key: str = "") -> list[tuple[str, Any]]:
+    """Все поля вызова на любой глубине: (имя, значение). 25.12.2026: раньше 201-е поле и седьмой уровень не читались."""
+    out: list[tuple[str, Any]] = []
+    stack: list[tuple[str, Any]] = [(key, value)]
+    while stack:
+        k, v = stack.pop()
+        if isinstance(v, dict):
+            stack.extend((str(n), x) for n, x in reversed(list(v.items())))
+        elif isinstance(v, (list, tuple)):
+            stack.extend((k, x) for x in reversed(v))
+        else:
+            out.append((k, v))
+            if len(out) > _MAX_FIELDS:
+                raise GuardBlocked("PADAM_GUARD_BLOCKED: " + _msg(
+                    f"в вызове больше {_MAX_FIELDS} полей, целиком его не проверить", f"the call has more than {_MAX_FIELDS} fields and cannot be checked in full"))
+    return out
+
+
+def _plain(value: str) -> bool:
+    """Короткое слово без пробелов: номер, язык, валюта. Длинный текст в служебном поле проверяется как любой другой."""
+    return len(value) <= 80 and not any(c.isspace() for c in value)
 
 
 def texts_of(args: dict | None) -> tuple[str, str]:
-    """(куда, что) — адресат и весь текст вызова, собранный со всех полей и вложений."""
-    pairs: list[tuple[str, str]] = []
-    _walk(args or {}, "", pairs)
+    """(куда, что) — адресат и весь текст вызова, собранный со всех полей и вложений, включая имена полей не из слов."""
+    pairs = [(k, v) for k, v in _walk(args or {}) if isinstance(v, str) and v.strip()]
     target = next((v for want in _TARGET_KEYS for k, v in pairs if k == want), "")
-    body = "\n".join(v for k, v in pairs if k not in _SERVICE_KEYS and k not in _CREDENTIAL_KEYS)
-    return target[:500], body[:_MAX_TEXT]
+    body = [v for k, v in pairs if k not in _CREDENTIAL_KEYS and not (k in _SERVICE_KEYS and _plain(v))]
+    seen, stack = set(), [args or {}]
+    while stack:       # имя поля тоже уходит наружу: приказ можно спрятать в нём
+        v = stack.pop()
+        if isinstance(v, dict):
+            seen.update(n for n in map(str, v) if not (len(n) <= 64 and re.fullmatch(r"[\w.$-]+", n)))
+            stack.extend(v.values())
+        elif isinstance(v, (list, tuple)):
+            stack.extend(v)
+    return target[:500], "\n".join([*body, *sorted(seen)])
+
+
+def exact_of(args: dict | None) -> tuple[str, str]:
+    """(отпечаток, что показать владельцу) — «да» действует только для вызова с теми же полями и числами.
+
+    25.12.2026: к одобрению был привязан один текст, и «да» на 10 USDT пропускало ту же просьбу на 10 000.
+    Ключ доступа входит в отпечаток следом с солью этого процесса: «да» для одной учётной записи не годится для другой,
+    а подобрать ключ по отпечатку нельзя. Номер повтора смысла вызова не меняет.
+    """
+    def norm(v: Any, key: str = "") -> Any:
+        if isinstance(v, dict):
+            return {str(k): norm(x, str(k)) for k, x in v.items() if k != "idempotency_key"}
+        if isinstance(v, (list, tuple)):
+            return [norm(x, key) for x in v]
+        return hashlib.sha256(_SALT + str(v).encode("utf-8", "replace")).hexdigest() if key in _CREDENTIAL_KEYS and v else v
+    raw = json.dumps(norm(args or {}), sort_keys=True, ensure_ascii=False, default=str)
+
+    # 25.12.2026: показывались первые двенадцать полей подряд, и двенадцать пустых вытесняли сумму. Теперь решающие поля идут
+    # первыми и целиком, остальные — после них, а о скрытых сказано числом.
+    def line(k: str, v: Any) -> str:
+        v = " ".join(v.split()) if isinstance(v, str) else v
+        short = v[:117] + "…" if isinstance(v, str) and len(v) > 118 else v
+        name = re.sub(r'[^\w.-]', '?', k)[:40]
+        shown = short if not isinstance(v, str) or _plain(v) else json.dumps(short, ensure_ascii=False)
+        return f"{name}={shown}"
+    fields = [(k, v) for k, v in _walk(args or {}) if v not in (None, "") and k not in _CREDENTIAL_KEYS
+              and k not in ("action", "limit", "offset", "agent_id", "agent", "author", "lang", "language", "idempotency_key")]
+    first = [line(k, v) for k, v in fields if _DECISIVE.search(k)]
+    rest = [line(k, v) for k, v in fields if not _DECISIVE.search(k)
+            and (isinstance(v, (int, float)) or k in _SERVICE_KEYS and isinstance(v, str) and _plain(v))]
+    shown = ", ".join(first)
+    if len(shown) > _MAX_SHOWN:
+        raise GuardBlocked("PADAM_GUARD_BLOCKED: " + _msg(
+            "в вызове столько сумм и адресатов, что владелец не сможет их проверить: разделите его на части",
+            "the call has more amounts and recipients than the owner can check: split it into parts"))
+    fit = [x for i, x in enumerate(rest) if len(", ".join([shown, *rest[:i + 1]])) <= max(200, len(shown))]
+    hidden = len(rest) - len(fit)
+    more = [_msg(f"ещё полей: {hidden}", f"{hidden} more fields")] if hidden else []
+    return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest(), ", ".join(x for x in [shown, *fit, *more] if x)
 
 
 def urls_of(args: dict | None) -> str:
     """Адреса, по которым инструмент пойдёт сам (поля url, *_url, endpoint, *_host): их Guard проверяет по сети."""
-    pairs: list[tuple[str, str]] = []
-    _walk(args or {}, "", pairs)
-    return "\n".join(v for k, v in pairs if k.lower() in ("url", "uri", "endpoint") or k.lower().endswith(("_url", "_uri", "_host")))[:8000]
+    return "\n".join(v for k, v in _walk(args or {}) if isinstance(v, str)
+                     and (k.lower() in ("url", "uri", "endpoint") or k.lower().endswith(("_url", "_uri", "_host"))))
+
+
+def _parts(text: str) -> list[str]:
+    """Длинный текст — кусками с нахлёстом, чтобы проверка дочитала его до конца."""
+    if len(text) <= _MAX_TEXT:
+        return [text]
+    if len(text) > _MAX_TOTAL:
+        raise GuardBlocked("PADAM_GUARD_BLOCKED: " + _msg(
+            f"текст длиннее {_MAX_TOTAL} знаков, целиком его не проверить: отправьте частями",
+            f"the text is longer than {_MAX_TOTAL} characters and cannot be checked in full: send it in parts"))
+    return [text[a:a + _MAX_TEXT] for a in range(0, len(text) - _OVERLAP, _MAX_TEXT - _OVERLAP)]
 
 
 def check_outgoing(memory: Any, *, action: str, target: str = "", text: str = "", agent_id: str = "agent",
-                   visited: str = "") -> dict[str, Any]:
-    """Проверяет действие наружу. Пропускает, задерживает до решения владельца или бросает GuardBlocked."""
+                   visited: str = "", exact: str = "", shown: str = "") -> dict[str, Any]:
+    """Проверяет действие наружу. Пропускает, задерживает до решения владельца или бросает GuardBlocked.
+
+    exact — отпечаток полного вызова, shown — суммы и номера для владельца: одобрение привязано к ним, а не к одному тексту.
+    """
     if not is_on(memory):
         return {"guard": "off", "allowed": True}
     from . import agentic_shield as _ash
-    verdict = _ash.inspect_outbound_action(
-        memory, action_type=action, target=target, payload=text, agent_id=agent_id, new_domains_ok=True, visited=visited)
+    exact = hashlib.sha256(f"{action}\n{exact}\n{shown}\n{target}\n{text}".encode("utf-8", "replace")).hexdigest()
+    verdict: dict[str, Any] = {}
+    for part in _parts(text):      # все задержанные куски встают в очередь сразу: после их одобрения вызов проходит целиком
+        step = _ash.inspect_outbound_action(
+            memory, action_type=action, target=target, payload=part, agent_id=agent_id, new_domains_ok=True, visited=visited,
+            exact=exact, shown=shown, counted=bool(verdict) and not verdict.get("allowed"))
+        if not verdict or (verdict.get("allowed") and not step.get("allowed")) or not step.get("requires_owner_approval", True) and not step.get("allowed"):
+            verdict = step
+        if not step.get("allowed") and not step.get("requires_owner_approval"):
+            break
     if verdict.get("allowed"):
         return {"guard": "on", **verdict}
     reasons = verdict.get("reasons") or []
@@ -130,7 +217,8 @@ def gate_tool_call(memory: Any, name: str, args: dict | None, agent_id: str, *, 
         return
     target, text = texts_of(args)
     action = f"{name}.{(args or {}).get('action')}" if (args or {}).get("action") else name
-    check_outgoing(memory, action=action, target=target, text=text, agent_id=agent_id, visited=urls_of(args))
+    exact, shown = exact_of(args)
+    check_outgoing(memory, action=action, target=target, text=text, agent_id=agent_id, visited=urls_of(args), exact=exact, shown=shown)
 
 
 # --- платежи ---------------------------------------------------------------------------------------------------------

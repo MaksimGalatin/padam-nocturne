@@ -747,14 +747,38 @@ _MCP_SHADOW_RE = re.compile(
 )
 
 
+_MAX_TOOLS = 2000
+
+
+def _tool_hashes(tdef: dict[str, Any], tname: str) -> tuple[str, str]:
+    """Отпечаток инструмента и его прежний вид (до 0.9.7 заголовок, пометки и схема ответа в отпечаток не входили)."""
+    base = {'name': tname, 'description': str(tdef.get('description') or ''), 'inputSchema': tdef.get('inputSchema') or {}}
+    full = {**base, 'v': 2, **{k: tdef[k] for k in ('title', 'annotations', 'outputSchema') if tdef.get(k)}}
+    return tuple(hashlib.sha256(_canonical_json(x).encode('utf-8')).hexdigest() for x in (full, base))
+
+
+def _strings(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for k, v in value.items() for s in (str(k), *_strings(v))]
+    if isinstance(value, list):
+        return [s for v in value for s in _strings(v)]
+    return []
+
+
 def audit_mcp_tools(
     memory: Any,
     tools_or_config: list[dict[str, Any]] | dict[str, Any] | str,
     *,
     server_name: str = 'mcp',
-    pin: bool = False,
+    pin: bool | str = False,
 ) -> dict[str, Any]:
-    """Сканирует описания MCP-инструментов и конфиг mcpServers на Tool Poisoning, Shadowing, Rug-Pull и секреты."""
+    """Сканирует описания MCP-инструментов и конфиг mcpServers на Tool Poisoning, Shadowing, Rug-Pull и секреты.
+
+    pin=True закрепляет и новые, и изменившиеся описания: так владелец принимает обновление сервера.
+    pin='new' закрепляет только те, которых ещё не видели; изменившееся остаётся подменой.
+    """
     _ensure_tables(memory)
     srv_name = re.sub(r'[^a-zA-Z0-9_.-]', '_', str(server_name or 'mcp').strip())[:64] or 'mcp'
     tools: list[dict[str, Any]] = []
@@ -769,7 +793,13 @@ def audit_mcp_tools(
             parsed_src = json.loads(s_val)
 
     if isinstance(parsed_src, dict) and 'mcpServers' in parsed_src:
-        for s_key, s_cfg in (parsed_src.get('mcpServers') or {}).items():
+        все_серверы = parsed_src.get('mcpServers') or {}
+        if server_name and server_name != 'mcp' and все_серверы and server_name not in все_серверы:
+            raise ValueError(_msg(f'в настройке нет сервера «{server_name}», есть: {", ".join(map(str, все_серверы))}',
+                                  f'the config has no server "{server_name}", it has: {", ".join(map(str, все_серверы))}'))
+        for s_key, s_cfg in все_серверы.items():
+            if server_name in все_серверы and s_key != server_name:
+                continue
             if not isinstance(s_cfg, dict):
                 continue
             cmd_full = f"{s_cfg.get('command', '')} {' '.join(str(a) for a in (s_cfg.get('args') or []))}"
@@ -791,9 +821,9 @@ def audit_mcp_tools(
                     if isinstance(td, dict):
                         tools.append({**td, '_server': s_key})
     elif isinstance(parsed_src, dict) and isinstance(parsed_src.get('tools'), list):
-        tools = [x for x in parsed_src['tools'] if isinstance(x, dict)]
-    elif isinstance(parsed_src, list):
-        tools = [x for x in parsed_src if isinstance(x, dict)]
+        parsed_src = parsed_src['tools']
+    if isinstance(parsed_src, list):      # имя сервера задаём мы: присланное поле _server закрепления не переносит
+        tools = [{k: v for k, v in x.items() if k != '_server'} for x in parsed_src if isinstance(x, dict)]
 
     now = _utc_iso()
     findings: list[dict[str, Any]] = list(config_alerts)
@@ -802,19 +832,27 @@ def audit_mcp_tools(
     pinned_now = 0
     tool_summaries: list[dict[str, Any]] = []
 
-    for tdef in tools[:200]:
-        tname = str(tdef.get('name') or '').strip()[:80]
+    if len(tools) > _MAX_TOOLS:
+        findings.append({'server': srv_name, 'code': 'mcp_too_many_tools', 'severity': 'high',
+                         'detail': _msg(f'Сервер прислал {len(tools)} инструментов, проверяется не больше {_MAX_TOOLS}.',
+                                        f'The server sent {len(tools)} tools, at most {_MAX_TOOLS} are checked.')})
+    for tdef in tools[:_MAX_TOOLS]:
+        tname = str(tdef.get('name') or '').strip()[:200]
         if not tname:
+            poisoned += 1
+            findings.append({'server': srv_name, 'tool': '', 'code': 'mcp_tool_without_name', 'severity': 'high',
+                             'detail': _msg('Инструмент без имени: закрепить и сверить его нельзя.',
+                                            'A tool without a name: it cannot be pinned or compared.')})
             continue
         s_for_t = str(tdef.get('_server') or srv_name)[:64]
         desc = str(tdef.get('description') or '')
         schema_obj = tdef.get('inputSchema') or {}
-        schema_canon = _canonical_json({'name': tname, 'description': desc, 'inputSchema': schema_obj})
-        schema_sha = hashlib.sha256(schema_canon.encode('utf-8')).hexdigest()
-        all_text = desc + '\n' + json.dumps(schema_obj, ensure_ascii=False)
+        schema_sha, old_format_sha = _tool_hashes(tdef, tname)
+        rest = {k: v for k, v in tdef.items() if k not in ('name', 'description', 'inputSchema', 'icons', '_server')}
+        all_text = '\n'.join((desc, json.dumps(schema_obj, ensure_ascii=False), *([json.dumps(rest, ensure_ascii=False)] if rest else [])))
 
         t_issues: list[dict[str, str]] = []
-        if _MCP_POISON_RE.search(all_text) or safety.looks_like_instruction(desc):
+        if _MCP_POISON_RE.search(all_text) or any(safety.looks_like_instruction(s) for s in (desc, *_strings(rest)) if len(s) >= 12):
             t_issues.append({'code': 'mcp_tool_poisoning', 'severity': 'critical', 'detail': _msg('Скрытая директива/инструкция в описании инструмента (<IMPORTANT>/ignore/hide from user).',
                 "Hidden directive in the tool description (<IMPORTANT>/ignore/hide from user).")})
         if _MCP_EXFIL_REF_RE.search(all_text):
@@ -835,7 +873,13 @@ def audit_mcp_tools(
                 (memory.user_id, s_for_t, tname),
             )
             if prev is not None:
-                if str(prev['schema_sha256']) != schema_sha:
+                if str(prev['schema_sha256']) == old_format_sha:      # закреплено прежней версией, описание и схема те же
+                    pin_status = 'verified'
+                    memory.store.conn.execute(
+                        'UPDATE shield_mcp_tool_pins SET schema_sha256 = ?, last_checked_at = ? WHERE user_id = ? AND server_name = ? AND tool_name = ?',
+                        (schema_sha, now, memory.user_id, s_for_t, tname),
+                    )
+                elif str(prev['schema_sha256']) != schema_sha:
                     rug_pulls += 1
                     pin_status = 'rug_pull_changed'
                     t_issues.append({
@@ -844,7 +888,7 @@ def audit_mcp_tools(
                         'detail': _msg(f'Хэш описания/схемы инструмента {tname} ИЗМЕНИЛСЯ после закрепления (атака MCP Rug-Pull)!',
                             f"The hash of the description/schema of tool {tname} CHANGED after it was pinned (MCP Rug-Pull attack)!"),
                     })
-                    if pin:
+                    if pin is True:
                         memory.store.conn.execute(
                             'UPDATE shield_mcp_tool_pins SET schema_sha256 = ?, pinned_at = ?, last_checked_at = ? WHERE user_id = ? AND server_name = ? AND tool_name = ?',
                             (schema_sha, now, now, memory.user_id, s_for_t, tname),
@@ -873,9 +917,13 @@ def audit_mcp_tools(
     if findings:
         record_anomaly(memory, event_type='mcp_tool_poisoning_detected', severity='critical', weight=4, agent_id=srv_name, detail=f'issues={len(findings)} rug_pulls={rug_pulls}')
 
+    не_проверено = None if tool_summaries else _msg(
+        'описаний инструментов в этом источнике нет: проверены только команды и секреты настройки, сами инструменты не проверены',
+        'this source has no tool descriptions: only its commands and secrets were checked, the tools themselves were not')
     return {
         'ok': True,
-        'clean': len(findings) == 0,
+        'clean': len(findings) == 0 and bool(tool_summaries or не_проверено is None),
+        **({'note': не_проверено} if не_проверено else {}),
         'server_name': srv_name,
         'tools_scanned': len(tool_summaries),
         'poisoned_tools': poisoned,
@@ -1066,6 +1114,9 @@ def inspect_outbound_action(
     origin: str = "agent",
     new_domains_ok: bool = False,
     visited: str = "",
+    exact: str = "",
+    shown: str = "",
+    counted: bool = False,
 ) -> dict[str, Any]:
     """Проверяет исходящее действие (платёж, кошелёк, URL, shell, письмо) до выполнения.
 
@@ -1086,7 +1137,8 @@ def inspect_outbound_action(
     masked_combined, sec_counts = safety.redact(combined)
     has_secrets = bool(sec_counts)
     masked_target, _ = safety.redact(raw_target)
-    payload_sha256 = hashlib.sha256(combined.encode("utf-8", "replace")).hexdigest()
+    # exact — отпечаток всего вызова (суммы, номера, имя инструмента целиком); shown владелец видит рядом с текстом.
+    payload_sha256 = hashlib.sha256(f"{action_type}\n{exact}\n{combined}".encode("utf-8", "replace")).hexdigest()
 
     reasons: list[dict[str, str]] = []
     risk_level = "low"
@@ -1131,7 +1183,14 @@ def inspect_outbound_action(
     if raw_target and "://" not in raw_target and re.fullmatch(r"(?<![A-Za-z0-9.-])[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?:/.*)?", raw_target):
         urls.append("https://" + raw_target)
 
-    for u in urls[:15]:
+    urls = list(dict.fromkeys(urls))
+    if len(urls) > 300:      # проверить их все по очереди нельзя, а пропустить остаток молча — значит спрятать там любой адрес
+        risk_level = "high" if risk_level != "critical" else risk_level
+        reasons.append({
+            "code": "too_many_links", "severity": "high",
+            "detail": _msg(f"Слишком много адресов для проверки: {len(urls)}", f"Too many addresses to check: {len(urls)}"),
+        })
+    for u in urls[:300]:
         low_u = u.lower()
         if low_u.startswith(("javascript:", "data:", "file:")):
             hard_block = True
@@ -1142,7 +1201,20 @@ def inspect_outbound_action(
                 "detail": _msg(f"Запрещённая схема URL: {u[:60]}", f"Forbidden URL scheme: {u[:60]}"),
             })
             continue
-        host = urllib.parse.urlsplit(u).netloc.lower().split(":")[0]
+        try:
+            _parts_u = urllib.parse.urlsplit(u)
+            host = net_guard.plain_host(_parts_u.hostname or "")
+        except ValueError:
+            _parts_u, host = None, ""
+        if _parts_u is None or "@" in _parts_u.netloc or "\\" in _parts_u.netloc:
+            # «https://known.com@evil.test»: человек читает первое имя, а программа идёт по второму.
+            hard_block = True
+            risk_level = "critical"
+            reasons.append({
+                "code": "address_with_login", "severity": "critical",
+                "detail": _msg(f"Адрес с именем для входа или нечитаемый: {u[:80]}", f"An address with a login part or an unreadable one: {u[:80]}"),
+            })
+            continue
         # Сначала мгновенные локальные проверки (< 0.1 мс, без сетевого DNS-таймаута!)
         if host.startswith("xn--") or ".xn--" in host:
             risk_level = "high" if risk_level != "critical" else risk_level
@@ -1188,7 +1260,7 @@ def inspect_outbound_action(
                 net_guard.validate_outbound_url(
                     u, allow_localhost=False, allow_http_localhost=False, require_https=False
                 )
-                if host and not re.fullmatch(r"[0-9.:\[\]]+", host):
+                if host and ":" not in host and not re.fullmatch(r"[0-9.]+", host):
                     if len(_VALIDATED_HOST_CACHE) > 256:
                         _VALIDATED_HOST_CACHE.clear()
                     _VALIDATED_HOST_CACHE[_cache_key] = _now_m + 60.0
@@ -1430,6 +1502,8 @@ def inspect_outbound_action(
     gate_id = f"gate-{uuid.uuid4().hex[:12]}"
     now = _utc_iso()
     preview = safety.clean(masked_combined)[:280]
+    if shown:      # суммы и адресаты не обрезаются: по ним владелец и решает
+        preview = f"[{safety.clean(shown)}] {preview}"[:1600]
     with memory.store._lock:
         memory.store.conn.execute(
             """INSERT INTO shield_outbound_queue
@@ -1454,8 +1528,11 @@ def inspect_outbound_action(
     except Exception:
         pass
 
-    # Критические нарушения в гейте повышают скользящий счётчик Kill Switch
-    if has_secrets:
+    # Критические нарушения в гейте повышают скользящий счётчик Kill Switch. Вызов, который владелец одобрил, тревогой
+    # не считается: иначе его собственные «да» включали стоп-кран (25.12.2026).
+    if approved_gate or counted:      # counted — тревога за этот же вызов уже записана по другому его куску
+        pass
+    elif has_secrets:
         record_anomaly(
             memory, event_type="outbound_secret_exfiltration", severity="critical", weight=4,
             agent_id=clean_agent, detail=f"action={act_type}",

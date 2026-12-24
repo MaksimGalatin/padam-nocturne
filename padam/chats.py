@@ -11,9 +11,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import safety
+from . import erase, safety
 from .memory import agent_aliases_for, canonicalize_agent_id, infer_agent_meta
-from .store import add_column_safe, new_id, now_iso
+from .store import add_column_safe, like_any_case, new_id, now_iso
 from .i18n import t as _msg
 
 _CODE_FENCE_RE = re.compile(r"```[\s\S]*?```", re.MULTILINE)
@@ -59,12 +59,17 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def clean_chat_text(raw: str, max_len: int = 4000) -> str:
+# 24.12.2026: предел был 4 000 знаков, и у длинных ответов молча пропадал конец. Теперь 32 000 — это длиннее любого обычного
+# ответа, а обрезанное видно по пометке.
+МАКС_РЕПЛИКА = 32_000
+
+
+def clean_chat_text(raw: str, max_len: int = МАКС_РЕПЛИКА) -> str:
     """Линейно очищает реплику от блоков кода, XML/tool-дампов и маскирует секреты без regex-подвисаний."""
     if not raw or not isinstance(raw, str):
         return ""
     # Лимитируем вход до тяжёлых разборов: мегабайтные дампы режем сверху
-    src = raw if len(raw) <= 32000 else raw[:32000]
+    src = raw if len(raw) <= 128_000 else raw[:128_000]
     text = safety.strip_invisible(src)
     if "<" in text:
         low_chk = text.lower()
@@ -116,6 +121,8 @@ def clean_chat_text(raw: str, max_len: int = 4000) -> str:
         cleaned = (cut or cleaned[:max_len]) + "…"
         if len(cleaned) >= 12:
             cleaned, _ = safety.redact(cleaned)
+        if max_len >= МАКС_РЕПЛИКА:
+            cleaned += f"\n[{_msg('реплика длиннее', 'the message is longer than')} {max_len} {_msg('знаков, конец не сохранён', 'characters, the end is not stored')}]"
     return cleaned.strip()
 def _make_title(messages: list[dict[str, str]], fallback: str) -> str:
     for m in messages:
@@ -133,7 +140,7 @@ def _make_title(messages: list[dict[str, str]], fallback: str) -> str:
 
 def _default_labels(agent_id: str) -> tuple[str, str]:
     meta = infer_agent_meta(agent_id)
-    return _msg("Папа (Архитектор)", "Owner"), meta["display_name"]
+    return _msg("Владелец", "Owner"), meta["display_name"]
 
 
 def _detect_worker_session(raw_first_user: str, messages: list[dict[str, str]]) -> bool:
@@ -337,7 +344,7 @@ def parse_claude_code_jsonl(path: Path, *, start: int = 0, метка: dict[str,
                 last_ts = ts
             # Если реплика подряд того же роли (частый случай в Claude stream), аккуратно объединяем с переносом
             if messages and messages[-1]["role"] == tp and len(messages[-1]["content"]) < 3000:
-                messages[-1]["content"] = (messages[-1]["content"] + "\n\n" + cleaned)[:4000]
+                messages[-1]["content"] = (messages[-1]["content"] + "\n\n" + cleaned)[:МАКС_РЕПЛИКА + 3000]
                 if ts:
                     messages[-1]["created_at"] = ts
             else:
@@ -371,11 +378,11 @@ def parse_claude_code_jsonl(path: Path, *, start: int = 0, метка: dict[str,
 
 
 _MD_SPEAKER_RE = re.compile(
-    r"^##\s+(?P<speaker>Архитектор|Папа|AIfa|Сестра|Аифа|Брат|Assistant|User)\b[^\n]*?(?P<date>\d{4}-\d{2}-\d{2})?[^\n]*$",
+    r"^#{2,4}\s+(?P<speaker>Архитектор|Папа|AIfa|Сестра|Аифа|Брат|Assistant|User)\b[^\n]*?(?P<date>\d{4}-\d{2}-\d{2})?[^\n]*$",
     re.IGNORECASE,
 )
 _TXT_SPEAKER_RE = re.compile(
-    r"^(?P<speaker>Архитектор|Папа|Пользователь|User|AIfa|Сестра|Аифа|Assistant)\s*[:—\-]\s*(?P<body>.+)$",
+    r"^(?P<speaker>Архитектор|Папа|Пользователь|User|AIfa|Сестра|Аифа|Assistant|Human|You|Вы|ChatGPT|Claude|Gemini)\s*[:—\-]\s*(?P<body>.+)$",
     re.IGNORECASE,
 )
 
@@ -411,7 +418,7 @@ def parse_markdown_or_text_chat(
     def _flush() -> None:
         if not buf or cur_role is None:
             return
-        body = clean_chat_text("\n".join(buf[:400]) if len(buf) > 400 else "\n".join(buf))
+        body = clean_chat_text("\n".join(buf[:4000]))
         if body:
             messages.append({
                 "role": cur_role,
@@ -422,22 +429,24 @@ def parse_markdown_or_text_chat(
         buf.clear()
 
     user_lbl, ast_lbl = _default_labels(agent_id)
+    построчно = False          # разговор вида «Папа: …» / «AIfa: …»: каждая такая строка — новая реплика
     for ln in lines:
         mh = _MD_SPEAKER_RE.match(ln.strip())
         if mh:
             _flush()
             sp = mh.group("speaker").lower()
-            is_u = sp in ("архитектор", "папа", "user", "пользователь")
+            is_u = sp in ("архитектор", "папа", "user", "пользователь", "human", "you", "вы")
             cur_role = "user" if is_u else "assistant"
             cur_label = user_lbl if is_u else ast_lbl
             cur_date = (mh.group("date") + "T12:00:00+00:00") if mh.group("date") else default_ts
             continue
-        if cur_role is None:
+        if cur_role is None or построчно:
             mt = _TXT_SPEAKER_RE.match(ln.strip())
             if mt:
+                построчно = True
                 _flush()
                 sp = mt.group("speaker").lower()
-                is_u = sp in ("архитектор", "папа", "user", "пользователь")
+                is_u = sp in ("архитектор", "папа", "user", "пользователь", "human", "you", "вы")
                 cur_role = "user" if is_u else "assistant"
                 cur_label = user_lbl if is_u else ast_lbl
                 buf.append(mt.group("body"))
@@ -574,6 +583,14 @@ def save_parsed_thread(
     summary = " | ".join(summary_parts)[:360]
 
     existing_hashes: set[str] = set()
+    # Реплики, которые владелец велел забыть: текста нет, вместо отпечатка надгробие. При повторном чтении файла не вернутся.
+    забытые: dict[tuple[str, str], list[str]] = {}
+    if existing_th:
+        for r in memory.store.query("SELECT role, created_at, content_hash FROM chat_message "
+                                    "WHERE thread_id = ? AND content = '' AND content_hash LIKE 't1:%'", (thread_id,)):
+            забытые.setdefault((r["role"], str(r["created_at"])[:19]), []).append(r["content_hash"])
+        if забытые:                       # собранное заново краткое содержание вернуло бы забытое
+            summary = existing_th["summary"] or ""
     seq_start = 0
     дописанное = bool(parsed.get("partial") and existing_th)
     if дописанное:
@@ -597,6 +614,7 @@ def save_parsed_thread(
 
     pre_cleaned = source_kind in ("antigravity_jsonl", "claude_code_jsonl", "brain_session_md", "sisters_chat", "markdown_chat")
     batch_rows: list[tuple] = []
+    счёт_повторов: dict[str, int] = {}
     seq = seq_start
     u_lbl_def, a_lbl_def = _default_labels(agent_id)
     for msg in messages:
@@ -609,9 +627,14 @@ def save_parsed_thread(
             role = "user"
         created_at = str(msg.get("created_at") or last_at)
         h_raw = f"{thread_id}|{role}|{created_at[:19]}|{c[:300]}"
+        повтор = счёт_повторов[h_raw] = счёт_повторов.get(h_raw, -1) + 1
+        if повтор:                       # второе «Да» с той же датой — другая реплика, а не копия первой
+            h_raw += f"|{повтор}"
         c_hash = hashlib.sha256(h_raw.encode("utf-8")).hexdigest()[:32]
         if c_hash in existing_hashes or (дописанное and memory.store.one(
                 "SELECT 1 FROM chat_message WHERE user_id = ? AND content_hash = ? LIMIT 1", (memory.user_id, c_hash))):
+            continue
+        if any(erase.tomb_matches(метка_з, c_hash) for метка_з in забытые.get((role, created_at[:19]), ())):
             continue
         existing_hashes.add(c_hash)
         lbl = str(msg.get("author_label") or "")[:80] or (u_lbl_def if role == "user" else a_lbl_def)
@@ -854,7 +877,20 @@ def _ensure_sync_state_table(memory: Any) -> None:
         add_column_safe(memory.store.conn, "chat_sync_state", имя, тип)
 
 
-def discover_local_chat_sources() -> dict[str, Path | None]:
+def autosync_state(memory: Any) -> str:
+    """Можно ли самой программе читать переписки агентов на этом компьютере: on, off или ask (владелец ещё не решил).
+
+    24.12.2026: чтение начиналось сразу при запуске Студии, до согласия с Лицензией и без вопроса. Кто уже подтянул
+    переписки прежней версией, тот продолжает как раньше."""
+    from . import settings_store
+    выбор = settings_store.read(memory).get("chat_autosync")
+    if выбор is not None:
+        return "on" if выбор == "1" else "off"
+    _ensure_sync_state_table(memory)
+    return "on" if memory.store.one("SELECT 1 FROM chat_sync_state LIMIT 1") else "ask"
+
+
+def discover_local_chat_sources(memory: Any = None) -> dict[str, Path | None]:
     """Определяет стандартные локальные директории переписок агентов и передач контекста на этом ПК."""
     import os as _os
 
@@ -867,9 +903,11 @@ def discover_local_chat_sources() -> dict[str, Path | None]:
     cc_dir = Path(cc_env) if cc_env else (home / ".claude" / "projects")
     br_dir: Path | None = Path(br_env) if br_env else None
     if br_dir is None:
-        for drv in ("E:/BRAIN", "D:/BRAIN", "F:/BRAIN", str(home / "BRAIN")):
-            cand = Path(drv)
-            if cand.exists() and cand.is_dir():
+        # Папка передач контекста — та, из которой они уже читались, либо BRAIN в профиле. Буквы дисков больше не перебираются.
+        было = memory.store.one("SELECT source_ref FROM chat_sync_state WHERE source_ref LIKE '%ПЕРЕДАЧА_КОНТЕКСТА_%.md' "
+                                "ORDER BY mtime_ns DESC LIMIT 1") if memory is not None else None
+        for cand in ([Path(было["source_ref"]).parent] if было else []) + [home / "BRAIN"]:
+            if cand.is_dir():
                 br_dir = cand
                 break
     return {
@@ -939,7 +977,7 @@ def sync_family_chats_from_disk(
 
     _ensure_sync_state_table(memory)
     if use_default_paths:
-        defs = discover_local_chat_sources()
+        defs = discover_local_chat_sources(memory)
         antigravity_root = antigravity_root or defs["antigravity_root"]
         claude_projects_dir = claude_projects_dir or defs["claude_projects_dir"]
         brain_dir = brain_dir or defs["brain_dir"]
@@ -1105,11 +1143,9 @@ def list_threads(
     if not include_workers:
         where.append("t.is_worker = 0")
     if q and q.strip():
-        like = f"%{q.strip()}%"
-        where.append(
-            "(t.title LIKE ? OR t.summary LIKE ? OR EXISTS (SELECT 1 FROM chat_message m WHERE m.thread_id = t.id AND m.content LIKE ?))"
-        )
-        params.extend([like, like, like])
+        части = [like_any_case(поле, q.strip()) for поле in ("t.title", "t.summary", "m.content")]
+        where.append(f"({части[0][0]} OR {части[1][0]} OR EXISTS (SELECT 1 FROM chat_message m WHERE m.thread_id = t.id AND {части[2][0]}))")
+        params.extend(x for _, хвосты in части for x in хвосты)
 
     rows = memory.store.query(
         f"""SELECT t.id, t.agent_id, t.title, t.source_kind, t.started_at, t.last_message_at,
@@ -1399,6 +1435,9 @@ def distill_dialogs_to_memory(memory: Any, *, limit: int = 300, pause_s: float =
             break
         except Exception as exc:   # одна сломанная реплика не останавливает остальные
             итог["errors"] += 1
+            if not isinstance(exc, (ValueError, TypeError)):    # нет места, запрет записи: дело не в реплике, отметка стоит
+                итог.setdefault("last_error", f"{type(exc).__name__}: {exc}"[:200])
+                break
             итог.setdefault("last_error", f"{type(exc).__name__}: {exc}"[:200])
             last = int(r["rid"])
         else:

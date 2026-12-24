@@ -415,7 +415,7 @@ def test_studio_power_installer_acl_airgap_pin_preinstall_qr_report_pulse_recipe
 
         # 16. QR-синхронизация ПК <-> Android (встроенный чистый SVG)
         qr = studio_power.build_android_qr_pairing(m, port=8765)
-        assert qr["ok"] is True and qr["qr_svg"].startswith("<svg ") and len(qr["sas_code"]) == 6
+        assert qr["ok"] is True and qr["qr_svg"].startswith("<svg ") and qr["pairing_uri"].startswith("padam://lan-sync?url=")
 
         # 18. Executive HTML отчёт с печатью HMAC
         rep = studio_power.build_executive_report_html(m, kind="security_audit", client_name="Acme Corp")

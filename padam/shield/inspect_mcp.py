@@ -367,23 +367,28 @@ def inspect_mcp_package(
         files = [root]
     else:
         for p in sorted(root.rglob("*")):
-            if len(files) >= max_files:
+            if len(files) > max_files:
                 break
             if any(part in _SKIP_DIRS for part in p.parts):
                 continue
             if p.is_file() and (p.suffix.lower() in _CODE_EXTS or p.name.lower() in ("dockerfile", "makefile")):
                 files.append(p)
 
+    truncated = len(files) > max_files
+    del files[max_files:]
+    skipped: list[str] = []
     findings: list[dict[str, Any]] = []
     file_hashes: dict[str, str] = {}
     for fp in files:
         rel = str(fp.relative_to(root)) if root.is_dir() else fp.name
         try:
             raw_bytes = fp.read_bytes()
-        except Exception:
+        except OSError:
+            skipped.append(rel)
             continue
         file_hashes[rel] = hashlib.sha256(raw_bytes).hexdigest()
         if len(raw_bytes) > 2_000_000:
+            skipped.append(rel)
             continue
         txt = raw_bytes.decode("utf-8", "replace")
         ext = fp.suffix.lower()
@@ -422,6 +427,14 @@ def inspect_mcp_package(
             for f in findings[start:]:
                 f["test_fixture"] = True
 
+    if skipped or truncated:
+        names = ", ".join(skipped[:5])
+        findings.append(_finding(
+            rule_id="SCAN-INCOMPLETE", severity="high", file_path=skipped[0] if skipped else str(root), line=1,
+            detail=_msg(f"Просмотрено не всё: файлов не прочитано {len(skipped)} ({names}); предел {max_files} файлов " + ("достигнут" if truncated else "не достигнут"),
+                f"Not everything was checked: {len(skipped)} file(s) not read ({names}); the {max_files}-file limit was " + ("reached" if truncated else "not reached")),
+        ))
+
     product = [f for f in findings if not f.get("test_fixture")]
     crit = sum(1 for f in product if f["severity"] == "critical")
     high = sum(1 for f in product if f["severity"] == "high")
@@ -443,7 +456,9 @@ def inspect_mcp_package(
     return {
         "ok": True,
         "target": str(root),
-        "files_scanned": len(files),
+        "files_scanned": len(files) - len(skipped),
+        "files_skipped": skipped,
+        "complete": not skipped and not truncated,
         "bundle_sha256": bundle_sha,
         "risk_grade": grade,
         "block_install": block_install,

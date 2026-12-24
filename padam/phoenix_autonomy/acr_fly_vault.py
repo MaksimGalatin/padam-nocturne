@@ -251,7 +251,7 @@ class EncryptedDiskFlyOnnxIndex:
         self.candidate_pool = int(candidate_pool)
         self.apl_novelty_min_hamming = int(apl_novelty_min_hamming)
         self.fly = FlyHashEncoder(input_dim=self.dim)
-        self.conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        self.conn = sqlite3.connect(self.db_path, check_same_thread=False, timeout=30)
         self._configure_sqlite()
         self._init_schema()
         self.rowids: np.ndarray = np.empty(0, dtype=np.int64)

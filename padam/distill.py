@@ -27,7 +27,6 @@ from .i18n import t as _msg
 
 SCHEMA_VERSION = "padam-persona-distill-v1"
 
-_EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")
 _PHONE_RE = re.compile(r"(?<!\d)(?:\+\d{1,3}[\s\-()]*)?(?:\(?\d{3}\)?[\s\-]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}|\+\d[\d\s\-()]{8,16}\d)(?!\d)")
 _EVM_WALLET_RE = re.compile(r"\b0x[a-fA-F0-9]{40}\b")
 _BTC_WALLET_RE = re.compile(r"\b(?:bc1[ac-hj-np-z02-9]{25,59}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})\b")
@@ -98,7 +97,7 @@ def _extract_owner_tokens(identity_texts: list[str]) -> set[str]:
 
 
 def _has_pii_or_third_party(text: str, owner_tokens: set[str]) -> str | None:
-    if _EMAIL_RE.search(text):
+    if safety.has_email(text):
         return "email"
     if _PHONE_RE.search(text):
         return "phone"

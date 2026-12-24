@@ -213,6 +213,19 @@ def test_pinned_session_cannot_change_foreign_records(pinned):
     assert mcp_server._call_tool_full("padam_confirm", {"id": own})[1]["confirmed"], "со своими записями всё работает"
 
 
+def test_pinned_session_cannot_touch_a_foreign_dispute(pinned):
+    call = mcp_server._call_tool_full
+    mine = call("padam_conflict_arbiter", {"action": "open", "topic": "Office colour", "position_a": "blue", "position_b": "red"})[1]["case_id"]
+    tok = mcp_server._session_scope_ctx.set(None)
+    foreign = call("padam_conflict_arbiter", {"action": "open", "topic": "Home door", "position_a": "oak", "position_b": "pine", "scope": "home:secret"})[1]["case_id"]
+    mcp_server._session_scope_ctx.reset(tok)
+    for args in ({"action": "evidence", "note": "x"}, {"action": "resolve", "decision": "x"}):
+        with pytest.raises(PermissionError, match="scope isolation"):
+            call("padam_conflict_arbiter", {**args, "case_id": foreign})
+        assert call("padam_conflict_arbiter", {**args, "case_id": mine})[1]["ok"]
+    assert [c["case_id"] for c in call("padam_conflict_arbiter", {"action": "list"})[1]["cases"]] == [mine]
+
+
 def test_pinned_session_cannot_open_a_foreign_record_as_graph_centre(pinned):
     _, foreign = pinned
     try:

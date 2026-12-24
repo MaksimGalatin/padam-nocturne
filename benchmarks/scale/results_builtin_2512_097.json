@@ -1,0 +1,32 @@
+{
+  "padam_version": "0.9.7",
+  "embedding": "builtin",
+  "python": "3.14.4",
+  "texts": "synthetic notes, 8\u201340 words",
+  "rows": [
+    {
+      "records": 1000,
+      "write_seconds": 7.6,
+      "write_ms_per_record": 7.62,
+      "cold_search_ms": 25.2,
+      "search_ms_median": 15.5,
+      "search_ms_p95": 17.2,
+      "db_mb": 6.2,
+      "rss_mb_before": 48.36,
+      "rss_mb_after": 71.7,
+      "peak_rss_mb": 73.77
+    },
+    {
+      "records": 10000,
+      "write_seconds": 185.3,
+      "write_ms_per_record": 18.53,
+      "cold_search_ms": 105.3,
+      "search_ms_median": 38.9,
+      "search_ms_p95": 58.7,
+      "db_mb": 58.7,
+      "rss_mb_before": 63.98,
+      "rss_mb_after": 184.32,
+      "peak_rss_mb": 184.48
+    }
+  ]
+}

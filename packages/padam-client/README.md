@@ -2,7 +2,7 @@
 
 Zero-dependency TypeScript/ESM client for:
 1. **Local PADAM REST API** (`padam.api` / `padam studio`, `http://127.0.0.1:8077`) — supports Bearer token authentication, `X-Agent-ID` tagging, hybrid search with score breakdown (`explain`), owner-signed `profile()`, review queue (`approve` / `reject`), cryptographic `forget()` receipts, `audit()` log, and SSE `/events`.
-2. **AIfa Memory Cloud MCP** (`https://aifa.works/api/mcp`) — JSON-RPC 2.0 client for `padam_write`, `padam_search`, `padam_profile`, and `padam_forget`.
+2. **AIfa Memory Cloud MCP** (`https://aifa.works/api/mcp`) — JSON-RPC 2.0 client: `write()`, `search()`, `profile()` and `forget()` call the cloud tools `memory_write`, `memory_search`, `memory_wake_up` and `memory_forget`; any other tool is available through `callTool()`. Scopes, kinds and importance exist only in local PADAM.
 3. **Framework adapters** — `createVercelAiTools(client)` for **Vercel AI SDK** and `createMastraMemoryTools(client)` for **Mastra**.
 
 ## Install
@@ -48,10 +48,13 @@ const cloud = new PadamCloudMcpClient({
   agentId: "claude-code",
 });
 
-const prof = await cloud.profile("global");
-const hits = await cloud.search({ query: "deployment checklist" });
+const prof = await cloud.profile();                                  // plan, quota and latest records
+const hits = await cloud.search({ query: "deployment checklist" }); // { text, isError, raw }
+await cloud.write({ content: "Deploys run on Fridays.", origin: "agent" });
 ```
+
+Both clients refuse to send a token over plain `http://` to any host other than this computer; set `allowInsecureHttp: true` to override.
 
 ## License
 
-- **PADAM NOCTURNE & Client SDK (`v0.9.4+`; `0.8.0`–`0.9.3`: `PADAM License 1.1`, 24 months):** [`PADAM License 1.2`](LICENSE) (`LicenseRef-PADAM-1.2`) — source-available with 48-month delayed conversion to `Apache-2.0`; copyright © 2026 **Maksim Valentinovich Galatin (Maksim Halatsin)**; exclusively licensed to **CODE Eternal LLC** (New Mexico, USA · Entity ID `0008138873`). Commercial MSA: [`COMMERCIAL-LICENSE.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/COMMERCIAL-LICENSE.md).
+- **PADAM NOCTURNE & Client SDK (`v0.9.4+`; `0.8.0`–`0.9.3`: `PADAM License 1.0, from 0.9.2 — 1.1`, 24 months):** [`PADAM License 1.2`](LICENSE) (`LicenseRef-PADAM-1.2`) — source-available with 48-month delayed conversion to `Apache-2.0`; copyright © 2026 **Maksim Valentinovich Galatin (Maksim Halatsin)**; exclusively licensed to **CODE Eternal LLC** (New Mexico, USA · Entity ID `0008138873`). Commercial MSA: [`COMMERCIAL-LICENSE.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/COMMERCIAL-LICENSE.md).
