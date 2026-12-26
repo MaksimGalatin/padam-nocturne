@@ -877,6 +877,7 @@ def _inject_genesis_memories(memory: Any, agent_id: str, chosen_name: str, passp
             importance=0.98,
             origin="agent",
             guarded=True,
+            journal=True,
             agent_id=agent_id,
         )
         written += 1

@@ -538,6 +538,7 @@ def _sync_milestone_to_memory(
             scope="family:timeline",
             origin="agent",
             guarded=True,
+            journal=True,
             agent_id=agent_id,
             valid_from=eff_at or None,
             created_at=eff_at or None,
@@ -1424,7 +1425,7 @@ def distill_dialogs_to_memory(memory: Any, *, limit: int = 300, pause_s: float =
             if роль == "user" and len(текст.strip()) >= 6 and not текст.lstrip().startswith(_НЕ_СЛОВО_ВЛАДЕЛЬЦА) \
                     and (агент_голос := _голос_агента(текст)):
                 исход, _ = memory.remember(f"[{день} · {канал}] Relay from {агент_голос}: {_срез(текст)}", kind="event",
-                                           importance=0.5, scope="family:relay", origin="agent", guarded=True,
+                                           importance=0.5, scope="family:relay", origin="agent", guarded=True, journal=True,
                                            agent_id=агент_голос[:64], created_at=r["created_at"])
                 ключ = "reports"
             elif роль == "user" and len(текст.strip()) >= 6 and not текст.lstrip().startswith(_НЕ_СЛОВО_ВЛАДЕЛЬЦА):
@@ -1433,7 +1434,7 @@ def distill_dialogs_to_memory(memory: Any, *, limit: int = 300, pause_s: float =
                 ключ = "owner_words"
             elif роль == "assistant" and len(текст.strip()) >= _МИН_ОТЧЁТ:
                 исход, _ = memory.remember(f"[{день} · {r['agent_id']}] Report: {_срез(текст)}", kind="event", importance=0.6,
-                                           scope="work:reports", origin="agent", guarded=True,
+                                           scope="work:reports", origin="agent", guarded=True, journal=True,
                                            agent_id=str(r["agent_id"] or "agent"),
                                            created_at=r["created_at"])
                 ключ = "reports"

@@ -269,6 +269,9 @@ def test_top2_async_stdio_cancel_batch_and_sampling(tmp_path, monkeypatch):
 
     old_mem2 = mcp_server._memory
     mcp_server._memory = mem
+    # Очередь уведомлений общая на процесс: соседний тест мог оставить в ней своё.
+    monkeypatch.setattr(mcp_server, "_pending_notifications", [])
+    monkeypatch.setattr(mcp_server, "_pending_audiences", [])
     sin = _QueueTextIn()
     sout = _QueueTextOut()
     srv_thread = threading.Thread(
@@ -383,6 +386,9 @@ def test_top3_roots_auto_scope_and_predictive_cache(tmp_path, monkeypatch):
     old_mem = mcp_server._memory
     mcp_server._memory = mem
     mcp_server.invalidate_scope_cache(user_id=mem.user_id)
+    # Очередь уведомлений общая на процесс: соседний тест мог оставить в ней своё.
+    monkeypatch.setattr(mcp_server, "_pending_notifications", [])
+    monkeypatch.setattr(mcp_server, "_pending_audiences", [])
     sin = _QueueTextIn()
     sout = _QueueTextOut()
     srv_thread = threading.Thread(

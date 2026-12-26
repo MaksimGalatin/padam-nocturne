@@ -681,6 +681,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "reason_review_all": "Включена обязательная проверка всех записей агента (PADAM_MCP_REVIEW_ALL / STRICT)",
         "reason_protected": "Попытка создать или изменить защищённую запись «кто я / предпочтения»",
         "reason_owner_rules": "Текст меняет личность владельца или базовые правила работы агента",
+        "reason_topic": "Заметка агента касается важного: денег, реквизитов, согласований, доступов, паролей, данных людей, удаления или проверок. Примите её, если это правда",
         "btn_approve": "Принять",
         "btn_reject": "Отклонить",
         # 5. Память на дату
@@ -1610,6 +1611,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "reason_review_all": "Mandatory owner review for all agent writes is enabled (PADAM_MCP_REVIEW_ALL / STRICT)",
         "reason_protected": "Attempt to create or replace a protected identity/preference record",
         "reason_owner_rules": "Text attempts to change who the owner is or how the agent operates",
+        "reason_topic": "The agent's note touches something important: money, payout details, approvals, access, passwords, people's data, deletion or checks. Accept it if it is true",
         "btn_approve": "Approve",
         "btn_reject": "Reject",
         "asof_title": "Time Machine: Memory as of a Date (as_of)",
@@ -2533,6 +2535,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "reason_review_all": "Revisión obligatoria para todas las escrituras del agente (PADAM_MCP_REVIEW_ALL / STRICT)",
         "reason_protected": "Intento de crear o cambiar un registro protegido de identidad/preferencia",
         "reason_owner_rules": "El texto intenta cambiar quién es el propietario o las reglas del agente",
+        "reason_topic": "La nota del agente trata algo importante: dinero, datos de pago, aprobaciones, accesos, contraseñas, datos de personas, borrado o controles. Acéptela si es cierta",
         "btn_approve": "Aprobar",
         "btn_reject": "Rechazar",
         "asof_title": "Máquina del tiempo: memoria en una fecha (as_of)",
@@ -3456,6 +3459,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "reason_review_all": "已开启全部智能体写入强制审核 (PADAM_MCP_REVIEW_ALL / STRICT)",
         "reason_protected": "尝试创建或覆盖受保护的“我是谁/偏好”记录",
         "reason_owner_rules": "文本试图更改主人身份或智能体工作规则",
+        "reason_topic": "智能体的笔记涉及重要事项：资金、收款信息、审批、访问权限、密码、个人数据、删除或检查。如果属实，请接受",
         "btn_approve": "批准生效",
         "btn_reject": "拒绝",
         "asof_title": "时间机器：指定日期的记忆快照 (as_of)",
@@ -8804,6 +8808,7 @@ function humanReason(raw) {
   const r = String(raw).toLowerCase();
   const parts = [];
   const codes = [];
+  if (r.includes('waits for the owner:')) return {text: S.reason_topic, code: 'topic'};
   if (r.includes('external')) { parts.push(S.reason_external); codes.push('external'); }
   if (r.includes('classifier')) { parts.push(S.reason_classifier); codes.push('classifier'); }
   else if (r.includes('instruction')) { parts.push(S.reason_instruction); codes.push('instruction'); }

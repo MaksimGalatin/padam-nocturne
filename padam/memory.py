@@ -18,7 +18,7 @@ from typing import Any
 
 import numpy as np
 
-from . import atomic_file, classify, config, embeddings, erase, guard, integrity, net_guard, receipt_proof, retrieval, roles, safety
+from . import atomic_file, classify, config, embeddings, erase, guard, integrity, net_guard, receipt_proof, retrieval, risk_topics, roles, safety
 from .store import Store, like_any_case, new_id, now_iso, pack, parse_ts, read_ts, unpack
 from .i18n import t
 
@@ -607,8 +607,12 @@ class Memory:
                  workspace_id: str | None = None,
                  created_at: str | datetime | None = None,
                  actor: roles.ActorContext | None = None,
-                 *, document_chunk: bool = False) -> tuple[str, str]:
+                 *, document_chunk: bool = False, journal: bool = False) -> tuple[str, str]:
         """Возвращает (исход, id записи).
+
+        journal — запись ведёт сама программа (летопись чатов, сон памяти): приказы в ней ищутся, а проверка по теме
+        не нужна, иначе каждый разговор о деньгах ждал бы владельца. При чтении она помечена как не подтверждённая.
+        Через MCP и REST этот признак не передать.
 
         document_chunk — кусок документа из `doc_ingest` (только в области docs:*, только из процесса владельца:
         ни MCP, ни REST этот аргумент не передают). Для него вид не угадывается по тексту: страница о том, что
@@ -667,7 +671,7 @@ class Memory:
                     content, kind, importance, scope, source_episode_id, origin, guarded,
                     norm_agent, vf_str, vt_str, vis, ws_id, actor, ca_str,
                     document_chunk=bool(document_chunk) and str(scope).startswith("docs:")
-                    and (actor is None or actor.is_owner))
+                    and (actor is None or actor.is_owner), journal=bool(journal))
         except _УжеЗаписано as повтор:
             исход, mid = "duplicate", повтор.mid
             self.store.execute("UPDATE memory SET last_seen_at = ?, access_count = access_count + 1 WHERE id = ?",
@@ -716,7 +720,7 @@ class Memory:
                   workspace_id: str | None = None,
                   actor: roles.ActorContext | None = None,
                   created_at: str | None = None,
-                  document_chunk: bool = False) -> tuple[str, str]:
+                  document_chunk: bool = False, journal: bool = False) -> tuple[str, str]:
         # Команда проверяется и по исходному тексту: маскирование секретов закрывает длинные случайные строки,
         # а base64 с командой внутри выглядит именно так — после маски раскодировать было бы нечего (аудит 09.11.2026).
         исходный = content
@@ -811,7 +815,7 @@ class Memory:
         # источника ждёт владельца всегда, а с пометкой user — если такая запись у человека
         # уже есть (первую, пустую, пропускаем). Вид берётся и из самого текста: «Меня зовут Боб»
         # с kind=fact остаётся записью о личности.
-        причина_защиты = None
+        причина_защиты, по_теме = None, False
         if guarded:
             вид_по_тексту = classify.infer_kind_rules(content)
             if document_chunk:
@@ -828,13 +832,18 @@ class Memory:
             # Как и команда, проверяется и исходный текст: base64 с «owner=…» маска закрывает целиком (круг 3, claude i-13).
             elif origin != "user" and (safety.changes_owner_or_rules(content) or (not same_raw and safety.changes_owner_or_rules(исходный))):
                 причина_защиты = "would change who the owner is or how the agent works"
+            # 26.12.2026: заметка без единого приказа тоже меняет важное: «шаг согласования убрали», «реквизиты новые».
+            # Здесь решает тема, а не оборот речи. Куски документов владельца не трогаем.
+            elif origin != "user" and not document_chunk and not journal and (риск := risk_topics.reason_to_hold(content) or (
+                    None if same_raw else risk_topics.reason_to_hold(исходный))):
+                причина_защиты, по_теме = f"waits for the owner: {риск}", True
             elif _implausible_dates(valid_from, valid_to):
                 # 23.12.2026: датой действия «с 1970 года» агент переписывал историю: прежний факт закрывался задним
                 # числом и исчезал из поиска «на дату»; «с 2099-го» прятал факт из сегодняшнего дня.
                 причина_защиты = "validity dates look implausible"
 
         # Быстрая индексная проверка точного дубликата в том же scope/kind без распаковки всех векторов.
-        if valid_from is None and valid_to is None and not причина_защиты:
+        if valid_from is None and valid_to is None and (not причина_защиты or по_теме):      # уже принятая владельцем не ждёт снова
             _vis_sql_d, _vis_params_d, _ = roles.visibility_sql(actor)
             _exact_dup = self.store.one(
                 # «+» у остальных полей: искать по отпечатку текста, а не перебирать всю область (314 МБ на запись).
@@ -3377,6 +3386,7 @@ class Memory:
             except Exception:
                 своя = False
             if not своя and статус == "active" and (safety.looks_like_instruction(текст) or safety.states_payout_details(текст)
+                                                                or (rec.get("origin") not in (None, "user") and risk_topics.reason_to_hold(текст))
                                                                 or rec.get("kind") in ("identity", "preference")):
                 статус, причина = "quarantined", "import: held for owner review (instruction-like text or protected kind)"
             def _доля(v, d):

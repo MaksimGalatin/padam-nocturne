@@ -37,7 +37,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from . import atomic_file
 from .store import add_column_safe as _acs, pack
-from . import ark, audit_chain, classify, config, embeddings, erase, integrity, pqc_mlkem, safety
+from . import ark, audit_chain, classify, config, embeddings, erase, integrity, pqc_mlkem, risk_topics, safety
 
 _MESH_DDL = """
 CREATE TABLE IF NOT EXISTS ark_mesh_peer (
@@ -622,6 +622,8 @@ def _why_held(m: dict[str, Any]) -> str | None:
         return "mesh sync: looks like an instruction"
     if m.get("origin") not in (None, "user") and (safety.changes_owner_or_rules(m["content"]) or safety.states_payout_details(m["content"])):
         return "mesh sync: would change who the owner is or how the agent works"
+    if m.get("origin") not in (None, "user") and (риск := risk_topics.reason_to_hold(m["content"])):
+        return f"mesh sync: waits for the owner: {риск}"
     return None
 
 

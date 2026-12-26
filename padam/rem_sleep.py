@@ -742,6 +742,7 @@ def run_rem_cycle(
                 scope=sc,
                 origin="agent",
                 guarded=True,
+                journal=True,
                 derived_from=member_ids,
                 agent_id="padam-rem-sleep",
             )

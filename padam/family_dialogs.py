@@ -89,7 +89,7 @@ def import_files(memory, paths: Iterable[str | Path], *, author: str = "aifa-cla
             content = f"[{head}] {body}" if head else body
             try:
                 outcome, _rid = memory.remember(content, kind=DIALOG_KIND, scope=scope, origin="agent",
-                                                guarded=True, agent_id=author)
+                                                guarded=True, journal=True, agent_id=author)
             except Exception:
                 counts["errors"] += 1
                 continue
