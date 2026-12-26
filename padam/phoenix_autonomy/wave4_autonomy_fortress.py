@@ -493,7 +493,8 @@ class ZeroTrustPluginManifestGate:
                            "(tool TEXT PRIMARY KEY, digest TEXT NOT NULL)")
                 for tool, digest in self._pinned.items():
                     db.execute("INSERT OR IGNORE INTO plugin_schema_pins VALUES (?, ?)", (tool, digest))
-                    if db.execute("SELECT digest FROM plugin_schema_pins WHERE tool=?", (tool,)).fetchone()[0] != digest:
+                    stored = db.execute("SELECT digest FROM plugin_schema_pins WHERE tool=?", (tool,)).fetchone()[0]
+                    if not hmac.compare_digest(str(stored).encode(), digest.encode()):
                         raise ValueError("Configured plugin pin differs from persistent pin")
 
     @staticmethod

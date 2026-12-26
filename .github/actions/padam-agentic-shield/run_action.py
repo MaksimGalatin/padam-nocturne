@@ -56,7 +56,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.mcp_config:
             mp = Path(args.mcp_config)
             if mp.exists():
-                mcp_report = agentic_shield.audit_mcp_tools(mem, str(mp), server_name=mp.stem)
+                # Файл настройки с mcpServers проверяется целиком: имя файла (.mcp) — не имя сервера.
+                is_config = "mcpServers" in json.loads(mp.read_text(encoding="utf-8", errors="replace"))
+                mcp_report = agentic_shield.audit_mcp_tools(
+                    mem, str(mp), server_name="mcp" if is_config else mp.stem)
                 for f in mcp_report.get("findings") or []:
                     print(f"::warning title=MCP Security ({f.get('code')})::{f.get('detail')}")
 
