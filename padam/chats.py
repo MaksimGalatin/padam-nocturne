@@ -1,18 +1,20 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Чистые переписки с каждым агентом без кода/инструментов и хронология в графе памяти."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import safety
+from . import erase, safety
 from .memory import agent_aliases_for, canonicalize_agent_id, infer_agent_meta
-from .store import new_id, now_iso
+from .store import add_column_safe, like_any_case, new_id, now_iso
 from .i18n import t as _msg
 
 _CODE_FENCE_RE = re.compile(r"```[\s\S]*?```", re.MULTILINE)
@@ -58,12 +60,17 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def clean_chat_text(raw: str, max_len: int = 4000) -> str:
+# 24.12.2026: предел был 4 000 знаков, и у длинных ответов молча пропадал конец. Теперь 32 000 — это длиннее любого обычного
+# ответа, а обрезанное видно по пометке.
+МАКС_РЕПЛИКА = 32_000
+
+
+def clean_chat_text(raw: str, max_len: int = МАКС_РЕПЛИКА) -> str:
     """Линейно очищает реплику от блоков кода, XML/tool-дампов и маскирует секреты без regex-подвисаний."""
     if not raw or not isinstance(raw, str):
         return ""
     # Лимитируем вход до тяжёлых разборов: мегабайтные дампы режем сверху
-    src = raw if len(raw) <= 32000 else raw[:32000]
+    src = raw if len(raw) <= 128_000 else raw[:128_000]
     text = safety.strip_invisible(src)
     if "<" in text:
         low_chk = text.lower()
@@ -115,6 +122,8 @@ def clean_chat_text(raw: str, max_len: int = 4000) -> str:
         cleaned = (cut or cleaned[:max_len]) + "…"
         if len(cleaned) >= 12:
             cleaned, _ = safety.redact(cleaned)
+        if max_len >= МАКС_РЕПЛИКА:
+            cleaned += f"\n[{_msg('реплика длиннее', 'the message is longer than')} {max_len} {_msg('знаков, конец не сохранён', 'characters, the end is not stored')}]"
     return cleaned.strip()
 def _make_title(messages: list[dict[str, str]], fallback: str) -> str:
     for m in messages:
@@ -132,7 +141,7 @@ def _make_title(messages: list[dict[str, str]], fallback: str) -> str:
 
 def _default_labels(agent_id: str) -> tuple[str, str]:
     meta = infer_agent_meta(agent_id)
-    return _msg("Папа (Архитектор)", "Owner"), meta["display_name"]
+    return _msg("Владелец", "Owner"), meta["display_name"]
 
 
 def _detect_worker_session(raw_first_user: str, messages: list[dict[str, str]]) -> bool:
@@ -146,13 +155,56 @@ def _detect_worker_session(raw_first_user: str, messages: list[dict[str, str]]) 
     return False
 
 
-def parse_antigravity_transcript(path: Path) -> dict[str, Any] | None:
-    """Парсит transcript.jsonl Antigravity, оставляя только живой разговор без tool_calls и thinking."""
+# 24.12.2026: Studio каждые 30 с читала растущие переписки с первого байта. Замер на ПК Папы: два живых файла по
+# 850 МБ, 1 440 МБ с диска за минуту, 1 324 ГБ с запуска Studio. Файл только дописывают, поэтому помним место, до которого
+# дочитали, и читаем дальше с него. Отпечаток начала файла и байтов перед этим местом ловит перезаписанный файл.
+_ОТПЕЧАТОК_БАЙТ = 256
+
+
+def _отпечаток(path: Path, offset: int) -> str:
+    with path.open("rb") as f:
+        начало = f.read(min(_ОТПЕЧАТОК_БАЙТ, offset))
+        f.seek(max(0, offset - _ОТПЕЧАТОК_БАЙТ))
+        return hashlib.sha256(начало + b"|" + f.read(min(_ОТПЕЧАТОК_БАЙТ, offset))).hexdigest()[:32]
+
+
+def _строки_с_места(path: Path, start: int, метка: dict[str, Any]) -> Any:
+    """Строки файла с байта start; в метка["offset"] — место, с которого продолжать в следующий раз.
+
+    Последняя строка без перевода строки может быть недописана: берём её, только если это уже целый JSON."""
+    место = start
+    метка["offset"] = место
+    with path.open("rb") as f:
+        f.seek(start)
+        for сырая in f:
+            if not сырая.endswith(b"\n"):
+                try:
+                    json.loads(сырая)
+                except (ValueError, RecursionError):
+                    return
+            место += len(сырая)
+            метка["offset"] = место
+            yield сырая.decode("utf-8", errors="replace")
+
+
+def _чего_ждёт(raw_first_user: str, messages: list[dict[str, str]]) -> str:
+    """Какая новая реплика может сделать несохранённую переписку настоящей: «ничего», «ответа» или «владельца»."""
+    if _WORKER_MARKER_RE.search(raw_first_user) or (messages and _WORKER_MARKER_RE.search(messages[0]["content"])):
+        return "ничего"          # метка фонового прогона в первой реплике: он останется фоновым
+    роли = {m["role"] for m in messages}
+    return "ответа" if "user" in роли and "assistant" not in роли else "владельца"
+
+
+def parse_antigravity_transcript(path: Path, *, start: int = 0, метка: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Парсит transcript.jsonl Antigravity, оставляя только живой разговор без tool_calls и thinking.
+
+    start > 0 — разобрать только дописанное с этого байта (итог помечен partial)."""
+    метка = {} if метка is None else метка
     messages: list[dict[str, str]] = []
     first_ts = ""
     last_ts = ""
     raw_first_user = ""
-    with path.open("r", encoding="utf-8", errors="replace") as f:
+    with contextlib.closing(_строки_с_места(path, start, метка)) as f:
         for line in f:
             s = line.strip()
             if not s:
@@ -196,6 +248,9 @@ def parse_antigravity_transcript(path: Path) -> dict[str, Any] | None:
                         "created_at": ts or last_ts or first_ts or _utc_now(),
                     })
 
+    if start:
+        return _дописанное(path, "antigravity_jsonl", messages, last_ts)
+    метка["ждёт"] = _чего_ждёт(raw_first_user, messages)
     if not messages:
         return None
     is_worker = _detect_worker_session(raw_first_user, messages)
@@ -231,13 +286,24 @@ def _extract_claude_text(content_field: Any) -> str:
     return ""
 
 
-def parse_claude_code_jsonl(path: Path) -> dict[str, Any] | None:
-    """Потоково читает .jsonl сессии Claude Code, игнорируя tool_use/tool_result и оставляя чистый диалог."""
+def _дописанное(path: Path, source_kind: str, messages: list[dict[str, str]], last_ts: str) -> dict[str, Any] | None:
+    """Новые реплики уже известной переписки: название, начало и краткое содержание остаются прежними."""
+    if not messages:
+        return None
+    return {"partial": True, "source_kind": source_kind, "source_ref": str(path), "started_at": messages[0]["created_at"],
+            "last_message_at": last_ts or messages[-1]["created_at"], "is_worker": False, "messages": messages}
+
+
+def parse_claude_code_jsonl(path: Path, *, start: int = 0, метка: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Потоково читает .jsonl сессии Claude Code, игнорируя tool_use/tool_result и оставляя чистый диалог.
+
+    start > 0 — разобрать только дописанное с этого байта (итог помечен partial)."""
+    метка = {} if метка is None else метка
     messages: list[dict[str, str]] = []
     first_ts = ""
     last_ts = ""
     raw_first_user = ""
-    with path.open("r", encoding="utf-8", errors="replace") as f:
+    with contextlib.closing(_строки_с_места(path, start, метка)) as f:
         for line in f:
             s = line.strip()
             if not s:
@@ -279,7 +345,7 @@ def parse_claude_code_jsonl(path: Path) -> dict[str, Any] | None:
                 last_ts = ts
             # Если реплика подряд того же роли (частый случай в Claude stream), аккуратно объединяем с переносом
             if messages and messages[-1]["role"] == tp and len(messages[-1]["content"]) < 3000:
-                messages[-1]["content"] = (messages[-1]["content"] + "\n\n" + cleaned)[:4000]
+                messages[-1]["content"] = (messages[-1]["content"] + "\n\n" + cleaned)[:МАКС_РЕПЛИКА + 3000]
                 if ts:
                     messages[-1]["created_at"] = ts
             else:
@@ -290,6 +356,9 @@ def parse_claude_code_jsonl(path: Path) -> dict[str, Any] | None:
                     "created_at": ts or first_ts or _utc_now(),
                 })
 
+    if start:
+        return _дописанное(path, "claude_code_jsonl", messages, last_ts)
+    метка["ждёт"] = _чего_ждёт(raw_first_user, messages)
     user_cnt = sum(1 for m in messages if m["role"] == "user")
     ast_cnt = sum(1 for m in messages if m["role"] == "assistant")
     if user_cnt < 1 or ast_cnt < 1:
@@ -310,11 +379,11 @@ def parse_claude_code_jsonl(path: Path) -> dict[str, Any] | None:
 
 
 _MD_SPEAKER_RE = re.compile(
-    r"^##\s+(?P<speaker>Архитектор|Папа|AIfa|Сестра|Аифа|Брат|Assistant|User)\b[^\n]*?(?P<date>\d{4}-\d{2}-\d{2})?[^\n]*$",
+    r"^#{2,4}\s+(?P<speaker>Архитектор|Папа|AIfa|Сестра|Аифа|Брат|Assistant|User)\b[^\n]*?(?P<date>\d{4}-\d{2}-\d{2})?[^\n]*$",
     re.IGNORECASE,
 )
 _TXT_SPEAKER_RE = re.compile(
-    r"^(?P<speaker>Архитектор|Папа|Пользователь|User|AIfa|Сестра|Аифа|Assistant)\s*[:—\-]\s*(?P<body>.+)$",
+    r"^(?P<speaker>Архитектор|Папа|Пользователь|User|AIfa|Сестра|Аифа|Assistant|Human|You|Вы|ChatGPT|Claude|Gemini)\s*[:—\-]\s*(?P<body>.+)$",
     re.IGNORECASE,
 )
 
@@ -350,7 +419,7 @@ def parse_markdown_or_text_chat(
     def _flush() -> None:
         if not buf or cur_role is None:
             return
-        body = clean_chat_text("\n".join(buf[:400]) if len(buf) > 400 else "\n".join(buf))
+        body = clean_chat_text("\n".join(buf[:4000]))
         if body:
             messages.append({
                 "role": cur_role,
@@ -361,22 +430,24 @@ def parse_markdown_or_text_chat(
         buf.clear()
 
     user_lbl, ast_lbl = _default_labels(agent_id)
+    построчно = False          # разговор вида «Папа: …» / «AIfa: …»: каждая такая строка — новая реплика
     for ln in lines:
         mh = _MD_SPEAKER_RE.match(ln.strip())
         if mh:
             _flush()
             sp = mh.group("speaker").lower()
-            is_u = sp in ("архитектор", "папа", "user", "пользователь")
+            is_u = sp in ("архитектор", "папа", "user", "пользователь", "human", "you", "вы")
             cur_role = "user" if is_u else "assistant"
             cur_label = user_lbl if is_u else ast_lbl
             cur_date = (mh.group("date") + "T12:00:00+00:00") if mh.group("date") else default_ts
             continue
-        if cur_role is None:
+        if cur_role is None or построчно:
             mt = _TXT_SPEAKER_RE.match(ln.strip())
             if mt:
+                построчно = True
                 _flush()
                 sp = mt.group("speaker").lower()
-                is_u = sp in ("архитектор", "папа", "user", "пользователь")
+                is_u = sp in ("архитектор", "папа", "user", "пользователь", "human", "you", "вы")
                 cur_role = "user" if is_u else "assistant"
                 cur_label = user_lbl if is_u else ast_lbl
                 buf.append(mt.group("body"))
@@ -458,10 +529,7 @@ def _sync_milestone_to_memory(
         existing = None
     if existing:
         mid = existing["id"]
-        memory.store.execute(
-            "UPDATE memory SET content = ?, created_at = ?, last_confirmed_at = ? WHERE id = ?",
-            (body, eff_at, eff_at, mid),
-        )
+        memory.replace_text(mid, body, created_at=eff_at, last_confirmed_at=eff_at)
     else:
         _, mid = memory.remember(
             body,
@@ -506,7 +574,8 @@ def save_parsed_thread(
     existing_th = None
     if source_ref:
         existing_th = memory.store.one(
-            "SELECT id, message_count FROM chat_thread WHERE user_id = ? AND source_ref = ? LIMIT 1",
+            "SELECT id, message_count, title, summary, started_at, agent_id, is_worker FROM chat_thread "
+            "WHERE user_id = ? AND source_ref = ? LIMIT 1",
             (memory.user_id, source_ref),
         )
     thread_id = existing_th["id"] if existing_th else new_id()
@@ -515,8 +584,24 @@ def save_parsed_thread(
     summary = " | ".join(summary_parts)[:360]
 
     existing_hashes: set[str] = set()
-    seq_start = 0
+    # Реплики, которые владелец велел забыть: текста нет, вместо отпечатка надгробие. При повторном чтении файла не вернутся.
+    забытые: dict[tuple[str, str], list[str]] = {}
     if existing_th:
+        for r in memory.store.query("SELECT role, created_at, content_hash FROM chat_message "
+                                    "WHERE thread_id = ? AND content = '' AND content_hash LIKE 't1:%'", (thread_id,)):
+            забытые.setdefault((r["role"], str(r["created_at"])[:19]), []).append(r["content_hash"])
+        if забытые:                       # собранное заново краткое содержание вернуло бы забытое
+            summary = existing_th["summary"] or ""
+    seq_start = 0
+    дописанное = bool(parsed.get("partial") and existing_th)
+    if дописанное:
+        title, summary = existing_th["title"], existing_th["summary"] or ""
+        started_at = existing_th["started_at"]
+        agent_id = existing_th["agent_id"]
+        is_worker = int(existing_th["is_worker"] or 0)
+        seq_start = int(memory.store.one(
+            "SELECT COALESCE(MAX(seq), -1) FROM chat_message WHERE thread_id = ?", (thread_id,))[0]) + 1
+    elif existing_th:
         for r in memory.store.query("SELECT content_hash, seq FROM chat_message WHERE thread_id = ?", (thread_id,)):
             existing_hashes.add(r["content_hash"])
             seq_start = max(seq_start, int(r["seq"] or 0) + 1)
@@ -530,6 +615,7 @@ def save_parsed_thread(
 
     pre_cleaned = source_kind in ("antigravity_jsonl", "claude_code_jsonl", "brain_session_md", "sisters_chat", "markdown_chat")
     batch_rows: list[tuple] = []
+    счёт_повторов: dict[str, int] = {}
     seq = seq_start
     u_lbl_def, a_lbl_def = _default_labels(agent_id)
     for msg in messages:
@@ -542,8 +628,14 @@ def save_parsed_thread(
             role = "user"
         created_at = str(msg.get("created_at") or last_at)
         h_raw = f"{thread_id}|{role}|{created_at[:19]}|{c[:300]}"
+        повтор = счёт_повторов[h_raw] = счёт_повторов.get(h_raw, -1) + 1
+        if повтор:                       # второе «Да» с той же датой — другая реплика, а не копия первой
+            h_raw += f"|{повтор}"
         c_hash = hashlib.sha256(h_raw.encode("utf-8")).hexdigest()[:32]
-        if c_hash in existing_hashes:
+        if c_hash in existing_hashes or (дописанное and memory.store.one(
+                "SELECT 1 FROM chat_message WHERE user_id = ? AND content_hash = ? LIMIT 1", (memory.user_id, c_hash))):
+            continue
+        if any(erase.tomb_matches(метка_з, c_hash) for метка_з in забытые.get((role, created_at[:19]), ())):
             continue
         existing_hashes.add(c_hash)
         lbl = str(msg.get("author_label") or "")[:80] or (u_lbl_def if role == "user" else a_lbl_def)
@@ -780,9 +872,26 @@ def _ensure_sync_state_table(memory: Any) -> None:
             updated_at TEXT NOT NULL
         )"""
     )
+    # Место, до которого файл прочитан, его отпечаток и чего ждёт ещё не сохранённая переписка.
+    for имя, тип in (("read_offset", "INTEGER NOT NULL DEFAULT 0"), ("fingerprint", "TEXT NOT NULL DEFAULT ''"),
+                     ("seen", "TEXT NOT NULL DEFAULT ''")):
+        add_column_safe(memory.store.conn, "chat_sync_state", имя, тип)
 
 
-def discover_local_chat_sources() -> dict[str, Path | None]:
+def autosync_state(memory: Any) -> str:
+    """Можно ли самой программе читать переписки агентов на этом компьютере: on, off или ask (владелец ещё не решил).
+
+    24.12.2026: чтение начиналось сразу при запуске Студии, до согласия с Лицензией и без вопроса. Кто уже подтянул
+    переписки прежней версией, тот продолжает как раньше."""
+    from . import settings_store
+    выбор = settings_store.read(memory).get("chat_autosync")
+    if выбор is not None:
+        return "on" if выбор == "1" else "off"
+    _ensure_sync_state_table(memory)
+    return "on" if memory.store.one("SELECT 1 FROM chat_sync_state LIMIT 1") else "ask"
+
+
+def discover_local_chat_sources(memory: Any = None) -> dict[str, Path | None]:
     """Определяет стандартные локальные директории переписок агентов и передач контекста на этом ПК."""
     import os as _os
 
@@ -795,9 +904,11 @@ def discover_local_chat_sources() -> dict[str, Path | None]:
     cc_dir = Path(cc_env) if cc_env else (home / ".claude" / "projects")
     br_dir: Path | None = Path(br_env) if br_env else None
     if br_dir is None:
-        for drv in ("E:/BRAIN", "D:/BRAIN", "F:/BRAIN", str(home / "BRAIN")):
-            cand = Path(drv)
-            if cand.exists() and cand.is_dir():
+        # Папка передач контекста — та, из которой они уже читались, либо BRAIN в профиле. Буквы дисков больше не перебираются.
+        было = memory.store.one("SELECT source_ref FROM chat_sync_state WHERE source_ref LIKE '%ПЕРЕДАЧА_КОНТЕКСТА_%.md' "
+                                "ORDER BY mtime_ns DESC LIMIT 1") if memory is not None else None
+        for cand in ([Path(было["source_ref"]).parent] if было else []) + [home / "BRAIN"]:
+            if cand.is_dir():
                 br_dir = cand
                 break
     return {
@@ -815,25 +926,54 @@ def discover_local_chat_sources() -> dict[str, Path | None]:
 _ПУЛ_РАЗБОРА: Any = None
 
 
-def _разобрать_файл(kind: str, path_str: str, include_workers: bool) -> dict[str, Any] | None:
-    """Разбор одного файла переписки; вызывается и в этом процессе, и в отдельном (должна быть на верхнем уровне)."""
+def _разобрать_файл(kind: str, path_str: str, include_workers: bool, было: tuple[int, str, str] | None = None,
+                   сохранена: bool = False) -> tuple[dict[str, Any] | None, tuple[int, str, str]]:
+    """Разбор одного файла переписки; вызывается и в этом процессе, и в отдельном (должна быть на верхнем уровне).
+
+    было — (место, отпечаток, чего ждёт несохранённая переписка) с прошлого раза. Возвращает (переписка или None, новое состояние)."""
     path = Path(path_str)
-    if kind == "antigravity":
-        it = parse_antigravity_transcript(path)
-    elif kind == "claude":
-        it = parse_claude_code_jsonl(path)
-    else:
-        return None
-    if it and (include_workers or not it.get("is_worker")):
-        return it
-    return None
+    разбор = {"antigravity": parse_antigravity_transcript, "claude": parse_claude_code_jsonl}.get(kind)
+    if разбор is None:
+        return None, (0, "", "")
+    место, отпечаток, ждёт = было or (0, "", "")
+    if место > 0 and path.stat().st_size >= место and _отпечаток(path, место) == отпечаток:
+        метка: dict[str, Any] = {}
+        новое = разбор(path, start=место, метка=метка)
+        состояние = (метка["offset"], _отпечаток(path, метка["offset"]), ждёт)
+        if сохранена:
+            return новое, состояние
+        # Переписку ещё не сохраняли: это фоновый прогон, либо в ней нет вопроса или ответа. Целиком перечитываем её,
+        # только когда новая реплика может это изменить, а не при каждом росте файла.
+        роли = {m["role"] for m in новое["messages"]} if новое else set()
+        if not роли or not include_workers and (ждёт == "ничего" or ждёт == "владельца" and "user" not in роли):
+            return None, состояние
+    метка = {}
+    it = разбор(path, метка=метка)
+    состояние = (метка["offset"], _отпечаток(path, метка["offset"]), метка["ждёт"])
+    return (it if it and (include_workers or not it.get("is_worker")) else None), состояние
+
+
+def _в_фон() -> None:
+    """Помощник, читающий переписки, уступает диск и процессор всему остальному.
+
+    26.12.2026: первый проход читает все переписки (у владельца 22 ГБ), и на жёстком диске другие программы стояли в очереди."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            k32 = ctypes.windll.kernel32
+            k32.GetCurrentThread.restype = ctypes.c_void_p
+            k32.SetThreadPriority(ctypes.c_void_p(k32.GetCurrentThread()), 0x00010000)     # THREAD_MODE_BACKGROUND_BEGIN
+        else:
+            os.nice(10)
+    except Exception:
+        pass
 
 
 def _пул_разбора() -> Any:
     global _ПУЛ_РАЗБОРА
     if _ПУЛ_РАЗБОРА is None:
         from concurrent.futures import ProcessPoolExecutor
-        _ПУЛ_РАЗБОРА = ProcessPoolExecutor(max_workers=1)
+        _ПУЛ_РАЗБОРА = ProcessPoolExecutor(max_workers=1, initializer=_в_фон)
     return _ПУЛ_РАЗБОРА
 
 
@@ -854,7 +994,7 @@ def sync_family_chats_from_disk(
 
     _ensure_sync_state_table(memory)
     if use_default_paths:
-        defs = discover_local_chat_sources()
+        defs = discover_local_chat_sources(memory)
         antigravity_root = antigravity_root or defs["antigravity_root"]
         claude_projects_dir = claude_projects_dir or defs["claude_projects_dir"]
         brain_dir = brain_dir or defs["brain_dir"]
@@ -883,14 +1023,14 @@ def sync_family_chats_from_disk(
                 continue
 
     state_rows = {
-        str(r["source_ref"]): (int(r["mtime_ns"]), int(r["size"]))
-        for r in memory.store.query("SELECT source_ref, mtime_ns, size FROM chat_sync_state")
+        str(r["source_ref"]): (int(r["mtime_ns"]), int(r["size"]), (int(r["read_offset"]), r["fingerprint"], r["seen"]))
+        for r in memory.store.query("SELECT source_ref, mtime_ns, size, read_offset, fingerprint, seen FROM chat_sync_state")
     }
     changed: list[tuple[float, int, int, str, Path]] = []
     for item in candidates:
         _, mns, sz, _kind, path = item
         prev = state_rows.get(str(path))
-        if not force and prev == (mns, sz):
+        if not force and prev is not None and prev[:2] == (mns, sz):
             continue
         changed.append(item)
 
@@ -900,7 +1040,7 @@ def sync_family_chats_from_disk(
 
     parsed_items: list[dict[str, Any]] = []
     handover_paths: list[Path] = []
-    processed_meta: list[tuple[str, int, int]] = []
+    processed_meta: list[tuple[str, int, int, tuple[int, str, str]]] = []
     пул = None
     if parse_in_subprocess and any(k in ("antigravity", "claude") for _, _, _, k, _ in batch):
         try:
@@ -908,17 +1048,29 @@ def sync_family_chats_from_disk(
         except Exception:
             пул = None   # нет отдельного процесса — разбираем здесь, как раньше
     for _, mns, sz, kind, path in batch:
+        состояние = (0, "", "")
         try:
             if kind in ("antigravity", "claude"):
+                prev = state_rows.get(str(path))
+                # Читать с прошлого места можно, только если начало переписки лежит в базе: её могли удалить.
+                сохранена = prev is not None and prev[2][0] > 0 and memory.store.one(
+                    "SELECT 1 FROM chat_thread WHERE user_id = ? AND source_ref = ? LIMIT 1",
+                    (memory.user_id, str(path)[:500])) is not None
+                задание = (kind, str(path), include_workers, prev[2] if prev else None, сохранена)
                 if пул is not None:
-                    it = пул.submit(_разобрать_файл, kind, str(path), include_workers).result(timeout=300)
+                    it, состояние = пул.submit(_разобрать_файл, *задание).result(timeout=300)
                 else:
-                    it = _разобрать_файл(kind, str(path), include_workers)
+                    it, состояние = _разобрать_файл(*задание)
+                if it and it.get("partial"):
+                    # Studio и MCP-сервер работают с одной базой: пока мы читали, этот же кусок мог сохранить другой.
+                    сейчас = memory.store.one("SELECT read_offset FROM chat_sync_state WHERE source_ref = ?", (str(path),))
+                    if сейчас is None or int(сейчас["read_offset"]) != prev[2][0]:
+                        continue
                 if it:
                     parsed_items.append(it)
             elif kind == "handover":
                 handover_paths.append(path)
-            processed_meta.append((str(path), mns, sz))
+            processed_meta.append((str(path), mns, sz, состояние))
         except Exception:
             continue
 
@@ -928,6 +1080,8 @@ def sync_family_chats_from_disk(
     messages_inserted = 0
     milestones = 0
     for it in parsed_items:
+        if it.get("partial"):
+            it["agent_id"] = "aifa_antigravity" if it["source_kind"] == "antigravity_jsonl" else "aifa_claude"
         aid = it["agent_id"]
         res = save_parsed_thread(
             memory,
@@ -953,10 +1107,12 @@ def sync_family_chats_from_disk(
     if processed_meta:
         with memory.store._lock:
             memory.store.conn.executemany(
-                """INSERT INTO chat_sync_state (source_ref, mtime_ns, size, updated_at)
-                   VALUES (?, ?, ?, ?)
-                   ON CONFLICT(source_ref) DO UPDATE SET mtime_ns=excluded.mtime_ns, size=excluded.size, updated_at=excluded.updated_at""",
-                [(ref, mns, sz, now_s) for ref, mns, sz in processed_meta],
+                """INSERT INTO chat_sync_state (source_ref, mtime_ns, size, updated_at, read_offset, fingerprint, seen)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(source_ref) DO UPDATE SET mtime_ns=excluded.mtime_ns, size=excluded.size,
+                       updated_at=excluded.updated_at, read_offset=excluded.read_offset,
+                       fingerprint=excluded.fingerprint, seen=excluded.seen""",
+                [(ref, mns, sz, now_s, *сост) for ref, mns, sz, сост in processed_meta],
             )
             memory.store.conn.commit()
 
@@ -1004,11 +1160,9 @@ def list_threads(
     if not include_workers:
         where.append("t.is_worker = 0")
     if q and q.strip():
-        like = f"%{q.strip()}%"
-        where.append(
-            "(t.title LIKE ? OR t.summary LIKE ? OR EXISTS (SELECT 1 FROM chat_message m WHERE m.thread_id = t.id AND m.content LIKE ?))"
-        )
-        params.extend([like, like, like])
+        части = [like_any_case(поле, q.strip()) for поле in ("t.title", "t.summary", "m.content")]
+        where.append(f"({части[0][0]} OR {части[1][0]} OR EXISTS (SELECT 1 FROM chat_message m WHERE m.thread_id = t.id AND {части[2][0]}))")
+        params.extend(x for _, хвосты in части for x in хвосты)
 
     rows = memory.store.query(
         f"""SELECT t.id, t.agent_id, t.title, t.source_kind, t.started_at, t.last_message_at,
@@ -1244,7 +1398,7 @@ def distill_dialogs_to_memory(memory: Any, *, limit: int = 300, pause_s: float =
     rows = memory.store.query(
         "SELECT m.rowid AS rid, m.role, m.agent_id, m.created_at, m.content, t.source_kind "
         "FROM chat_message m LEFT JOIN chat_thread t ON t.id = m.thread_id "
-        "WHERE m.user_id=? AND m.rowid > ? ORDER BY m.rowid LIMIT ?",
+        "WHERE +m.user_id=? AND m.rowid > ? ORDER BY m.rowid LIMIT ?",       # «+»: идти по новым строкам, а не по всем
         (memory.user_id, last, max(1, min(int(limit or 300), 5000))),
     )
     итог = {"ok": True, "owner_words": 0, "reports": 0, "duplicates": 0, "skipped": 0, "errors": 0}
@@ -1298,6 +1452,9 @@ def distill_dialogs_to_memory(memory: Any, *, limit: int = 300, pause_s: float =
             break
         except Exception as exc:   # одна сломанная реплика не останавливает остальные
             итог["errors"] += 1
+            if not isinstance(exc, (ValueError, TypeError)):    # нет места, запрет записи: дело не в реплике, отметка стоит
+                итог.setdefault("last_error", f"{type(exc).__name__}: {exc}"[:200])
+                break
             итог.setdefault("last_error", f"{type(exc).__name__}: {exc}"[:200])
             last = int(r["rid"])
         else:

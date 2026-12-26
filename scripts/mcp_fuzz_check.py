@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Детерминированное fuzz-тестирование MCP-сервера PADAM по всем inputSchema и методам."""
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from padam.store import Store
 
 
 def _padam_accept_license_for_temp_db() -> None:
-    """10.12.2026: сервер MCP без принятой Лицензии 1.2 не выполняет инструменты. Этот наш замер работает на
+    """10.12.2026: сервер MCP без принятой Лицензии 1.3 не выполняет инструменты. Этот наш замер работает на
     временной базе, поэтому принимает Лицензию тем же путём, что сервер без экрана: SHA-256 файла LICENSE."""
     import hashlib as _hl
     import os as _os

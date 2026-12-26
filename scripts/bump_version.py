@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Поднять номер версии PADAM во всех манифестах одной командой (10.12.2026).
 
 Зачем: перед 0.9.4 проверка нашла, что манифесты плагинов Claude Code, Cursor и Gemini CLI застряли на 0.9.2, а

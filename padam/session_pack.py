@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Сжатый Пакет Пробуждения за 1 вызов (Smart Session Bootstrap `padam_session_pack`, ТОП-4).
 
 Объединяет в одном экономичном вызове всё, что нужно агенту или новому Брату/Сестре
@@ -32,6 +32,7 @@ def build_session_pack(
     token_budget: int | None = None,
     current_task: str | None = None,
     touch_heartbeat: bool = True,
+    only_scope: str | None = None,
 ) -> dict[str, Any]:
     """Собирает целостный, ограждённый пакет пробуждения с жёстким приоритетным контролем бюджета токенов.
 
@@ -67,7 +68,14 @@ def build_session_pack(
         ]
     except Exception:
         mem_conflicts = []
-    reflex = reflex_engine.surface_reflex_hints(memory, topic, limit=3) if topic else {"hints": []}
+    if only_scope:
+        # Чекпоинты, задачи Роя, споры агентов, эстафета и уроки не имеют области: сессии, закреплённой за одним
+        # проектом, они не показываются (24.12.2026).
+        chk, conflicts, tasks, inbox, topic_hints = None, [], [], [], ""
+        leases = [x for x in leases if x.get("holder_agent") == agent_id]
+    else:
+        topic_hints = topic
+    reflex = reflex_engine.surface_reflex_hints(memory, topic_hints, limit=3) if topic_hints else {"hints": []}
     siblings = sibling_registry.list_siblings(memory)
 
     # 15.12.2026: memory.recent не существует, except это скрывал — свежие исправления в пакет смены не попадали.

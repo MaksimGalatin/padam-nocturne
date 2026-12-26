@@ -1,10 +1,10 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """PADAM — постоянная память для ИИ-ассистентов.
 
 Три уровня: буфер эпизодов, семантическая память, неизменяемый якорь.
 NOCTURNE — цикл консолидации между уровнями.
 """
-__version__ = "0.9.6"
+__version__ = "0.9.7"
 
 from .memory import Memory, Record          # noqa: F401
 from .nocturne import Nocturne              # noqa: F401

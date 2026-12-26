@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Голосовой движок команд и Wake Word «Айфа…» для PADAM Studio и Android (Фишка 19)."""
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ _WAKE_PREFIX_RE = re.compile(
 _CMD_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("remember", re.compile(r"^(?:запиши|запомни|сохрани|remember|save|note)(?:\s+(?:в\s+память|что))?\s*(?:[:,-]\s*)?(.+)$", re.IGNORECASE | re.DOTALL)),
     ("search", re.compile(r"^(?:найди|найти|поищи|вспомни|search|find|recall|look\s+up)\s*(?:[:,-]\s*)?(.+)$", re.IGNORECASE | re.DOTALL)),
-    ("task", re.compile(r"^(?:поставь\s+задачу|создай\s+задачу|задача|выполни|сделай|напомни|add\s+task|task|todo|remind\s+me)\s*(?:[:,-]\s*)?(.+)$", re.IGNORECASE | re.DOTALL)),
+    ("task", re.compile(r"^(?:поставь\s+задачу|создай\s+задачу|задача|выполни|сделай|напомни|поручи|передай\s+(?:семье|с[её]страм|агентам)|add\s+task|tell\s+the\s+(?:family|agents)(?:\s+to)?|task|todo|remind\s+me)\s*(?:[:,-]\s*)?(.+)$", re.IGNORECASE | re.DOTALL)),
     ("cloud_sync", re.compile(r"^(?:синхронизируй\s+облако|облачная\s+синхронизация|sync\s+cloud|sincroniza\s+nube|同步云端).*$", re.IGNORECASE)),
     ("quarantine_check", re.compile(r"^(?:проверь\s+карантин|открой\s+карантин|карантин|check\s+quarantine|revisar\s+cuarentena|检查隔离区).*$", re.IGNORECASE)),
     ("code_check", re.compile(r"^(?:проверь\s+код|свежесть\s+кода|якори\s+кода|check\s+code|code\s+anchors|verificar\s+código|检查代码).*$", re.IGNORECASE)),
@@ -32,6 +32,19 @@ _TAB_MAP = {
     "семью": "family", "family": "family", "мозг": "brain", "brain": "brain",
     "заработок": "earning", "earning": "earning", "облако": "cloud", "cloud": "cloud",
 }
+
+
+# 24.12.2026: «напомни позвонить врачу», «поставь задачу: забрать анализы» — личное. В общий чат агентов идёт только то,
+# что владелец прямо поручил Семье: «поручи…», «передай Семье…», «tell the family…».
+_FOR_FAMILY_RE = re.compile(
+    r"\bпоручи(?:ть)?\b|\b(?:передай|отдай|скажи|отправь|задач[ау]|для)\s+(?:эту\s+|это\s+)?(?:задачу\s+)?(?:всей\s+)?(?:семье|семьи|с[её]страм|с[её]ст[её]р|агентам|агентов)\b"
+    r"|\b(?:tell|ask|give|assign|for)\s+(?:it\s+|this\s+)?(?:to\s+)?(?:the\s+)?(?:family|agents|sisters)\b"
+    r"|\b(?:dile|di|para)\s+(?:a\s+)?(?:la\s+)?(?:familia|los\s+agentes)\b|(?:告诉|交给|让)(?:家人|家庭|代理)",
+    re.IGNORECASE)
+
+
+def _is_for_family(raw: Any) -> bool:
+    return bool(_FOR_FAMILY_RE.search(str(raw or "")))
 
 
 def parse_voice_utterance(text: str, *, require_wake_word: bool = False) -> dict[str, Any]:
@@ -137,12 +150,18 @@ def execute_voice_command(
         if not payload:
             sp = "Назови задачу, которую нужно поставить." if ru else "Please state the task to create."
             return {**parsed, "executed": False, "speak": sp, "spoken_reply": sp}
+        for_family = _is_for_family(parsed.get("raw"))
         cmt = ark.add_commitment(
             memory,
+            agent_id="aifa" if for_family else ark.PERSONAL,
             title=payload[:200],
             priority=4,
             context=_msg(f"Голосовое поручение владельца ({source}): {payload}", f"Owner's voice task ({source}): {payload}"),
         )
+        if not for_family:
+            sp = (f"Записала для тебя: {payload[:120]}. Чтобы передать Семье, скажи «поручи»." if ru
+                  else f"Saved for you: {payload[:120]}. To hand it over, say “tell the family”.")
+            return {**parsed, "executed": True, "commitment": cmt, "personal": True, "speak": sp, "spoken_reply": sp}
         try:
             family_feeds.post(
                 memory,

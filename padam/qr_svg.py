@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Генератор SVG QR-кодов (0 внешних зависимостей) и защищённая LAN-синхронизация ПК <-> Android.
 
 Позволяет навести камеру телефона Android на экран PADAM Studio на ПК и за 2 секунды
@@ -465,24 +465,28 @@ def export_encrypted_delta(
     *,
     since: str | None = None,
     limit: int = 200,
+    after: int = 0,
 ) -> dict[str, Any]:
-    """Экспортирует активные записи памяти в зашифрованный AES-256-GCM конверт по одноразовому токену."""
+    """Отдаёт действующие записи зашифрованным конвертом (AES-256-GCM) по одноразовому коду, начиная с новых.
+
+    25.12.2026: телефон получал 200 последних записей, длинные — обрезанными до 4 000 знаков, и считал это всей памятью.
+    Теперь записи идут пачками целиком: `next` — с какого места просить следующую, `remaining` — сколько ещё осталось.
+    """
     offer = get_active_offer(token)
     if not offer:
         return {"ok": False, "error": "invalid_or_expired_token"}
     lim = max(1, min(500, int(limit or 200)))
+    where, params = "user_id = ? AND status = 'active' AND content IS NOT NULL", [memory.user_id]
     if since:
-        rows = memory.store.query(
-            "SELECT id, kind, scope, content, agent_id, created_at FROM memory "
-            "WHERE user_id = ? AND status = 'active' AND created_at >= ? ORDER BY created_at DESC LIMIT ?",
-            (memory.user_id, str(since), lim),
-        )
-    else:
-        rows = memory.store.query(
-            "SELECT id, kind, scope, content, agent_id, created_at FROM memory "
-            "WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT ?",
-            (memory.user_id, lim),
-        )
+        where += " AND created_at >= ?"
+        params.append(str(since))
+    if after:
+        where += " AND rowid < ?"
+        params.append(int(after))
+    rows = memory.store.query(
+        f"SELECT rowid AS place, id, kind, scope, content, agent_id, created_at FROM memory WHERE {where} ORDER BY rowid DESC LIMIT ?",
+        (*params, lim))
+    total = int(memory.store.one(f"SELECT COUNT(*) AS n FROM memory WHERE {where}", tuple(params))["n"])
     from . import safety as _safety
     items = []
     for r in rows:
@@ -492,16 +496,38 @@ def export_encrypted_delta(
             "kind": str(r["kind"] or "fact"),
             "scope": str(r["scope"] or "global"),
             "agent_id": str(r["agent_id"] or "owner") if "agent_id" in r.keys() else "owner",
-            "content": clean_txt[:4000],
+            "content": clean_txt,
             "created_at": str(r["created_at"] or ""),
         })
     enc = encrypt_sync_delta(items, offer["key_hex"])
     return {
         "ok": True,
         "count": len(items),
+        "remaining": max(0, total - len(items)),
+        "next": int(rows[-1]["place"]) if rows and total > len(items) else 0,
         "nonce_b64": enc["nonce_b64"],
         "ciphertext_b64": enc["ciphertext_b64"],
     }
+
+
+def store_incoming(memory, items: list, *, agent_id: str) -> dict[str, int]:
+    """Принимает записи с другого устройства: каждая проходит проверку как чужая. Один путь для телефона и компьютера."""
+    from . import config
+    got = {"imported": 0, "quarantined": 0, "too_long": 0}
+    for it in items:
+        txt = str(it.get("content") or "").strip() if isinstance(it, dict) else ""
+        if not txt:
+            continue
+        if len(txt) > config.MAX_CONTENT_CHARS:      # обрезать молча нельзя: человек решит, что запись дошла целиком
+            got["too_long"] += 1
+            continue
+        outcome, _ = memory.remember(txt, kind=str(it.get("kind") or "fact"), scope=str(it.get("scope") or "global"),
+                                     origin="agent", guarded=True, agent_id=agent_id)
+        if outcome == "quarantined":
+            got["quarantined"] += 1
+        elif outcome != "duplicate":
+            got["imported"] += 1
+    return got
 
 
 def import_encrypted_delta(memory, token: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -525,25 +551,102 @@ def import_encrypted_delta(memory, token: str, payload: dict[str, Any]) -> dict[
         )
     except Exception as exc:
         return {"ok": False, "error": f"decrypt_failed: {exc}"}
-    imported = 0
-    quarantined = 0
     # 14.12.2026: не больше 500 записей за конверт (столько же отдаёт export_encrypted_delta).
-    for it in items[:500]:
-        if not isinstance(it, dict):
-            continue
-        txt = str(it.get("content") or "").strip()
-        if not txt:
-            continue
-        outcome, _ = memory.remember(
-            txt[:6000],
-            kind=str(it.get("kind") or "fact"),
-            scope=str(it.get("scope") or "global"),
-            origin="agent",
-            guarded=True,
-            agent_id="android_lan_sync",
-        )
-        if outcome == "quarantined":
-            quarantined += 1
-        elif outcome != "duplicate":
-            imported += 1
-    return {"ok": True, "received": len(items), "imported": imported, "quarantined": quarantined}
+    return {"ok": True, "received": len(items), **store_incoming(memory, items[:500], agent_id="android_lan_sync"),
+            "remaining": max(0, len(items) - 500)}
+
+
+# --- Временная дверь для телефона ---
+
+_DOORS: dict[tuple, dict[str, Any]] = {}
+
+
+def open_lan_door(get_memory, *, host: str | None = None, ttl_sec: int = 300) -> tuple[str, int]:
+    """Открывает на время жизни кода приём телефона в домашней сети и возвращает (адрес, порт).
+
+    25.12.2026: Studio слушает только этот компьютер, и телефон по QR-коду не мог до неё достучаться. Дверь умеет две
+    вещи — отдать и принять зашифрованный пакет по действующему одноразовому коду — и закрывается сама.
+    26.12.2026: у каждой памяти своя дверь, и код действует только у своей. Раньше дверь была одна на программу, и телефон
+    с кодом второй открытой памяти получал записи первой.
+    """
+    from http.server import BaseHTTPRequestHandler
+    from urllib.parse import parse_qs, urlsplit
+    from ._httpserver import ThreadingHTTPServer  # без DNS при запуске: на Mac предложение зависало дольше 30 с
+
+    ip = host or detect_lan_ip()
+    until = time.time() + max(30, min(int(ttl_sec), 1800))
+    memory = get_memory()
+    path = str(memory.store.path)
+    if path == ":memory:":      # у таких памятей путь общий, поэтому имя своё
+        path = vars(memory.store).setdefault("_door_name", secrets.token_hex(8))
+    key = (ip, path, memory.user_id)
+    with _PAIR_LOCK:
+        door = _DOORS.get(key)
+        if door and door["until"] > time.time():
+            door["until"] = max(door["until"], until)
+            return ip, door["port"]
+
+    class Door(BaseHTTPRequestHandler):
+        timeout = 15
+
+        def log_message(self, *_args):
+            pass
+
+        def _answer(self, code: int, obj: dict[str, Any]) -> None:
+            raw = json.dumps(obj).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _mine(self, token: str) -> bool:
+            offer = get_active_offer(token)
+            return bool(offer) and int(offer.get("port") or 0) == int(self.server.server_address[1])
+
+        def do_GET(self):
+            url = urlsplit(self.path)
+            args = parse_qs(url.query)
+            token, after = (args.get("token") or [""])[0], (args.get("after") or ["0"])[0]
+            if url.path != "/api/v2/lan-sync/pull" or not self._mine(token):
+                return self._answer(401, {"ok": False, "error": "invalid_or_expired_token"})
+            if not after.isdigit() or len(after) > 18:
+                return self._answer(400, {"ok": False, "error": "bad_request"})
+            self._answer(200, export_encrypted_delta(get_memory(), token, after=int(after)))
+
+        def do_POST(self):
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+                if self.path != "/api/v2/lan-sync/push" or not 0 < size <= 8_000_000:
+                    return self._answer(400, {"ok": False, "error": "bad_request"})
+                data = json.loads(self.rfile.read(size))
+                token = str(data.get("token") or "")
+                if not self._mine(token):
+                    return self._answer(401, {"ok": False, "error": "invalid_or_expired_token"})
+                self._answer(200, import_encrypted_delta(get_memory(), token, data))
+            except (ValueError, AttributeError, RecursionError):
+                self._answer(400, {"ok": False, "error": "bad_request"})
+
+    server = ThreadingHTTPServer((ip, 0), Door)
+    server.daemon_threads = True
+    port = int(server.server_address[1])
+
+    def _close_in_time() -> None:
+        while True:
+            with _PAIR_LOCK:
+                door = _DOORS.get(key) or {}
+                left = door["until"] - time.time() if door.get("port") == port else 0
+                if left <= 0:
+                    if door.get("port") == port:
+                        _DOORS.pop(key)
+                    break
+            time.sleep(min(2.0, left + 0.05))
+        server.shutdown()
+        server.server_close()
+
+    with _PAIR_LOCK:
+        _DOORS[key] = {"port": port, "until": until}
+    threading.Thread(target=server.serve_forever, name="padam-lan-door", daemon=True).start()
+    threading.Thread(target=_close_in_time, name="padam-lan-door-timer", daemon=True).start()
+    return ip, port

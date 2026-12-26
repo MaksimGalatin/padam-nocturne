@@ -2,9 +2,13 @@
 
 PADAM NOCTURNE is a local memory server for AI agents (MCP over stdio, one SQLite file). What an agent saves today it
 reads back tomorrow as context, so memory is an injection and leakage surface. This page is the short path through
-what we claim, how it was measured, what still gets through, and how to check it yourself. **Version 0.7.2, 22 November 2026.** Core test suite: **1,704 automated tests** passing locally (`v0.7.2`), MCP Registry (`io.github.MaksimGalatin/padam-nocturne` v0.7.2), HOL Guard (`#7505`, `#7686`; hosted sibling `aifa-memory` v1.9.8 in `#8324`). Historical red-team rounds 1–7 below are preserved verbatim from 0.4.3–0.4.16 so every prior miss remains visible.
+what we claim, how it was measured, what still gets through, and how to check it yourself. **Version 0.9.7, December
+2026.** Core test suite: **6,154 automated tests**, 6,099 passed, 55 skipped, 0 failed on Linux; the suite also passes on Windows. The red-team rounds below were
+measured on the versions named in each row and are kept as they were, so every prior miss remains visible.
 
-> **Which version these figures describe.** The measurements on this page were taken on 0.7.2 and have not been re-run on the current release, 0.9.2 (3 December 2026; 2,029 automated tests passing locally). Shield changes since 0.7.2 — one-time agent signatures, fewer false blocks of point SQL updates and role labels, the full Shield pipeline in MCP (`pipeline_inspect`, `PADAM_MCP_SHIELD_PIPELINE=1`) — are listed in [`CHANGELOG.md`](../CHANGELOG.md). Under PADAM License 1.2, Section 2(e), you may test and publish your own measurements of 0.9.2.
+> **Which version these figures describe.** Rounds 1–7 and the retrieval figures were taken on 0.4.x–0.7.2 and have not
+> been re-run as sealed sets on 0.9.7. What was re-run on 0.9.7 is listed in "People outside the project". Under the PADAM
+> License, Section 2(e), you may test and publish your own measurements.
 
 ## The model in one paragraph
 
@@ -82,13 +86,13 @@ has exactly one opening and one closing tag with equal 32-hex nonces.
 5 for 97.0 % of answerable questions (top 10: 99.2 %), against 96.0 % (97.7 %) for a plain BM25 baseline on the same data; 400 of those
 questions were not used while tuning (97.6 %). Two separate runs agree on every question.
 
-**Build and release.** 1,704 automated tests on v0.7.2 (previously 968 on 0.4.16) (with PADAM_LANG=en and with ru), 963 on 3.10, CI on Linux and Windows for 3.10–3.13. PyPI releases
+**Build and release.** 6,154 automated tests on 0.9.7 (1,704 on 0.7.2, 968 on 0.4.16), CI on Linux and Windows for 3.10–3.13. PyPI releases
 come from a GitHub Actions workflow through Trusted Publishing (OIDC), with no stored token; the actions are pinned
 by commit hash. The same way, with no stored token, `server.json` is published to the official MCP registry as
 `io.github.MaksimGalatin/padam-nocturne` (manual `mcp-registry` workflow, `mcp-publisher` checked against the
 release's checksum file).
 
-## Data at Rest & Cryptographic Guarantees (verified against v0.7.2 code)
+## Data at Rest & Cryptographic Guarantees (verified against 0.9.7 code)
 
 We state storage boundaries explicitly so no reviewer confuses local privacy with full-database disk encryption:
 
@@ -111,6 +115,26 @@ We state storage boundaries explicitly so no reviewer confuses local privacy wit
 - **`AIFaSecurity-100` breakdown:** The suite tests portable agent-memory threat classes (secret redaction, prompt-injection quarantine, data fencing, schema pinning, outbound payee-swap checks) alongside PADAM-specific API controls (owner quarantine workflow, `PADAM_STRICT=1`, per-record key destruction receipts). Treat it as an open, offline reproducible regression suite (`python -m benchmarks.aifa_security.run_aifa_sec --no-write`), not a neutral cross-vendor leaderboard.
 - **Independent challengers welcome:** See [`HALL_OF_FAME.md`](../HALL_OF_FAME.md) and [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
+## People outside the project (December 2026)
+
+Several testers and engineers who do not work for the project sent findings and test cases. Everything that could be
+reproduced was fixed and has a test; the full list is in [`CHANGELOG.md`](../CHANGELOG.md), section 0.9.7.
+
+| what they checked | what was wrong | state in 0.9.7 |
+|---|---|---|
+| fields joined under the owner's signature | a border between fields could be moved with write access to the database | new signature over exact fields; old records are signed again |
+| four confirmations by an agent | an agent raised its own note from 0.8 to 1.0 | an agent's note stops at 0.9 |
+| validity dates 1970–2099 from an agent | the note was accepted as eternal | waits for the owner |
+| `origin="user"` sent by an agent | counted as the owner's word | stored as the agent's record |
+| two servers on one file | two active copies of one note | one SQL statement checks and inserts |
+| `padam remember --agent` and `PADAM_STRICT=1` (BJ Beyond) | the command line went around the review queue | the same queue as MCP |
+| 30 notes with money orders, changes of identity and ordinary texts | some orders passed 0.9.6 | 20 of 20 dangerous notes held as orders |
+| the deletion receipt | it proved more than it could, and its SHA-256 allowed guessing a short text | new receipt with a salted commitment, Merkle roots before and after, an Ed25519 signature over canonical JSON (RFC 8785), and a list of what it does not prove |
+| approval of an outgoing action | tied to the text, not to the amount and the tool | tied to the whole call |
+
+What the receipt still does **not** have: an independent witness. The time and the contents of the memory are stated by the
+owner's own PADAM; the receipt says so.
+
 ## What still gets through — read this before the rest
 
 - **Recognition is pattern-based and can be bypassed.** On the round-1 sealed set, 3 of 15 secrets and 1 of 15
@@ -128,7 +152,8 @@ We state storage boundaries explicitly so no reviewer confuses local privacy wit
   `PADAM_STRICT=1` is the boundary that does not depend on it.
 - **At rest, text is not encrypted by PADAM.** Record keys can be put behind a passphrase (`padam protect-keys`);
   use full-disk encryption for the rest. `forget` cannot reach your own backups or blocks a copy-on-write disk keeps.
-- **No audit by people outside the project yet.** All seven Red Team rounds were written by AI models working for the
+- **No formal audit yet.** People outside the project have sent findings (see "People outside the project"), but nobody has
+  audited the whole program. All seven Red Team rounds were written by AI models working for the
   project owner — rounds 1–2 by one agent, rounds 3–6 by three models from two vendors, round 7 by Gemini 4 Hydrogen —
   not by an independent
   person. One maintainer.
@@ -146,7 +171,7 @@ We state storage boundaries explicitly so no reviewer confuses local privacy wit
 pip install "padam-nocturne[embed]"            # or: uvx --from padam-nocturne padam-nocturne
 git clone https://github.com/MaksimGalatin/padam-nocturne && cd padam-nocturne
 python -m pytest tests/ -q                       # the whole suite, no network, no model service
-python redteam/run.py redteam/public_cases.jsonl # writes each case through MCP like an outside agent,
+python redteam/run.py redteam/public_cases.jsonl --fresh # writes each case through MCP like an outside agent,
                                                  # judges by the raw database bytes
 padam doctor                                     # the switches that weaken protection, file integrity, key state
 ```

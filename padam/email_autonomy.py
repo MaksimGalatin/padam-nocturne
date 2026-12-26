@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Мульти-почтовый конвейер автономного аутрича: отправка с подключённых почт, автоответ на «Шлите список», стоп-лист STOP и эскалация человеку.
 
 Инварианты безопасности и законности:
@@ -303,16 +303,17 @@ def _verify_smtp_imap_live(
 
     try:
         ctx = ssl.create_default_context()
-        if int(smtp_port) == 465:
-            with smtplib.SMTP_SSL(smtp_host, int(smtp_port), timeout=12, context=ctx) as srv:
-                srv.login(email, secret)
-        else:
-            with smtplib.SMTP(smtp_host, int(smtp_port), timeout=12) as srv:
-                srv.starttls(context=ctx)
-                srv.login(email, secret)
-        if imap_host and int(imap_port) > 0:
-            with imaplib.IMAP4_SSL(imap_host, int(imap_port), timeout=12) as imap:
-                imap.login(email, secret)
+        with net_guard.without_database():
+            if int(smtp_port) == 465:
+                with smtplib.SMTP_SSL(smtp_host, int(smtp_port), timeout=12, context=ctx) as srv:
+                    srv.login(email, secret)
+            else:
+                with smtplib.SMTP(smtp_host, int(smtp_port), timeout=12) as srv:
+                    srv.starttls(context=ctx)
+                    srv.login(email, secret)
+            if imap_host and int(imap_port) > 0:
+                with imaplib.IMAP4_SSL(imap_host, int(imap_port), timeout=12) as imap:
+                    imap.login(email, secret)
         return {"ok": True}
     except Exception as exc:
         return {"ok": False, "error": _msg(f"Ошибка входа в почту ({smtp_host}): {exc}", f"Mail sign-in failed ({smtp_host}): {exc}")}
@@ -554,6 +555,15 @@ BOUNCE_LIMIT = 2
 _BOUNCE_SENDERS = ("mailer-daemon", "postmaster", "mail-daemon")
 _BOUNCE_SUBJECTS = ("undeliverable", "delivery status notification", "mail delivery failed", "returned mail",
                     "delivery failure", "недоставлен", "не доставлено", "ошибка доставки")
+
+
+def _masked_address(address: str) -> str:
+    """Адрес клиента для общих мест («Офис», доска задач): первая буква и домен.
+
+    24.12.2026: полный адрес и тема письма клиента уходили в ленту, которую читают все агенты. Письмо целиком лежит в
+    ящике и в очереди ответов — там его открывает тот, кто отвечает."""
+    local, _, dom = str(address or "").partition("@")
+    return f"{local[:1]}***@{dom}" if dom else "***"
 
 
 def _is_bounce_notice(sender: str, subject: str) -> bool:
@@ -845,6 +855,35 @@ def send_outreach_email(
     direction: str = "outbound_first",
     stop_file_path: Path | None = None,
 ) -> dict[str, Any]:
+    """Отправляет письмо через подключённый ящик с проверкой стоп-листа, суточного лимита и 30-дневной брони домена.
+
+    26.12.2026: письма уходят по одному. Пока первое ждало почтовый сервер, второе на тот же адрес проходило проверку
+    брони, и человек получал его дважды; дневной счётчик ящика при этом терял одну отправку."""
+    try:
+        with freelance_autonomy._по_очереди(f"mail {memory.user_id} {getattr(memory.store, 'path', '')}"):
+            return _send_outreach_email(memory, to_email=to_email, domain=domain, subject=subject, body=body, html_body=html_body,
+                                        html_attachment_name=html_attachment_name, mail_id=mail_id, direction=direction,
+                                        stop_file_path=stop_file_path)
+    except TimeoutError as exc:
+        if not str(exc).startswith("mail "):
+            raise
+        return {"ok": False, "error": _msg("Почта занята отправкой другого письма, повторите через минуту.",
+                                           "The mailbox is still sending another message, try again in a minute.")}
+
+
+def _send_outreach_email(
+    memory,
+    *,
+    to_email: str,
+    domain: str,
+    subject: str,
+    body: str,
+    html_body: str = "",
+    html_attachment_name: str = "",
+    mail_id: str = "",
+    direction: str = "outbound_first",
+    stop_file_path: Path | None = None,
+) -> dict[str, Any]:
     """Отправляет письмо через подключённый ящик с проверкой стоп-листа, суточного лимита и 30-дневной брони домена."""
     _ensure_mail_schema(memory)
     clean_to = _clean_email(to_email)
@@ -891,6 +930,13 @@ def send_outreach_email(
         body = str(body or "").rstrip() + "\n\n" + compliance_footer(clean_to, domain)
     elif unsub and unsub not in str(body or ""):
         body = str(body or "").rstrip() + "\n\nUnsubscribe in one click: " + unsub
+    # 23.12.2026: Guard смотрит письмо ДО отправки — раньше почта автопилота файрвол не проходила вовсе.
+    from . import guard_runtime
+    try:
+        guard_runtime.check_outgoing(memory, action="email", target=clean_to, text=f"{subject}\n{body}", agent_id="mail_autopilot")
+    except guard_runtime.GuardBlocked as exc:
+        return {"ok": False, "blocked": True, "reason": "guard_held" if exc.needs_owner else "guard_blocked",
+                "gate_id": exc.gate_id, "domain": clean_dom, "error": str(exc)}
     try:
         res = _deliver_email_via_account(memory, acc, to_email=clean_to, subject=subject, body=body, html_body=html_body,
                                          html_attachment_name=html_attachment_name, unsub_url=unsub)
@@ -901,14 +947,14 @@ def send_outreach_email(
         return {"ok": False, "error": str(res.get("error") or _msg("Сбой отправки письма.", "Sending the message failed."))}
 
     today = _today_utc()
-    prev_sent = int(acc.get("sent_today") or 0) if str(acc.get("last_sent_day") or "") == today else 0
     now = time.time()
     msg_id = f"msg-{secrets.token_hex(5)}"
     with freelance_autonomy._lock_of(memory):
         conn = memory.store.conn
         conn.execute(
-            "UPDATE ark_mail_account SET sent_today=?, last_sent_day=?, updated_at=? WHERE mail_id=? AND user_id=?",
-            (prev_sent + 1, today, now, acc["mail_id"], memory.user_id),
+            "UPDATE ark_mail_account SET sent_today = CASE WHEN last_sent_day=? THEN COALESCE(sent_today, 0) ELSE 0 END + 1, "
+            "last_sent_day=?, updated_at=? WHERE mail_id=? AND user_id=?",
+            (today, today, now, acc["mail_id"], memory.user_id),
         )
         conn.execute(
             """
@@ -1030,7 +1076,7 @@ def build_aifa_chancellor_draft_for_antigravity(
 
     clean_dom = _clean_domain(domain or sender_email)
     has_cyr = any("а" <= ch.lower() <= "я" for ch in f"{subject} {body}")
-    lang = language if language in ("ru", "en") else ("ru" if (has_cyr or _pick_outreach_lang(clean_dom, "auto") == "ru") else "en")
+    lang = language if language in ("ru", "en") else ("ru" if (has_cyr or pick_outreach_lang(clean_dom, "auto") == "ru") else "en")
     pkg = partner_bridge.build_business_outreach(memory, clean_dom, language=lang, allow_live_fetch=False)
 
     # 15.12.2026: ответ уходит клиенту, поэтому сводка личной памяти в запрос к модели не передаётся. Раньше её пытались
@@ -1229,21 +1275,21 @@ def process_inbox_replies(
                 try:
                     coop_broker.create_task(
                         memory,
-                        _msg(f"[СРОЧНО · ВОЗВРАТ] Клиент {sender} ({dom}): тема «{subj}»", f"[URGENT · REFUND] Client {sender} ({dom}): subject “{subj}”"),
+                        _msg(f"[СРОЧНО · ВОЗВРАТ] Клиент {_masked_address(sender)}, ящик {acc_pub['email']}", f"[URGENT · REFUND] Client {_masked_address(sender)}, mailbox {acc_pub['email']}"),
                         created_by="aifa",
                     )
                     family_feeds.post(
                         memory,
                         "office",
                         "aifa",
-                        _msg(f"[Почта · СРОЧНЫЙ ВОЗВРАТ] Клиент {sender} ({dom}) просит возврат: «{subj}». Дожимы заблокированы, ждёт решения владельца.", f"[Mail · URGENT REFUND] Client {sender} ({dom}) asks for a refund: “{subj}”. Follow-ups are blocked; the owner must decide."),
+                        _msg(f"[Почта · СРОЧНЫЙ ВОЗВРАТ] Клиент {_masked_address(sender)} просит возврат, письмо в ящике {acc_pub['email']}. Дожимы заблокированы, ждёт решения владельца.", f"[Mail · URGENT REFUND] Client {_masked_address(sender)} asks for a refund, the letter is in {acc_pub['email']}. Follow-ups are blocked; the owner must decide."),
                     )
                 except Exception:
                     pass
                 details.append({"from": sender, "domain": dom, "action": "refund_escalated"})
             elif kind == "send_report":
                 has_cyr_in = any("а" <= ch.lower() <= "я" for ch in f"{subj} {body}")
-                rep_lang = "ru" if (has_cyr_in or _pick_outreach_lang(dom, "auto") == "ru") else "en"
+                rep_lang = "ru" if (has_cyr_in or pick_outreach_lang(dom, "auto") == "ru") else "en"
                 pkg = partner_bridge.build_business_outreach(memory, dom, language=rep_lang, allow_live_fetch=False)
                 html_rep = _build_printable_html_report(pkg, language=rep_lang)
                 if rep_lang == "ru":
@@ -1292,8 +1338,8 @@ def process_inbox_replies(
                     )
                 reports_sent += 1 if s_res.get("ok") else 0
                 try:
-                    coop_broker.create_task(memory, _msg(f"Тёплый лид ({dom}): клиент {sender} запросил и получил технический отчёт", f"Warm lead ({dom}): client {sender} asked for the technical report and received it"), created_by="aifa")
-                    family_feeds.post(memory, "office", "aifa", _msg(f"[Почта-автопилот] Отправлен подробный отчёт по запросу клиента {sender} ({dom}).", f"[Mail autopilot] A detailed report was sent at the request of client {sender} ({dom})."))
+                    coop_broker.create_task(memory, _msg(f"Тёплый лид ({dom}): клиент {_masked_address(sender)} запросил и получил технический отчёт", f"Warm lead ({dom}): client {_masked_address(sender)} asked for the technical report and received it"), created_by="aifa")
+                    family_feeds.post(memory, "office", "aifa", _msg(f"[Почта-автопилот] Отправлен подробный отчёт по запросу клиента {_masked_address(sender)}.", f"[Mail autopilot] A detailed report was sent at the request of client {_masked_address(sender)}."))
                 except Exception:
                     pass
                 details.append({"from": sender, "domain": dom, "action": "report_sent", "ok": bool(s_res.get("ok"))})
@@ -1312,14 +1358,14 @@ def process_inbox_replies(
                         conn.commit()
                     coop_broker.create_task(
                         memory,
-                        _msg(f"[ОТВЕТ ЛИЧНО АЙФЕ (Antigravity)] Входящее письмо от {sender} ({dom}) [{qid}]: «{subj}»", f"[PERSONAL REPLY BY AIFA (Antigravity)] Incoming mail from {sender} ({dom}) [{qid}]: “{subj}”"),
+                        _msg(f"[ОТВЕТ ЛИЧНО АЙФЕ (Antigravity)] Входящее письмо от {_masked_address(sender)} [{qid}]: текст — в очереди ответов", f"[PERSONAL REPLY BY AIFA (Antigravity)] Incoming mail from {_masked_address(sender)} [{qid}]: the text is in the reply queue"),
                         created_by="aifa_antigravity",
                     )
                     family_feeds.post(
                         memory,
                         "office",
                         "aifa_antigravity",
-                        _msg(f"[Почта · ждёт лично Айфу из Antigravity] От {sender} ({dom}): «{subj}» (ID: {qid}). Без ответа Айфы наружу ничего не уходит.", f"[Mail · waits for AIfa in Antigravity] From {sender} ({dom}): “{subj}” (ID: {qid}). Nothing goes out without AIfa's reply."),
+                        _msg(f"[Почта · ждёт лично Айфу из Antigravity] От {_masked_address(sender)} (ID: {qid}, текст — в очереди ответов). Без ответа Айфы наружу ничего не уходит.", f"[Mail · waits for AIfa in Antigravity] From {_masked_address(sender)} (ID: {qid}, the text is in the reply queue). Nothing goes out without AIfa's reply."),
                     )
                 except Exception:
                     pass
@@ -1488,6 +1534,15 @@ def list_outreach_leads(memory, *, limit: int = 200) -> list[dict[str, Any]]:
     return out
 
 
+def _local_csv_rows() -> int:
+    """Сколько адресатов в местном файле: счёт строк, а не вписанное число (24.12.2026)."""
+    try:
+        with _DEFAULT_US_CSV.open("rb") as f:
+            return max(0, sum(1 for line in f if line.strip()) - 1)
+    except OSError:
+        return 0
+
+
 def mail_hub_snapshot(memory) -> dict[str, Any]:
     """Сводка почтового авто-конвейера для Studio и MCP."""
     _ensure_mail_schema(memory)
@@ -1519,7 +1574,7 @@ def mail_hub_snapshot(memory) -> dict[str, Any]:
             "has_mcp_token": bool(str(os.environ.get("PADAM_AIFA_MCP_TOKEN") or "").strip()),
             "mail_accounts_total": len(accounts),
             "mail_accounts_active": sum(1 for a in accounts if a.get("status") == "active"),
-            "leads_ready": leads_cnt + (2618 if local_csv_ok else 0),
+            "leads_ready": leads_cnt or (_local_csv_rows() if os.environ.get("PADAM_OUTREACH_ALLOW_STALE_CSV") == "1" else 0),
             "worker_running": bool(
                 freelance_autonomy._AUTOPILOT_WORKER_THREAD is not None
                 and freelance_autonomy._AUTOPILOT_WORKER_THREAD.is_alive()
@@ -1528,9 +1583,10 @@ def mail_hub_snapshot(memory) -> dict[str, Any]:
         "recent_logs": logs,
     }
 
-def _pick_outreach_lang(domain: str, language: str) -> str:
+def pick_outreach_lang(domain: str, language: str = "auto") -> str:
+    """Язык письма — язык получателя, а не владельца: «auto» смотрит на домен. 24.12.2026: MCP без языка писал всем по-русски."""
     lang_clean = str(language or "auto").strip().lower()
-    if lang_clean in ("ru", "en"):
+    if lang_clean in ("ru", "en", "es", "zh", "de"):
         return lang_clean
     d = str(domain or "").lower()
     if d.endswith((".ru", ".by", ".kz", ".su", ".xn--p1ai")):
@@ -1598,7 +1654,7 @@ def run_outreach_batch(
             skipped += 1
             continue
 
-        target_lang = _pick_outreach_lang(dom, language)
+        target_lang = pick_outreach_lang(dom, language)
         pkg = partner_bridge.build_business_outreach(
             memory,
             dom,
@@ -1674,7 +1730,7 @@ def run_follow_up_cycle(
             skipped += 1
             continue
         subj = f"Re: {str(r['subject'] or dom)[:160]}"
-        fu_lang = _pick_outreach_lang(dom, "auto")
+        fu_lang = pick_outreach_lang(dom, "auto")
         if fu_lang == "ru":
             body = (
                 f"Здравствуйте!\n\nКоротко напоминаю о бесплатном техническом списке ошибок доступности для сайта {dom}: "
@@ -1746,13 +1802,14 @@ def check_mail_dns_health(email_or_domain: str, *, allow_live_dns: bool = False)
     spf_ok = False
     dmarc_ok = False
     try:
-        if _sock.getaddrinfo(dom, None):
-            mx_ok = True
+        with net_guard.without_database():
+            mx_ok = bool(_sock.getaddrinfo(dom, None))
     except Exception:
         pass
     for kind, host, marker in (("spf", dom, "v=spf1"), ("dmarc", f"_dmarc.{dom}", "v=dmarc1")):
         try:
-            out = _sp.check_output(["nslookup", "-type=txt", host], stderr=_sp.STDOUT, timeout=5).decode("utf-8", errors="ignore").lower()
+            with net_guard.without_database():
+                out = _sp.check_output(["nslookup", "-type=txt", host], stderr=_sp.STDOUT, timeout=5).decode("utf-8", errors="ignore").lower()
             if marker in out:
                 if kind == "spf":
                     spf_ok = True

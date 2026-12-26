@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Корпоративный коннектор вебхуков PADAM Agentic Shield (Slack, MS Teams, SIEM CEF/Splunk/ECS)."""
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import urllib.request
 from datetime import datetime, timezone
 from typing import Any
 
-from . import __version__, safety
+from . import __version__, net_guard, safety
 from .store import new_id
 
 WEBHOOK_FORMATS = ("json", "slack", "microsoft_teams", "cef", "splunk_hec", "elastic_ecs")
@@ -112,7 +112,8 @@ def _resolve_pinned_ips(url: str, *, allow_localhost: bool = False) -> tuple[str
 
     try:
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
-        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        with net_guard.without_database():
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         for info in infos:
             raw_ip = str(info[4][0]).split("%")[0]
             ip_obj = ipaddress.ip_address(raw_ip)
@@ -164,9 +165,10 @@ def _post_pinned_webhook(
     else:
         conn = http.client.HTTPConnection(pinned_ip, port=port, timeout=timeout)
     try:
-        conn.request("POST", path, body=body_bytes, headers=req_headers)
-        resp = conn.getresponse()
-        resp.read()
+        with net_guard.without_database():
+            conn.request("POST", path, body=body_bytes, headers=req_headers)
+            resp = conn.getresponse()
+            resp.read()
         return int(resp.status)
     finally:
         conn.close()
@@ -435,6 +437,27 @@ def dispatch_webhook_event(
         "payload": payload,
         "signature_header": headers.get("X-PADAM-Signature-256", ""),
     }
+
+
+def _адрес_без_секрета(url: str) -> str:
+    """Адрес Slack, Discord и Telegram сам по себе ключ: путь и параметры дают право писать в канал."""
+    from urllib.parse import urlsplit
+    try:
+        p = urlsplit(str(url or ""))
+        host = p.hostname or ""
+    except ValueError:
+        return "(hidden)" if url else ""
+    return f"{p.scheme}://{host}/(hidden)" if host else ("(hidden)" if url else "")
+
+
+def agent_webhook_view(memory: Any, *, limit: int = 10) -> dict[str, Any]:
+    """Состояние webhook для агента (MCP): без адреса-ключа и без текстов событий. Полностью видит владелец в Studio."""
+    cfg = get_webhook_config(memory)
+    cfg["url"] = _адрес_без_секрета(cfg["url"])
+    поля = ("id", "format", "event_type", "severity", "delivered", "http_status", "created_at")
+    outbox = [{k: r.get(k) for k in поля} | {"has_error": bool(r.get("error_text"))}
+              for r in list_webhook_outbox(memory, limit=limit)]
+    return {"config": cfg, "outbox": outbox, "note": "The full address and event texts are visible to the owner in PADAM Studio."}
 
 
 def list_webhook_outbox(memory: Any, *, limit: int = 30) -> list[dict[str, Any]]:

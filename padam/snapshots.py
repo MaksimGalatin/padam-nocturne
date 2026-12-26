@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Когнитивный Контроль Версий (Git для Разума / Temporal Rollback).
 
 Позволяет создавать лёгкие криптографические снапшоты состояния памяти
@@ -361,7 +361,7 @@ def rollback(
         ph = ",".join("?" * len(forget_set))
         mem.store.atomic([
             (f"UPDATE memory SET superseded_by = NULL WHERE user_id = ? AND superseded_by IN ({ph})", (mem.user_id, *forget_set)),
-            (f"UPDATE memory SET supersedes = NULL WHERE user_id = ? AND id IN ({ph})", (mem.user_id, *forget_set)),
+            (f"UPDATE memory SET supersedes = NULL WHERE +user_id = ? AND id IN ({ph})", (mem.user_id, *forget_set)),
         ])
     for mid in plan["will_forget_ids"]:
         if revoke_after:

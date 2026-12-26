@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Генератор и проверщик таблицы паритета Studio ↔ MCP (docs/PARITY_STUDIO_MCP.md).
 
 Скрипт интроспектирует:
@@ -287,6 +287,9 @@ PARITY_MAP: dict[tuple[str, str], tuple[str, str, str, str]] = {
 
     # padam_agentic_shield — 19.11.2026: активный Щит (Kill Switch, Outbound Gate, JS Supply-Chain, Proof Pack)
     ("padam_agentic_shield", "status"): ("panel-attacks", "#sh-refresh-btn | #sh-ks-banner", "GET /api/v2/shield/status", "padam.agentic_shield"),
+    ("padam_agentic_shield", "guard_status"): ("panel-settings", "#guard-box | #guard-test", "GET /api/v2/guard/status", "padam.guard_runtime"),
+    ("padam_agentic_shield", "payment_check"): ("panel-settings", "#guard-box", "POST /api/v2/guard/payment", "padam.guard_runtime"),
+    ("padam_agentic_shield", "payment_sign"): ("panel-settings", "#guard-box", "POST /api/v2/guard/payment", "padam.guard_runtime"),
     ("padam_agentic_shield", "kill_switch_trip"): ("panel-attacks", "#sh-ks-trip-btn", "POST /api/v2/shield/kill-switch", "padam.agentic_shield"),
     ("padam_agentic_shield", "kill_switch_reset"): ("panel-attacks", "#sh-ks-reset-btn", "POST /api/v2/shield/kill-switch", "padam.agentic_shield"),
     ("padam_agentic_shield", "outbound_check"): ("panel-attacks", "#sh-out-check-btn | #sh-out-target", "POST /api/v2/shield/outbound/check", "padam.agentic_shield"),

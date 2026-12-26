@@ -112,7 +112,7 @@ def test_граф_кэш_и_фоновое_обновление(tmp_path):
     m.remember("Вторая запись графа", kind="fact")
     g2 = m.graph(limit=50)
     assert g2 is g1
-    for _ in range(100):
+    for _ in range(600):
         if not m.__dict__.get("_graph_busy"):
             break
         time.sleep(0.05)

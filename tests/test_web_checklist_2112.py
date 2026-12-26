@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """padam web-checklist: 23 пункта защиты сайта, у каждого правила пара «находит» и «молчит» (21.12.2026)."""
 from __future__ import annotations
 
@@ -128,3 +128,19 @@ def test_pinned_python_versions_are_checked(tmp_path):
     assert wc.python_packages(tmp_path) == [("flask", "1.0"), ("uvicorn", "0.30.1")]
     found = wc.known_vulnerabilities(tmp_path, lambda body: {"results": [{"vulns": [{"id": "PYSEC-test"}]}, {}]})
     assert [f["rule_id"] for f in found] == ["OMEGA-CHK-18"]
+
+
+def test_findings_name_the_package_and_its_line_in_both_languages(tmp_path) -> None:
+    """24.12.2026: английский отчёт писал «пакет не найден в коде» несколько раз подряд и не называл ни пакета, ни строки."""
+    (tmp_path / "package.json").write_text(
+        '{\n  "dependencies": {\n    "left-pad": "1.3.0",\n    "express": "4.0.0"\n  }\n}\n', encoding="utf-8")
+    (tmp_path / "package-lock.json").write_text(json.dumps(
+        {"packages": {"node_modules/express": {"version": "4.0.0"}}}), encoding="utf-8")
+    (tmp_path / "app.js").write_text("const e = require('express');\n", encoding="utf-8")
+    answer = {"results": [{"vulns": [{"id": "GHSA-test-1"}]}]}
+    for lang in ("en", "ru"):
+        found = {f["rule_id"]: f for f in wc.run(tmp_path, online_deps=True, query=lambda body: answer, lang=lang)["findings"]}
+        unused, known = found["OMEGA-CHK-19"], found["OMEGA-CHK-18"]
+        assert unused["message"].endswith("(left-pad)") and unused["line"] == 3
+        assert "express 4.0.0: GHSA-test-1" in known["message"]
+    assert "Пакет" in unused["message"]

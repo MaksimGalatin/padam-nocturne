@@ -17,7 +17,7 @@ from .targets import padam_source, ExperimentResult, audit_http_url, probe_mcp_s
 
 
 def _padam_accept_license_for_temp_db() -> None:
-    """10.12.2026: сервер MCP без принятой Лицензии 1.2 не выполняет инструменты. Этот наш замер работает на
+    """10.12.2026: сервер MCP без принятой Лицензии 1.3 не выполняет инструменты. Этот наш замер работает на
     временной базе, поэтому принимает Лицензию тем же путём, что сервер без экрана: SHA-256 файла LICENSE."""
     import hashlib as _hl
     import os as _os

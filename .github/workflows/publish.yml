@@ -34,7 +34,7 @@ jobs:
           path: sbom/padam-nocturne.cdx.json
       - run: python -m build
       - run: python -m twine check dist/*
-      # 08.12.2026 (PADAM License 1.2, 10(l); Анкаа А8, Луна №9): SHA256SUMS выпуска и метка времени Bitcoin на него —
+      # 08.12.2026 (PADAM License 1.3, 10(l); Анкаа А8, Луна №9): SHA256SUMS выпуска и метка времени Bitcoin на него —
       # доказательство, что код в этом виде существовал не позже даты метки. Отправляется только хеш; сбой календарей
       # не мешает публикации.
       - run: |

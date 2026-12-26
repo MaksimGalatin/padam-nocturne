@@ -1,7 +1,7 @@
 # Copyright takedown notice — template (17 U.S.C. § 512(c)(3))
 
 This template is for removing unlicensed copies of PADAM NOCTURNE from package registries, code hosts and container
-registries (PyPI, npm, GitHub, Docker Hub, Open VSX and similar). PADAM License 1.2, Sections 6(f) and 7(a): takedown
+registries (PyPI, npm, GitHub, Docker Hub, Open VSX and similar). PADAM License 1.3, Sections 6(f) and 7(a): takedown
 requests are sent as soon as an infringing copy is found and never wait for the cure period.
 
 Send it only through the platform's own official copyright or DMCA form or address, as published by that platform on the
@@ -25,7 +25,7 @@ To the designated copyright agent of [PLATFORM]:
 
 1. **The copyrighted work.** PADAM NOCTURNE, source code and documentation, Release [VERSION], published at
    https://github.com/MaksimGalatin/padam-nocturne and on PyPI as `padam-nocturne`, distributed under the PADAM License
-   [1.1 / 1.2]. [If registered: U.S. Copyright Office registration No. [NUMBER].]
+   [1.1 / 1.2 / 1.3]. [If registered: U.S. Copyright Office registration No. [NUMBER].]
 
 2. **The infringing material and its location.** [One line per URL: the exact address of each package, repository,
    release, file or image, and the version.] The material reproduces [describe: the code of modules X and Y / the whole

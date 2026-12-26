@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Модуль автономного заработка на фриланс-биржах, HTTP/Webhook-коннектора и монетизации $AIFA.
 
 Ключевые принципы и инварианты:
@@ -100,8 +100,15 @@ def is_compromised_legacy_wallet(address: str) -> bool:
     return str(address or "").strip() in DEPRECATED_COMPROMISED_SOLANA_WALLETS
 
 
+TREASURY_WALLET_NOT_CONFIGURED = "TREASURY_WALLET_NOT_CONFIGURED"
+
+
 def resolve_treasury_solana_wallet(memory=None) -> str:
-    """Возвращает чистый казначейский кошелёк Solana из окружения или защищённой заглушки (без утёкшего BHwXca...)."""
+    """Возвращает казначейский кошелёк CODE из окружения или заглушку, если он не задан.
+
+    Собственный кошелёк владельца установки сюда не подставляется: счёт на комиссию CODE был бы выписан на
+    кошелёк самого плательщика. Параметр memory оставлен для совместимости вызовов.
+    """
     env_addr = str(os.environ.get("PADAM_TREASURY_SOLANA_WALLET") or "").strip()
     if env_addr:
         if is_compromised_legacy_wallet(env_addr):
@@ -112,21 +119,13 @@ def resolve_treasury_solana_wallet(memory=None) -> str:
                 )
             )
         return env_addr
-    if memory is not None and getattr(memory, "store", None) is not None:
-        try:
-            row = memory.store.conn.execute(
-                "SELECT address FROM owner_wallets WHERE user_id = ? AND network = 'SOLANA' AND is_primary = 1 LIMIT 1",
-                (memory.user_id,),
-            ).fetchone()
-            if row and row["address"] and not is_compromised_legacy_wallet(str(row["address"])):
-                return str(row["address"])
-        except Exception:
-            pass
-    return "TREASURY_WALLET_NOT_CONFIGURED"
+    return TREASURY_WALLET_NOT_CONFIGURED
 
 
 CODE_TREASURY_WALLET_SOLANA = resolve_treasury_solana_wallet()
-AUTO_SPLIT_PLATFORMS = frozenset({"aifafocus_mcp", "partner_bridge", "code_direct", "nowpayments", "lava_top", "lemonsqueezy"})
+# Только каналы, где деньги сначала приходят CODE. NOWPayments и lava.top платят владельцу напрямую и комиссию
+# не удерживают, поэтому по ним выписывается обычный счёт.
+AUTO_SPLIT_PLATFORMS = frozenset({"aifafocus_mcp", "partner_bridge", "code_direct", "lemonsqueezy"})
 
 _LOCAL_PATH_RE = re.compile(
     r"(?:[A-Za-z]:\\[^\s\"'<>|]+|/(?:Users|home|var|etc|opt|mnt)/[^\s\"'<>|]+)"
@@ -378,6 +377,42 @@ def _без_блокировки_базы(memory=None):
         lk._acquire_restore(state)
 
 
+_ИДЁТ: set[str] = set()
+_ИДЁТ_ЗАМОК = threading.Lock()
+
+
+@contextmanager
+def _только_одно(ключ: str, занято: str):
+    """Второе такое же действие не начинается, пока первое ждёт сеть: замок базы в это время отпущен."""
+    with _ИДЁТ_ЗАМОК:
+        if ключ in _ИДЁТ:
+            raise ValueError(занято)
+        _ИДЁТ.add(ключ)
+    try:
+        yield
+    finally:
+        with _ИДЁТ_ЗАМОК:
+            _ИДЁТ.discard(ключ)
+
+
+_ОЧЕРЕДИ: dict[str, threading.RLock] = {}
+
+
+@contextmanager
+def _по_очереди(ключ: str, секунд: float = 60.0):
+    """Такие же действия идут одно за другим. Ждём без замка базы, иначе две нитки остановили бы друг друга."""
+    with _ИДЁТ_ЗАМОК:
+        очередь = _ОЧЕРЕДИ.setdefault(ключ, threading.RLock())
+    with net_guard.without_database():
+        взяла = очередь.acquire(timeout=секунд)
+    if not взяла:
+        raise TimeoutError(ключ)
+    try:
+        yield
+    finally:
+        очередь.release()
+
+
 def _ensure(memory) -> None:
     """Создаёт и мягко дополняет таблицы подсистемы заработка без execscript-конфликтов."""
     with _lock_of(memory):
@@ -545,10 +580,15 @@ def _unseal_secret(memory, blob: str) -> str:
         return ""
     key = _derive_vault_key(memory)
     raw = base64.urlsafe_b64decode(b[8:].encode("ascii"))
+    from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     nonce, ct = raw[:12], raw[12:]
-    return AESGCM(key).decrypt(nonce, ct, b"padam-freelance-secret").decode("utf-8")
+    try:
+        return AESGCM(key).decrypt(nonce, ct, b"padam-freelance-secret").decode("utf-8")
+    except InvalidTag as e:
+        raise ValueError(_msg("Сохранённый ключ доступа зашифрован другим ключом владельца. Введите его заново.",
+                              "The saved access key was encrypted with another owner key. Enter it again.")) from e
 
 
 def _strip_local_paths(text: str) -> str:
@@ -678,19 +718,36 @@ def fee_arrears_guard(memory, *, now_ts: float | None = None) -> dict[str, Any]:
         ).fetchall()
     overdue: list[dict[str, Any]] = []
     tampered: list[str] = []
+    reissue: list[str] = []
+    reissued: list[str] = []
     due_total = 0.0
     resolved_wallet = resolve_treasury_solana_wallet(memory)
     for r in rows:
         exp_sig = _sign_fee_invoice(memory, str(r["invoice_id"]), str(r["order_id"]), float(r["fee_usdt"]), str(r["treasury_wallet"]))
-        if (
-            not hmac.compare_digest(exp_sig, str(r["hmac_sig"] or ""))
-            or is_compromised_legacy_wallet(str(r["treasury_wallet"] or ""))
-            or str(r["treasury_wallet"]) not in (resolved_wallet, CODE_TREASURY_WALLET_SOLANA)
-        ):
+        wallet = str(r["treasury_wallet"] or "")
+        if not hmac.compare_digest(exp_sig, str(r["hmac_sig"] or "")):
             tampered.append(str(r["invoice_id"]))
+        elif wallet != resolved_wallet and str(r["status"]) == "invoice_due":
+            # Подпись верна, то есть счёт выписали мы сами, но адрес с тех пор сменился: платить по нему нельзя.
+            # Есть новый адрес — счёт перевыписывается с новым сроком, нет — ждёт адреса.
+            if resolved_wallet == TREASURY_WALLET_NOT_CONFIGURED:
+                reissue.append(str(r["invoice_id"]))
+            else:
+                new_sig = _sign_fee_invoice(memory, str(r["invoice_id"]), str(r["order_id"]), float(r["fee_usdt"]), resolved_wallet)
+                with _lock_of(memory):
+                    memory.store.conn.execute(
+                        "UPDATE ark_code_fee_invoice SET treasury_wallet = ?, hmac_sig = ?, due_ts = ? "
+                        "WHERE invoice_id = ? AND user_id = ? AND status = 'invoice_due'",
+                        (resolved_wallet, new_sig, now_s + ESCROW_HOLD_DAYS * 86400, r["invoice_id"], memory.user_id),
+                    )
+                    memory.store.conn.commit()
+                due_total += float(r["fee_usdt"] or 0.0)
+                reissued.append(str(r["invoice_id"]))
+                continue
         if str(r["status"]) == "invoice_due":
             due_total += float(r["fee_usdt"] or 0.0)
-            if now_s > float(r["due_ts"] or 0.0):
+            # Пока адреса для оплаты нет, просрочка не вина владельца, и работу она не блокирует.
+            if now_s > float(r["due_ts"] or 0.0) and resolved_wallet != TREASURY_WALLET_NOT_CONFIGURED:
                 overdue.append({"invoice_id": r["invoice_id"], "order_id": r["order_id"], "fee_usdt": float(r["fee_usdt"])})
     blocked = bool(overdue or tampered)
     return {
@@ -700,8 +757,10 @@ def fee_arrears_guard(memory, *, now_ts: float | None = None) -> dict[str, Any]:
         "overdue_count": len(overdue),
         "overdue": overdue,
         "tampered_invoices": tampered,
+        "reissue_required_invoices": reissue,
+        "reissued_invoices": reissued,
         "treasury_wallet": resolved_wallet,
-        "wallet_replacement_required": resolved_wallet == "TREASURY_WALLET_NOT_CONFIGURED",
+        "wallet_replacement_required": resolved_wallet == TREASURY_WALLET_NOT_CONFIGURED,
     }
 
 
@@ -794,7 +853,7 @@ def connect_exchange_account(
     allow_localhost: bool = False,
 ) -> dict[str, Any]:
     """Подключает пользовательский профиль биржи (OAuth/API/Webhook или Desk) без хранения открытых секретов."""
-    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
+    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.3: Заработок — только после согласия
     _ensure(memory)
     plat = _clean_platform(platform)
     md = _clean_mode(mode)
@@ -1039,6 +1098,9 @@ def _get_account_row(memory, account_id: str) -> dict[str, Any]:
             "SELECT * FROM ark_exchange_account WHERE user_id = ? AND account_id = ?",
             (memory.user_id, str(account_id or "").strip()),
         ).fetchone()
+    if row is None and not str(account_id or "").strip():
+        raise ValueError(_msg("Аккаунт биржи не выбран. Сначала подключите его и выберите в списке.",
+                              "No platform account is selected. Connect one first and pick it in the list."))
     if row is None:
         raise ValueError(_msg(f"Аккаунт биржи {account_id} не найден.", f"Platform account {account_id} not found."))
     return dict(row)
@@ -1079,7 +1141,7 @@ class ExchangeHttpAdapter:
                     txt = resp.read().decode("utf-8", errors="replace")
                     try:
                         parsed = json.loads(txt) if txt.strip() else {}
-                    except json.JSONDecodeError:
+                    except (json.JSONDecodeError, RecursionError):
                         return int(resp.status), {"ok": False, "error": "invalid_json_response"}
                     return int(resp.status), parsed
             except urllib.error.HTTPError as exc:
@@ -1674,7 +1736,7 @@ def propose_or_place_bid(
     owner_approved: bool = False,
 ) -> dict[str, Any]:
     """Готовит или отправляет отклик на заказ; публикация возможна только по явному owner_approved=True (и PADAM_FREELANCE_AUTOBID=1)."""
-    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
+    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.3: Заработок — только после согласия
     order = _get_order(memory, order_id)
     if order["status"] == "rejected_security":
         return {"ok": False, "order_id": order_id, "error": _msg("Нельзя делать ставку на отклонённый по безопасности заказ.", "A bid cannot be placed on an order refused for security reasons.")}
@@ -1742,7 +1804,7 @@ def dispatch_bid_http(
     allow_localhost: bool = False,
 ) -> dict[str, Any]:
     """Отправляет ставку на реальный REST endpoint биржи (строго при снятом замке и одобрении владельца)."""
-    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
+    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.3: Заработок — только после согласия
     res = propose_or_place_bid(memory, order_id, owner_approved=owner_approved)
     if not res.get("ok") or res.get("status") != "ready_to_send" or res.get("dispatch_state") or not owner_approved or freelance_locks_status()["freelance_autobid_locked"]:
         return {**res, "http_dispatched": False}
@@ -1755,6 +1817,14 @@ def dispatch_bid_http(
         return {"ok": False, "order_id": order_id, "http_dispatched": False, "error": _msg("У аккаунта не задан api_base_url.", "The account has no api_base_url.")}
     token = _unseal_secret(memory, acc.get("token_enc") or "")
     adapter = ExchangeHttpAdapter(base_url, token, allow_localhost=allow_localhost)
+    from . import guard_runtime
+    try:      # 23.12.2026: текст заявки проверяет Guard до брони отправки, иначе заказ остался бы «в отправке»
+        guard_runtime.check_outgoing(memory, action="freelance_bid", target=str(order.get("platform") or ""),
+                                     text=str(res.get("bid_text") or ""), agent_id="freelance",
+                                     exact=f"{order_id}:{order.get('external_job_id')}", shown=f"amount_usdt={res['proposed_usdt']}")
+    except guard_runtime.GuardBlocked as exc:
+        return {**res, "ok": False, "http_dispatched": False, "status": "guard_held" if exc.needs_owner else "guard_blocked",
+                "gate_id": exc.gate_id, "error": str(exc)}
     if not _claim_bid_dispatch(memory, order_id):
         return {**res, "http_dispatched": False, "status": "reconcile_bid"}
     st, body = adapter.request_json(
@@ -1793,7 +1863,7 @@ def execute_order_with_swarm(
     agent_id: str = "aifa",
 ) -> dict[str, Any]:
     """Передаёт заказ в исполнение Рою: coop_broker + изолированная ветка + Совет Семьи + проверка сметы."""
-    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
+    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.3: Заработок — только после согласия
     order = _get_order(memory, order_id)
     if order["status"] == "rejected_security":
         return {"ok": False, "order_id": order_id, "error": _msg("Заказ заблокирован по безопасности.", "The order is blocked for security reasons.")}
@@ -3027,7 +3097,7 @@ def set_autopilot_state(memory, *, running: bool, interval_s: float = 300.0, not
     # GLM раунд 3, Паттерн 1 (18.11.2026): замок владельца внутри, а не только у вызывающего. API передаёт актёра;
     # агент с ролью не-владельца получит PermissionError, даже если найдёт обходной путь к функции.
     if running:  # включить — только после согласия; остановить можно всегда
-        from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
+        from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.3: Заработок — только после согласия
     from . import roles as _roles
     _roles.require_owner(actor, "autopilot_start" if running else "autopilot_stop")
     _ensure(memory)
@@ -3057,10 +3127,23 @@ _AUTOPILOT_WORKER_STOP = threading.Event()
 _AUTOPILOT_WORKER_THREAD: threading.Thread | None = None
 
 
-@_synchronized_memory
 def run_autopilot_cycle(memory, *, allow_localhost: bool = False) -> dict[str, Any]:
+    """Один цикл за раз. 26.12.2026: пока цикл ждал сеть, кнопка «Запустить» могла начать второй рядом с ним."""
+    ключ = f"autopilot {memory.user_id} {getattr(memory.store, 'path', '')}"
+    try:
+        with _только_одно(ключ, ключ):
+            return _run_autopilot_cycle(memory, allow_localhost=allow_localhost)
+    except ValueError as exc:
+        if str(exc) != ключ:
+            raise
+        return {"ok": True, "skipped": True, "reason": "cycle_already_running",
+                "note": _msg("Предыдущий цикл ещё работает.", "The previous cycle is still running.")}
+
+
+@_synchronized_memory
+def _run_autopilot_cycle(memory, *, allow_localhost: bool = False) -> dict[str, Any]:
     """Полный автономный цикл Роя: опрос бирж и магазинов -> отклики -> исполнение -> безопасная сдача -> выплаты."""
-    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
+    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.3: Заработок — только после согласия
     st = get_autopilot_state(memory)
     if not st["autopilot_running"]:
         return {"ok": True, "skipped": True, "reason": "autopilot_stopped_by_owner", "state": st}
@@ -3433,9 +3516,9 @@ def stop_autopilot_worker() -> dict[str, Any]:
 
 def _client_lang(item: dict[str, Any], website: str) -> str:
     """Язык заказчика с сайта: указан в заказе — он, иначе по домену его сайта."""
-    from .email_autonomy import _pick_outreach_lang
+    from .email_autonomy import pick_outreach_lang
     asked = str(item.get("lang") or item.get("language") or "").strip().lower()[:2]
-    return asked if asked in ("ru", "en") else _pick_outreach_lang(website, "auto")
+    return asked if asked in ("ru", "en") else pick_outreach_lang(website, "auto")
 
 
 @_synchronized_memory

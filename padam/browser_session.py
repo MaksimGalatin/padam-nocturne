@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Настоящий транспорт входа и браузерных сессий PADAM (Playwright persistent context).
 
 Открывает видимое окно изолированного профиля браузера PADAM (не профиль Chrome владельца),
@@ -410,11 +410,9 @@ def call_official_platform_api(
                 if isinstance(wdata, list):
                     for w in wdata:
                         if isinstance(w, dict) and w.get("id"):
-                            if str(w.get("status") or "ACTIVE").upper() == "ACTIVE":
+                            if str(w.get("status") or "").upper() == "ACTIVE":
                                 wid = str(w["id"])
                                 break
-                    if not wid and wdata and isinstance(wdata[0], dict) and wdata[0].get("id"):
-                        wid = str(wdata[0]["id"])
             if not wid:
                 return {
                     "ok": False,

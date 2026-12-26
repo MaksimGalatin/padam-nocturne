@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """NOCTURNE — консолидация L1 → L2.
 
 Четыре ограничителя против переобучения на редких острых эпизодах:

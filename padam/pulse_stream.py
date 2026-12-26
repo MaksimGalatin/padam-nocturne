@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Живой поток событий «Пульс Агентов» (Real-Time SSE + кросс-процессный sidecar pulse_events, Фишка 1 Волны 2).
 
 Позволяет видеть в живом окне PADAM Studio вызовы MCP из внешних процессов
@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import safety
+from . import atomic_file, safety
 
 _MAX_EVENTS = 200
 _COND = threading.Condition()
@@ -51,7 +51,7 @@ def _resolve_sessions_sqlite(db_path: str | Path | None = None) -> str | None:
 
 def _connect_pulse_db(sessions_path: str, *, readonly: bool = False) -> sqlite3.Connection:
     if readonly:
-        conn = sqlite3.connect(f"file:{sessions_path}?mode=ro", uri=True, timeout=2.0, check_same_thread=False)
+        conn = sqlite3.connect(atomic_file.ro_uri(sessions_path), uri=True, timeout=2.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         return conn
     conn = sqlite3.connect(sessions_path, timeout=2.0, check_same_thread=False)

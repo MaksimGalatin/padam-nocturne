@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Утренний пульс (Morning Pulse) — единая сводка пробуждения агента и владельца за $0.
 
 Собирает за один локальный вызов без сети и платных моделей:
@@ -56,7 +56,7 @@ def _extract_dates(text: str) -> list[date]:
     return out
 
 
-def _collect_deadlines(memory, *, today: date, horizon_days: int) -> list[dict[str, Any]]:
+def _collect_deadlines(memory, *, today: date, horizon_days: int, include_personal: bool = False) -> list[dict[str, Any]]:
     """Находит ближайшие дедлайны из открытых обещаний и недавних фактов/правил."""
     conn = memory.store.conn
     uid = memory.user_id
@@ -66,9 +66,9 @@ def _collect_deadlines(memory, *, today: date, horizon_days: int) -> list[dict[s
     if _table_exists(conn, "ark_commitment"):
         rows = conn.execute(
             "SELECT id, title, status, due_at, updated_at FROM ark_commitment "
-            "WHERE user_id = ? AND status IN ('open', 'in_progress', 'pending') "
+            "WHERE user_id = ? AND status IN ('open', 'in_progress', 'pending') AND (? OR COALESCE(agent_id, '') <> 'owner:personal') "
             "ORDER BY updated_at DESC LIMIT 30",
-            (uid,),
+            (uid, int(include_personal)),
         ).fetchall()
         for r in rows:
             title = str(r["title"] or "")
@@ -152,6 +152,7 @@ def build_morning_pulse(
     workspace_path: str | Path | None = None,
     horizon_hours: int = 72,
     today: date | None = None,
+    include_personal: bool = False,
 ) -> dict[str, Any]:
     """Собирает целостную картину утра для агента и владельца за $0."""
     # 16.12.2026: сроки человек пишет по своему календарю. По Гринвичу вечером в Америке уже «завтра», и срок,
@@ -162,7 +163,7 @@ def build_morning_pulse(
     uid = memory.user_id
 
     with memory.store._lock:
-        deadlines = _collect_deadlines(memory, today=cur_day, horizon_days=horizon_days)
+        deadlines = _collect_deadlines(memory, today=cur_day, horizon_days=horizon_days, include_personal=include_personal)
         quarantined = _safe_count(
             conn,
             "SELECT COUNT(*) FROM memory WHERE user_id = ? AND status = 'quarantined'",

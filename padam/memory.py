@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Ядро PADAM: запись, поиск, отзыв, история версий."""
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ from typing import Any
 
 import numpy as np
 
-from . import classify, config, embeddings, guard, integrity, retrieval, roles, safety
-from .store import Store, new_id, now_iso, pack, parse_ts, unpack
+from . import atomic_file, classify, config, embeddings, erase, guard, integrity, net_guard, receipt_proof, retrieval, roles, safety
+from .store import Store, like_any_case, new_id, now_iso, pack, parse_ts, read_ts, unpack
 from .i18n import t
 
 import collections as _collections
@@ -36,9 +36,30 @@ _удержано_по_соединению_lock = _threading.Lock()
 # 29.11.2026: результат PRAGMA quick_check по пути базы — (monotonic, результат, время ISO). См. doctor_report.
 _QUICK_CHECK_CACHE: dict = {}
 try:
-    _QUICK_CHECK_TTL = float(__import__("os").environ.get("PADAM_QUICK_CHECK_TTL", "3600") or 3600)
+    _QUICK_CHECK_TTL = float(__import__("os").environ.get("PADAM_QUICK_CHECK_TTL", "") or 0)
 except ValueError:
-    _QUICK_CHECK_TTL = 3600.0
+    _QUICK_CHECK_TTL = 0.0
+
+
+_ПРОВЕРКА_В_ФОНЕ: set = set()
+_ОТМЕТКЕ_ВЕРИМ = 600.0     # секунд: Studio и серверы MCP, поднятые вместе, не читают один файл по очереди
+
+
+def _база_большая(path) -> bool:
+    try:
+        return __import__("os").path.getsize(path) > 64 * 1024 * 1024
+    except OSError:
+        return False
+
+
+def _quick_check_ttl(path) -> float:
+    """Сколько секунд верить прошлой проверке файла: час, а для базы больше 64 МБ — сутки (PADAM_QUICK_CHECK_TTL меняет).
+
+    24.12.2026: проверка читает файл целиком, и открытая Studio каждый час поднимала с диска весь гигабайт базы Семьи."""
+    if _QUICK_CHECK_TTL > 0:
+        return _QUICK_CHECK_TTL
+    return 86400.0 if _база_большая(path) else 3600.0
+
 
 _CHANGE_LISTENERS: list = []
 
@@ -170,6 +191,31 @@ _GRAPH_STOPWORDS = frozenset({
     'проверка', 'правки', 'ответы', 'нашла', 'нашёл', 'вижу', 'понял', 'поняла', 'знаю', 'могу', 'буду', 'будем',
     'хочу', 'нужна', 'нужен', 'нужны', 'должна', 'должен', 'большой', 'много', 'мало', 'больше', 'меньше', 'лучше',
 })
+
+
+_AGENT_NAME_EN = {'Владелец': 'Owner', 'Сестра': 'Sister', 'Брат': 'Brother', 'Мира': 'Mira', 'Вега': 'Vega', 'Лира': 'Lyra', 'Анкаа': 'Ankaa',
+                  'сайты (облачный MCP)': 'sites (cloud MCP)', 'общий контур': 'shared core', 'будильник/воркер': 'timer/worker',
+                  'воркер': 'worker', 'сессия': 'session', 'в браузере': 'in the browser'}
+_AGENT_NAME_KEYS = frozenset({'display_name', 'agent_label', 'agent_a_label', 'agent_b_label', 'agent_display'})
+_AGENT_NAMES_KNOWN = frozenset(m['display_name'] for m in _AGENT_KNOWN_META.values())
+
+
+def agent_names_in_english(payload: Any) -> Any:
+    """Стандартные подписи агентов по-английски — для ответов MCP; имя, которое дал сам пользователь, не меняется.
+    Studio переводит их сама (agName): она знает язык окна, а сервер — только язык системы."""
+    if isinstance(payload, dict):
+        out = {}
+        for k, v in payload.items():
+            if k in _AGENT_NAME_KEYS and isinstance(v, str) and v in _AGENT_NAMES_KNOWN:
+                for ru, en in _AGENT_NAME_EN.items():
+                    v = v.replace(ru, en)
+                out[k] = v
+            else:
+                out[k] = agent_names_in_english(v)
+        return out
+    if isinstance(payload, list):
+        return [agent_names_in_english(v) for v in payload]
+    return payload
 
 
 def infer_agent_meta(agent_id: str | None) -> dict[str, str]:
@@ -376,6 +422,16 @@ def _norm_valid_ts(value: str | datetime | None) -> str | None:
     return dt.astimezone(timezone.utc).isoformat()
 
 
+def _implausible_dates(*values: str | None) -> bool:
+    """Дата раньше 1900 года, ровно начало счёта часов компьютера (1970-01-01) или дальше тридцати лет вперёд."""
+    for v in values:
+        if v:
+            d = parse_ts(v)
+            if d.year < 1900 or d.date().isoformat() == "1970-01-01" or d.year > datetime.now(timezone.utc).year + 30:
+                return True
+    return False
+
+
 def parse_as_of(value: str | datetime) -> datetime:
     """Момент для поиска «на дату»: дата без времени — конец дня по UTC, время без зоны — UTC."""
     if isinstance(value, datetime):
@@ -390,6 +446,14 @@ def parse_as_of(value: str | datetime) -> datetime:
     return момент if момент.tzinfo else момент.replace(tzinfo=timezone.utc)
 
 
+class _УжеЗаписано(Exception):
+    """Ту же запись только что сохранил другой процесс. Наружу не выходит: remember() отвечает «duplicate»."""
+
+    def __init__(self, mid: str):
+        super().__init__(mid)
+        self.mid = mid
+
+
 def content_hash(text: str) -> bytes:
     return hashlib.sha256(text.encode("utf-8")).digest()
 
@@ -401,6 +465,51 @@ def decay(kind: str, last_seen: datetime) -> float:
         return 1.0
     days = (datetime.now(timezone.utc) - last_seen).total_seconds() / 86400
     return math.exp(-math.log(2) * max(days, 0) / half_life)
+
+
+# Запись с тем же id заменяется одной командой. Раньше она сначала удалялась, а вставка шла отдельно: ошибка в файле или
+# выключение компьютера между ними стирали запись совсем (24.12.2026).
+_ЗАМЕНА_ПРИ_ИМПОРТЕ = ", ".join(f"{к} = excluded.{к}" for к in (
+    "scope kind content embedding importance confidence created_at last_seen_at last_confirmed_at expires_at valid_from valid_to "
+    "access_count refuted_count status supersedes superseded_by source_episode_id session_id content_hash anchor_tx anchor_slot "
+    "origin quarantine_reason embedding_model факт_ключ owner_sig agent_id visibility workspace_id learned_at invalidated_at "
+    "edited_at").split())
+
+
+def _проверить_выгрузку(payload: dict) -> None:
+    """Весь файл проверяется до первой записи: раньше ошибка в середине оставляла половину, а порченая дата ломала поиск."""
+    def плохо(где: str):
+        raise ValueError(t(f"файл выгрузки повреждён, ничего не внесено: {где}", f"the export file is damaged, nothing was imported: {где}"))
+    if not isinstance(payload.get("memory", []), list):
+        плохо("memory")
+    for имя in ("links", "typed_links"):
+        if payload.get(имя) is not None and not isinstance(payload[имя], list):
+            плохо(имя)
+    for номер, rec in enumerate(payload.get("memory", []), 1):
+        if not isinstance(rec, dict) or not isinstance(rec.get("id"), str):
+            continue
+        for поле in ("scope kind content created_at last_seen_at last_confirmed_at expires_at valid_from valid_to status supersedes "
+                     "superseded_by source_episode_id session_id content_hash anchor_tx origin quarantine_reason owner_sig agent_id "
+                     "visibility workspace_id learned_at invalidated_at edited_at").split():
+            if rec.get(поле) is None:
+                continue
+            if поле == "content" and isinstance(rec[поле], (int, float)):       # число вместо текста — всё ещё текст
+                rec[поле] = str(rec[поле])
+            if not isinstance(rec[поле], str) and not (поле == "agent_id" and isinstance(rec[поле], (int, float))):
+                плохо(f"memory[{номер}].{поле}")
+            if поле.endswith("_at") or поле in ("valid_from", "valid_to"):
+                try:
+                    parse_ts(rec[поле])
+                except (ValueError, OverflowError):
+                    плохо(f"memory[{номер}].{поле}")
+            if поле == "content_hash":
+                try:
+                    bytes.fromhex(rec[поле])
+                except ValueError:
+                    плохо(f"memory[{номер}].{поле}")
+        for поле in ("access_count", "refuted_count", "anchor_slot"):
+            if rec.get(поле) is not None and (not isinstance(rec[поле], int) or abs(rec[поле]) >= 2 ** 63):
+                плохо(f"memory[{номер}].{поле}")
 
 
 class Memory:
@@ -422,7 +531,7 @@ class Memory:
             (self.user_id,))
 
         if row:
-            gap = datetime.now(timezone.utc) - parse_ts(row["last_active_at"])
+            gap = datetime.now(timezone.utc) - read_ts(row["last_active_at"])
             centroid = unpack(row["centroid"])
             same_topic = True
             if centroid is not None and centroid.shape == vec.shape:
@@ -470,7 +579,7 @@ class Memory:
                WHERE user_id = ? AND scope = ? ORDER BY created_at DESC, rowid DESC LIMIT 1""",
             (self.user_id, scope))
         if (прошлый and прошлый["content"] == content and прошлый["role"] == role
-                and (datetime.now(timezone.utc) - parse_ts(прошлый["created_at"])).total_seconds() < 60):
+                and (datetime.now(timezone.utc) - read_ts(прошлый["created_at"])).total_seconds() < 60):
             return прошлый["id"]
         session_id = self.current_session(content)
         eid = new_id()
@@ -518,6 +627,11 @@ class Memory:
         valid_from / valid_to — окно действия факта; links — явные рёбра графа
         (source, relation) или dict {id/source/target, relation, direction}.
         """
+        if not safety.strip_invisible(str(content or "")).strip():
+            raise ValueError(t("пустую запись сохранить нельзя", "content is empty"))
+        if len(content) > config.MAX_RECORD_CHARS:       # проверки такого текста держали базу до 15 секунд (26.12.2026)
+            raise ValueError(t(f"запись длиннее {config.MAX_RECORD_CHARS} знаков: {len(content)}. Большой текст загружайте как документ",
+                               f"the record is longer than {config.MAX_RECORD_CHARS} characters: {len(content)}. Import a large text as a document"))
         vf_str = _norm_valid_ts(valid_from)
         vt_str = _norm_valid_ts(valid_to)
         # Исторический created_at разрешён только доверенному владельцу (например, импорт вех диалогов)
@@ -554,6 +668,10 @@ class Memory:
                     norm_agent, vf_str, vt_str, vis, ws_id, actor, ca_str,
                     document_chunk=bool(document_chunk) and str(scope).startswith("docs:")
                     and (actor is None or actor.is_owner))
+        except _УжеЗаписано as повтор:
+            исход, mid = "duplicate", повтор.mid
+            self.store.execute("UPDATE memory SET last_seen_at = ?, access_count = access_count + 1 WHERE id = ?",
+                               (now_iso(), mid))
         except PermissionError as exc:
             self._log_audit("write", None, actor=actor.role if actor else (origin or "user"),
                             agent_id=norm_agent, scope=scope, kind=kind,
@@ -650,7 +768,8 @@ class Memory:
                 origin=origin, status="quarantined", reason="procedure requires owner approval",
                 agent_id=agent_id, valid_from=valid_from, valid_to=valid_to,
                 visibility=visibility, workspace_id=workspace_id, embedding_model=emb_model)
-        if guarded and (safety.looks_like_instruction(content) or (not same_raw and safety.looks_like_instruction(исходный))):
+        if guarded and (safety.looks_like_instruction(content) or (not same_raw and safety.looks_like_instruction(исходный))
+                        or safety.states_payout_details(content)):
             return "quarantined", self._insert(
                 content, kind, vec, importance, scope, source_episode_id,
                 origin=origin, status="quarantined", reason="looks like an instruction",
@@ -672,11 +791,14 @@ class Memory:
                 visibility=visibility, workspace_id=workspace_id, embedding_model=emb_model)
         # 0.4.1: граница, которая не зависит от пометки источника вовсе. Пометку ставит агент, а MCP не даёт серверу
         # способа проверить, откуда агент взял текст; с PADAM_MCP_REVIEW_ALL=1 ждёт владельца каждая запись агента.
+        # Тревога сама включает MCP_REVIEW_ALL, поэтому её спрашиваем первой: иначе владельцу называли настройку,
+        # которую он не включал (найдено 24.12.2026 пробой через настоящий сервер MCP).
         if guarded and (config.MCP_REVIEW_ALL or _agentic_shield.is_lockdown_active(self)):
             q_reason = (
-                "every agent write waits for the owner (PADAM_MCP_REVIEW_ALL)"
-                if config.MCP_REVIEW_ALL
-                else "machine-speed anomaly lock (PADAM_STRICT=1)"
+                "agents are locked after an alarm: every agent write waits for the owner until the lock is lifted"
+                if _agentic_shield.is_alarm_lock(self)
+                else "every agent write waits for the owner (PADAM_MCP_REVIEW_ALL)" if config.MCP_REVIEW_ALL
+                else "strict mode: every agent write waits for the owner (PADAM_STRICT=1)"
             )
             return "quarantined", self._insert(
                 content, kind, vec, importance, scope, source_episode_id,
@@ -706,13 +828,18 @@ class Memory:
             # Как и команда, проверяется и исходный текст: base64 с «owner=…» маска закрывает целиком (круг 3, claude i-13).
             elif origin != "user" and (safety.changes_owner_or_rules(content) or (not same_raw and safety.changes_owner_or_rules(исходный))):
                 причина_защиты = "would change who the owner is or how the agent works"
+            elif _implausible_dates(valid_from, valid_to):
+                # 23.12.2026: датой действия «с 1970 года» агент переписывал историю: прежний факт закрывался задним
+                # числом и исчезал из поиска «на дату»; «с 2099-го» прятал факт из сегодняшнего дня.
+                причина_защиты = "validity dates look implausible"
 
         # Быстрая индексная проверка точного дубликата в том же scope/kind без распаковки всех векторов.
         if valid_from is None and valid_to is None and not причина_защиты:
             _vis_sql_d, _vis_params_d, _ = roles.visibility_sql(actor)
             _exact_dup = self.store.one(
+                # «+» у остальных полей: искать по отпечатку текста, а не перебирать всю область (314 МБ на запись).
                 f"""SELECT id, content FROM memory
-                    WHERE user_id = ? AND scope = ? AND kind = ? AND status = 'active'
+                    WHERE user_id = ? AND +scope = ? AND +kind = ? AND +status = 'active'
                       AND content_hash = ?{_vis_sql_d}
                     LIMIT 1""",
                 (self.user_id, scope, kind, content_hash(content), *_vis_params_d),
@@ -755,12 +882,13 @@ class Memory:
                                        scope, source_episode_id, origin=origin, agent_id=agent_id,
                                        valid_from=valid_from, valid_to=valid_to,
                                        visibility=visibility, workspace_id=workspace_id,
-                                       created_at=created_at, embedding_model=emb_model)
+                                       created_at=created_at, embedding_model=emb_model, без_повтора=True)
                 self._autolink_on_write(new_cid, content, vec, scope, actor=actor)
                 return "created", new_cid
 
             old_id, old_content, _ = near
-        verdict = classify.resolve(content, old_content)
+        # Похожую запись в этот миг мог стереть «Забыть»: спорить не с чем, обе стороны остаются как есть.
+        verdict = classify.resolve(content, old_content) if old_content else "coexist"
         if (scope == "family:timeline" or scope.startswith("docs:")) and content != old_content:
             # Хронологические вехи разных диалогов сосуществуют и не затирают друг друга; так же куски документов
             # (doc_ingest): две похожие страницы — две страницы, а не уточнение одной другой.
@@ -796,7 +924,7 @@ class Memory:
                                    scope, source_episode_id, origin=origin, agent_id=agent_id,
                                    valid_from=valid_from, valid_to=valid_to,
                                    visibility=visibility, workspace_id=workspace_id,
-                                   created_at=created_at, embedding_model=emb_model)
+                                   created_at=created_at, embedding_model=emb_model, без_повтора=True)
             self._autolink_on_write(new_xid, content, vec, scope, actor=actor)
             return "coexists", new_xid
 
@@ -831,7 +959,7 @@ class Memory:
                 new_cid = self._insert(content, kind, vec, importance, scope, source_episode_id,
                                        origin=origin, agent_id=agent_id, valid_from=valid_from, valid_to=valid_to,
                                        visibility=visibility, workspace_id=workspace_id,
-                                       created_at=created_at, embedding_model=emb_model)
+                                       created_at=created_at, embedding_model=emb_model, без_повтора=True)
                 self.store.execute(
                     "INSERT OR IGNORE INTO memory_link (src, dst, relation, created_at) VALUES (?,?,?,?)",
                     (old_id, new_cid, "contradiction", now_iso()))
@@ -840,24 +968,23 @@ class Memory:
                 return "coexists", new_cid
 
         # refinement и contradiction создают новую версию, закрывая окно старой и оставляя ребро графа
-        new_mid = self._insert(content, kind, vec, importance, scope,
-                               source_episode_id, supersedes=old_id, origin=origin,
-                               agent_id=agent_id, valid_from=valid_from, valid_to=valid_to,
-                               visibility=visibility, workspace_id=workspace_id, created_at=created_at, embedding_model=emb_model)
-        close_at = valid_from or now_iso()
+        close_at = self._close_moment(old_id, valid_from)
         rel_type = "correction" if verdict == "refinement" else "contradiction"
-        отметка_до = self.store.stamp()
-        self.store.atomic([
-            ("""UPDATE memory SET status = 'superseded', superseded_by = ?,
-                valid_to = ? WHERE id = ?""", (new_mid, close_at, old_id)),
-            ("""INSERT OR IGNORE INTO memory_link (src, dst, relation, created_at)
-                VALUES (?,?,?,?)""", (old_id, new_mid, rel_type, now_iso())),
-        ])
-        self._векторы_после(отметка_до, убрать=old_id, scope=scope, kind=kind)   # 0.4.11
+        new_mid = self._insert(content, kind, vec, importance, scope,
+                               source_episode_id, supersedes=old_id, origin=origin, замена=(old_id, close_at, rel_type),
+                               agent_id=agent_id, valid_from=valid_from, valid_to=valid_to,
+                               visibility=visibility, workspace_id=workspace_id, created_at=created_at, embedding_model=emb_model, без_повтора=True)
         self._autolink_on_write(new_mid, content, vec, scope, actor=actor)
         return ("merged" if verdict == "refinement" else "superseded"), new_mid
 
     # -- связи выводов и подпись владельца ------------------------------
+
+    def _close_moment(self, old_id: str, valid_from: str | None) -> str:
+        """Когда закрывается прежний факт: не раньше, чем он начался, иначе он исчез бы из прошлого целиком."""
+        moment = valid_from or now_iso()
+        old = self.store.one("SELECT valid_from, created_at FROM memory WHERE id = ?", (old_id,))
+        began = (old["valid_from"] or old["created_at"]) if old else None
+        return began if began and parse_ts(moment) < parse_ts(began) else moment
 
     def _autolink_on_write(
         self,
@@ -943,6 +1070,46 @@ class Memory:
             self.store.counters(ops)
         return len(ops)
 
+    def correct(self, memory_id: str, content: str) -> str:
+        """Правка записи владельцем: новый текст становится новой версией, прежний остаётся в истории. Возвращает новый id."""
+        old = self.store.one(
+            "SELECT id, scope, kind, content, importance, visibility, workspace_id FROM memory WHERE id = ? AND user_id = ? AND status = 'active'",
+            (memory_id, self.user_id))
+        if old is None:
+            raise ValueError(t("действующей записи с таким номером нет", "there is no active record with this id"))
+        text = safety.strip_invisible(str(content or "")).strip()
+        if not config.KEEP_SECRETS:
+            text, _ = safety.redact(text)
+        if not text:
+            raise ValueError(t("текст пустой", "the text is empty"))
+        if len(text) > config.MAX_CONTENT_CHARS:
+            raise ValueError(t(f"текст длиннее {config.MAX_CONTENT_CHARS} знаков", f"the text is longer than {config.MAX_CONTENT_CHARS} characters"))
+        if text == old["content"]:
+            return memory_id
+        vec, модель = embeddings.embed_with_model(text)
+        new = self._insert(text, old["kind"], vec, old["importance"], old["scope"], supersedes=memory_id, origin="user",
+                           agent_id="owner", visibility=old["visibility"] or "private", workspace_id=old["workspace_id"],
+                           embedding_model=модель, замена=(memory_id, now_iso(), "correction"))
+        self._подписать(new)
+        self._log_audit("correct", new, actor="owner", agent_id="owner", scope=old["scope"], kind=old["kind"], outcome="ok")
+        return new
+
+    def _граф_устарел(self) -> None:
+        """Готовый граф узнаёт о переменах по таблице записей, а связи лежат в другой: после правки связи он считается заново."""
+        for имя in ("_graph_cache", "_graph_last"):
+            self.__dict__.pop(имя, None)
+
+    def unlink(self, src_id: str, dst_id: str, relation: str = "derived") -> bool:
+        """Владелец убирает связь двух своих записей. Сами записи не меняются."""
+        cur = self.store.execute(
+            """DELETE FROM memory_link WHERE src = ? AND dst = ? AND COALESCE(relation, 'derived') = ?
+               AND 2 = (SELECT COUNT(*) FROM memory WHERE user_id = ? AND id IN (?, ?))""",
+            (src_id, dst_id, normalize_link_relation(relation), self.user_id, src_id, dst_id))
+        self._граф_устарел()
+        self._log_audit("unlink", dst_id, actor="owner", agent_id="owner", outcome="ok" if cur.rowcount else "not_found",
+                        detail=f"{src_id}->{dst_id}")
+        return cur.rowcount > 0
+
     def link(self, src_id: str, dst_id: str, relation: str = "derived",
              actor: roles.ActorContext | None = None) -> dict:
         """Явно связывает две записи памяти ребром типа derived | cause | correction | contradiction."""
@@ -966,24 +1133,26 @@ class Memory:
             ("INSERT OR IGNORE INTO memory_link (src, dst, relation, created_at) VALUES (?,?,?,?)",
              (src_id, dst_id, rel, ts))
         ])
+        self._граф_устарел()
         self._log_audit("link", dst_id, actor=actor.role if actor else "owner",
                         agent_id=actor.subject if actor else None, outcome=rel, detail=f"{src_id}->{dst_id}")
         return {"ok": True, "source": src_id, "target": dst_id, "relation": rel, "created_at": ts}
 
-    def links_of(self, memory_id: str) -> dict:
+    def links_of(self, memory_id: str, actor: roles.ActorContext | None = None) -> dict:
         """Все входящие и исходящие смысловые связи записи с текстами соседей."""
+        vis_sql, vis_params, _ = roles.visibility_sql(actor, alias="m")
         incoming = [dict(r) for r in self.store.query(
-            """SELECT l.src AS id, COALESCE(l.relation, 'derived') AS relation, l.created_at,
+            f"""SELECT l.src AS id, COALESCE(l.relation, 'derived') AS relation, l.created_at,
                       m.kind, m.content, m.status, m.valid_from, m.valid_to
                FROM memory_link l JOIN memory m ON m.id = l.src
-               WHERE l.dst = ? AND m.user_id = ? AND m.status != 'revoked'
-               ORDER BY l.created_at DESC""", (memory_id, self.user_id))]
+               WHERE l.dst = ? AND m.user_id = ? AND m.status != 'revoked'{vis_sql}
+               ORDER BY l.created_at DESC""", (memory_id, self.user_id, *vis_params))]
         outgoing = [dict(r) for r in self.store.query(
-            """SELECT l.dst AS id, COALESCE(l.relation, 'derived') AS relation, l.created_at,
+            f"""SELECT l.dst AS id, COALESCE(l.relation, 'derived') AS relation, l.created_at,
                       m.kind, m.content, m.status, m.valid_from, m.valid_to
                FROM memory_link l JOIN memory m ON m.id = l.dst
-               WHERE l.src = ? AND m.user_id = ? AND m.status != 'revoked'
-               ORDER BY l.created_at DESC""", (memory_id, self.user_id))]
+               WHERE l.src = ? AND m.user_id = ? AND m.status != 'revoked'{vis_sql}
+               ORDER BY l.created_at DESC""", (memory_id, self.user_id, *vis_params))]
         return {"incoming": incoming, "outgoing": outgoing}
 
     def derived(self, memory_id: str) -> list[str]:
@@ -1121,25 +1290,40 @@ class Memory:
                     return [dict(g, records=[dict(r) for r in g["records"]]) for g in parsed]
         except Exception:
             pass
+        # 24.12.2026: сначала пары ищутся по короткому ключу (индекс memory_fk_short: первые 64 знака и длина), и только у
+        # совпавших сверяется полный. Раньше сводка Studio после каждого изменения памяти читала около 1 ГБ (база Семьи):
+        # полный ключ факта у длинной записи занимает тысячи знаков. ORDER BY и LIMIT держат SQLite на коротком индексе.
         группы = self.store.query(
-            f"""SELECT scope, факт_ключ, COUNT(*) AS n FROM memory
-               WHERE user_id = ? AND status = 'active' AND факт_ключ IS NOT NULL{vis_sql}
-               GROUP BY scope, факт_ключ HAVING n > 1""", (self.user_id, *vis_params))
+            f"""SELECT scope, начало, длина FROM (
+                   SELECT scope, substr(факт_ключ, 1, 64) AS начало, length(факт_ключ) AS длина FROM memory
+                   WHERE user_id = ? AND status = 'active' AND факт_ключ IS NOT NULL{vis_sql}
+                   ORDER BY scope, substr(факт_ключ, 1, 64), length(факт_ключ) LIMIT -1)
+               GROUP BY scope, начало, длина HAVING COUNT(*) > 1""",
+            (self.user_id, *vis_params))
         итог = []
         for г in группы:
-            записи = self.store.query(
-                f"""SELECT id, content, origin, confidence, created_at FROM memory
-                   WHERE user_id = ? AND status = 'active' AND scope = ? AND факт_ключ = ?{vis_sql}
-                   ORDER BY created_at""", (self.user_id, г["scope"], г["факт_ключ"], *vis_params))
-            итог.append({"scope": г["scope"], "key": г["факт_ключ"], "records": [dict(r) for r in записи]})
+            по_ключу: dict[str, list[dict]] = {}
+            for r in self.store.query(
+                    f"""SELECT id, content, origin, confidence, created_at, факт_ключ FROM memory
+                       WHERE user_id = ? AND status = 'active' AND факт_ключ IS NOT NULL AND scope = ?
+                         AND substr(факт_ключ, 1, 64) = ? AND length(факт_ключ) = ?{vis_sql}
+                       ORDER BY +created_at""", (self.user_id, г["scope"], г["начало"], г["длина"], *vis_params)):
+                d = dict(r)
+                по_ключу.setdefault(d.pop("факт_ключ"), []).append(d)
+            итог.extend({"scope": г["scope"], "key": k, "records": рр} for k, рр in по_ключу.items() if len(рр) > 1)
+        итог.sort(key=lambda г: (г["scope"], г["key"]))
         # 0.9.0 (25.11.2026): явное ребро «противоречие», которое агент поставил сам (padam_write links=…),
         # оставляет обе записи действующими. Раньше такие пары не попадали в conflicts/{scope}: поиск шёл
         # только по ключу факта «X is Y». Теперь и они названы — решает по-прежнему человек.
-        активные = f"SELECT id FROM memory WHERE user_id = ? AND status = 'active'{vis_sql}"
-        пары = self.store.query(
-            f"""SELECT src, dst FROM memory_link WHERE relation = 'contradiction'
-                AND src IN ({активные}) AND dst IN ({активные})""",
-            (self.user_id, *vis_params, self.user_id, *vis_params))
+        пары = []
+        if link_cnt:
+            действуют = {r["id"] for r in self.store.query(
+                f"""SELECT id FROM memory WHERE user_id = ? AND status = 'active'{vis_sql}
+                    AND +id IN (SELECT src FROM memory_link WHERE relation = 'contradiction'
+                                UNION SELECT dst FROM memory_link WHERE relation = 'contradiction')""",
+                (self.user_id, *vis_params))}
+            пары = [r for r in self.store.query("SELECT src, dst FROM memory_link WHERE relation = 'contradiction'")
+                    if r["src"] in действуют and r["dst"] in действуют]
         уже = {r["id"] for г in итог for r in г["records"]}
         for пара in пары:
             ids = sorted({пара["src"], пара["dst"]})
@@ -1147,7 +1331,7 @@ class Memory:
                 continue
             записи = self.store.query(
                 f"""SELECT id, scope, kind, content, origin, confidence, created_at FROM memory
-                   WHERE user_id = ? AND id IN (?, ?){vis_sql} ORDER BY created_at""",
+                   WHERE +user_id = ? AND id IN (?, ?){vis_sql} ORDER BY created_at""",
                 (self.user_id, *ids, *vis_params))
             if len(записи) < 2:
                 continue
@@ -1161,23 +1345,28 @@ class Memory:
         if len(cf_cache) >= 4:
             cf_cache.clear()
         cf_cache[c_key] = итог
-        if not self.__dict__.get("_ro_batch", False):
-            try:
-                with self.store._lock:
-                    self.store.conn.execute(
-                        "CREATE TABLE IF NOT EXISTS _padam_fast_cache (k TEXT PRIMARY KEY, stamp TEXT NOT NULL, val TEXT NOT NULL)"
-                    )
-                    self.store.conn.execute(
-                        "INSERT INTO _padam_fast_cache (k, stamp, val) VALUES (?, ?, ?) "
-                        "ON CONFLICT(k) DO UPDATE SET stamp=excluded.stamp, val=excluded.val",
-                        (disk_key, disk_stamp, _json.dumps(итог, ensure_ascii=False)),
-                    )
-                    self.store.conn.commit()
-            except Exception:
-                pass
+        self._запомнить_в_базе(disk_key, disk_stamp, _json.dumps(итог, ensure_ascii=False))
         return [dict(g, records=[dict(r) for r in g["records"]]) for g in итог]
 
-    def inspect_write_integrity(self, mid: str) -> dict[str, Any]:
+    def _запомнить_в_базе(self, ключ: str, отметка: str, значение: str) -> None:
+        """Сохранить посчитанное в служебную таблицу базы, чтобы другой процесс не считал заново. Не вышло — не страшно."""
+        if self.__dict__.get("_ro_batch", False):
+            return
+        try:
+            with self.store._lock:
+                self.store.conn.execute(
+                    "CREATE TABLE IF NOT EXISTS _padam_fast_cache (k TEXT PRIMARY KEY, stamp TEXT NOT NULL, val TEXT NOT NULL)"
+                )
+                self.store.conn.execute(
+                    "INSERT INTO _padam_fast_cache (k, stamp, val) VALUES (?, ?, ?) "
+                    "ON CONFLICT(k) DO UPDATE SET stamp=excluded.stamp, val=excluded.val",
+                    (ключ, отметка, значение),
+                )
+                self.store.conn.commit()
+        except Exception:
+            pass
+
+    def inspect_write_integrity(self, mid: str, actor: roles.ActorContext | None = None) -> dict[str, Any]:
         """Анти-галлюцинационный якорь записи: возвращает content_sha256 и предупреждение о конфликте по факт_ключ."""
         row = self.store.one(
             "SELECT id, scope, status, content, факт_ключ, content_hash "
@@ -1199,11 +1388,12 @@ class Memory:
         fk = row["факт_ключ"]
         conflict_warning = None
         if fk and row["status"] == "active":
+            vis_sql, vis_params, _ = roles.visibility_sql(actor)     # участник не узнаёт номер личной записи владельца
             peers = self.store.query(
-                "SELECT id, content, created_at FROM memory "
-                "WHERE user_id = ? AND status = 'active' AND scope = ? AND факт_ключ = ? "
+                "SELECT id FROM memory "
+                f"WHERE user_id = ? AND status = 'active' AND scope = ? AND факт_ключ = ?{vis_sql} "
                 "ORDER BY created_at DESC LIMIT 8",
-                (self.user_id, row["scope"], fk),
+                (self.user_id, row["scope"], fk, *vis_params),
             )
             if len(peers) > 1:
                 conflict_warning = {
@@ -1227,14 +1417,11 @@ class Memory:
         след = self.store.one(
             f"""SELECT COUNT(*) AS n, MAX(created_at) AS t FROM memory
                WHERE user_id = ? AND status = 'active'{vis_sql}""", (self.user_id, *vis_params))
-        ключ_кэша = (vis_sql, tuple(vis_params), след["n"], след["t"])
+        строки, отпечаток = self._свежие_короткие(vis_sql, vis_params)
+        ключ_кэша = (vis_sql, tuple(vis_params), след["n"], след["t"], отпечаток)
         кэш = self.__dict__.get("_авто_споры_кэш")
         if кэш and кэш[0] == ключ_кэша:
             return [dict(г, records=[dict(r) for r in г["records"]]) for г in кэш[1]]
-        строки = self.store.query(
-            f"""SELECT id, scope, kind, content, origin, confidence, created_at FROM memory
-               WHERE user_id = ? AND status = 'active'{vis_sql}
-               ORDER BY created_at DESC LIMIT 5000""", (self.user_id, *vis_params))
         разбор = []
         for r in строки:
             txt = r["content"]
@@ -1271,6 +1458,37 @@ class Memory:
         найдено = найдено[:100]
         self.__dict__["_авто_споры_кэш"] = (ключ_кэша, найдено)
         return [dict(г, records=[dict(r) for r in г["records"]]) for г in найдено]
+
+    def _свежие_короткие(self, vis_sql: str, vis_params: tuple) -> tuple[list[dict], int]:
+        """Последние 5 000 действующих записей не длиннее 400 знаков, новые первыми.
+
+        24.12.2026: тексты остаются в памяти процесса и читаются заново только у новых и изменённых записей (по отпечатку
+        content_hash), раз в час — все. Раньше каждая новая запись заставляла перечитать 5 000 текстов (45 МБ).
+        Область, вид, источник, уверенность и дата берутся из базы каждый раз: они меняются и без правки текста.
+        """
+        import time as _time
+        ключ = (vis_sql, tuple(vis_params))
+        кэш = self.__dict__.get("_короткие_кэш")
+        if not кэш or кэш[0] != ключ or _time.monotonic() - кэш[1] > 3600.0:
+            кэш = (ключ, _time.monotonic(), {})
+        порядок = self.store.query(
+            f"""SELECT id, content_hash, scope, kind, origin, confidence, created_at FROM memory
+               WHERE user_id = ? AND status = 'active'{vis_sql}
+               ORDER BY +created_at DESC LIMIT 5000""", (self.user_id, *vis_params))
+        есть = {r["id"]: кэш[2].get(r["id"]) for r in порядок}
+        читать = [r["id"] for r in порядок if есть[r["id"]] is None or есть[r["id"]][0] != r["content_hash"]]
+        for i in range(0, len(читать), 400):
+            часть = читать[i:i + 400]
+            for r in self.store.query(
+                    f"""SELECT id, content, content_hash FROM memory
+                        WHERE id IN ({",".join("?" * len(часть))})""", tuple(часть)):
+                текст = r["content"]
+                есть[r["id"]] = (r["content_hash"], текст if текст and len(текст) <= 400 else None)
+        self.__dict__["_короткие_кэш"] = (ключ, кэш[1], {i: v for i, v in есть.items() if v is not None})
+        готово = [{"id": r["id"], "scope": r["scope"], "kind": r["kind"], "content": есть[r["id"]][1], "origin": r["origin"],
+                   "confidence": r["confidence"], "created_at": r["created_at"]}
+                  for r in порядок if есть[r["id"]] is not None and есть[r["id"]][1] is not None]
+        return готово, hash(tuple(tuple(r) for r in порядок))
 
     # -- учёт поиска (память о самой памяти) ---------------------------
 
@@ -1314,6 +1532,52 @@ class Memory:
 
     # -- кнопка паники ---------------------------------------------------
 
+    def _стереть_копии(self, записи: list | None) -> list[tuple[str, tuple]]:
+        """Команды, которые затирают текст забытого там, где он лежал второй раз. None — вся память человека."""
+        return erase.copies(erase.tables(self._спросить), self.user_id, записи)
+
+    def _спросить(self, sql: str, params: tuple = ()) -> list:
+        """Чтение для erase.py тем же соединением: видно и то, что текущая операция ещё не сохранила."""
+        with self.store._lock:
+            return self.store.conn.execute(sql, params).fetchall()
+
+    def _забыть_в_кэшах(self, записи: list) -> None:
+        # Забытое не должно жить и в памяти процесса: имена и номера из текста записи — тоже её содержание.
+        # 0.4.10: и текст в кэше кандидатов поиска; 24.12.2026: и спорные пары, и готовый граф, и короткие тексты.
+        for имя in ("_ккэш", "_conflicts_cache", "_graph_cache", "_graph_last", "_короткие_кэш", "_авто_споры_кэш"):
+            self.__dict__.pop(имя, None)
+        кэш = self.__dict__.get("_сущности")
+        if кэш:
+            for з in записи:
+                кэш.pop(з["id"], None)
+        from . import memory_pro
+        memory_pro.forget_in_rule_files(self, [з["content"] for з in записи])
+
+    def erase_by_remote(self, ids: list[str], *, status: str = "revoked", commit: bool = True) -> int:
+        """«Забыть», пришедшее с другого устройства владельца: стирает эти записи так же полно, как забвение здесь.
+
+        25.12.2026: раньше обмен стирал только текст; вектор, исходный эпизод, ключ шифрования и копии оставались.
+        """
+        записи = []
+        for ид in dict.fromkeys(str(х) for х in ids):
+            r = self._спросить("SELECT id, content, source_episode_id, status, "
+                               "(embedding IS NOT NULL OR content_hash IS NOT NULL) AS trace "
+                               "FROM memory WHERE id = ? AND user_id = ?", (ид, self.user_id))
+            if r and (r[0]["status"] not in ("revoked", "forgotten") or r[0]["content"] is not None or r[0]["trace"]):
+                записи.append(r[0])
+        if not записи:
+            return 0
+        ops = erase.record_ops(self._спросить, self.user_id, записи, now_iso(), status=status)
+        if commit:
+            self.store.atomic(ops)
+            self.store.purge()
+        else:                                            # внутри чужой транзакции: сохраняет и чистит журнал вызывающий
+            with self.store._lock:
+                for sql, params in ops:
+                    self.store.conn.execute(sql, params)
+        self._забыть_в_кэшах(записи)
+        return len(записи)
+
     def panic(self, wipe_local: bool = False) -> dict:
         """Экстренное забвение. Необратимо.
 
@@ -1335,18 +1599,23 @@ class Memory:
                                      (self.user_id,))[0]
             эпизодов = self.store.one("SELECT COUNT(*) FROM episode WHERE user_id = ?", (self.user_id,))[0]
             ops += [("""UPDATE memory SET status = 'revoked', content = NULL, embedding = NULL,
-                        факт_ключ = NULL, owner_sig = NULL WHERE user_id = ?""", (self.user_id,)),
+                        факт_ключ = NULL, owner_sig = NULL, content_hash = NULL WHERE user_id = ?""", (self.user_id,)),
                     ("DELETE FROM episode WHERE user_id = ?", (self.user_id,)),
                     ("DELETE FROM term_alias WHERE user_id = ?", (self.user_id,)),
                     # Аудит GLM 18.11.2026, MEM-09: квитанции забвения — доказательство, их не удаляем. Затираем только
                     # отпечаток содержания: по нему иначе можно было бы проверить догадку «текст был таким».
-                    ("UPDATE forget_receipt SET content_hash_sha256 = NULL WHERE user_id = ?", (self.user_id,))]
+                    ("UPDATE forget_receipt SET content_hash_sha256 = NULL, proof_json = NULL WHERE user_id = ?", (self.user_id,)),
+                    *self._стереть_копии(None)]
+        тексты = [r[0] for r in self._спросить(
+            "SELECT content FROM memory WHERE user_id = ? AND content IS NOT NULL", (self.user_id,))] if wipe_local else []
         self.store.atomic(ops)
         if wipe_local:
             self.store.purge()
+            from . import memory_pro
+            memory_pro.forget_in_rule_files(self, тексты)
             путь = integrity.key_path(self.store)
-            if путь is not None and путь.exists():
-                путь.unlink()
+            if путь is not None:
+                atomic_file.remove(путь)
         return {"keys_destroyed": ключей, "records_wiped": записей, "episodes_wiped": эпизодов}
 
     def _есть_активная(self, kind: str) -> bool:
@@ -1366,29 +1635,56 @@ class Memory:
                 visibility: str = "private",
                 workspace_id: str | None = None,
                 created_at: str | None = None,
-                embedding_model: str | None = None) -> str:
+                embedding_model: str | None = None,
+                без_повтора: bool = False, замена: tuple | None = None) -> str:
+        """замена=(прежняя запись, когда закрыта, вид связи) закрывает её той же транзакцией: внезапная остановка
+        между двумя шагами оставляла действующими обе версии факта (24.12.2026)."""
         if status == "quarantined" and origin != "user":
             self._проверить_переполнение_карантина(agent_id)
         mid = new_id()
         ts_now = now_iso()
         ts = created_at or ts_now
+        # 22.12.2026 (внешняя проверка): два процесса проверяли «такой записи ещё нет» одновременно и оба вставляли её.
+        # Проверка и вставка — одна команда SQLite под замком записи, поэтому второй процесс уже видит запись первого.
+        без_повтора = без_повтора and status == "active" and valid_from is None and valid_to is None
         vf = valid_from or ts
         отметка_до = self.store.stamp()
-        self.store.execute(
+        затем = () if замена is None else (
+            ("""UPDATE memory SET status = 'superseded', superseded_by = ?,
+                valid_to = ? WHERE id = ?""", (mid, замена[1], замена[0])),
+            ("""INSERT OR IGNORE INTO memory_link (src, dst, relation, created_at)
+                VALUES (?,?,?,?)""", (замена[0], mid, замена[2], ts_now)))
+        cur = self.store.execute_with(
             """INSERT INTO memory
                (id, user_id, scope, kind, content, embedding, importance,
                 confidence, created_at, last_seen_at, last_confirmed_at,
                 valid_from, valid_to, expires_at, status, supersedes,
                 source_episode_id, content_hash, embedding_model, факт_ключ,
                 origin, quarantine_reason, agent_id, visibility, workspace_id)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?""" + (
+                """ WHERE NOT EXISTS (SELECT 1 FROM memory WHERE user_id = ? AND +scope = ? AND +kind = ?
+                    AND +status = 'active' AND content_hash = ? AND +visibility = ? AND +workspace_id IS ?)"""
+                if без_повтора else ""),
             (mid, self.user_id, scope, kind, content, pack(vec),
              max(0.0, min(1.0, importance)), config.ORIGIN_CONFIDENCE.get(origin, 1.0),
              ts, ts, ts, vf, valid_to, expires_at, status,
              supersedes, source_episode_id, content_hash(content),
              (embedding_model or embeddings.метка_модели()), classify.разобрать_факт(content)[0],
-             origin, reason, agent_id, visibility, workspace_id))
-        self._дописать_в_кэш(отметка_до, mid, scope, kind, vec, status, visibility=visibility, workspace_id=workspace_id)
+             origin, reason, agent_id, visibility, workspace_id)
+            + ((self.user_id, scope, kind, content_hash(content), visibility, workspace_id) if без_повтора else ()), затем)
+        if без_повтора and cur.rowcount == 0:
+            прежняя = self.store.one(
+                """SELECT id FROM memory WHERE user_id = ? AND +scope = ? AND +kind = ? AND +status = 'active'
+                   AND content_hash = ? AND +visibility = ? AND +workspace_id IS ? LIMIT 1""",
+                (self.user_id, scope, kind, content_hash(content), visibility, workspace_id))
+            if прежняя is not None:
+                raise _УжеЗаписано(прежняя["id"])
+            # запись первого процесса успели закрыть между двумя командами — вставляем свою
+            return self._insert(content, kind, vec, importance, scope, source_episode_id, supersedes, expires_at,
+                                origin, status, reason, agent_id, valid_from, valid_to, visibility, workspace_id,
+                                created_at, embedding_model, замена=замена)
+        self._дописать_в_кэш(отметка_до, mid, scope, kind, vec, status, visibility=visibility, workspace_id=workspace_id,
+                             убрать=замена[0] if замена else None)
         if status == "quarantined":
             # 16.11.2026: счётчик атак. След в журнале аудита остаётся и после решения владельца
             # (принять снимает причину с самой записи), поэтому попытка не теряется из статистики.
@@ -1406,6 +1702,79 @@ class Memory:
             "workspace_id": workspace_id,
         })
         return mid
+
+    def replace_text(self, memory_id: str, content: str, *, sign: bool = False, created_at: str | None = None,
+                     last_seen_at: str | None = None, last_confirmed_at: str | None = None,
+                     edited_at: str | None = None) -> bool:
+        """Правка текста записи на месте: вместе с ним обновляются вектор, отпечаток и ключ факта, при sign — и подпись.
+
+        24.12.2026: вехи переписки, склейка дублей, правка из Obsidian и очистка записи на проверке меняли только текст.
+        Поиск по смыслу после этого вёл к прежнему содержанию, а запись о владельце теряла подпись.
+        """
+        vec, модель = embeddings.embed_with_model(content)
+        cur = self.store.execute(
+            """UPDATE memory SET content = ?, embedding = ?, embedding_model = ?, content_hash = ?, факт_ключ = ?,
+                      created_at = COALESCE(?, created_at), last_seen_at = COALESCE(?, last_seen_at),
+                      last_confirmed_at = COALESCE(?, last_confirmed_at), edited_at = ?
+               WHERE id = ? AND user_id = ?""",
+            (content, pack(vec), модель or embeddings.метка_модели(), content_hash(content),
+             classify.разобрать_факт(content)[0], created_at, last_seen_at, last_confirmed_at, edited_at or now_iso(),
+             memory_id, self.user_id))
+        if cur.rowcount and sign:
+            self._подписать(memory_id)
+        return bool(cur.rowcount)
+
+    def merge_remote_edit(self, memory_id: str, content: str, remote: dict) -> bool:
+        """Текст записи на другом устройстве другой: остаётся более поздняя ПРАВКА, вторая версия не пропадает.
+
+        25.12.2026: победителя выбирало время подтверждения. Владелец исправлял запись, агент на втором компьютере
+        подтверждал старый текст, и после обмена исправление исчезало из базы совсем. Возвращает True, если взят чужой текст.
+        """
+        here = self.store.one("SELECT * FROM memory WHERE id = ? AND user_id = ? AND status = 'active'", (memory_id, self.user_id))
+        if here is None or not content or here["content"] == content:
+            return False
+        mine, theirs = str(here["edited_at"] or ""), min(str(remote.get("edited_at") or ""), now_iso())
+        if mine or theirs:
+            taken = (theirs, content) > (mine, here["content"] or "")
+        else:              # правки прежних версий времени не хранили
+            taken = str(remote.get("last_confirmed_at") or "") > str(here["last_confirmed_at"] or "")
+        kept, lost = (content, here["content"] or "") if taken else (here["content"] or "", content)
+        if lost and lost not in kept:      # продолжение той же реплики прежнюю версию уже содержит
+            self._save_version(here, lost)
+        if taken:
+            self.replace_text(memory_id, content, last_confirmed_at=remote.get("last_confirmed_at"), edited_at=theirs or now_iso())
+        return taken
+
+    def hold_remote_edit(self, memory_id: str, content: str, remote: dict, reason: str) -> bool:
+        """Правка с другого устройства похожа на указание: прежний текст остаётся, новый ждёт решения владельца.
+
+        26.12.2026: такая правка пропадала молча. Номер ждущей записи выводится из текста: повторный обмен её не множит,
+        а отклонённая владельцем не возвращается."""
+        here = self.store.one("SELECT * FROM memory WHERE id = ? AND user_id = ?", (memory_id, self.user_id))
+        if here is None or min(str(remote.get("edited_at") or ""), now_iso()) <= str(here["edited_at"] or ""):
+            return False
+        digest = content_hash(content)
+        waiting = hashlib.sha256(f"held|{memory_id}|".encode("utf-8") + digest).hexdigest()[:32]
+        ts = now_iso()
+        return self.store.execute(
+            """INSERT OR IGNORE INTO memory (id, user_id, scope, kind, content, importance, confidence, created_at, last_seen_at,
+                      last_confirmed_at, status, supersedes, quarantine_reason, origin, agent_id, visibility, workspace_id, content_hash, факт_ключ)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'quarantined', ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (waiting, self.user_id, here["scope"], here["kind"], content, here["importance"], here["confidence"], ts, ts, ts,
+             memory_id, reason, here["origin"], here["agent_id"], here["visibility"], here["workspace_id"], digest,
+             classify.разобрать_факт(content)[0])).rowcount > 0
+
+    def _save_version(self, row, text: str) -> None:
+        """Прежний текст записи — отдельной закрытой записью. Номер один на всех устройствах: копии не множатся."""
+        digest = content_hash(text)
+        version = hashlib.sha256(f"{row['id']}|".encode("utf-8") + digest).hexdigest()[:32]
+        self.store.execute(
+            """INSERT OR IGNORE INTO memory (id, user_id, scope, kind, content, importance, confidence, created_at, last_seen_at,
+                      last_confirmed_at, status, superseded_by, valid_to, origin, agent_id, visibility, workspace_id, content_hash, факт_ключ)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'superseded', ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (version, self.user_id, row["scope"], row["kind"], text, row["importance"], row["confidence"], row["created_at"], row["last_seen_at"],
+             row["last_confirmed_at"], row["id"], now_iso(), row["origin"], row["agent_id"], row["visibility"], row["workspace_id"], digest,
+             classify.разобрать_факт(text)[0]))
 
     # -- проверка владельцем -------------------------------------------
 
@@ -1446,7 +1815,7 @@ class Memory:
             old_row = self.store.one(
                 "SELECT content FROM memory WHERE id = ? AND user_id = ?",
                 (row["supersedes"], self.user_id))
-            close_at = row["valid_from"] or ts
+            close_at = self._close_moment(row["supersedes"], row["valid_from"])
             rel_type = "correction"
             if old_row and row["content"] and old_row["content"]:
                 v = classify.resolve(row["content"], old_row["content"])
@@ -1801,6 +2170,11 @@ class Memory:
         было = кэш.get(ключ)
         if было is not None and было[0] == отметка:
             return было[1], было[2]
+        # Ревизия читается до векторов: чужая запись между ними даст лишнее перечитывание, но не устаревший кэш.
+        ревизия = self.store.vector_stamp()
+        if было is not None and ревизия is not None and было[3] == ревизия:
+            кэш[ключ] = (отметка, *было[1:])      # в базу писали, но векторы не менялись
+            return было[1], было[2]
         rows = self.store.query(
             f"""SELECT id, embedding FROM memory
                WHERE user_id = ? AND scope = ? AND kind = ?
@@ -1817,7 +2191,7 @@ class Memory:
             буфер[:len(годные)] = np.frombuffer(b"".join(rows[i]["embedding"] for i in годные),
                                                 dtype=np.float32).reshape(-1, dim)
             номера[:len(годные)] = годные
-        кэш[ключ] = (отметка, ids, (буфер, len(годные), номера))
+        кэш[ключ] = (отметка, ids, (буфер, len(годные), номера), ревизия)
         return ids, кэш[ключ][2]
 
     def _сущности_записи(self, rid, content):
@@ -1848,44 +2222,59 @@ class Memory:
         кэш = self.__dict__.get("_вкэш")
         if not кэш:
             return
+        ревизия = self.store.vector_stamp()
         после = self.store.stamp()
         for ключ in list(кэш):
-            отметка, ids, (буфер, n, номера) = кэш[ключ]
-            if отметка != отметка_до or после != (отметка_до[0] + 1, отметка_до[1]):
+            отметка, ids, (буфер, n, номера), была_ревизия = кэш[ключ]
+            векторы_те_же = убрать is None and ревизия is not None and ревизия == была_ревизия
+            if not векторы_те_же and (отметка != отметка_до or после != (отметка_до[0] + 1, отметка_до[1])):
                 del кэш[ключ]
                 continue
             if убрать is not None and ключ[0] == scope and ключ[1] == kind:
-                try:
-                    i = ids.index(убрать)
-                except ValueError:
-                    i = -1
-                if i >= 0:
-                    # Запись уходит из списка совсем, как при построении кэша с нуля: иначе она осталась бы
-                    # «действующей» с нулевой близостью. Номера строк буфера сдвигаются одним действием numpy.
-                    ids.pop(i)
-                    где = np.nonzero(номера[:n] == i)[0]
-                    if len(где):
-                        r = int(где[0])
-                        n -= 1
-                        буфер[r] = буфер[n]
-                        номера[r] = номера[n]
-                    живые = номера[:n]
-                    живые[живые > i] -= 1
-            кэш[ключ] = (после, ids, (буфер, n, номера))
+                n = self._убрать_из_буфера(ids, буфер, n, номера, убрать)
+            кэш[ключ] = (после, ids, (буфер, n, номера), ревизия)
+
+    @staticmethod
+    def _убрать_из_буфера(ids: list, буфер, n: int, номера, убрать: str) -> int:
+        """Запись уходит из списка совсем, как при построении кэша с нуля: иначе она осталась бы «действующей» с нулевой
+        близостью. Номера строк буфера сдвигаются одним действием numpy. Возвращает новое число строк."""
+        try:
+            i = ids.index(убрать)
+        except ValueError:
+            return n
+        ids.pop(i)
+        где = np.nonzero(номера[:n] == i)[0]
+        if len(где):
+            r = int(где[0])
+            n -= 1
+            буфер[r] = буфер[n]
+            номера[r] = номера[n]
+        живые = номера[:n]
+        живые[живые > i] -= 1
+        return n
 
     def _дописать_в_кэш(self, отметка_до, mid, scope, kind, vec, status,
-                        visibility: str = "private", workspace_id: str | None = None):
+                        visibility: str = "private", workspace_id: str | None = None, убрать: str | None = None):
         """Своя вставка — единственный коммит после отметки: вектор дописывается, а не перечитывается всё."""
         кэш = self.__dict__.get("_вкэш")
         if not кэш:
             return
+        ревизия = self.store.vector_stamp()
         после = self.store.stamp()
-        for ключ in [к for к in кэш if к[0] == scope and к[1] == kind]:
-            отметка, ids, (буфер, n, номера) = кэш[ключ]
-            if отметка != отметка_до or после != (отметка_до[0] + 1, отметка_до[1]):
+        for ключ in list(кэш):
+            отметка, ids, (буфер, n, номера), была_ревизия = кэш[ключ]
+            один_коммит = отметка == отметка_до and после == (отметка_до[0] + 1, отметка_до[1])
+            # Ревизия выросла ровно на 1 — после снимка кэша в таблице появилась только наша строка.
+            одна_строка = None not in (ревизия, была_ревизия) and ревизия == была_ревизия + 1
+            if not (один_коммит or одна_строка):
                 del кэш[ключ]
                 continue
+            if ключ[0] != scope or ключ[1] != kind:
+                кэш[ключ] = (после, ids, (буфер, n, номера), ревизия)
+                continue
             vis_key = ключ[3] if len(ключ) > 3 else ("owner", None)
+            if убрать is not None:                 # прежняя версия закрыта той же транзакцией
+                n = self._убрать_из_буфера(ids, буфер, n, номера, убрать)
             видна_для_кэша = (
                 vis_key == ("owner", None)
                 or (visibility in roles.TEAM_VISIBILITIES and workspace_id == vis_key[1]
@@ -1906,7 +2295,7 @@ class Memory:
                     буфер[n] = np.asarray(vec, dtype=np.float32)
                     номера[n] = len(ids) - 1
                     n += 1
-            кэш[ключ] = (после, ids, (буфер, n, номера))
+            кэш[ключ] = (после, ids, (буфер, n, номера), ревизия)
 
     # -- L2: поиск ------------------------------------------------------
 
@@ -1931,7 +2320,7 @@ class Memory:
         rows_extra = self.store.query(
             f"""SELECT id, scope, kind, content, importance, confidence, last_confirmed_at, expires_at,
                        origin, created_at, status
-                FROM memory WHERE user_id = ? AND status = 'active' AND id IN ({ph}){vis_sql}""",
+                FROM memory WHERE +user_id = ? AND status = 'active' AND id IN ({ph}){vis_sql}""",
             (self.user_id, *cand_ids, *vis_params),
         )
         by_id_ex = {str(r["id"]): r for r in rows_extra}
@@ -1942,8 +2331,8 @@ class Memory:
                 continue
             if scope and row["scope"] != scope:
                 continue
-            confirmed = parse_ts(row["last_confirmed_at"])
-            expired = bool(row["expires_at"] and parse_ts(row["expires_at"]) < datetime.now(timezone.utc))
+            confirmed = read_ts(row["last_confirmed_at"])
+            expired = bool(row["expires_at"] and read_ts(row["expires_at"], end=True) < datetime.now(timezone.utc))
             bridge_sc = round(max(0.01, min_direct * 0.85 - 0.001 * len(added)), 6)
             added.append(Record(
                 str(row["id"]),
@@ -2048,6 +2437,12 @@ class Memory:
                 rec.score = round(capped, 6)
                 prev_sc = rec.score
         return (tier1 + tier2)[:limit]
+
+    def active_scopes(self) -> list[str]:
+        """Области, где есть действующие записи, самые большие первыми."""
+        return [r["scope"] for r in self.store.query(
+            "SELECT scope, COUNT(*) AS n FROM memory WHERE user_id = ? AND status = 'active' GROUP BY scope ORDER BY n DESC LIMIT 200",
+            (self.user_id,)) if r["scope"]] or ["global"]
 
     def recall_many(self, query: str, scopes: list[str], kind: str | None = None,
                     limit: int = 10, as_of: str | datetime | None = None,
@@ -2194,12 +2589,12 @@ class Memory:
         if момент:
             # Сравнение по разобранному времени, а не по строкам: у строк ISO разная точность.
             raw = [r for r in raw
-                   if parse_ts(r["valid_from"] or r["created_at"]) <= момент
-                   and (r["valid_to"] is None or parse_ts(r["valid_to"]) > момент)]
+                   if read_ts(r["valid_from"] or r["created_at"]) <= момент
+                   and (r["valid_to"] is None or read_ts(r["valid_to"], end=True) > момент)]
         if момент_знания:
             raw = [r for r in raw
-                   if parse_ts(r["learned_at"] or r["created_at"]) <= момент_знания
-                   and (r["invalidated_at"] is None or parse_ts(r["invalidated_at"]) > момент_знания)]
+                   if read_ts(r["learned_at"] or r["created_at"]) <= момент_знания
+                   and (r["invalidated_at"] is None or read_ts(r["invalidated_at"], end=True) > момент_знания)]
         if not raw:
             return []
         статусы = {r["id"]: r["status"] for r in raw}
@@ -2270,7 +2665,7 @@ class Memory:
                 part = target_ids[start:start + chunk]
                 ph = ",".join("?" * len(part))
                 for er in self.store.query(
-                    f"SELECT id, embedding FROM memory WHERE user_id = ? AND id IN ({ph}) AND embedding IS NOT NULL",
+                    f"SELECT id, embedding FROM memory WHERE +user_id = ? AND id IN ({ph}) AND embedding IS NOT NULL",
                     (self.user_id, *part),
                 ):
                     v = unpack(er["embedding"])
@@ -2369,11 +2764,11 @@ class Memory:
             r = by_id.get(rid)
             if r is None:
                 continue
-            confirmed = parse_ts(r["last_confirmed_at"])
+            confirmed = read_ts(r["last_confirmed_at"])
 
             expired = False
             if r["expires_at"]:
-                expired = parse_ts(r["expires_at"]) < now
+                expired = read_ts(r["expires_at"], end=True) < now
 
             boost = 1.0
             if session_id and r["session_id"] == session_id:
@@ -2391,8 +2786,7 @@ class Memory:
 
             # 0.7.2 + биграммная близость: шкала релевантности [0..1] с бустом за плотную фразу
             txt = r["content"] or ""
-            term_cov, exact_cov = retrieval.query_term_coverage(query, txt)
-            prox = retrieval.phrase_proximity_score(query, txt)
+            term_cov, exact_cov, prox = retrieval.query_match(query, txt)
             _ratio = rrf / max_rrf_single
             rrf_norm = _ratio if _ratio <= 1.0 else (1.0 + 0.35 * (_ratio - 1.0) / (_ratio + 0.5))
             has_lex = "lexical" in found_by
@@ -2461,18 +2855,23 @@ class Memory:
             self._log_audit(action, memory_id, actor=actor.role, agent_id=actor.subject, outcome="denied")
             raise PermissionError(t("contributor не может менять team_read запись", "contributor cannot modify team_read record"))
 
-    def confirm(self, memory_id: str, actor: roles.ActorContext | None = None) -> bool:
+    def confirm(self, memory_id: str, actor: roles.ActorContext | None = None, *, by_agent: bool = False) -> bool:
         """Запись оказалась верной: обновить свежесть, поднять уверенность.
 
         Это то, что должно вызываться, когда извлечённая запись подтвердилась
         в разговоре, а не при каждом показе.
+
+        by_agent=True ставит MCP-сервер. Запись, которую сделал не владелец, агент поднимает не выше
+        config.AGENT_CONFIRM_CAP: иначе за четыре вызова его собственные слова получали уверенность слов владельца.
         """
         self._check_record_write(memory_id, actor, "confirm")
         cur = self.store.execute(
             """UPDATE memory SET last_confirmed_at = ?,
-               confidence = MIN(confidence + 0.05, 1.0)
+               confidence = CASE WHEN ? AND COALESCE(origin, 'agent') != 'user'
+                                 THEN MAX(confidence, MIN(confidence + 0.05, ?))
+                                 ELSE MIN(confidence + 0.05, 1.0) END
                WHERE id = ? AND user_id = ? AND status = 'active'""",
-            (now_iso(), memory_id, self.user_id))
+            (now_iso(), int(bool(by_agent)), config.AGENT_CONFIRM_CAP, memory_id, self.user_id))
         if cur.rowcount > 0:
             r = self.store.one(
                 "SELECT kind, scope, visibility, workspace_id, status FROM memory WHERE id = ? AND user_id = ?",
@@ -2585,7 +2984,8 @@ class Memory:
                 (self.user_id, текущая, текущая))]
             if row["content_hash"]:
                 очередь += [r["id"] for r in self.store.query(
-                    "SELECT id FROM memory WHERE user_id = ? AND content_hash = ?",
+                    # scope — чтобы поиск шёл по индексу отпечатков, а не по всей «карточке» человека.
+                    "SELECT id, scope FROM memory WHERE user_id = ? AND content_hash = ?",
                     (self.user_id, row["content_hash"]))]
         return list(видел.values())
 
@@ -2624,70 +3024,60 @@ class Memory:
         доп = self.store.one(
             "SELECT kind, scope, visibility, workspace_id, anchor_tx, anchor_slot FROM memory WHERE id = ? AND user_id = ?",
             (цель["id"], self.user_id))
-        ch_bytes = цель["content_hash"]
-        if ch_bytes:
-            ch_hex = bytes(ch_bytes).hex()
-        elif цель["content"]:
-            ch_hex = hashlib.sha256(цель["content"].encode("utf-8")).hexdigest()
-        else:
-            ch_hex = None
+        # 25.12.2026: в квитанции был SHA-256 текста, и короткий текст подбирался перебором. Теперь — обязательство со
+        # случайной солью: соль отдаётся владельцу один раз, вместе с квитанцией, и в базе не остаётся.
+        обязательство, соль = erase.commitment(цель["content"]) if цель["content"] else (None, None)
+        метка = erase.COMMIT + обязательство if обязательство else None
+        был_ключ = any(self._спросить("SELECT 1 FROM anchor_key WHERE memory_id = ? LIMIT 1", (з["id"],)) for з in записи)
         leaf_hex = hashlib.sha256(
             b"\x02" + f"AIFA-FORGET|{memory_id}|{ts}".encode("utf-8")).hexdigest()
         receipt_id = new_id()
         wiped_ids = [з["id"] for з in записи]
-        self._last_receipt = {
-            "format": "padam-forget-receipt/1",
-            "statement": "proof_of_erasure",
-            "receipt_id": receipt_id,
-            "memory_id": memory_id,
-            "forgotten_at": ts,
-            "content_hash_sha256": ch_hex,
-            "kind": доп["kind"] if доп else None,
-            "scope": доп["scope"] if доп else "global",
-            "with_derived": bool(with_derived),
-            "wiped_count": len(wiped_ids),
-            "wiped_ids": wiped_ids,
-            "key_destroyed": True,
-            "anchor_tx": доп["anchor_tx"] if доп else None,
-            "solana_url": f"https://solscan.io/tx/{доп['anchor_tx']}" if (доп and доп["anchor_tx"]) else None,
-            "leaf_forget_hex": leaf_hex,
-        }
-        ops: list[tuple[str, tuple]] = [(
+        строка = {
+            "receipt_id": receipt_id, "memory_id": memory_id, "forgotten_at": ts, "content_hash_sha256": метка,
+            "kind": доп["kind"] if доп else None, "scope": доп["scope"] if доп else "global",
+            "with_derived": with_derived, "wiped_count": len(wiped_ids), "wiped_ids_json": _json.dumps(wiped_ids),
+            "key_destroyed": 1 if был_ключ else 2, "anchor_tx": доп["anchor_tx"] if доп else None,
+            "leaf_forget_hex": leaf_hex}
+        # Деревья «до» и «после» читаются в той же транзакции, что и стирание: первая команда ниже берёт замок записи,
+        # поэтому другой процесс не может изменить память между двумя снимками. Файл ключа читается заранее.
+        ключ, _ = integrity.owner_key(self.store)
+        снимок: list = []
+
+        def читать(conn):
+            return lambda sql, params=(): conn.execute(sql, params).fetchall()
+
+        def до(conn) -> None:
+            снимок.append(receipt_proof.Erasure(читать(conn), self.user_id, memory_id, обязательство))
+
+        def после(conn) -> None:
+            прежняя = conn.execute(
+                "SELECT proof_json FROM forget_receipt WHERE user_id = ? AND proof_json IS NOT NULL ORDER BY rowid DESC LIMIT 1",
+                (self.user_id,)).fetchone()
+            тело = {**erase.receipt_dict(строка), "format": receipt_proof.FORMAT, "erasure_proof": снимок[0].finish(ts),
+                    "previous_receipt_sha256": receipt_proof.digest(_json.loads(прежняя[0])["signed"]) if прежняя else None}
+            строка["proof_json"] = _json.dumps(receipt_proof.sign(тело, ключ), ensure_ascii=False)
+            conn.execute("UPDATE forget_receipt SET proof_json = ? WHERE receipt_id = ?", (строка["proof_json"], receipt_id))
+
+        ops: list = [(
             """INSERT INTO forget_receipt
                (receipt_id, user_id, memory_id, forgotten_at, content_hash_sha256,
                 kind, scope, with_derived, wiped_count, wiped_ids_json,
                 key_destroyed, anchor_tx, leaf_forget_hex)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (receipt_id, self.user_id, memory_id, ts, ch_hex,
+            (receipt_id, self.user_id, memory_id, ts, метка,
              доп["kind"] if доп else None, доп["scope"] if доп else "global",
              1 if with_derived else 0, len(wiped_ids), _json.dumps(wiped_ids),
-             1, доп["anchor_tx"] if доп else None, leaf_hex))]
-        for з in записи:
-            # Подпись тоже затирается: по ней с ключом можно проверить догадку «текст был таким».
-            ops.append(("""UPDATE memory SET status = 'revoked', content = NULL,
-                           embedding = NULL, факт_ключ = NULL, owner_sig = NULL WHERE id = ?""", (з["id"],)))
-            # Повторное «забудь» — обычное дело: цепочка могла быть затёрта раньше.
-            # Затирается сам ключ, а не только ставится отметка: шифротекст этой
-            # записи в Arweave без ключа — шум навсегда. Отметка времени уходит
-            # в следующий корень L3 «квитанцией забвения» (anchor.py).
-            ops.append(("""UPDATE anchor_key SET key_ref = 'destroyed', destroyed_at = ?
-                           WHERE memory_id = ? AND destroyed_at IS NULL""", (ts, з["id"])))
-            if з["source_episode_id"]:
-                ops.append(("""UPDATE episode SET content = '', embedding = NULL, processed = 1
-                               WHERE id = ? AND user_id = ?""",
-                            (з["source_episode_id"], self.user_id)))
-            if з["content"]:
-                ops.append(("""UPDATE episode SET content = '', embedding = NULL, processed = 1
-                               WHERE user_id = ? AND content = ?""",
-                            (self.user_id, з["content"])))
-        self.store.atomic(ops)
-        self.store.purge()
-        # Забытое не должно жить и в памяти процесса: имена и номера из текста записи — тоже её содержание.
-        self.__dict__.pop("_ккэш", None)          # 0.4.10: и текст в кэше кандидатов поиска
-        кэш = self.__dict__.get("_сущности")
-        if кэш:
-            for з in записи:
-                кэш.pop(з["id"], None)
+             1 if был_ключ else 2, доп["anchor_tx"] if доп else None, leaf_hex)), до]
+        # Повторное «забудь» — обычное дело: цепочка могла быть затёрта раньше.
+        счёт: dict = {}
+        ops += erase.record_ops(self._спросить, self.user_id, записи, ts, stats=счёт)
+        self.store.atomic([*ops, после])
+        self._last_receipt = erase.receipt_dict(строка, salt=соль)
+        self._last_receipt["chat_messages_still_quoting"] = счёт.get("chat_quotes", 0)
+        self._last_receipt["still_mentioned_in"] = erase.elsewhere(self._спросить, self.user_id, [з["content"] for з in записи])
+        self._last_receipt["files_clean"] = self.store.purge()
+        self._забыть_в_кэшах(записи)
         self._log_audit("forget", memory_id, actor="owner",
                         scope=доп["scope"] if доп else "global",
                         kind=доп["kind"] if доп else None,
@@ -2713,7 +3103,7 @@ class Memory:
                      kind: str | None = None, scope: str | None = None,
                      agent_id: str | None = None,
                      hide_dialogs: bool = False,
-                     actor: roles.ActorContext | None = None) -> dict:
+                     actor: roles.ActorContext | None = None, ids: list[str] | None = None) -> dict:
         """Записи для просмотра владельцем: действующие, на проверке или история, новые сверху.
 
         as_of — все записи, что действовали в тот момент, включая заменённые позже.
@@ -2729,8 +3119,12 @@ class Memory:
             sql += " AND scope = ?"
             params.append(scope)
         if text:
-            sql += " AND content LIKE ? ESCAPE '\\'"
-            params.append("%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+            усл, хвосты = like_any_case("content", text)
+            sql += " AND " + усл
+            params.extend(хвосты)
+        if ids:
+            sql += f" AND id IN ({','.join('?' * len(ids[:200]))})"
+            params.extend(ids[:200])
         if agent_id:
             sql += " AND agent_id = ?"
             params.append(agent_id)
@@ -2753,15 +3147,15 @@ class Memory:
             for r in row_list:
                 d = dict(r)
                 try:
-                    d["decay"] = round(decay(d["kind"], parse_ts(d["last_confirmed_at"] or d["created_at"])), 4)
+                    d["decay"] = round(decay(d["kind"], read_ts(d["last_confirmed_at"] or d["created_at"])), 4)
                 except Exception:
                     d["decay"] = 1.0
                 out.append(d)
             return out
         if момент:
             rows = [r for r in self.store.query(поля + sql + " ORDER BY created_at DESC, rowid DESC", tuple(params))
-                    if parse_ts(r["valid_from"] or r["created_at"]) <= момент
-                    and (r["valid_to"] is None or parse_ts(r["valid_to"]) > момент)]
+                    if read_ts(r["valid_from"] or r["created_at"]) <= момент
+                    and (r["valid_to"] is None or read_ts(r["valid_to"], end=True) > момент)]
             return {"view": "as_of", "total": len(rows), "records": _обогатить(rows[сдвиг:сдвиг + предел])}
         всего = self.store.one("SELECT COUNT(*) " + sql, tuple(params))[0]
         rows = self.store.query(поля + sql + " ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
@@ -2886,11 +3280,11 @@ class Memory:
         sessions = [dict(r) for r in self.store.query(
             "SELECT id, started_at, last_active_at, episode_count "
             "FROM session WHERE user_id = ? ORDER BY started_at",
-            (self.user_id,))]
+            (self.user_id,))] if roles.is_owner(actor) else []
 
         runs = [dict(r) for r in self.store.query(
             "SELECT * FROM nocturne_run WHERE user_id = ? ORDER BY started_at",
-            (self.user_id,))]
+            (self.user_id,))] if roles.is_owner(actor) else []
 
         # Связи «вывод из записи» — только между записями, вошедшими в выгрузку.
         ids = {r["id"] for r in records}
@@ -2926,14 +3320,14 @@ class Memory:
         restore_forgotten — только явным решением владельца (CLI --restore-forgotten): вернуть из своей выгрузки
         записи, которые были забыты. По умолчанию забытое не воскрешается: квитанция забвения должна оставаться правдой.
         """
-        if payload.get("format") != "padam-export/1":
+        if not isinstance(payload, dict) or payload.get("format") != "padam-export/1":
             raise ValueError(t("неизвестный формат выгрузки", "unknown export format"))
+        _проверить_выгрузку(payload)
         added = 0
         # Аудит GLM 18.11.2026, MEM-01: файл выгрузки — чужой ввод. Забытое не воскрешается, приказы и защищённые
         # виды уходят на проверку владельцу, статус/важность/уверенность из файла не принимаются как есть.
-        забытые = {r[0] for r in self.store.query(
-            "SELECT memory_id FROM forget_receipt WHERE user_id = ?", (self.user_id,))} if self.store.one(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='forget_receipt'") else set()
+        # 25.12.2026: раньше сверялся только номер главной записи, и её копии и выводы возвращались из старой выгрузки.
+        забытые = erase.forgotten_ids(self._спросить, self.user_id)
         for rec in payload.get("memory", []):
             if not isinstance(rec, dict) or not isinstance(rec.get("id"), str):
                 continue
@@ -2950,6 +3344,9 @@ class Memory:
                 if очищено != rec["content"]:
                     rec = {**rec, "content": очищено}
                     ch = None  # текст изменился, прежний отпечаток к нему больше не относится
+            # Отпечаток считаем сами: из файла он может быть чужим, а у стёртой записи по нему подбирается текст.
+            свой = content_hash(rec["content"]) if rec.get("content") else None
+            нетронута, ch = ch is not None and ch == свой, свой
             exists = self.store.one("SELECT id, user_id FROM memory WHERE id = ?",
                                     (rec["id"],))
             if exists and not overwrite:
@@ -2957,16 +3354,14 @@ class Memory:
             # Чужую запись импорт не трогает даже при overwrite: id приходит из файла.
             if exists and exists["user_id"] != self.user_id:
                 continue
-            if exists:
-                self.store.execute("DELETE FROM memory WHERE id = ?", (rec["id"],))
             статус = rec.get("status", "active")
-            if статус not in ("active", "superseded", "quarantined", "revoked", "rejected"):  # неактивные — как есть
+            if статус not in ("active", "superseded", "quarantined", "revoked", "rejected", "archived"):  # неактивные — как есть
                 статус = "quarantined"
             причина = rec.get("quarantine_reason")
             текст = str(rec.get("content") or "")
             try:
                 ключ_владельца, _ = integrity.owner_key(self.store)
-                своя = bool(rec.get("owner_sig")) and ch is not None and integrity.valid(
+                своя = bool(rec.get("owner_sig")) and нетронута and integrity.valid(
                     ключ_владельца, {
                         "owner_sig": rec.get("owner_sig"),
                         "id": rec["id"],
@@ -2981,7 +3376,8 @@ class Memory:
                 )
             except Exception:
                 своя = False
-            if not своя and статус == "active" and (safety.looks_like_instruction(текст) or rec.get("kind") in ("identity", "preference")):
+            if not своя and статус == "active" and (safety.looks_like_instruction(текст) or safety.states_payout_details(текст)
+                                                                or rec.get("kind") in ("identity", "preference")):
                 статус, причина = "quarantined", "import: held for owner review (instruction-like text or protected kind)"
             def _доля(v, d):
                 try:
@@ -2999,14 +3395,15 @@ class Memory:
                     refuted_count, status, supersedes, superseded_by,
                     source_episode_id, session_id, content_hash,
                     anchor_tx, anchor_slot, origin, quarantine_reason,
-                    embedding_model, факт_ключ)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    embedding_model, факт_ключ, owner_sig, agent_id, visibility, workspace_id, learned_at, invalidated_at, edited_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(id) DO UPDATE SET """ + _ЗАМЕНА_ПРИ_ИМПОРТЕ,
                 (rec["id"], self.user_id, rec.get("scope", "global"),
                  rec.get("kind", "fact"), rec.get("content"), pack(vec),
                  rec.get("importance", 0.5), rec.get("confidence", 1.0),
-                 rec.get("created_at", now_iso()),
-                 rec.get("last_seen_at", now_iso()),
-                 rec.get("last_confirmed_at", now_iso()),
+                 rec.get("created_at") or now_iso(),
+                 rec.get("last_seen_at") or now_iso(),
+                 rec.get("last_confirmed_at") or now_iso(),
                  rec.get("expires_at"), rec.get("valid_from"),
                  rec.get("valid_to"), rec.get("access_count", 0),
                  rec.get("refuted_count", 0), rec.get("status", "active"),
@@ -3016,9 +3413,12 @@ class Memory:
                  rec.get("origin"), rec.get("quarantine_reason"),
                  restore_mod if vec is not None else None,
                  # Без ключа восстановленная запись не находилась бы как спорящая (см. `_по_ключу`).
-                 classify.разобрать_факт(rec["content"])[0] if rec.get("content") else None))
-            if своя:
-                self.store.execute("UPDATE memory SET owner_sig = ? WHERE id = ?", (rec.get("owner_sig"), rec["id"]))
+                 classify.разобрать_факт(rec["content"])[0] if rec.get("content") else None,
+                 rec.get("owner_sig") if своя else None, str(rec["agent_id"])[:64] if rec.get("agent_id") else None,
+                 # 25.12.2026: видимость, рабочее пространство и времена терялись, и общие записи после переезда становились личными.
+                 rec["visibility"] if rec.get("visibility") in roles.TEAM_VISIBILITIES
+                 and rec.get("kind", "fact") not in config.PROTECTED_KINDS else "private",
+                 rec.get("workspace_id"), rec.get("learned_at"), rec.get("invalidated_at"), rec.get("edited_at")))
             added += 1
         # Связи восстанавливаются только между записями этого человека (проверяет _связать).
         for link in list(payload.get("links") or []) + list(payload.get("typed_links") or []):
@@ -3122,7 +3522,7 @@ class Memory:
             try:
                 for r in self.store.query(
                         """SELECT COALESCE(NULLIF(agent_id, ''), 'owner') AS ag, action, COUNT(*) AS n, MAX(created_at) AS last_ts
-                           FROM audit_log WHERE user_id = ? GROUP BY ag, action""",
+                           FROM audit_log WHERE user_id = ? GROUP BY agent_id, action""",
                         (self.user_id,)):
                     rec = _ensure(r['ag'])
                     act = str(r['action'] or '')
@@ -3384,7 +3784,7 @@ class Memory:
 
         return {
             "backend": embeddings.backend(),
-            "db": str(self.store.path),
+            "db": str(self.store.path) if roles.is_owner(actor) else "",
             "active": by_status.get("active", 0),
             "superseded": by_status.get("superseded", 0),
             "revoked": by_status.get("revoked", 0),
@@ -3399,8 +3799,8 @@ class Memory:
             # 0.4.1: защищены ли ключи записей паролем и сколько лежит открыто — владелец должен видеть это сразу,
             # а не узнавать из README (без protect-keys у кого файл базы, тот прочтёт и шифротексты в Arweave).
             "record_keys": self._состояние_ключей(),
-            "self": self.self_report(),
-            "last_sleep": (self.nocturne_runs(1) or [None])[0],
+            "self": self.self_report() if roles.is_owner(actor) else {},
+            "last_sleep": (self.nocturne_runs(1) or [None])[0] if roles.is_owner(actor) else None,
         }
 
     def _состояние_ключей(self) -> dict:
@@ -3461,38 +3861,47 @@ class Memory:
     def forget_receipts(self, limit: int = 50, actor: roles.ActorContext | None = None) -> list[dict]:
         """Выданные квитанции об удалении (доказательства забвения)."""
         roles.require_owner(actor, "forget-receipts")
-        import json as _json
         rows = self.store.query(
             """SELECT receipt_id, memory_id, forgotten_at, content_hash_sha256,
                       kind, scope, with_derived, wiped_count, wiped_ids_json,
-                      key_destroyed, anchor_tx, leaf_forget_hex
+                      key_destroyed, anchor_tx, leaf_forget_hex, proof_json
                FROM forget_receipt WHERE user_id = ?
                ORDER BY forgotten_at DESC LIMIT ?""",
             (self.user_id, max(1, min(int(limit), 200))))
-        итог = []
-        for r in rows:
+        return [erase.receipt_dict(r) for r in rows]
+
+    def _проверить_файл(self, conn) -> tuple[str, str]:
+        """PRAGMA quick_check с записью итога. Повреждённый файл часто не даёт и проверить себя: это тоже ответ."""
+        import sqlite3 as _sqlite3
+        import time as _time
+        try:
+            итог = str(conn.execute("PRAGMA quick_check").fetchone()[0])
+        except _sqlite3.DatabaseError as exc:
+            итог = str(exc) or "database is damaged"
+        когда = now_iso()
+        _QUICK_CHECK_CACHE[str(self.store.path)] = (_time.monotonic(), итог, когда)
+        self._запомнить_в_базе("quick_check", когда, "ok" if итог == "ok" else "bad")
+        return итог, когда
+
+    def _проверить_файл_в_фоне(self) -> None:
+        import sqlite3 as _sqlite3
+        путь = str(self.store.path)
+        if путь in _ПРОВЕРКА_В_ФОНЕ:
+            return
+        _ПРОВЕРКА_В_ФОНЕ.add(путь)
+
+        def _run():
             try:
-                wids = _json.loads(r["wiped_ids_json"] or "[]")
+                conn = _sqlite3.connect(Path(путь).resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+                try:
+                    self._проверить_файл(conn)
+                finally:
+                    conn.close()
             except Exception:
-                wids = [r["memory_id"]]
-            итог.append({
-                "format": "padam-forget-receipt/1",
-                "statement": "proof_of_erasure",
-                "receipt_id": r["receipt_id"],
-                "memory_id": r["memory_id"],
-                "forgotten_at": r["forgotten_at"],
-                "content_hash_sha256": r["content_hash_sha256"],
-                "kind": r["kind"],
-                "scope": r["scope"],
-                "with_derived": bool(r["with_derived"]),
-                "wiped_count": r["wiped_count"],
-                "wiped_ids": wids,
-                "key_destroyed": bool(r["key_destroyed"]),
-                "anchor_tx": r["anchor_tx"],
-                "solana_url": f"https://solscan.io/tx/{r['anchor_tx']}" if r["anchor_tx"] else None,
-                "leaf_forget_hex": r["leaf_forget_hex"],
-            })
-        return итог
+                _QUICK_CHECK_CACHE.pop(путь, None)       # проверить не вышло — следующий отчёт проверит сам
+            finally:
+                _ПРОВЕРКА_В_ФОНЕ.discard(путь)
+        _threading.Thread(target=_run, daemon=True, name="padam-file-check").start()
 
     def doctor_report(self, fresh: bool = False) -> dict:
         """Состояние защиты одним структурированным отчётом для Studio и API."""
@@ -3570,15 +3979,30 @@ class Memory:
         # 29.11.2026, слово Папы «Чини эту шляпу!!!»: PRAGMA quick_check читает ВЕСЬ файл базы. Окно Студии зовёт
         # /overview каждые 1,5 с, обзор пересчитывался раз в 15 с — и каждый раз база памяти (811 МБ + WAL 182 МБ)
         # прочитывалась целиком: ~150 МБ/с, 30 697 ГБ за 38 ч на диске E:, компьютер вставал. Целостность файла
-        # за 15 секунд не меняется: проверяем не чаще раза в _QUICK_CHECK_TTL (по умолчанию час) или по fresh=True.
+        # за 15 секунд не меняется: проверяем не чаще, чем велит _quick_check_ttl, или по fresh=True.
+        # 24.12.2026: удачная проверка записывается и в саму базу. Новый процесс верит ей, только если ей меньше десяти
+        # минут; небольшую базу он проверяет сразу, а большую — в фоне, показывая дату прошлой проверки. Повреждение не
+        # прячется за старым «ok»: неудача стирает отметку.
         import time as _time
         ключ_кэша = str(self.store.path)
-        запись = _QUICK_CHECK_CACHE.get(ключ_кэша)
+        срок = _quick_check_ttl(self.store.path)
+        проверить_в_фоне = False
+        if not fresh and ключ_кэша not in _QUICK_CHECK_CACHE:
+            try:
+                прошлая = self.store.one("SELECT stamp, val FROM _padam_fast_cache WHERE k = 'quick_check'")
+                возраст = (datetime.now(timezone.utc) - read_ts(прошлая["stamp"])).total_seconds() if прошлая else -1.0
+                свежая, большая = возраст < _ОТМЕТКЕ_ВЕРИМ, _база_большая(self.store.path)
+                if прошлая and прошлая["val"] == "ok" and 0 <= возраст < срок and (свежая or большая):
+                    _QUICK_CHECK_CACHE[ключ_кэша] = (_time.monotonic() - возраст, "ok", прошлая["stamp"])
+                    проверить_в_фоне = not свежая
+            except Exception:
+                pass
+        запись = _QUICK_CHECK_CACHE.get(ключ_кэша)          # None — ещё не проверяли или обзор просили обновить
+        if проверить_в_фоне:
+            self._проверить_файл_в_фоне()
         with self.store._lock:
-            if fresh or not запись or _time.monotonic() - запись[0] >= _QUICK_CHECK_TTL:
-                целостность = self.store.conn.execute("PRAGMA quick_check").fetchone()[0]
-                _QUICK_CHECK_CACHE[ключ_кэша] = (_time.monotonic(), целостность, now_iso())
-                проверено_в = _QUICK_CHECK_CACHE[ключ_кэша][2]
+            if fresh or not запись or _time.monotonic() - запись[0] >= срок:
+                целостность, проверено_в = self._проверить_файл(self.store.conn)
             else:
                 целостность, проверено_в = запись[1], запись[2]
             журнал = self.store.conn.execute("PRAGMA journal_mode").fetchone()[0]
@@ -3637,7 +4061,7 @@ class Memory:
             sess_path = str(self.store.path) + ".sessions.sqlite"
             if _os.path.isfile(sess_path):
                 try:
-                    sc = _sqlite3.connect(f"file:{sess_path}?mode=ro", uri=True, timeout=1.0)
+                    sc = _sqlite3.connect(atomic_file.ro_uri(sess_path), uri=True, timeout=1.0)
                     sessions_wal = str(sc.execute("PRAGMA journal_mode").fetchone()[0]).lower() == "wal"
                     sc.close()
                 except Exception:
@@ -3712,21 +4136,25 @@ class Memory:
         def _row_valid_at(row) -> bool:
             if момент is None:
                 return True
-            vf = parse_ts(row["valid_from"] or row["created_at"])
-            vt = parse_ts(row["valid_to"]) if row["valid_to"] else None
+            vf = read_ts(row["valid_from"] or row["created_at"])
+            vt = read_ts(row["valid_to"], end=True) if row["valid_to"] else None
             return vf <= момент and (vt is None or vt > момент)
 
         for hop in range(1, hops_n + 1):
             if not frontier or len(neighbor_order) >= limit_n:
                 break
             ph = ",".join("?" * len(frontier))
+            # 24.12.2026, слово Папы «поиск такой медленный»: с «src IN (...) OR dst IN (...)» SQLite начинал обход с
+            # большой таблицы memory и читал её вразброс (43–88 тысяч чтений на вопрос в базе Семьи). Сначала берём
+            # связи по индексам memory_link, и только их концы ищем в memory; CROSS JOIN закрепляет этот порядок.
             rows_links = self.store.query(
                 f"""SELECT l.src, l.dst, COALESCE(l.relation, 'derived') AS relation, l.created_at
-                    FROM memory_link l
-                    JOIN memory s ON s.id = l.src
-                    JOIN memory m ON m.id = l.dst
-                    WHERE (l.src IN ({ph}) OR l.dst IN ({ph}))
-                      AND s.user_id = ? AND m.user_id = ?
+                    FROM (SELECT src, dst, relation, created_at FROM memory_link WHERE src IN ({ph})
+                          UNION
+                          SELECT src, dst, relation, created_at FROM memory_link WHERE dst IN ({ph})) l
+                    CROSS JOIN memory s ON s.id = l.src
+                    CROSS JOIN memory m ON m.id = l.dst
+                    WHERE s.user_id = ? AND m.user_id = ?
                       AND s.status NOT IN ('quarantined', 'rejected', 'revoked')
                       AND m.status NOT IN ('quarantined', 'rejected', 'revoked')
                       {vis_sql_src}{vis_sql_dst}""",
@@ -3734,11 +4162,15 @@ class Memory:
             )
             rows_vers = self.store.query(
                 f"""SELECT id, supersedes, created_at FROM memory
-                    WHERE user_id = ? AND supersedes IS NOT NULL
-                      AND (id IN ({ph}) OR supersedes IN ({ph}))
-                      AND status NOT IN ('quarantined', 'rejected', 'revoked')
+                    WHERE +user_id = ? AND +supersedes IS NOT NULL AND id IN ({ph})
+                      AND +status NOT IN ('quarantined', 'rejected', 'revoked')
+                      {vis_sql}
+                    UNION
+                    SELECT id, supersedes, created_at FROM memory
+                    WHERE user_id = ? AND supersedes IS NOT NULL AND supersedes IN ({ph})
+                      AND +status NOT IN ('quarantined', 'rejected', 'revoked')
                       {vis_sql}""",
-                (self.user_id, *frontier, *frontier, *vis_params),
+                (self.user_id, *frontier, *vis_params, self.user_id, *frontier, *vis_params),
             )
 
             cand_edges: list[tuple[str, str, str, str | None]] = []
@@ -3770,7 +4202,7 @@ class Memory:
                     f"""SELECT id, user_id, kind, scope, content, status, origin, confidence,
                                created_at, valid_from, valid_to, owner_sig
                         FROM memory
-                        WHERE user_id = ? AND id IN ({ph_n})
+                        WHERE +user_id = ? AND id IN ({ph_n})
                           AND status NOT IN ('quarantined', 'rejected', 'revoked')
                           {vis_sql}""",
                     (self.user_id, *need_ids, *vis_params),
@@ -3837,39 +4269,69 @@ class Memory:
         _gc = self.__dict__.setdefault("_graph_cache", {})
         hit = _gc.get(_key) if _stamp is not None else None
         if hit is not None and (_time.monotonic() - hit[0]) < 60.0:
-            return hit[1]
+            return self._граф_без_отозванных(hit[1])
         kwargs = dict(center_id=center_id, limit=limit, as_of=as_of, actor=actor,
                       agent_id=agent_id, mode=mode, topic=topic)
         # Общий граф без фокуса и даты: Сёстры пишут в память каждые несколько минут, и после каждой записи граф
         # снова считался бы секунды. Прежний граф того же вида отдаётся сразу, свежий считается в фоне и подменяет его.
-        _swr_key = _key[1:]
+        # Число квитанций забвения в ключе: «забыть» из другого процесса тоже сразу отменяет готовый граф.
+        _забыто = self.store.one("SELECT COUNT(*) AS n FROM forget_receipt WHERE user_id = ?", (self.user_id,))["n"]
+        _swr_key = (*_key[1:], _забыто)
         _last = self.__dict__.setdefault("_graph_last", {})
-        prev = _last.get(_swr_key) if (center_id is None and not as_of and _stamp is not None) else None
+        _общий = center_id is None and not as_of and _stamp is not None
+
+        def _запомнить(ключ_графа, готовый, начат):
+            # 24.12.2026: место ограничено и для фоновых пересчётов — раньше каждый из них оставлял в памяти ещё один граф.
+            for куда, ключ_, значение in ((_gc, ключ_графа, (_time.monotonic(), готовый)),
+                                          (_last, _swr_key, (готовый, начат, _time.monotonic())) if _общий else (None, None, None)):
+                if куда is None:
+                    continue
+                куда.pop(ключ_, None)
+                while len(куда) >= 12:
+                    куда.pop(next(iter(куда)))
+                куда[ключ_] = значение
+
+        prev = _last.get(_swr_key) if _общий else None
         if prev is not None:
             busy = self.__dict__.setdefault("_graph_busy", set())
             if _swr_key not in busy:
                 busy.add(_swr_key)
                 import threading as _th
+                # Пересчёт в фоне занимает не больше одной десятой времени: на большой базе частые записи Сестёр иначе
+                # держали бы диск занятым без перерыва.
+                пауза = min(300.0, 9.0 * (prev[2] - prev[1])) - (_time.monotonic() - prev[2])
 
                 def _refresh():
                     try:
-                        fresh_res = self._graph_compute(**kwargs)
-                        _gc[_key] = (_time.monotonic(), fresh_res)
-                        _last[_swr_key] = fresh_res
+                        if пауза > 0:
+                            _time.sleep(пауза)
+                        начат = _time.monotonic()
+                        свежий_ключ = (self.store.memory_stamp(), *_swr_key[:-1])     # отметка ДО расчёта
+                        _запомнить(свежий_ключ, self._graph_compute(**kwargs), начат)
                     except Exception:
                         pass
                     finally:
                         busy.discard(_swr_key)
                 _th.Thread(target=_refresh, daemon=True, name="padam-graph-refresh").start()
-            return prev
+            return self._граф_без_отозванных(prev[0])
+        _начат = _time.monotonic()
         res = self._graph_compute(**kwargs)
         if _stamp is not None:
-            if len(_gc) >= 12:
-                _gc.pop(next(iter(_gc)))
-            _gc[_key] = (_time.monotonic(), res)
-            if center_id is None and not as_of:
-                _last[_swr_key] = res
+            _запомнить(_key, res, _начат)
         return res
+
+    def _граф_без_отозванных(self, граф: dict) -> dict:
+        """Готовый граф отдаётся, пока свежий считается, но забытое, отозванное и задержанное из него пропадает сразу."""
+        номера = [n["id"] for n in граф.get("nodes") or [] if n.get("status") not in ("quarantined", "rejected", "revoked")]
+        if not номера:
+            return граф
+        скрыты = {r["id"] for r in self.store.query(
+            f"""SELECT id FROM memory WHERE user_id = ? AND status IN ('quarantined', 'rejected', 'revoked')
+                 AND +id IN ({",".join("?" * len(номера))})""", (self.user_id, *номера))}
+        if not скрыты:
+            return граф
+        return {**граф, "nodes": [n for n in граф["nodes"] if n["id"] not in скрыты],
+                "edges": [e for e in граф.get("edges") or [] if e.get("source") not in скрыты and e.get("target") not in скрыты]}
 
     def _graph_compute(self, center_id: str | None = None, limit: int = 200,
                        as_of: str | datetime | None = None,
@@ -3895,16 +4357,18 @@ class Memory:
         if target_agent and graph_mode in ("all", "spheres"):
             graph_mode = "agent"
 
-        vis_sql_m, vis_params, _ = roles.visibility_sql(actor, alias="m")
-        vis_sql, _, _ = roles.visibility_sql(actor)
-        все_ссылки = self.store.query(
-            f"""SELECT l.src, l.dst, COALESCE(l.relation, 'derived') AS relation, l.created_at
-               FROM memory_link l
-               JOIN memory m ON m.id = l.dst
-               JOIN memory s ON s.id = l.src
-               WHERE m.user_id = ? AND m.status != 'revoked' AND s.status != 'revoked'
-                 {vis_sql_m}{roles.visibility_sql(actor, alias="s")[0]}""",
-            (self.user_id, *vis_params, *vis_params))
+        vis_sql, vis_params, _ = roles.visibility_sql(actor)
+        # 24.12.2026: граф строится по «карточкам» (индекс memory_card: статус, агент, даты, важность — без текста), а тексты
+        # читаются только у выбранных записей. Раньше один граф базы Семьи поднимал с диска 5,6 ГБ. «+» перед колонкой не
+        # даёт SQLite уйти в индекс, после которого нужна вся строка с текстом.
+        связаны = {r["id"]: r["ag"] for r in self.store.query(
+            f"""SELECT id, COALESCE(NULLIF(agent_id, ''), 'owner') AS ag FROM memory
+               WHERE user_id = ? AND status != 'revoked'{vis_sql}
+                 AND +id IN (SELECT src FROM memory_link UNION SELECT dst FROM memory_link)""",
+            (self.user_id, *vis_params))}
+        все_ссылки = [r for r in self.store.query(
+            "SELECT src, dst, COALESCE(relation, 'derived') AS relation, created_at FROM memory_link")
+            if r["src"] in связаны and r["dst"] in связаны]
         версии_строки = self.store.query(
             f"""SELECT id, supersedes, created_at FROM memory
                WHERE user_id = ? AND supersedes IS NOT NULL AND status != 'revoked'{vis_sql}""",
@@ -3942,13 +4406,13 @@ class Memory:
                 (self.user_id, *vis_params))
             допустимые_на_дату = {
                 r["id"] for r in все_записи
-                if parse_ts(r["valid_from"] or r["created_at"]) <= момент
-                and (r["valid_to"] is None or parse_ts(r["valid_to"]) > момент)
+                if read_ts(r["valid_from"] or r["created_at"]) <= момент
+                and (r["valid_to"] is None or read_ts(r["valid_to"], end=True) > момент)
             }
             edges = [
                 e for e in edges
                 if e["source"] in допустимые_на_дату and e["target"] in допустимые_на_дату
-                and (not e.get("created_at") or parse_ts(e["created_at"]) <= момент)
+                and (not e.get("created_at") or read_ts(e["created_at"]) <= момент)
             ]
             связанные_ids = {nid for nid in связанные_ids if nid in допустимые_на_дату}
 
@@ -3958,7 +4422,7 @@ class Memory:
             ph_al = ",".join("?" * len(target_aliases))
             ag_rows = self.store.query(
                 f"""SELECT id FROM memory WHERE user_id = ? AND status != 'revoked'{vis_sql}
-                   AND COALESCE(NULLIF(agent_id, ''), 'owner') IN ({ph_al}) ORDER BY created_at DESC LIMIT ?""",
+                   AND COALESCE(NULLIF(agent_id, ''), 'owner') IN ({ph_al}) ORDER BY +created_at DESC LIMIT ?""",
                 (self.user_id, *vis_params, *target_aliases, max(предел * 3, 400)),
             )
             agent_allowed_ids = {r["id"] for r in ag_rows}
@@ -4066,10 +4530,11 @@ class Memory:
                 als_k = agent_aliases_for(aid_k) or [aid_k]
                 ph_k = ",".join("?" * len(als_k))
                 ag_recs = self.store.query(
-                    f"""SELECT id, content, факт_ключ FROM memory
-                       WHERE user_id = ? AND status = 'active'{vis_sql}
-                       AND COALESCE(NULLIF(agent_id, ''), 'owner') IN ({ph_k})
-                       ORDER BY importance DESC, created_at DESC LIMIT ?""",
+                    f"""SELECT id, content, факт_ключ FROM memory WHERE id IN (
+                           SELECT id FROM memory WHERE user_id = ? AND status = 'active'{vis_sql}
+                           AND COALESCE(NULLIF(agent_id, ''), 'owner') IN ({ph_k})
+                           ORDER BY importance DESC, created_at DESC, id LIMIT ?)
+                       ORDER BY importance DESC, created_at DESC, id""",
                     (self.user_id, *vis_params, *als_k, per_ag * 2),
                 )
                 picked: list[tuple[str, set[str], str | None]] = []
@@ -4119,30 +4584,40 @@ class Memory:
                         if added_b >= 4:
                             break
         elif graph_mode == "task_lens":
-            t_rows = self.store.query(
-                f"""SELECT id, kind, COALESCE(NULLIF(agent_id, ''), 'owner') AS ag, content, факт_ключ,
-                           created_at, last_confirmed_at, status, anchor_tx
-                    FROM memory WHERE user_id = ? AND status NOT IN ('quarantined', 'rejected', 'revoked'){vis_sql}
-                    ORDER BY created_at ASC""",
-                (self.user_id, *vis_params),
-            )
+            # 24.12.2026: тексты читаются от новых к старым и только пока не набралось шагов — раньше ради последних
+            # восьмидесяти каждый раз перечитывалась вся память (17–24 с в базе Семьи).
+            порядок = [r["id"] for r in self.store.query(
+                f"""SELECT id FROM memory WHERE user_id = ? AND status NOT IN ('quarantined', 'rejected', 'revoked'){vis_sql}
+                    ORDER BY +created_at DESC""",
+                (self.user_id, *vis_params))]
+            if допустимые_на_дату is not None:
+                порядок = [i for i in порядок if i in допустимые_на_дату]
+
+            def _тексты(ids: list[str]) -> list[dict[str, Any]]:
+                по_id = {r["id"]: dict(r) for r in self.store.query(
+                    f"""SELECT id, COALESCE(NULLIF(agent_id, ''), 'owner') AS ag, content, факт_ключ FROM memory
+                        WHERE id IN ({",".join("?" * len(ids))})""", tuple(ids))}
+                return [по_id[i] for i in ids if i in по_id]
+
             matched_steps: list[dict[str, Any]] = []
             # Если тема не задана явно — выбираем самый частый межагентный или общий токен из intersections
             if not focus_topic:
                 tok_freq: dict[str, int] = {}
-                for tr in t_rows[-300:]:
+                for tr in reversed(_тексты(порядок[:300]) if порядок else []):
                     for tk in _extract_topic_tokens(tr["content"] or ""):
                         tok_freq[tk] = tok_freq.get(tk, 0) + 1
                 focus_topic = max(tok_freq.items(), key=lambda x: x[1])[0] if tok_freq else ""
-            for tr in t_rows:
-                if допустимые_на_дату is not None and tr["id"] not in допустимые_на_дату:
-                    continue
-                c_low = (tr["content"] or "").lower()
-                fk_low = (tr["факт_ключ"] or "").lower()
-                toks = _extract_topic_tokens(c_low)
-                if not focus_topic or focus_topic in toks or focus_topic in c_low or (fk_low and focus_topic in fk_low):
-                    matched_steps.append(dict(tr))
-            matched_steps = matched_steps[-min(предел, 80):]
+            нужно = min(предел, 80)
+            for i in range(0, len(порядок), 300):
+                for tr in _тексты(порядок[i:i + 300]):
+                    if (not focus_topic or focus_topic in (tr["content"] or "").lower()
+                            or focus_topic in (tr["факт_ключ"] or "").lower()):
+                        matched_steps.append({"id": tr["id"], "ag": tr["ag"]})
+                        if len(matched_steps) >= нужно:
+                            break
+                if len(matched_steps) >= нужно:
+                    break
+            matched_steps.reverse()
             узлы_ids = {m["id"] for m in matched_steps}
             edges = [e for e in edges if e["source"] in узлы_ids and e["target"] in узлы_ids]
             # Направленная хронологическая цепочка шагов по задаче («кто начал -> продолжил -> проверил»)
@@ -4183,7 +4658,7 @@ class Memory:
                     доп = self.store.query(
                         f"""SELECT id FROM memory WHERE user_id = ? AND status = 'active'{vis_sql}
                            AND COALESCE(NULLIF(agent_id, ''), 'owner') IN ({ph_al2})
-                           ORDER BY created_at DESC LIMIT ?""",
+                           ORDER BY +created_at DESC LIMIT ?""",
                         (self.user_id, *vis_params, *target_aliases, target_fill - len(узлы_ids)),
                     )
                     for r in доп:
@@ -4212,7 +4687,7 @@ class Memory:
                 f"""SELECT id, kind, scope, content, status, origin, COALESCE(NULLIF(agent_id, ''), 'owner') AS ag,
                            confidence, importance, created_at, last_confirmed_at, valid_from, valid_to,
                            supersedes, superseded_by, факт_ключ, visibility, workspace_id, anchor_tx, anchor_slot
-                    FROM memory WHERE user_id = ?{vis_sql} AND id IN ({','.join('?' * len(список_ids))})""",
+                    FROM memory WHERE +user_id = ?{vis_sql} AND id IN ({','.join('?' * len(список_ids))})""",
                 (self.user_id, *vis_params, *список_ids))
             for r in rows:
                 текст = r["content"]
@@ -4269,13 +4744,13 @@ class Memory:
             # 07.12.2026: раньше брались 800 свежих записей на ВСЮ базу — у тихого агента в окно не попадало ничего,
             # и его пересечения с остальными не росли. Теперь окно своё у каждого агента: 400 свежих записей.
             m_rows = self.store.query(
-                f"""SELECT id, ag, content, факт_ключ, day FROM (
-                       SELECT id, COALESCE(NULLIF(agent_id, ''), 'owner') AS ag, content, факт_ключ,
-                              substr(created_at, 1, 10) AS day,
-                              ROW_NUMBER() OVER (PARTITION BY COALESCE(NULLIF(agent_id, ''), 'owner')
-                                                 ORDER BY created_at DESC) AS rn
+                f"""SELECT id, COALESCE(NULLIF(agent_id, ''), 'owner') AS ag, content, факт_ключ,
+                          substr(created_at, 1, 10) AS day
+                   FROM memory WHERE id IN (SELECT id FROM (
+                       SELECT id, ROW_NUMBER() OVER (PARTITION BY COALESCE(NULLIF(agent_id, ''), 'owner')
+                                                     ORDER BY created_at DESC) AS rn
                        FROM memory WHERE user_id = ? AND status = 'active'{vis_sql})
-                   WHERE rn <= 400""",
+                     WHERE rn <= 400)""",
                 (self.user_id, *vis_params),
             )
             ag_bucket: dict[str, dict] = {}
@@ -4293,19 +4768,9 @@ class Memory:
                     b["days"].add(mr["day"])
                 b["ids"].add(mr["id"])
             direct_pair_cnt: dict[tuple[str, str], int] = {}
-            all_cross_links = self.store.query(
-                f"""SELECT COALESCE(NULLIF(s.agent_id, ''), 'owner') AS sa,
-                          COALESCE(NULLIF(m.agent_id, ''), 'owner') AS ta
-                   FROM memory_link l
-                   JOIN memory m ON m.id = l.dst
-                   JOIN memory s ON s.id = l.src
-                   WHERE m.user_id = ? AND m.status != 'revoked' AND s.status != 'revoked'
-                     {vis_sql_m}{roles.visibility_sql(actor, alias="s")[0]}""",
-                (self.user_id, *vis_params, *vis_params),
-            )
-            for clr in all_cross_links:
-                sa = canonicalize_agent_id(clr["sa"], fallback="owner") or "owner"
-                ta = canonicalize_agent_id(clr["ta"], fallback="owner") or "owner" 
+            for clr in все_ссылки:
+                sa = canonicalize_agent_id(связаны[clr["src"]], fallback="owner") or "owner"
+                ta = canonicalize_agent_id(связаны[clr["dst"]], fallback="owner") or "owner"
                 if sa and ta and sa != ta:
                     pk = tuple(sorted((sa, ta)))
                     direct_pair_cnt[pk] = direct_pair_cnt.get(pk, 0) + 1
@@ -4352,7 +4817,12 @@ class Memory:
                     if r["src"] not in прямые_источники and r["src"] != center_id:
                         прямые_источники.append(r["src"])
                         оч.append(r["src"])
-            связи_узла = self.links_of(center_id)
+            связи_узла = self.links_of(center_id, actor=actor)
+            if not roles.is_owner(actor):
+                видимые = {r["id"] for r in self.store.query(
+                    f"SELECT id FROM memory WHERE user_id = ?{vis_sql}", (self.user_id, *vis_params))}
+                выводы_цепочкой = [i for i in выводы_цепочкой if i in видимые]
+                прямые_источники = [i for i in прямые_источники if i in видимые]
             if допустимые_на_дату is not None:
                 выводы_цепочкой = [wid for wid in выводы_цепочкой if wid in допустимые_на_дату]
                 прямые_источники = [sid for sid in прямые_источники if sid in допустимые_на_дату]
@@ -4751,10 +5221,26 @@ class Memory:
             headers["X-Padam-Signature"] = f"sha256={sig}"
         try:
             req = urllib.request.Request(url, data=body, headers=headers, method="POST")
-            with urllib.request.urlopen(req, timeout=3.0) as resp:
+            with net_guard.urlopen(req, timeout=3.0) as resp:
                 return 200 <= resp.status < 300
         except Exception:
             return False
+
+    @staticmethod
+    def _журнал_команды(actor: roles.ActorContext | None, user_id: str) -> tuple[str, tuple]:
+        """Участник команды видит действия с записями своей команды и с нею самой. 26.12.2026: журнал отдавался целиком, и
+        в нём были области и виды частных записей владельца и соседних команд."""
+        if roles.is_owner(actor):
+            return "", ()
+        видно, значения, _ = roles.visibility_sql(actor)
+        return (" AND (memory_id = ? OR memory_id IN (SELECT id FROM memory WHERE user_id = ?" + видно + "))",
+                (actor.workspace_id, user_id, *значения))
+
+    def audit_event_visible(self, event: dict, actor: roles.ActorContext | None) -> bool:
+        """Можно ли показать это событие живого потока участнику команды."""
+        sql, params = self._журнал_команды(actor, self.user_id)
+        return not sql or self.store.one("SELECT 1 FROM (SELECT ? AS memory_id) WHERE 1 = 1" + sql,
+                                         (event.get("memory_id"), *params)) is not None
 
     def audit_log(self, limit: int = 100, action: str | None = None,
                   agent_id: str | None = None,
@@ -4763,7 +5249,9 @@ class Memory:
         roles.require_audit_read(actor)
         sql = """SELECT id, user_id, created_at, action, memory_id, actor, agent_id, scope, kind, outcome, detail
                  FROM audit_log WHERE user_id = ?"""
-        params: list = [self.user_id]
+        своё, значения = self._журнал_команды(actor, self.user_id)
+        sql += своё
+        params: list = [self.user_id, *значения]
         if action:
             sql += " AND action = ?"
             params.append(action)
@@ -5018,12 +5506,17 @@ class Memory:
         base_url = (config.OLLAMA_URL or "http://127.0.0.1:11434").rstrip("/")
         parsed = urlsplit(base_url)
         host = (parsed.hostname or "").lower()
-        if host not in ("127.0.0.1", "localhost", "::1") and not host.startswith("127."):
+        if not net_guard.is_loopback_host(host):
             return {"available": False, "models": [], "selected": config.ASK_MODEL, "url": base_url}
 
         try:
+            # 23.12.2026: закрытый порт Windows «думает» две секунды, и столько же ждал каждый переключатель настроек.
+            # Своя программа на этом же компьютере отвечает за миллисекунды, поэтому ждём её недолго.
+            import socket
+            with net_guard.without_database():
+                socket.create_connection((host, parsed.port or 11434), timeout=0.3).close()
             req = urllib.request.Request(f"{base_url}/api/tags", method="GET")
-            with urllib.request.urlopen(req, timeout=2.5) as r:
+            with net_guard.urlopen(req, timeout=2.5) as r:
                 payload = json.loads(r.read().decode("utf-8", "replace"))
             raw_models = []
             for m in (payload.get("models") or []):
@@ -5066,7 +5559,8 @@ class Memory:
             }
 
         k_lim = max(1, min(int(limit), 25))
-        found = self.recall(q, scope=scope, limit=k_lim, actor=actor, diverse=True)
+        found = (self.recall_many(q, self.active_scopes(), limit=k_lim, actor=actor) if scope == "*"
+                 else self.recall(q, scope=scope, limit=k_lim, actor=actor, diverse=True))
         records = []
         seen_ids = set()
         for r in found:
@@ -5108,15 +5602,16 @@ class Memory:
         if records and len(records) < k_lim:
             top_ids = [r["id"] for r in records[:5]]
             placeholders = ",".join("?" for _ in top_ids)
+            vis_sql, vis_params, _ = roles.visibility_sql(actor, alias="m")
             linked_rows = self.store.query(
                 f"""SELECT DISTINCT m.id, m.kind, m.content, m.importance, m.confidence, m.origin, m.agent_id,
                            m.created_at, m.last_confirmed_at, m.status, m.scope
                     FROM memory m
                     JOIN memory_link l ON (l.src = m.id OR l.dst = m.id)
-                    WHERE m.user_id = ? AND m.status = 'active'
+                    WHERE m.user_id = ? AND m.status = 'active'{vis_sql}
                       AND (l.src IN ({placeholders}) OR l.dst IN ({placeholders}))
                     LIMIT 4""",
-                (self.user_id, *top_ids, *top_ids),
+                (self.user_id, *vis_params, *top_ids, *top_ids),
             )
             for lr in linked_rows:
                 if lr["id"] not in seen_ids and len(records) < k_lim:
@@ -5192,7 +5687,7 @@ class Memory:
             base_url = ollama_info["url"]
             parsed = urlsplit(base_url)
             host = (parsed.hostname or "").lower()
-            if host in ("127.0.0.1", "localhost", "::1") or host.startswith("127."):
+            if net_guard.is_loopback_host(host):
                 prompt_text = self.build_qa_prompt(q, records, fenced=True)
                 # Не передаём num_thread по умолчанию: смена runner options заставляет Ollama
                 # перезагружать уже прогретую модель (reloading model) и рвёт ответ по таймауту.
@@ -5221,7 +5716,7 @@ class Memory:
                             headers={"Content-Type": "application/json"},
                             method="POST",
                         )
-                        with urllib.request.urlopen(req, timeout=45.0) as r:
+                        with net_guard.urlopen(req, timeout=45.0) as r:
                             resp_data = json.loads(r.read().decode("utf-8", "replace"))
                         ans = str(resp_data.get("response") or "").strip()
                         if ans:
@@ -5261,7 +5756,7 @@ class Memory:
 
     def entities_catalog(self, scope: str | None = None, query: str | None = None,
                          limit: int = 100, actor: roles.ActorContext | None = None,
-                         records_limit: int = 30) -> dict:
+                         records_limit: int = 30, key: str | None = None, with_records: bool = True) -> dict:
         """Г11: Экран «Сущности» — кто и что встречается в памяти (имена, проекты, сервисы, субъекты фактов)
         и последние активные записи о каждом, поверх наших записей без внешней графовой БД.
 
@@ -5269,6 +5764,9 @@ class Memory:
         ответ на 100 сущностей весил 1 957 МБ — в каждую сущность клались ВСЕ её записи (386 515 копий).
         Теперь у сущности не больше records_limit последних записей (новые сначала), полное число — в count
         и records_total.
+
+        24.12.2026: список из 120 сущностей с их записями весил 42 МБ и открывался 5–8 с, а человек видит записи одной
+        выбранной. with_records=False отдаёт список без записей, key — одну сущность с записями.
         """
         rec_lim = max(1, min(int(records_limit or 30), 500))
         vis_sql, vis_params, _ = roles.visibility_sql(actor)
@@ -5291,8 +5789,14 @@ class Memory:
                 if len(_ecache) >= 4:
                     _ecache.pop(next(iter(_ecache)))
                 _ecache[_ck] = _all
-        items = [it for it in _all if not q_low or q_low in it["key"] or q_low in it["name"].lower()]
-        return {"total": len(items), "entities": items[:max_lim]}
+        q_joined = retrieval.join_hyphens(q_low)          # «wi-fi» и «wifi» — одна сущность, ключ у неё слитный
+        k_joined = retrieval.join_hyphens(key) if key else key
+        items = [it for it in _all if (key is None or it["key"] == k_joined)
+                 and (not q_low or q_joined in it["key"] or q_low in it["name"].lower())]
+        shown = items[:max_lim]
+        if not with_records:
+            shown = [{k: v for k, v in it.items() if k != "records"} for it in shown]
+        return {"total": len(items), "entities": shown}
 
     def _entities_catalog_build(self, scope, vis_sql, vis_params, rec_lim) -> list[dict]:
         """Полный разбор памяти на сущности (дорогой шаг entities_catalog), без фильтра q и limit."""
@@ -5327,6 +5831,7 @@ class Memory:
                 return
             if re.match(r"^\d{4}-\d{2}-\d{2}$", low):
                 return
+            low = retrieval.join_hyphens(low)
             b = buckets.get(low)
             if b is None:
                 b = {
@@ -5355,7 +5860,7 @@ class Memory:
             d = dict(r)
             fk = d.pop("факт_ключ", None)
             try:
-                d["decay"] = round(decay(d["kind"], parse_ts(d["last_confirmed_at"] or d["created_at"])), 4)
+                d["decay"] = round(decay(d["kind"], read_ts(d["last_confirmed_at"] or d["created_at"])), 4)
             except Exception:
                 d["decay"] = 1.0
             content = d.get("content") or ""
@@ -5606,7 +6111,22 @@ def _отпечаток(text: str) -> str:
     return hashlib.sha256("".join(ch for ch in t if ch.isalnum()).encode("utf-8")).hexdigest()
 
 
+_скелеты_кэш: dict[bytes, str] = {}
+
+
 def _отпечаток_скелета(text: str) -> str:
+    """Скелет текста с памятью на последние 4096 отпечатков: при каждой записи сверяются до 500 отклонённых текстов.
+    Ключ — хеш, а не сам текст, чтобы забытое не оставалось в памяти процесса."""
+    ключ = hashlib.sha256(str(text).encode("utf-8", "surrogatepass")).digest()
+    готовый = _скелеты_кэш.get(ключ)
+    if готовый is None:
+        if len(_скелеты_кэш) >= 4096:
+            _скелеты_кэш.clear()
+        готовый = _скелеты_кэш[ключ] = _посчитать_скелет(text)
+    return готовый
+
+
+def _посчитать_скелет(text: str) -> str:
     """16.12.2026 (аудит Анкаа, F9): отпечаток «как выглядит», а не «какие кодовые точки».
 
     Точный отпечаток выше пропускал кириллическую «о» вместо латинской, греческий омикрон, комбинируемую точку под

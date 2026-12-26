@@ -169,3 +169,79 @@ def test_protect_existing_400_keys_no_residue_in_free_pages(mem, tmp_path):
     assert keyvault.protect_existing(mem, ПАРОЛЬ)["wrapped"] == 400
     сырьё = b"".join(p.read_bytes() for p in tmp_path.iterdir() if p.name.startswith("t.db"))
     assert sum(k.encode() in сырьё for k in старые) == 0
+
+
+# --- 25.12.2026: смена пароля переносит всё, что им завёрнуто -----------------------------------------------------------
+
+def test_rekey_carries_connector_tokens_wallet_secrets_and_device_key(mem):
+    from padam import connectors, family_admin, pqc_sync
+    from padam.connectors.base import decrypt_token
+    keyvault.enable(mem, ПАРОЛЬ)
+    mem.remember("ключ записи тоже переносится", kind="fact")
+    assert anchor.ensure_keys(mem) == 1
+    connectors.configure_connector(mem, "github", token="ghx-" + "a1B2" * 9, enabled=True)
+    family_admin._ensure_tables(mem)
+    секрет = family_admin._wrap_wallet_secret(mem, "w-1", "wallet words")
+    mem.store.execute("INSERT INTO owner_wallet_secrets (wallet_id, user_id, network, secret_format, secret_enc, backup_confirmed, created_at) "
+                      "VALUES ('w-1', 'test', 'SOLANA', 'text', ?, 0, 'now')", (секрет,))
+    mem.store.execute("INSERT INTO owner_wallet_secrets (wallet_id, user_id, network, secret_format, secret_enc, backup_confirmed, created_at) "
+                      "VALUES ('w-2', 'test', 'SOLANA', 'text', ?, 0, 'now')", ("w1:" + "ab" * 40,))   # старая метка, ключ базы
+    устройство = None
+    try:
+        устройство = pqc_sync.ensure_local_identity(mem).export_seeds()
+    except pqc_sync.PqcSyncError:
+        pass      # на этой сборке cryptography нет постквантовых ключей
+
+    assert keyvault.rekey(mem, ПАРОЛЬ, "новый пароль") == 1
+
+    другой = Memory(user_id="test", store=Store(mem.store.path))
+    keyvault.unlock(другой, "новый пароль")
+    ряд = другой.store.one("SELECT token_enc FROM connector_state WHERE provider = 'github'")
+    assert decrypt_token(другой, "github", ряд["token_enc"]).startswith("ghx-")
+    кош = {r["wallet_id"]: r["secret_enc"] for r in другой.store.query("SELECT * FROM owner_wallet_secrets")}
+    assert keyvault.read_form(другой, "wallet:w-1", кош["w-1"]) == b"wallet words"
+    assert кош["w-2"] == "w1:" + "ab" * 40
+    if устройство:
+        assert pqc_sync.ensure_local_identity(другой).export_seeds() == устройство
+    другой.close()
+
+
+def test_rekey_checks_the_old_passphrase_even_when_open(mem):
+    keyvault.enable(mem, ПАРОЛЬ)
+    with pytest.raises(keyvault.WrongPassphrase):
+        keyvault.rekey(mem, "не тот", "новый пароль")
+    with pytest.raises(keyvault.KeyVaultError):
+        keyvault.rekey(mem, ПАРОЛЬ, "   ")
+    assert keyvault.wrap(mem, "m", bytes(32))      # хранилище осталось открытым прежним паролем
+
+
+def test_another_open_program_does_not_use_the_old_passphrase(mem):
+    другой = Memory(user_id="test", store=Store(mem.store.path))
+    keyvault.enable(mem, ПАРОЛЬ)
+    keyvault.unlock(другой, ПАРОЛЬ)
+    keyvault.rekey(mem, ПАРОЛЬ, "новый пароль")
+    with pytest.raises(keyvault.Locked):
+        keyvault.wrap(другой, "m", bytes(32))
+    keyvault.unlock(другой, "новый пароль")
+    assert keyvault.unwrap(mem, "m", keyvault.wrap(другой, "m", bytes(32))) == bytes(32)
+    другой.close()
+
+
+def test_rekey_refuses_before_the_first_write_when_it_meets_an_unknown_secret(mem):
+    keyvault.enable(mem, ПАРОЛЬ)
+    mem.remember("запись", kind="fact")
+    anchor.ensure_keys(mem)
+    до = _ключи(mem)
+    mem.store.script("CREATE TABLE later_feature (id TEXT, token_enc TEXT)")
+    mem.store.execute("INSERT INTO later_feature VALUES ('x', ?)", (keyvault.wrap(mem, "later", b"s"),))
+    with pytest.raises(keyvault.KeyVaultError, match="later_feature.token_enc"):
+        keyvault.rekey(mem, ПАРОЛЬ, "новый пароль")
+    assert _ключи(mem) == до
+    keyvault.unlock(mem, ПАРОЛЬ)
+
+
+def test_empty_passphrase_is_refused(mem):
+    for пусто in ("", "   "):
+        with pytest.raises(keyvault.KeyVaultError):
+            keyvault.protect_existing(mem, пусто)
+    assert not keyvault.is_enabled(mem)

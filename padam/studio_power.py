@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Продвинутый набор возможностей PADAM Studio и MCP (пп. 2, 11, 12, 13, 14, 15, 16, 18, 19, 20).
 
 Включает:
@@ -16,7 +16,6 @@
 """
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import html as _html
@@ -24,7 +23,6 @@ import json
 import os
 import re
 import secrets
-import socket
 import threading
 import time
 import uuid
@@ -38,13 +36,14 @@ from . import (
     agentic_shield,
     aifa_sec_bridge,
     ark,
+    atomic_file,
     audit_chain,
     backup,
     exchange_automation,
     integrity,
-    live_mesh,
     memory_pro,
     net_guard,
+    qr_svg,
     restore_drill,
     roles,
     safety,
@@ -312,7 +311,7 @@ def get_backup_schedule(memory: Any) -> dict[str, Any]:
     if row is None:
         return {
             "ok": True,
-            "enabled": False,
+            "enabled": True,        # 23.12.2026: копия раз в сутки включена сразу (housekeeping); выключатель — в настройках
             "target_dir": "",
             "interval_hours": 24,
             "keep_last": 7,
@@ -376,17 +375,21 @@ def run_scheduled_backup_now(
     dest_dir = Path(str(target_dir or cfg.get("target_dir") or Path.home() / ".padam" / "backups_321")).expanduser().resolve()
     dest_dir.mkdir(parents=True, exist_ok=True)
     ts_tag = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    out_file = dest_dir / f"padam_321_{ts_tag}_{uuid.uuid4().hex[:4]}.padambak"
+    # У каждой базы своя метка в имени: копии двух баз в одной папке вытесняли друг друга (24.12.2026).
+    метка = hashlib.sha256(str(Path(memory.store.path).resolve()).lower().encode("utf-8")).hexdigest()[:6]
+    out_file = dest_dir / f"padam_321_{ts_tag}_{метка}{uuid.uuid4().hex[:4]}.padambak"
 
     bak_info = backup.create_backup_file(memory, out_file, passphrase=passphrase or None, encrypt=True, overwrite=True)
-    drill = restore_drill.run_drill(memory)
+    drill = restore_drill.run_drill(memory, bak_info, passphrase=passphrase or None)      # учение идёт на самой этой копии
     drill_ok = bool(drill.get("ok"))
 
     # Ротация: оставляем keep_last свежих файлов padam_321_*.padambak
     kl = max(1, int(keep_last or cfg.get("keep_last") or 7))
-    all_baks = sorted(dest_dir.glob("padam_321_*.padambak"), key=lambda p: p.stat().st_mtime, reverse=True)
+    all_baks = sorted(dest_dir.glob(f"padam_321_*_{метка}????.padambak"), key=lambda p: p.stat().st_mtime, reverse=True)
+    atomic_file.sweep(dest_dir, f".padam_321_*_{метка}*.tmp")
+    atomic_file.sweep(dest_dir, f"padam_321_*_{метка}*.part")
     removed = 0
-    for old_f in all_baks[kl:]:
+    for old_f in all_baks[kl:] if drill_ok else ():      # новая копия не прошла учение — прежние остаются все
         try:
             old_f.unlink()
             removed += 1
@@ -640,106 +643,24 @@ def scan_preinstall_mcp_package(memory: Any, raw_spec: str) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Пункт 16: Встроенный чистый SVG QR-генератор (без зависимостей) + PQC Pairing ПК <-> Android
+# Пункт 16: QR-код для приложения Android
 # ---------------------------------------------------------------------------
-def _build_qr_svg(payload_text: str, *, scale: int = 4) -> str:
-    """Генерирует детерминированную визуальную 2D матрицу спаривания (SVG) с тремя поисковыми квадратами QR."""
-    # Строим 29x29 матрицу (Version 3) с тремя классическими finder-паттернами + данными + контрольной суммой
-    n = 29
-    grid = [[0] * n for _ in range(n)]
-    reserved = [[False] * n for _ in range(n)]
+def build_android_qr_pairing(memory: Any, *, port: int | None = None) -> dict[str, Any]:
+    """QR-код, который читает приложение PADAM для Android: одноразовый ключ и адрес этого компьютера в домашней сети.
 
-    def put_finder(r0: int, c0: int) -> None:
-        for r in range(-1, 8):
-            for c in range(-1, 8):
-                rr, cc = r0 + r, c0 + c
-                if 0 <= rr < n and 0 <= cc < n:
-                    reserved[rr][cc] = True
-                    if 0 <= r <= 6 and 0 <= c <= 6:
-                        border = r in (0, 6) or c in (0, 6)
-                        center = 2 <= r <= 4 and 2 <= c <= 4
-                        grid[rr][cc] = 1 if (border or center) else 0
-
-    put_finder(0, 0)
-    put_finder(0, n - 7)
-    put_finder(n - 7, 0)
-    # Timing patterns
-    for i in range(8, n - 8):
-        reserved[6][i] = reserved[i][6] = True
-        grid[6][i] = grid[i][6] = 1 if i % 2 == 0 else 0
-
-    # Кодируем данные + SHA-256 контрольный хвост в битовый поток
-    raw_bytes = payload_text.encode("utf-8")
-    digest = hashlib.sha256(raw_bytes).digest()
-    stream = raw_bytes + digest
-    bits: list[int] = []
-    for b in stream:
-        for sh in range(7, -1, -1):
-            bits.append((b >> sh) & 1)
-
-    bi = 0
-    for r in range(n):
-        for c in range(n):
-            if not reserved[r][c]:
-                bit = bits[bi % len(bits)] if bits else 0
-                # Стандартная маска шахматки (r + c) % 2 == 0 для равномерной плотности
-                grid[r][c] = bit ^ (1 if (r + c) % 2 == 0 else 0)
-                bi += 1
-
-    pad = 2
-    size = (n + pad * 2) * scale
-    rects = []
-    for r in range(n):
-        for c in range(n):
-            if grid[r][c]:
-                rects.append(f'<rect x="{(c + pad) * scale}" y="{(r + pad) * scale}" width="{scale}" height="{scale}"/>')
-    return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}" width="{size}" height="{size}" role="img" aria-label="PADAM PQC Pairing QR">'
-        f'<rect width="100%" height="100%" fill="#ffffff"/>'
-        f'<g fill="#0f172a">{"".join(rects)}</g></svg>'
-    )
-
-
-def _detect_lan_ip() -> str:
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.settimeout(0.2)
-        s.connect(("192.0.2.1", 80))
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
-    except Exception:
-        return "127.0.0.1"
-
-
-def build_android_qr_pairing(memory: Any, *, port: int = 8078) -> dict[str, Any]:
-    """Генерирует локальный QR-код (SVG) + URI с публичным PQC-ключом X-Wing и 6-значным SAS для Android APK."""
-    ident = live_mesh.get_or_create_node_identity(memory)
-    lan_ip = _detect_lan_ip()
-    nonce = secrets.token_hex(6)
-    sas_num = int(hashlib.sha256(f"{ident.get('node_id')}:{nonce}".encode("utf-8")).hexdigest()[:8], 16) % 1_000_000
-    sas_code = f"{sas_num:06d}"
-    pk_short = str(ident.get("x25519_pub_b64") or ident.get("node_id") or "")[:64]
-    payload = {
-        "v": 1,
-        "proto": "padam-pqc-lan",
-        "lan": f"http://{lan_ip}:{int(port)}",
-        "node_id": str(ident.get("node_id") or ""),
-        "x25519_pub": pk_short,
-        "sas": sas_code,
-        "nonce": nonce,
-        "exp": int(time.time()) + 300,
-    }
-    b64 = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8")).decode("ascii").rstrip("=")
-    uri = f"padam://pair?d={b64}"
+    25.12.2026: здесь рисовалась картинка, похожая на QR, но нечитаемая, и показывался «код сверки», который никто не
+    сверял. Теперь это тот же настоящий код, что и у кнопки «Синхронизация» (qr_svg).
+    """
+    host = None
+    if port is None:
+        host, port = qr_svg.open_lan_door(lambda: memory, ttl_sec=300)
+    offer = qr_svg.create_lan_pairing_offer(port=int(port), host=host, ttl_sec=300)
     return {
         "ok": True,
-        "lan_endpoint": payload["lan"],
-        "node_id": payload["node_id"],
-        "sas_code": sas_code,
-        "expires_in_s": 300,
-        "pairing_uri": uri,
-        "qr_svg": _build_qr_svg(uri, scale=5),
+        "lan_endpoint": offer["base_url"],
+        "expires_in_s": offer["ttl_sec"],
+        "pairing_uri": offer["qr_uri"],
+        "qr_svg": offer["qr_svg"],
     }
 
 
@@ -829,7 +750,7 @@ _EXEC_EN = {
 # ---------------------------------------------------------------------------
 # Пункт 19: Проактивные напоминания, дедлайны и «Утренний Пульс»
 # ---------------------------------------------------------------------------
-def build_morning_pulse_and_alerts(memory: Any, *, dispatch_webhook: bool = False) -> dict[str, Any]:
+def build_morning_pulse_and_alerts(memory: Any, *, dispatch_webhook: bool = False, include_personal: bool = False) -> dict[str, Any]:
     """Собирает Утренний Пульс: топ-3 обещания/дедлайны, доход, SLA ключей, P1-инциденты и заявки Семьи."""
     alerts: list[dict[str, str]] = []
     open_comms: list[dict[str, Any]] = []
@@ -837,17 +758,19 @@ def build_morning_pulse_and_alerts(memory: Any, *, dispatch_webhook: bool = Fals
         ark._ensure_tables(memory)
         with _lock_of(memory):
             rows = memory.store.conn.execute(
-                "SELECT id, title, status, due_at, owner_agent FROM ark_commitment WHERE user_id = ? AND status IN ('open', 'in_progress') ORDER BY created_at DESC LIMIT 10",
-                (memory.user_id,),
+                "SELECT id, title, status, due_at, agent_id AS owner_agent FROM ark_commitment WHERE user_id = ? AND status IN ('open', 'in_progress') "
+                "AND (? OR COALESCE(agent_id, '') <> 'owner:personal') ORDER BY created_at DESC LIMIT 10",
+                (memory.user_id, int(include_personal)),
             ).fetchall()
             open_comms = [dict(r) for r in rows]
     except Exception:
         pass
 
-    now_iso = _utc_now()
+    from .ark_advanced import _parse_due_epoch as _due
+    now_iso, now_ts = _utc_now(), time.time()
     for cm in open_comms:
-        due = str(cm.get("due_at") or "")
-        if due and due < now_iso:
+        due = _due(cm.get("due_at"))      # срок бывает и словами («завтра в 15:00»): просроченным он не считается
+        if due is not None and due < now_ts:
             alerts.append({"severity": "high", "kind": "overdue_commitment", "title": _msg(f"Просрочено обещание: {cm['title']}", f"Overdue commitment: {cm['title']}")})
 
     sla = security_sales.audit_key_hygiene_sla(memory)

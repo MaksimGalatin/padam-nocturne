@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Локальный многостраничный сканер доступности (WCAG) на базе Playwright + axe-core ($0.00)."""
 from __future__ import annotations
 
@@ -117,7 +117,7 @@ def _normalize_target_url(raw_url: str, *, allow_localhost: bool = False) -> str
         raise ValueError(_msg("Пустой URL сайта для сканирования.", "The site URL to scan is empty."))
     if "://" not in raw:
         lower = raw.lower()
-        scheme = "http" if (allow_localhost and (lower.startswith("127.0.0.1") or lower.startswith("localhost"))) else "https"
+        scheme = "http" if (allow_localhost and net_guard.is_loopback_host(net_guard.host_header_name(lower.split("/")[0]))) else "https"
         raw = f"{scheme}://{raw}"
     return net_guard.validate_outbound_url(
         raw,
@@ -255,6 +255,7 @@ def _render_reports(
     return _report("\n".join(lines), _REPORT_EN), _report(html_report, _REPORT_EN)
 
 
+@net_guard.without_database()
 def scan_website_accessibility(
     url: str,
     *,

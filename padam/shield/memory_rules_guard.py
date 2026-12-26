@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Броня памяти и файлов правил агента (Rules File Backdoor & Sleeper Memory Poisoning Guard).
 
 Защищает `.cursorrules`, `.windsurfrules`, `CLAUDE.md`, `GEMINI.md`, `AGENTS.md`,
@@ -267,17 +267,21 @@ def scan_rules_directory(root_dir: str | os.PathLike[str], *, max_files: int = 2
                     or rel_l.startswith(".cursor/rules/")
                 ):
                     targets.append(full)
-                    if len(targets) >= max_files:
+                    if len(targets) > max_files:
                         break
-            if len(targets) >= max_files:
+            if len(targets) > max_files:
                 break
 
     all_findings: List[Dict[str, Any]] = []
     blocked_files: List[str] = []
+    truncated = len(targets) > max_files
+    del targets[max_files:]
+    skipped: List[str] = []
     for path in targets:
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
-        except Exception:
+        except OSError:
+            skipped.append(path.name)
             continue
         rel = str(path.relative_to(root)) if root.is_dir() else path.name
         res = inspect_memory_or_rule_text(text, source_name=rel)
@@ -289,10 +293,13 @@ def scan_rules_directory(root_dir: str | os.PathLike[str], *, max_files: int = 2
             all_findings.append(item)
 
     return {
-        "ok": len(blocked_files) == 0,
+        "ok": not blocked_files and not skipped and not truncated,
+        "complete": not skipped and not truncated,
+        "files_skipped": skipped,
+        "truncated_at": max_files if truncated else None,
         "blocked": len(blocked_files) > 0,
         "root": str(root),
-        "files_scanned": len(targets),
+        "files_scanned": len(targets) - len(skipped),
         "blocked_files": blocked_files,
         "findings": all_findings,
     }

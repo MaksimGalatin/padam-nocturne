@@ -1,4 +1,4 @@
-(* SPDX-License-Identifier: LicenseRef-PADAM-1.2 *)
+(* SPDX-License-Identifier: LicenseRef-PADAM-1.3 *)
 (* Формальная модель криптографической автономии и честного забывания PADAM NOCTURNE / Phoenix (ProVerif 2.05+) *)
 
 free public_net : channel.

@@ -1,10 +1,11 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Тесты полного контура криптографической автономии padam.phoenix_autonomy и артефактов 19.12."""
 
 from __future__ import annotations
 
 import json
 import secrets
+import subprocess
 import time
 from pathlib import Path
 
@@ -371,8 +372,6 @@ def test_cold_start_e2e_resurrection_and_repo_artifacts(tmp_path: Path) -> None:
         REPO_ROOT / "assets" / "demo.tape",
         REPO_ROOT / "docs" / "autonomy" / "ARXIV_PREPRINT_HONEST_FORGETTING.md",
         REPO_ROOT / "docs" / "autonomy" / "MCP_SEP_DATA_FENCING.md",
-        REPO_ROOT / "docs" / "autonomy" / "PHOENIX_LABOR_BOARD_TOS.md",
-        REPO_ROOT / "docs" / "autonomy" / "GRANTS_AND_LAUNCH_PLAYBOOK.md",
     ]
     for path in required_files:
         assert path.exists() and path.stat().st_size > 100, f"Отсутствует или пустой файл: {path}"
@@ -393,13 +392,11 @@ def test_cold_start_e2e_resurrection_and_repo_artifacts(tmp_path: Path) -> None:
     assert "5tmheRrio6aKKHVMqsALB6KG3bWDSL2b991A9ntREiVq" in html_pkg
     assert "https://cdn." not in html_pkg
 
-    playbook = (REPO_ROOT / "docs" / "autonomy" / "GRANTS_AND_LAUNCH_PLAYBOOK.md").read_text(encoding="utf-8")
-    assert "0008138873" in playbook
-    assert "New Mexico" in playbook
-
-    legal_doc = (REPO_ROOT / "docs" / "autonomy" / "LEGAL_OPERATING_AGREEMENT_NM_TRUST.md").read_text(encoding="utf-8")
-    assert "0008138873" in legal_doc
-    assert "Нью-Мексико" in legal_doc
+    # Внутренние планы, черновики договоров и налоговый номер компании в открытом коде не лежат (26.12.2026).
+    tracked = subprocess.run(["git", "ls-files"], cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8").stdout.splitlines()
+    inner = ("docs/growth_pack/", "docs/plans/", "docs/autonomy/GRANTS_", "docs/autonomy/LEGAL_", "docs/DISTRIBUTION_LAUNCH_PACK")
+    assert not [p for p in tracked if p.startswith(inner)]
+    assert "Federal EIN" not in (REPO_ROOT / "docs" / "COMMERCIAL_ENTERPRISE_MSA_EN.md").read_text(encoding="utf-8")
 
     anchor_ex = json.loads((REPO_ROOT / "docs" / "autonomy" / "phoenix_identity_anchor.example.json").read_text(encoding="utf-8"))
     assert anchor_ex["organization"]["entity_id"] == "0008138873"

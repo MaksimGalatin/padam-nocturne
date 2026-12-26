@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Энергетический Автопилот, Учёт Квот Токенов (день/неделя/месяц) и Казначей Феникса.
 
 Обеспечивает бесперебойную автономную работу каждого агента и всей Семьи:
@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -639,21 +640,22 @@ def execute_approved_topup(
             f"Daily treasury cap ${дневной} reached: ${за_сутки} already executed in 24 h, this proposal is ${row['amount_usdt']}")
 
     tm = treasury_manager or sovereign_ops.get_treasury_manager()
+    # Платёж вызывается ровно один раз. Менеджер без параметра memory не может проверить аварийную
+    # блокировку и полномочия казны, поэтому такой менеджер получает отказ, а не повторный вызов без проверки.
     try:
-        tx_res = tm.execute_topup(
-            provider=row["provider"],
-            amount_usdt=float(row["amount_usdt"]),
-            idempotency_key=row["idempotency_key"],
-            owner_confirmed=True,  # уже проверено row["status"] == "approved" выше!
-            memory=memory,
-        )
-    except TypeError:
-        tx_res = tm.execute_topup(
-            provider=row["provider"],
-            amount_usdt=float(row["amount_usdt"]),
-            idempotency_key=row["idempotency_key"],
-            owner_confirmed=True,
-        )
+        params = inspect.signature(tm.execute_topup).parameters
+    except (TypeError, ValueError):
+        params = {}
+    if "memory" not in params and not any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        raise PermissionError(
+            "treasury_manager.execute_topup must accept memory= so that lockdown and payment authority are checked")
+    tx_res = tm.execute_topup(
+        provider=row["provider"],
+        amount_usdt=float(row["amount_usdt"]),
+        idempotency_key=row["idempotency_key"],
+        owner_confirmed=True,  # уже проверено row["status"] == "approved" выше!
+        memory=memory,
+    )
 
     now = time.time()
     prov = row["provider"]

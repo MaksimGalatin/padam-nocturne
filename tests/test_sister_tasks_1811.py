@@ -143,6 +143,8 @@ def test_studio_earning_desktop_1280x800_accounts_visible_and_bid_flow_playwrigh
     mem = Memory(user_id="owner_pw", store=Store(str(tmp_path / "pw.db")))
     srv = None
     try:
+        from padam import settings_store
+        settings_store.save(mem, {"chat_autosync": False})      # вопрос о чатах зависит от того, какие агенты стоят на компьютере
         mem.remember("Опыт построения высоконагруженных Python FastAPI шлюзов с нуля.", kind="fact")
         for p in ("fiverr_desk", "upwork_api", "freelancer_api", "kwork_desk", "custom_webhook"):
             fa.connect_exchange_account(
@@ -195,16 +197,16 @@ def test_studio_earning_desktop_1280x800_accounts_visible_and_bid_flow_playwrigh
             assert desk_metrics["count"] == 5
             assert desk_metrics["allInsideViewportY"] is True, desk_metrics.get("dbg")
             assert "99.99" not in desk_metrics["ordText"]
-            assert "fee=25%" in desk_metrics["ordText"]
-            assert "/h" in desk_metrics["ordText"]
+            assert "25 %" in desk_metrics["ordText"] or "25%" in desk_metrics["ordText"]
+            assert "fee=" not in desk_metrics["ordText"] and "score=" not in desk_metrics["ordText"]
 
             # Клик по "Черновик отклика" готовит предпросмотр и НЕ меняет статус на bid_placed
             page.click('[data-order-action="draft_bid"]')
             page.wait_for_selector(".earn-bid-preview .earn-bid-box", timeout=15000)
             draft_val = page.input_value(".earn-bid-preview .earn-bid-box")
             assert "FastAPI" in draft_val or "fastapi" in draft_val.lower()
-            assert "bid_draft" in page.text_content("#earn-orders-list")
-            assert "bid_placed" not in page.text_content("#earn-orders-list")
+            лента = page.text_content("#earn-orders-list")
+            assert "отклик написан" in лента and "отклик отправлен" not in лента and "bid_" not in лента
 
             # Нажатие "Отправить отклик" подтверждает от имени владельца (при закрытом AUTOBID оставляет bid_draft)
             page.click('[data-order-action="send_bid"]')

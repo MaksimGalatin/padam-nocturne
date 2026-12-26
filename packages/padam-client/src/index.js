@@ -1,14 +1,25 @@
 /* @ts-self-types="./index.d.ts" */
-// SPDX-License-Identifier: LicenseRef-PADAM-1.2
+// SPDX-License-Identifier: LicenseRef-PADAM-1.3
 /**
  * PADAM · NOCTURNE TypeScript/JavaScript Client (Б5)
  * Клиент для локального REST API (`padam.api` / `padam studio`) и облачного MCP (`aifa.works/api/mcp`),
  * включая адаптеры инструментов для Vercel AI SDK и Mastra.
  */
 
+/** Как в клиентах Go, Rust, Ruby и .NET: по открытому http токен уходит только на этот же компьютер. */
+function safeUrl(raw, allowInsecureHttp) {
+  const url = new URL(raw);
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  const home = host === "localhost" || host === "::1" || /^127\.\d+\.\d+\.\d+$/.test(host);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && (home || allowInsecureHttp))) {
+    throw new Error(`padam: refusing ${url.protocol}// to "${host}": use https:// or set allowInsecureHttp`);
+  }
+  return String(raw).replace(/\/+$/, "");
+}
+
 export class PadamRestClient {
   constructor(options = {}) {
-    this.baseUrl = String(options.baseUrl || "http://127.0.0.1:8077").replace(/\/+$/, "");
+    this.baseUrl = safeUrl(options.baseUrl || "http://127.0.0.1:8077", options.allowInsecureHttp);
     this.token = options.token || undefined;
     this.agentId = options.agentId || undefined;
     this._fetch = options.fetchImpl || globalThis.fetch.bind(globalThis);
@@ -128,7 +139,7 @@ export class PadamCloudMcpClient {
     if (!options || !options.apiKey) {
       throw new Error("PadamCloudMcpClient requires options.apiKey");
     }
-    this.endpoint = String(options.endpoint || "https://aifa.works/api/mcp");
+    this.endpoint = safeUrl(options.endpoint || "https://aifa.works/api/mcp", options.allowInsecureHttp);
     this.apiKey = options.apiKey;
     this.agentId = options.agentId || undefined;
     this._fetch = options.fetchImpl || globalThis.fetch.bind(globalThis);
@@ -168,34 +179,24 @@ export class PadamCloudMcpClient {
     return { text, isError: Boolean(result?.isError), raw: result };
   }
 
+  // Имена и поля облака свои (tools/list на aifa.works): области, важность и вид записи есть только у локального PADAM.
   async write(input) {
-    return this.callTool("padam_write", {
-      content: input.content,
-      kind: input.kind,
-      importance: input.importance ?? 0.5,
-      scope: input.scope ?? "global",
-      origin: input.origin ?? "agent",
-      agent_id: input.agent_id ?? this.agentId,
-    });
+    const origin = input.origin ?? "agent";
+    return this.callTool("memory_write", { text: input.content, origin, role: origin === "user" ? "user" : "assistant" });
   }
 
   async search(input) {
-    return this.callTool("padam_search", {
-      query: input.query,
-      scope: input.scope ?? "global",
-      kind: input.kind,
-      limit: input.limit ?? 5,
-      as_of: input.as_of,
-      agent_id: input.agent_id,
-    });
+    return this.callTool("memory_search", { query: input.query, limit: input.limit ?? 5 });
   }
 
-  async profile(scope = "global") {
-    return this.callTool("padam_profile", { scope });
+  /** План, квота и последние записи одним ответом. */
+  async profile() {
+    return this.callTool("memory_wake_up", {});
   }
 
-  async forget(id, withDerived = false) {
-    return this.callTool("padam_forget", { id, with_derived: Boolean(withDerived) });
+  /** id — число из ответа search. */
+  async forget(id) {
+    return this.callTool("memory_forget", { id: Number(id) });
   }
 }
 

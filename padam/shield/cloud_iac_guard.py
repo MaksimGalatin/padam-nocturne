@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Файрвол облачных и инфраструктурных агентов (Cloud IAM / Kubernetes / Terraform Guard).
 
 Останавливает катастрофические ошибки и взломы DevOps/SRE-агентов:
@@ -84,17 +84,21 @@ def scan_iac_path(path: str | os.PathLike[str], *, max_files: int = 200) -> Dict
                 fp = Path(dirpath) / fn
                 if fp.suffix.lower() in exts:
                     files.append(fp)
-                    if len(files) >= max_files:
+                    if len(files) > max_files:
                         break
-            if len(files) >= max_files:
+            if len(files) > max_files:
                 break
 
     all_findings: List[Dict[str, Any]] = []
     blocked_files: List[str] = []
+    truncated = len(files) > max_files
+    del files[max_files:]
+    skipped: List[str] = []
     for fp in files:
         try:
             txt = fp.read_text(encoding="utf-8", errors="replace")
-        except Exception:
+        except OSError:
+            skipped.append(fp.name)
             continue
         rel = str(fp.relative_to(root)) if root.is_dir() else fp.name
         r = inspect_cloud_or_iac(txt, filename=rel)
@@ -106,9 +110,12 @@ def scan_iac_path(path: str | os.PathLike[str], *, max_files: int = 200) -> Dict
                 all_findings.append(item)
 
     return {
-        "ok": len(blocked_files) == 0,
+        "ok": not blocked_files and not skipped and not truncated,
+        "complete": not skipped and not truncated,
+        "files_skipped": skipped,
+        "truncated_at": max_files if truncated else None,
         "blocked": len(blocked_files) > 0,
-        "files_scanned": len(files),
+        "files_scanned": len(files) - len(skipped),
         "blocked_files": blocked_files,
         "findings": all_findings,
     }

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Переводы данных мастера бирж (platform_wizard.py) на en/es/zh — 19.11.2026, по слову Папы «ПЕРЕВОДЫ везде».
 Ключ — русская строка из данных дословно. Перевод выполнен вручную, без платных сервисов."""
 
@@ -402,7 +402,8 @@ def _tr(text: str, lang: str) -> str | None:
                 "zh": "已连接（会话检查于 {}）"}[lang].format(m.group(1))
     if text.startswith("ошибка: "):
         return _ОШИБКА[lang] + text[len("ошибка: "):]
-    return None
+    from . import data_i18n
+    return data_i18n.translate(text, lang)
 
 
 def localize(obj):

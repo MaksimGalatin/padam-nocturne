@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Сплошные проверки всего кода (15.12.2026). Каждая нашла в 0.9.6 настоящую поломку до выпуска:
 вызов несуществующей функции, import внутри ветки, закрывший имя соседней, поле страницы, которого нет, команда из README,
 которой нет. Список объектов берётся из самого кода, поэтому новое попадает под проверку само."""
@@ -222,7 +222,7 @@ def test_client_texts_follow_the_language_of_the_client():
 # выражения поиска, на которых составленный текст вешал программу на секунды: длина ×4 — время не больше чем ×8
 @pytest.mark.parametrize("где, текст", [
     ("swarm_council._ARC7_ВНЕШНИЙ", "я"), ("agentic_shield._EVENT_HANDLER_RE", " "), ("agora._PII_EXTRA_RE", "."),
-    ("distill._EMAIL_RE", "a-"), ("shield.output_rag._EMAIL_RE", "a."), ("safety._ВЫВОЗ_КУДА", "я"), ("obsidian_sync.WIKILINK_RE", "["),
+    ("safety._ВЫВОЗ_КУДА", "я"), ("obsidian_sync.WIKILINK_RE", "["),
 ])
 def test_search_patterns_stay_fast_on_crafted_text(где, текст):
     import time
@@ -231,6 +231,17 @@ def test_search_patterns_stay_fast_on_crafted_text(где, текст):
     s = (текст * 60_000)[:60_000]
     t0 = time.perf_counter()
     rx.search(s)
+    assert time.perf_counter() - t0 < 1.5
+
+
+@pytest.mark.parametrize("текст", ["a-", "a.", "@a", "a@a.", "a@", "a@b-", "%40a", "a%40", "я@", "1."])
+def test_the_email_rule_stays_fast_on_crafted_text(текст):
+    import time
+    from padam import safety
+    s = (текст * 60_000)[:60_000]
+    t0 = time.perf_counter()
+    safety.mask_emails(s, "[email]")
+    safety.has_email(s)
     assert time.perf_counter() - t0 < 1.5
 
 
@@ -372,7 +383,7 @@ def test_vector_is_unpacked_from_the_store():
 
 
 def test_voice_task_reaches_the_office_feed(m):
-    assert voice_commands.execute_voice_command(m, "Айфа, поставь задачу проверить выпуск")["executed"]
+    assert voice_commands.execute_voice_command(m, "Айфа, поручи Семье проверить выпуск")["executed"]
     assert any("проверить выпуск" in x["content"] for x in family_feeds.read(m, "office"))
 
 

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Полигон самопроверки готовности Ковчега к автономии (пункт 12).
 
 Правило честности (поправка приёмки 17.11, раздел 53 Конституции):

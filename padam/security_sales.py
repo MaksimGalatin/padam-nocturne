@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Инструменты пресейла, B2B-аудита и коммерциализации кибербезопасности CODE / PADAM (доработки 1-10)."""
 from __future__ import annotations
 
@@ -643,7 +643,7 @@ def build_b2b_security_proposal(
     *,
     client_name: str,
     seats: int = 25,
-    findings_count: int = 4,
+    findings_count: int = 0,
     currency: str = "USDT_TRC20",
 ) -> dict[str, Any]:
     """Формирует 3-уровневое B2B КП на внедрение PADAM Shield + расчёт ROI."""
@@ -694,7 +694,12 @@ def build_b2b_security_proposal(
     roi_x = round(avg_breach_avoided / max(1.0, mid_price), 1)
     md_lines = [
         _msg(f"# Коммерческое предложение по кибербезопасности AI/Web — {cname}", f"# Commercial offer on AI/Web cybersecurity — {cname}"),
-        _msg(f"- Обнаружено рисков на пресейле: **{n_find}** | Контур: **{n_seats} мест** | Ориентировочная экономия от предотвращённого инцидента: **${avg_breach_avoided:,.0f}** (ROI **{roi_x}×**).", f"- Risks found at pre-sale: **{n_find}** | Scope: **{n_seats} seats** | Estimated savings from one prevented incident: **${avg_breach_avoided:,.0f}** (ROI **{roi_x}×**)."),
+        # Клиенту нельзя писать число рисков без проверки и сумму «экономии» без способа расчёта (24.12.2026).
+        _msg(f"- Обнаружено рисков при предварительной проверке: **{n_find}** | Контур: **{n_seats} мест** | Пример расчёта, а не замер: ущерб одного инцидента **${avg_breach_avoided:,.0f}** (12 000 $ и 3 500 $ за каждый риск), это **{roi_x}×** цены пакета.",
+            f"- Risks found by the preliminary check: **{n_find}** | Scope: **{n_seats} seats** | An example calculation, not a measurement: the damage of one incident **${avg_breach_avoided:,.0f}** ($12,000 plus $3,500 for each risk), which is **{roi_x}×** the package price.")
+        if n_find else
+        _msg(f"- Предварительная проверка ещё не проводилась: число рисков неизвестно | Контур: **{n_seats} мест**.",
+            f"- The preliminary check has not been done yet: the number of risks is unknown | Scope: **{n_seats} seats**."),
         "",
     ]
     for p in packages:
@@ -875,6 +880,7 @@ _REQUIRED_SITE_HEADERS = (
 )
 
 
+@net_guard.without_database()
 def audit_site_headers(
     url: str,
     *,

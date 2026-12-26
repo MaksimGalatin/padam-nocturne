@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Служебный модуль расширенных операций «Сна» (NREM + REM, карта мыслей, утренний консилиум, откат).
 
 Вынесен в отдельный модуль, чтобы не перегружать `nocturne.py`, `rem_sleep.py` и `api.py`:
@@ -196,7 +196,7 @@ def rank_conflicts(mem, raw_conflicts: list[dict[str, Any]]) -> list[dict[str, A
         rows = mem.store.query(
             f"""SELECT id, scope, kind, content, origin, confidence, importance,
                        access_count, refuted_count, anchor_tx, created_at, last_confirmed_at
-                FROM memory WHERE user_id = ? AND id IN ({placeholders})""",
+                FROM memory WHERE +user_id = ? AND id IN ({placeholders})""",
             (mem.user_id, *all_ids),
         )
         for row in rows:
@@ -688,7 +688,7 @@ def build_last_dream_digest(mem, *, workspace_path: str | None = None, max_chars
         ins_list.append({"id": str(r["id"]), "scope": str(r["scope"]), "text": safety.clean(clean_t[:140])})
 
     raw_conflicts = mem.conflicts()
-    ranked_conflicts = rank_conflicts(mem, raw_conflicts)
+    ranked_conflicts = rank_conflicts(mem, raw_conflicts[:3])
 
     stale_pins: list[dict[str, Any]] = []
     try:
@@ -711,12 +711,12 @@ def build_last_dream_digest(mem, *, workspace_path: str | None = None, max_chars
             f"last_sleep={latest['created_at'][:16]} ({latest['cycle_type']})",
             f"sampled={latest['episodes_sampled']} compressed={latest['duplicates_compressed']} archived={latest['archived_count']}",
             f"links={latest['links_discovered']} bridges={latest['family_bridges']} insights={latest['insights_created']}",
-            f"conflicts={len(ranked_conflicts)} stale_pins={len(stale_pins)}",
+            f"conflicts={len(raw_conflicts)} stale_pins={len(stale_pins)}",
         ]
     else:
         parts = [
             "last_sleep=none",
-            f"active_insights={len(ins_list)} conflicts={len(ranked_conflicts)} stale_pins={len(stale_pins)}",
+            f"active_insights={len(ins_list)} conflicts={len(raw_conflicts)} stale_pins={len(stale_pins)}",
         ]
     for it in ins_list[:2]:
         parts.append(f"insight[{it['scope']}]: {it['text'][:110]}")
@@ -735,7 +735,7 @@ def build_last_dream_digest(mem, *, workspace_path: str | None = None, max_chars
         "has_sleep": bool(latest),
         "latest_cycle": latest,
         "recent_insights": ins_list,
-        "conflicts_count": len(ranked_conflicts),
+        "conflicts_count": len(raw_conflicts),
         "top_conflicts": ranked_conflicts[:3],
         "stale_code_pins": stale_pins[:5],
         "digest_text": digest_text,

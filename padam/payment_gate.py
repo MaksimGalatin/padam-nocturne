@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Детерминированный платёжный шлюз агента (14.12.2026, из документов Архитектора от 12–13.12).
 
 Агент может ПОПРОСИТЬ заплатить, но решение «можно ли подписать эту транзакцию» принимает не модель, а код:
@@ -1026,10 +1026,12 @@ def check_simulation(pre_balance: int, post_balance: int, expected_out: int, fee
 
 def _http_json(url: str, body: dict | None = None, timeout: float = 8.0) -> Any:
     import urllib.request
+
+    from . import net_guard
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json",
                                                           "User-Agent": "padam-payment-gate"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:            # noqa: S310 — адреса заданы кодом, не агентом
+    with net_guard.urlopen(req, timeout=timeout) as r:            # noqa: S310 — адреса заданы кодом, не агентом
         if r.status != 200:
             raise GateError("http", f"{url.split('/')[2]} answered {r.status}")
         return json.loads(r.read(_MAX_JSON_BYTES).decode("utf-8"))

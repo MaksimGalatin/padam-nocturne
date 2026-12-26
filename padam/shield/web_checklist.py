@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 # -*- coding: utf-8 -*-
 # Copyright (c) 2026 Maksim Valentinovich Galatin · CODE Eternal LLC
 """Проверка сайта или приложения по списку из 23 пунктов базовой защиты.
@@ -257,11 +257,13 @@ def _unused_packages(root: Path, sources: str, configs: str) -> list[dict]:
     if not manifest.is_file():
         return []
     try:
-        deps = json.loads(manifest.read_text(encoding="utf-8"), object_pairs_hook=_strict_pairs_hook, parse_constant=_strict_constant_hook).get("dependencies") or {}
-    except (ValueError, AttributeError, OSError):
+        text = manifest.read_text(encoding="utf-8")
+        deps = json.loads(text, object_pairs_hook=_strict_pairs_hook, parse_constant=_strict_constant_hook).get("dependencies") or {}
+    except (ValueError, AttributeError, OSError, RecursionError):
         return []
     unused = [d for d in deps if not _TOOL_PKG_RE.search(d) and not re.search(rf"['\"`]{re.escape(d)}(?:/|['\"`])", sources + configs)]
-    return [_finding("OMEGA-CHK-19", str(manifest), 1, d) for d in sorted(unused)]
+    block = max(0, text.find('"dependencies"'))
+    return [_finding("OMEGA-CHK-19", str(manifest), _line_of(text, max(0, text.find(f'"{d}"', block))), d) for d in sorted(unused)]
 
 
 def installed_packages(root: Path) -> list[tuple[str, str]]:
@@ -271,7 +273,7 @@ def installed_packages(root: Path) -> list[tuple[str, str]]:
         return []
     try:
         packages = json.loads(lock.read_text(encoding="utf-8"), object_pairs_hook=_strict_pairs_hook, parse_constant=_strict_constant_hook).get("packages") or {}
-    except (ValueError, OSError):
+    except (ValueError, OSError, RecursionError):
         return []
     found = {(k.rsplit("node_modules/", 1)[1], v["version"]) for k, v in packages.items() if "node_modules/" in k and isinstance(v, dict) and v.get("version") and not v.get("dev")}
     return sorted(found)
@@ -410,7 +412,10 @@ def run(target, *, online_deps: bool = False, lang: str = "ru", query=osv_query)
     if lang != "ru":
         for f in found:
             if f["rule_id"] in EN:
+                # Имя пакета, номер уязвимости и адрес в скобках остаются: без них строка бесполезна. Русские слова — нет.
+                detail = re.search(r" \(([^А-Яа-яЁё]+)\)$", f["message"])
                 f["message"], f["remediation"] = EN[f["rule_id"]]
+                f["message"] += detail[0] if detail else ""
     return {
         "target": str(root),
         "points": checklist_report(found, online_deps=online_deps, lang=lang, versions_read=versions_readable(root)),

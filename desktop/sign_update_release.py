@@ -147,7 +147,9 @@ if __name__ == "__main__":
         raise SystemExit(__doc__)
     exe, версия, url = Path(аргументы[0]), аргументы[1], аргументы[2]
     sig = подписать(exe, пароль_ключа(разрешить_пустой="--allow-empty-password" in sys.argv))
-    print("подпись проверена открытым ключом из конфига Studio:", проверить(exe, sig))
+    if not проверить(exe, sig):
+        raise SystemExit("подпись не сходится с открытым ключом из конфига Studio: .sig и latest.json не записаны")
+    print("подпись проверена открытым ключом из конфига Studio")
     (exe.parent / (exe.name + ".sig")).write_text(sig, encoding="utf-8")
     latest = {"version": версия, "notes": f"PADAM Studio {версия}: https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v{версия}",
               "pub_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

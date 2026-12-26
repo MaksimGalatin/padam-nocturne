@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Просмотр памяти в браузере: временная шкала записей и кнопки владельца.
 
 Запуск: `padam viewer`. Сервер слушает только 127.0.0.1 и печатает одноразовую ссылку с токеном

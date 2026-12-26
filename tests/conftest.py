@@ -55,12 +55,16 @@ def _без_настроек_компьютера(tmp_path_factory, monkeypatch)
     monkeypatch.setattr(config, "DB_PATH", home / "memory.db")
     monkeypatch.delenv("PADAM_CPU_GGUF_PATH", raising=False)
     monkeypatch.delenv("PADAM_CPU_POWER", raising=False)
+    # 21.12.2026: ссылка отписки и её ключ на рабочем компьютере настоящие — тест не должен ни зависеть
+    # от них, ни обращаться по ним. Кому нужна настройка, задаёт её сам.
+    for имя in ("PADAM_UNSUB_LIST_URL", "PADAM_UNSUB_SERVICE_KEY", "PADAM_UNSUB_SECRET", "PADAM_UNSUB_BASE_URL"):
+        monkeypatch.delenv(имя, raising=False)
     yield
 
 
 @pytest.fixture(autouse=True)
 def _лицензия_принята_в_тестах(request, monkeypatch):
-    """10.12.2026: сервер MCP без принятой Лицензии 1.2 не выполняет инструменты (Анкаа, п.1).
+    """10.12.2026: сервер MCP без принятой Лицензии 1.3 не выполняет инструменты (Анкаа, п.1).
 
     Тесты инструментов работают на чистых временных базах, где согласия нет, поэтому дверь в них открыта подменой
     функции. Тесты самой двери называются с «real_license_gate» и проверяют настоящую функцию.
@@ -178,4 +182,19 @@ def _настоящий_язык_системы(request, monkeypatch):
     """Тесты самого выбора языка проверяют настоящую функцию."""
     if request.node.path.name == "test_cli_lang.py":
         monkeypatch.setattr(_i18n, "_system_is_russian", _НАСТОЯЩИЙ_ЯЗЫК)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _без_автозапуска_компьютера(monkeypatch):
+    """25.12.2026: настройки Студии читали и могли менять настоящий автозапуск Windows. Тесты работают со своим разделом."""
+    from padam import desktop
+    свой = r"Software\PADAM-Tests\Run"
+    monkeypatch.setattr(desktop, "_AUTOSTART_REG_PATH", свой)
+    for имя in ("get_autostart", "set_autostart"):
+        было = getattr(desktop, имя)
+        if было.__defaults__ and было.__defaults__[0] and "CurrentVersion" in str(было.__defaults__):
+            monkeypatch.setattr(было, "__defaults__", tuple(свой if "CurrentVersion" in str(x) else x for x in было.__defaults__))
+        elif было.__kwdefaults__:
+            monkeypatch.setattr(было, "__kwdefaults__", {k: свой if "CurrentVersion" in str(v) else v for k, v in было.__kwdefaults__.items()})
     yield

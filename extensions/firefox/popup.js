@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-PADAM-1.2
+// SPDX-License-Identifier: LicenseRef-PADAM-1.3
 // PADAM · NOCTURNE Memory Guard — окно расширения (4 языка, безопасный вывод через textContent)
 
 const I18N = {
@@ -20,6 +20,8 @@ const I18N = {
     savedHeld: 'Отправлено в очередь проверки PADAM (origin: external).',
     cfgSaved: 'Настройки подключения сохранены.',
     noToken: 'Укажите токен владельца из padam studio / padam api.',
+    notRunning: 'PADAM не отвечает. Запустите Studio и повторите.',
+    savedPart: 'Отправлено на проверку, но не всё: текст длиннее, сохранено первых знаков: ',
     noSelection: 'На странице нет выделенного текста.',
     errPrefix: 'Ошибка: '
   },
@@ -41,6 +43,8 @@ const I18N = {
     savedHeld: 'Sent to PADAM review queue (origin: external).',
     cfgSaved: 'Connection settings saved.',
     noToken: 'Enter the owner token from padam studio / padam api.',
+    notRunning: 'PADAM is not responding. Start Studio and try again.',
+    savedPart: 'Sent for review, but not all of it: the text is too long. Characters saved: ',
     noSelection: 'No text is currently highlighted on the page.',
     errPrefix: 'Error: '
   },
@@ -62,6 +66,8 @@ const I18N = {
     savedHeld: 'Enviado a la cola de revisión de PADAM (origin: external).',
     cfgSaved: 'Ajustes guardados.',
     noToken: 'Introduzca el token de padam studio / padam api.',
+    notRunning: 'PADAM no responde. Abra Studio e inténtelo de nuevo.',
+    savedPart: 'Enviado a revisión, pero no completo: el texto es demasiado largo. Caracteres guardados: ',
     noSelection: 'No hay texto seleccionado en la página.',
     errPrefix: 'Error: '
   },
@@ -83,6 +89,8 @@ const I18N = {
     savedHeld: '已发送至 PADAM 待审核队列 (origin: external)。',
     cfgSaved: '连接设置已保存。',
     noToken: '请填写来自 padam studio / padam api 的所有者令牌。',
+    notRunning: 'PADAM 没有响应。请启动 Studio 后重试。',
+    savedPart: '已发送审核，但内容过长，未全部保存。已保存字符数：',
     noSelection: '当前页面未选中任何文本。',
     errPrefix: '错误：'
   }
@@ -177,6 +185,9 @@ async function refreshStats() {
   } catch (_e) {}
 }
 
+const MAX_CHARS = 20000;   // предел одной записи в PADAM
+
+// Возвращает true, только если PADAM принял запись: поле заметки очищается по этому ответу.
 async function sendToPadam(content, title, url) {
   const S = I18N[currentLang];
   const cfg = await getStoredConfig();
@@ -184,33 +195,42 @@ async function sendToPadam(content, title, url) {
   const apiToken = ($('api-token').value || cfg.apiToken || '').trim();
   if (!apiToken) {
     showMsg(S.noToken, false);
-    return;
+    return false;
   }
   if (!isLocalApi(apiUrl)) {
     showMsg('Local API URL must be 127.0.0.1 / localhost: the owner token is never sent elsewhere.', false);
-    return;
+    return false;
   }
   const prefix = title ? `[${title}] (${url || 'web'}): ` : `(${url || 'web'}): `;
-  const resp = await fetch(`${apiUrl}/write`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiToken}`
-    },
-    body: JSON.stringify({
-      content: (prefix + String(content || '').trim()).slice(0, 8000),
-      kind: 'fact',
-      origin: 'external',
-      scope: 'browser'
-    })
-  });
+  const full = prefix + String(content || '').trim();
+  let resp;
+  try {
+    resp = await fetch(`${apiUrl}/write`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiToken}`
+      },
+      body: JSON.stringify({
+        content: full.slice(0, MAX_CHARS),
+        kind: 'fact',
+        origin: 'external',
+        scope: 'browser'
+      })
+    });
+  } catch (_e) {
+    showMsg(S.notRunning, false);
+    return false;
+  }
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     showMsg(S.errPrefix + (data.error || `HTTP ${resp.status}`), false);
-    return;
+    return false;
   }
-  showMsg(S.savedHeld, true);
+  if (full.length > MAX_CHARS) showMsg(S.savedPart + MAX_CHARS, true);
+  else showMsg(S.savedHeld, true);
   await refreshStats();
+  return true;
 }
 
 for (const lg of ['ru', 'en', 'es', 'zh']) {
@@ -242,8 +262,7 @@ $('btn-open-studio').onclick = async () => {
 $('btn-save-note').onclick = async () => {
   const text = $('note-input').value.trim();
   if (!text) return;
-  await sendToPadam(text, 'Browser Note', 'popup');
-  $('note-input').value = '';
+  if (await sendToPadam(text, 'Browser Note', 'popup')) $('note-input').value = '';
 };
 
 $('btn-save-selection').onclick = async () => {
@@ -272,7 +291,7 @@ $('btn-save-page').onclick = async () => {
     if (!tab?.id) return;
     const res = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      func: () => (document.body?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 2000) || document.title
+      func: () => (document.body?.innerText || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim() || document.title
     });
     const bodyText = res?.[0]?.result || tab.title || '';
     await sendToPadam(bodyText, tab.title || '', tab.url || '');

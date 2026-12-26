@@ -4,13 +4,13 @@
 
 ## Сводка по всем инструментам и действиям MCP
 
-- Всего инструментов MCP (с учётом всех 6 флагов, `_ALL_TOOLS_BY_NAME`): **47** (по умолчанию: **9**, `PADAM_MCP_ARK_TOOLS=1`: **34** и **32458/27000** символов в `tools/list`, с `PADAM_MCP_PARTNER_TOOLS=1`: **40**).
-- Всего пар `(инструмент, action)`: **240**.
-- Есть в MCP: **240 из 240**
-- Есть в Studio (вкладка + кнопка/поле): **240 из 240**
-- Есть в API (`padam/api.py`): **240 из 240**
-- Покрыто автотестами: **240 из 240**
-- Проверено реальным нажатием в Playwright (1280×800 и 390×844): **221 из 240**
+- Всего инструментов MCP (с учётом всех 6 флагов, `_ALL_TOOLS_BY_NAME`): **47** (по умолчанию: **9**, `PADAM_MCP_ARK_TOOLS=1`: **34** и **32466/27000** символов в `tools/list`, с `PADAM_MCP_PARTNER_TOOLS=1`: **40**).
+- Всего пар `(инструмент, action)`: **243**.
+- Есть в MCP: **243 из 243**
+- Есть в Studio (вкладка + кнопка/поле): **243 из 243**
+- Есть в API (`padam/api.py`): **243 из 243**
+- Покрыто автотестами: **243 из 243**
+- Проверено реальным нажатием в Playwright (1280×800 и 390×844): **221 из 243**
 - Контролов Studio только для владельца (намеренно закрытых в MCP по аудиту GLM): **25**
 
 ## 1. Полная таблица MCP → Studio → API
@@ -257,6 +257,9 @@
 | `padam_agentic_shield` | `acl_matrix` | Да | Да: `panel-attacks` → `#sh-acl-save-btn` | Да: `GET /api/v2/power/status, POST /api/v2/power/action` | Да | Да |
 | `padam_agentic_shield` | `exec_report` | Да | Да: `panel-attacks` → `#sh-exec-rep-btn` | Да: `POST /api/v2/power/action` | Да | Да |
 | `padam_agentic_shield` | `pipeline_inspect` | Да | Да: `panel-attacks` → `#sh-pipeline-btn, #sh-pw-inp` | Да: `POST /api/v2/shield/pipeline` | Да | Да |
+| `padam_agentic_shield` | `guard_status` | Да | Да: `panel-settings` → `#guard-box, #guard-test` | Да: `GET /api/v2/guard/status` | Да | Нет |
+| `padam_agentic_shield` | `payment_check` | Да | Да: `panel-settings` → `#guard-box` | Да: `POST /api/v2/guard/payment` | Да | Нет |
+| `padam_agentic_shield` | `payment_sign` | Да | Да: `panel-settings` → `#guard-box` | Да: `POST /api/v2/guard/payment` | Да | Нет |
 
 ## 2. Обратный аудит Studio / Владелец → MCP (намеренные ограничения безопасности)
 

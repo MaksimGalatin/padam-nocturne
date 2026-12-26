@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Привязка фактов памяти к исходному коду и детектор устаревания по SHA-256 (Фишка 4).
 
 Зачем: в разработке факт вида «функция X делает Y» часто устаревает в момент изменения
@@ -100,7 +100,7 @@ def anchor_fact_to_file(
     _ensure(memory)
     target = _safe_resolve_under_root(repo_root, file_path)
     if not target.is_file():
-        raise FileNotFoundError(f"Anchor file not found: {target}")
+        raise FileNotFoundError(f"Anchor file not found: {file_path!r}")
     rel_norm = target.relative_to(Path(repo_root).resolve()).as_posix()
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
     now = time.time()

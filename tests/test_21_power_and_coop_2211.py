@@ -415,7 +415,7 @@ def test_studio_power_installer_acl_airgap_pin_preinstall_qr_report_pulse_recipe
 
         # 16. QR-синхронизация ПК <-> Android (встроенный чистый SVG)
         qr = studio_power.build_android_qr_pairing(m, port=8765)
-        assert qr["ok"] is True and qr["qr_svg"].startswith("<svg ") and len(qr["sas_code"]) == 6
+        assert qr["ok"] is True and qr["qr_svg"].startswith("<svg ") and qr["pairing_uri"].startswith("padam://lan-sync?url=")
 
         # 18. Executive HTML отчёт с печатью HMAC
         rep = studio_power.build_executive_report_html(m, kind="security_audit", client_name="Acme Corp")
@@ -557,25 +557,25 @@ def test_playwright_21_power_and_coop_desktop_and_mobile(tmp_path: Path):
                 page.evaluate("switchTab('feed')")
                 page.fill("#mpro-query-inp", "PADAM Studio")
                 page.click("#mpro-compass-btn")
-                page.wait_for_selector("#mpro-out pre", timeout=8000)
+                page.wait_for_selector("#mpro-out details", timeout=8000)
                 page.click("#mpro-hygiene-btn")
                 page.click("#mpro-ide-btn")
-                page.wait_for_selector("#mpro-out pre", timeout=8000)
+                page.wait_for_selector("#mpro-out details", timeout=8000)
                 assert page.locator("#mpro-out").inner_text().strip() != ""
 
                 # 3. Лента памяти (feed): Универсальный переезд ИИ (19 платформ)
                 page.fill("#uni-text-inp", "# Решение\nПереносим память всех ИИ в единую защищённую Семью PADAM.")
                 page.click("#uni-preview-btn")
-                page.wait_for_selector("#uni-import-out pre", timeout=8000)
+                page.wait_for_selector("#uni-import-out details", timeout=8000)
                 assert page.locator("#uni-import-out").inner_text().strip() != ""
 
                 # 3b. Резервные копии (backup): Бэкап 3-2-1 + QR Android
                 page.evaluate("switchTab('backup')")
                 page.fill("#bak321-dir-inp", str(tmp_path / f"pw_bak_{vp_name}"))
                 page.click("#bak321-save-btn")
-                page.wait_for_function("() => (document.getElementById('bak321-out')?.innerText || '').includes('target_dir')", timeout=10000)
+                page.wait_for_function("() => (document.getElementById('bak321-out')?.textContent || '').includes('target_dir')", timeout=10000)
                 page.click("#bak321-run-btn")
-                page.wait_for_function("() => (document.getElementById('bak321-out')?.innerText || '').includes('backup_path')", timeout=25000)
+                page.wait_for_function("() => (document.getElementById('bak321-out')?.textContent || '').includes('backup_path')", timeout=25000)
                 page.click("#mesh-qr-btn")
                 page.wait_for_selector("#mesh-qr-out svg", timeout=8000)
                 assert page.locator("#mesh-qr-out svg").count() >= 1
@@ -583,7 +583,7 @@ def test_playwright_21_power_and_coop_desktop_and_mobile(tmp_path: Path):
                 # 4. Защита: MCP-Инспектор + Pre-Install сканер + ACL + Privacy Pill + Air-Gap + Executive HTML
                 page.evaluate("switchTab('attacks')")
                 page.click("#sh-insp-btn")
-                page.wait_for_selector("#sh-power-out pre", timeout=8000)
+                page.wait_for_selector("#sh-power-out details", timeout=8000)
                 page.fill("#sh-pw-inp", "uvx padam-nocturne")
                 page.click("#sh-preinst-btn")
                 page.click("#sh-acl-save-btn")
@@ -592,7 +592,7 @@ def test_playwright_21_power_and_coop_desktop_and_mobile(tmp_path: Path):
                 page.wait_for_timeout(150)
                 page.click("#sh-airgap-btn")  # возвращаем оффлайн-тумблер обратно
                 page.click("#sh-exec-rep-btn")
-                page.wait_for_selector("#sh-power-out pre", timeout=8000)
+                page.wait_for_selector("#sh-power-out details", timeout=8000)
                 assert page.locator("#sh-power-out").inner_text().strip() != ""
                 assert page.locator("#sh-pin-save-btn").is_visible()
 
@@ -602,14 +602,14 @@ def test_playwright_21_power_and_coop_desktop_and_mobile(tmp_path: Path):
                 page.fill("#coop-agent-inp", "aifa_claude")
                 page.fill("#coop-text-inp", "Совместная проверка архитектуры")
                 page.click("#coop-open-btn")
-                page.wait_for_selector("#swarm-coop-out pre", timeout=8000)
+                page.wait_for_selector("#swarm-coop-out details", timeout=8000)
                 page.click("#coop-status-btn")
                 page.click("#coop-pay-save-btn")
                 page.click("#coop-aid-req-btn")
                 page.click("#pulse-run-btn")
-                page.wait_for_selector("#pulse-recipes-out pre", timeout=8000)
+                page.wait_for_selector("#pulse-recipes-out details", timeout=8000)
                 page.click("#recipe-run-btn")
-                page.wait_for_selector("#pulse-recipes-out pre", timeout=8000)
+                page.wait_for_selector("#pulse-recipes-out details", timeout=8000)
                 assert page.locator("#swarm-coop-out").inner_text().strip() != ""
                 assert page.locator("#pulse-recipes-out").inner_text().strip() != ""
 

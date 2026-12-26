@@ -214,7 +214,8 @@ class _QueueTextOut:
     def flush(self) -> None:
         return None
 
-    def read_msg(self, timeout: float = 5.0) -> dict:
+    # 22.12.2026: 5 с не хватало, когда диск замирал на commit (стек: store.py commit); зависший сервер упадёт и на 30.
+    def read_msg(self, timeout: float = 30.0) -> dict:
         return self._q.get(timeout=timeout)
 
 

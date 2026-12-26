@@ -16,6 +16,11 @@ import tempfile
 
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
+ACCEPT = "PADAM_ACCEPT_LICENSE_SHA256"      # your own consent to the license; the check passes it on and never sets it for you
+if not os.environ.get(ACCEPT):
+    raise SystemExit(f"Read the PADAM License (LICENSE) first, then set {ACCEPT} to its SHA-256. "
+                     "The value is printed by: python -c \"import hashlib;print(hashlib.sha256(open('LICENSE','rb').read()"
+                     ".replace(b'\\r\\n',b'\\n')).hexdigest())\"")
 SPEC = sys.argv[1] if len(sys.argv) > 1 else "padam-nocturne"
 FAKE_KEY = "sk-" + "langchaincheck" + "AbCdEf0123456789XyZ0123456789"   # synthetic, not a real key
 
@@ -23,7 +28,7 @@ FAKE_KEY = "sk-" + "langchaincheck" + "AbCdEf0123456789XyZ0123456789"   # synthe
 async def main() -> int:
     folder = tempfile.mkdtemp(prefix="padam_lc_")
     db = os.path.join(folder, "memory.db")
-    env = {k: v for k, v in os.environ.items() if not k.startswith("PADAM_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PADAM_") or k == ACCEPT}
     env.update({"PADAM_DB": db, "OLLAMA_URL": "http://127.0.0.1:9", "PYTHONIOENCODING": "utf-8"})
     client = MultiServerMCPClient({"padam": {"command": "uvx", "args": ["--from", SPEC, "padam-nocturne"],
                                              "transport": "stdio", "env": env}})

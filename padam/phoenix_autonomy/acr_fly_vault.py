@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Био-инспирированный ACR арбитр (4,3 мкс) и 2-ступенчатый шифрованный индекс FlyHash + ONNX.
 
 Соединяет идеи AIfa Cognitive Runtime (коннектом FlyWire v783) с криптографией PADAM NOCTURNE:
@@ -251,7 +251,7 @@ class EncryptedDiskFlyOnnxIndex:
         self.candidate_pool = int(candidate_pool)
         self.apl_novelty_min_hamming = int(apl_novelty_min_hamming)
         self.fly = FlyHashEncoder(input_dim=self.dim)
-        self.conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        self.conn = sqlite3.connect(self.db_path, check_same_thread=False, timeout=30)
         self._configure_sqlite()
         self._init_schema()
         self.rowids: np.ndarray = np.empty(0, dtype=np.int64)

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Сетевой предохранитель (SSRF-защита) и ограничение прав доступа к файлам с токенами.
 
 Единый модуль для проверки всех исходящих URL (ollama_url, api_base_url,
@@ -10,6 +10,7 @@ HTTP-редиректы на запрещённые адреса.
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 from ctypes import wintypes
 import http.client
@@ -19,6 +20,7 @@ from pathlib import Path
 import re
 import socket
 import subprocess
+import sys
 
 from ._no_window import NO_WINDOW
 import urllib.error
@@ -133,6 +135,27 @@ def get_egress_log(limit: int = 50) -> list[dict[str, Any]]:
     with _EGRESS_LOCK:
         return list(_EGRESS_LOG)[-lim:][::-1]
 
+def is_loopback_host(host: str) -> bool:
+    """Имя — это сам этот компьютер: localhost, 127.0.0.0/8 или ::1. Имя вида 127.evil.example сюда не подходит."""
+    name = str(host or "").strip().lower()
+    if name.startswith("[") and name.endswith("]"):
+        name = name[1:-1]
+    if name == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
+
+
+def host_header_name(header: str) -> str:
+    """Имя узла из заголовка Host без порта; адрес IPv6 — без скобок."""
+    value = str(header or "").strip().lower()
+    if value.startswith("["):
+        return value[1:].split("]")[0]
+    return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
+
+
 def _is_canonical_v4_literal(host: str) -> bool:
     """Проверяет, что строка является строго стандартной 4-октетной IPv4 без ведущих нулей/hex."""
     parts = host.split(".")
@@ -141,6 +164,29 @@ def _is_canonical_v4_literal(host: str) -> bool:
     if not all(_CANONICAL_DECIMAL_V4_PART_RE.fullmatch(p) for p in parts):
         return False
     return all(0 <= int(p) <= 255 for p in parts)
+
+
+def plain_host(host: str) -> str:
+    """Один вид для всех записей одного адреса: 2852039166, 0xa9.0xfe.169.254 и [::ffff:169.254.169.254] — это 169.254.169.254."""
+    h = str(host or "").strip().lower().strip("[]").split("%")[0].rstrip(".")
+    try:
+        ip = ipaddress.ip_address(h)
+        return str(getattr(ip, "ipv4_mapped", None) or ip)
+    except ValueError:
+        pass
+    parts = h.split(".")
+    if len(parts) <= 4 and all(re.fullmatch(r"0x[0-9a-f]*|[0-9]+", p) for p in parts):
+        try:
+            nums = [int(p[2:] or "0", 16) if p.startswith("0x") else int(p, 8) if len(p) > 1 and p[0] == "0" else int(p) for p in parts]
+            value = nums[-1]
+            for i, n in enumerate(nums[:-1]):
+                if n > 255:
+                    return h
+                value += n << (24 - 8 * i)
+            return str(ipaddress.IPv4Address(value))
+        except (ValueError, ipaddress.AddressValueError):
+            return h
+    return h
 
 
 def _check_ip_allowed(
@@ -269,7 +315,8 @@ def validate_outbound_url(
             if resolve_dns:
                 target_port = port or (443 if scheme == "https" else 80)
                 try:
-                    infos = socket.getaddrinfo(host_clean, target_port, type=socket.SOCK_STREAM)
+                    with without_database():
+                        infos = socket.getaddrinfo(host_clean, target_port, type=socket.SOCK_STREAM)
                 except socket.gaierror as exc:
                     if fail_on_dns_error:
                         raise ValueError(_msg(f"Не удалось разрешить DNS для {host_clean!r}: {exc}", f"Could not resolve DNS for {host_clean!r}: {exc}")) from exc
@@ -452,6 +499,54 @@ class _GuardedHTTPSHandler(urllib.request.HTTPSHandler):
         return self.do_open(self._conn_cls, req, context=self._context)
 
 
+@contextlib.contextmanager
+def without_database():
+    """Пока ждём сеть, база свободна для остальных. Работает само в любом вызове через этот модуль.
+
+    26.12.2026: замок базы отпускали по одному месту, и каждый раз находилось новое: вход в почту, проверка адреса,
+    опрос своей модели останавливали поиск и все окна Studio. Незаконченная запись остаётся под замком: чужой вызов не
+    должен сохранить её половину."""
+    store = sys.modules.get("padam.store")
+    live: list = []
+    while store is not None:
+        try:
+            live = list(store._ЖИВЫЕ)
+            break
+        except RuntimeError:            # в этот миг открылась ещё одна база
+            continue
+    freed = []
+    for one in live:
+        try:
+            if one._lock._is_owned() and not one.conn.in_transaction:
+                freed.append((one._lock, one._lock._release_save()))
+        except Exception:               # noqa: BLE001 — база уже закрывается
+            continue
+    try:
+        yield
+    finally:
+        for lock, depth in reversed(freed):
+            lock._acquire_restore(depth)
+
+
+def _reads_without_database(response):
+    """Ответ сервера тоже читается без замка: чужой сайт может отдавать его по байту."""
+    real = getattr(response, "read", None)
+
+    def read(*args, **kwargs):
+        with without_database():
+            return real(*args, **kwargs)
+    with contextlib.suppress(AttributeError):
+        response.read = read
+    return response
+
+
+def urlopen(request, timeout: float = 10.0):
+    """`urllib.request.urlopen` для адресов, которые задал владелец или сам код (своя модель, его webhook)."""
+    with without_database():
+        response = urllib.request.urlopen(request, timeout=timeout)     # noqa: S310
+    return _reads_without_database(response)
+
+
 def safe_urlopen(
     req_or_url: urllib.request.Request | str,
     *,
@@ -501,7 +596,9 @@ def safe_urlopen(
         _GuardedHTTPSHandler(_peer_guarded(http.client.HTTPSConnection, **policy)),
         redirect_handler,
     )
-    return opener.open(req, timeout=timeout)
+    with without_database():
+        response = opener.open(req, timeout=timeout)
+    return _reads_without_database(response)
 
 
 def _windows_current_user_sid() -> str:
@@ -657,9 +754,11 @@ def restrict_file_to_owner(path: Path | str) -> bool:
 
     try:
         sid = _windows_current_user_sid()
-        # Отключаем наследование и выдаём чтение+запись только текущему SID (без привязки к локали ОС)
+        # Отключаем наследование и выдаём права только текущему SID (без привязки к локали ОС). 26.12.2026: M, а не R,W —
+        # без права удаления Windows не давала ни заменить, ни стереть файл везде, кроме профиля пользователя, и на втором
+        # диске не писались копия с паролем, печать базы и ключи.
         res = subprocess.run(
-            ["icacls", str(target), "/inheritance:r", "/grant:r", f"*{sid}:(R,W)"],
+            ["icacls", str(target), "/inheritance:r", "/grant:r", f"*{sid}:(M)"],
             capture_output=True,
             text=True, encoding="utf-8", errors="replace",
             timeout=10,

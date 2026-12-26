@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Продвинутый интеллект памяти PADAM: Корзина/Diff, IDE-правила, Контекстный Компас, Санитар дублей, Проводник /memories и Git Team Sync (пп. 5, 6, 7, 8, 10, 17)."""
 from __future__ import annotations
 
@@ -8,12 +8,14 @@ import hashlib
 import hmac
 import json
 import re
+import sqlite3
 import uuid
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from . import atomic_file
 from . import ark, audit_chain, integrity, obsidian_sync, safety
 from .i18n import t as _msg
 
@@ -139,7 +141,7 @@ def list_recycle_bin(memory: Any, *, limit: int = 50) -> dict[str, Any]:
     lim = max(1, min(200, int(limit)))
     with _lock_of(memory):
         rows = memory.store.conn.execute(
-            "SELECT * FROM memory_recycle_bin WHERE user_id = ? ORDER BY deleted_at DESC LIMIT ?",
+            "SELECT * FROM memory_recycle_bin WHERE user_id = ? AND content <> '' ORDER BY deleted_at DESC LIMIT ?",
             (memory.user_id, lim),
         ).fetchall()
     return {"ok": True, "count": len(rows), "items": [dict(r) for r in rows]}
@@ -157,10 +159,13 @@ def restore_from_recycle_bin(memory: Any, bin_id: str) -> dict[str, Any]:
         ).fetchone()
         if row is None:
             return {"ok": False, "error": "bin_item_not_found"}
-        conn.execute(
-            "UPDATE memory SET status = ? WHERE id = ? AND user_id = ?",
+        cur = conn.execute(
+            "UPDATE memory SET status = ? WHERE id = ? AND user_id = ? AND content IS NOT NULL",
             (str(row["prev_status"] or "active"), row["record_id"], memory.user_id),
         )
+        if not cur.rowcount:
+            conn.rollback()
+            return {"ok": False, "error": "record_forgotten"}
         conn.execute("DELETE FROM memory_recycle_bin WHERE bin_id = ? AND user_id = ?", (bid, memory.user_id))
         conn.commit()
     return {"ok": True, "restored_record_id": row["record_id"], "bin_id": bid}
@@ -288,6 +293,44 @@ def revert_record_version(memory: Any, record_id: str, target_version_id: str) -
 # ---------------------------------------------------------------------------
 # Пункт 6: Авто-генератор файлов инструкций IDE (CLAUDE.md, .cursorrules, AGENTS.md, GEMINI.md)
 # ---------------------------------------------------------------------------
+def _rule_line(content: str) -> str:
+    """Текст записи в том виде, в каком он ложится в файл правил IDE."""
+    return _PII_RE.sub("[REDACTED]", safety.redact(str(content))[0]).replace("\n", " ").strip()[:260]
+
+
+def forget_in_rule_files(memory: Any, contents: list[str]) -> int:
+    """Убрать забытое из нашего блока в CLAUDE.md, AGENTS.md и других файлах правил, которые PADAM писал сам.
+
+    26.12.2026: строка оставалась там до следующей синхронизации, и агент продолжал читать забытое. Правим только блок
+    между метками PADAM; файл, который сейчас недоступен, не мешает «Забыть».
+    """
+    lines = {_rule_line(c) for c in contents if c}
+    lines.discard("")
+    if not lines:
+        return 0
+    try:
+        seen = {str(json.loads(r["details"]).get("file") or "") for r in memory.store.query(
+            "SELECT DISTINCT details FROM ark_audit_chain WHERE user_id = ? AND action = 'ide_rules_synced'", (memory.user_id,))}
+    except (sqlite3.Error, ValueError, AttributeError, RecursionError):
+        return 0
+    cleaned = 0
+    for name in sorted(seen - {""}):
+        path = Path(name)
+        try:
+            raw = path.read_bytes().decode("utf-8")
+            head, begin, rest = raw.partition(_PADAM_BEGIN)
+            block, end, tail = rest.partition(_PADAM_END)
+            if not end:
+                continue
+            kept = [x for x in block.splitlines(keepends=True) if re.sub(r"^- \*\*\[[^\]]*\]\*\* ", "", x.strip()) not in lines]
+            if "".join(kept) != block:
+                atomic_file.write(path, (head + begin + "".join(kept) + end + tail).encode("utf-8"))
+                cleaned += 1
+        except (OSError, UnicodeDecodeError):
+            continue
+    return cleaned
+
+
 def sync_ide_rules_file(
     memory: Any,
     *,
@@ -333,11 +376,10 @@ def sync_ide_rules_file(
     ]
     included = 0
     for r in rows:
-        txt, _ = safety.redact(str(r["content"]))
-        txt = _PII_RE.sub("[REDACTED]", txt).replace("\n", " ").strip()
-        if not txt or safety.looks_like_instruction(txt):
+        txt = _rule_line(r["content"])
+        if not txt or safety.looks_like_instruction(str(r["content"])):
             continue
-        bullets.append(f"- **[{r['kind']}]** {txt[:260]}")
+        bullets.append(f"- **[{r['kind']}]** {txt}")
         included += 1
     bullets.append(_PADAM_END)
     block = "\n".join(bullets)
@@ -352,7 +394,7 @@ def sync_ide_rules_file(
 
     if not dry_run:
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(new_full, encoding="utf-8")
+        atomic_file.write(out_path, new_full)
         audit_chain.append_audit(memory, "ide_rules_synced", {"file": str(out_path), "items": included, "scope": scope}, agent_id="owner")
 
     return {
@@ -374,6 +416,7 @@ def compose_token_budget_context(
     query: str,
     max_tokens: int = 1200,
     scope: str | None = None,
+    only_scope: str | None = None,
 ) -> dict[str, Any]:
     """Собирает компактный, без дублей контекстный брифинг ровно в бюджет max_tokens и считает % экономии."""
     q = str(query or "").strip()
@@ -393,9 +436,9 @@ def compose_token_budget_context(
     if not raw_items:
         with _lock_of(memory):
             rows = memory.store.conn.execute(
-                "SELECT id, kind, content FROM memory WHERE user_id = ? AND status = 'active' AND content IS NOT NULL "
-                "ORDER BY importance DESC, created_at DESC LIMIT 25",
-                (memory.user_id,),
+                "SELECT id, kind, content FROM memory WHERE user_id = ? AND status = 'active' AND content IS NOT NULL"
+                + (ark._PIN_SQL if only_scope else "") + " ORDER BY importance DESC, created_at DESC LIMIT 25",
+                (memory.user_id, *(ark._pin_params(only_scope) if only_scope else ())),
             ).fetchall()
             raw_items = [dict(r) for r in rows]
 
@@ -405,10 +448,12 @@ def compose_token_budget_context(
         ark._ensure_tables(memory)
         with _lock_of(memory):
             c_rows = memory.store.conn.execute(
-                "SELECT title, status FROM ark_commitment WHERE user_id = ? AND status IN ('open', 'in_progress') LIMIT 8",
-                (memory.user_id,),
+                "SELECT title, status FROM ark_commitment WHERE user_id = ? AND status IN ('open', 'in_progress') "
+                "AND COALESCE(agent_id, '') <> ? LIMIT 8",
+                (memory.user_id, ark.PERSONAL),
             ).fetchall()
-            open_comms = [dict(c) for c in c_rows]
+            # У поручений нет области: сессии, закреплённой за одним проектом, их не показываем (24.12.2026).
+            open_comms = [] if only_scope else [dict(c) for c in c_rows]
     except Exception:
         pass
 
@@ -475,6 +520,7 @@ def scan_memory_hygiene(
     stale_days: int = 90,
     sim_threshold: float = 0.72,
     limit: int = 400,
+    only_scope: str | None = None,
 ) -> dict[str, Any]:
     """Ищет кластеры похожих дублей и устаревшие записи старше stale_days с 0 обращений."""
     lim = max(10, min(2000, int(limit)))
@@ -486,8 +532,11 @@ def scan_memory_hygiene(
             "SELECT id, scope, kind, content, created_at, last_seen_at, access_count, importance "
             "FROM memory WHERE user_id = ? AND status = 'active' AND content IS NOT NULL "
             "ORDER BY created_at DESC LIMIT ?",
-            (memory.user_id, lim),
+            (memory.user_id, lim if not only_scope else 100_000),
         ).fetchall()
+    if only_scope:      # сессия, закреплённая за одной областью, чужих записей не видит
+        from .mcp_daemon import scope_matches_pin
+        rows = [r for r in rows if scope_matches_pin(r["scope"], only_scope)][:lim]
 
     stale: list[dict[str, Any]] = []
     grams_list: list[tuple[dict[str, Any], set[str]]] = []
@@ -559,12 +608,7 @@ def merge_duplicate_cluster(
     drop_ids = [v["id"] for v in valid[1:]]
     if canonical_content.strip():
         clean_new, _ = safety.redact(canonical_content.strip())
-        with _lock_of(memory):
-            memory.store.conn.execute(
-                "UPDATE memory SET content = ?, last_confirmed_at = ? WHERE id = ? AND user_id = ?",
-                (clean_new, _utc_now(), keep["id"], memory.user_id),
-            )
-            memory.store.conn.commit()
+        memory.replace_text(keep["id"], clean_new, sign=True, last_confirmed_at=_utc_now())
     bin_res = soft_delete_records(memory, drop_ids)
     audit_chain.append_audit(memory, "memory_duplicates_merged", {"kept_id": keep["id"], "archived_ids": drop_ids}, agent_id="owner")
     return {

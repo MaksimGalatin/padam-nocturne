@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Г6: Полная проверка соответствия протоколу MCP (2024-11-05, 2025-06-18 и 2026-07-28)
 по всем инструментам, ресурсам, шаблонам ресурсов, подсказкам, elicitation и двум транспортам (stdio и Streamable HTTP).
 """
@@ -21,7 +21,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 def _license_sha256() -> str:
-    """SHA-256 файла LICENSE (переводы строк LF) — так проверка принимает Лицензию 1.2 тем же путём, что и сервер без экрана."""
+    """SHA-256 файла LICENSE (переводы строк LF) — так проверка принимает Лицензию 1.3 тем же путём, что и сервер без экрана."""
     import hashlib as _hl
     путь = Path(__file__).resolve().parents[1] / "LICENSE"
     return _hl.sha256(путь.read_bytes().replace(b"\r\n", b"\n")).hexdigest()

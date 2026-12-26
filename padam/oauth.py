@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """OAuth 2.1 (PKCE S256) и метаданные защищённого ресурса RFC 9728 для локального MCP и PADAM Studio.
 
 Для MCP HTTP-сервера включается через ``PADAM_MCP_OAUTH=1`` или ``make_mcp_http_server(..., oauth=True)``.
@@ -19,6 +19,7 @@ import secrets
 import threading
 import time
 from typing import Callable
+from . import net_guard
 from .i18n import t as _msg
 from urllib.parse import urlencode, urlsplit
 
@@ -47,9 +48,32 @@ SLEEP_TOOLS: frozenset[str] = frozenset({
     "padam_rollback",
 })
 
+# 22.12.2026 (аудит Новы, PAD-02): ресурс — это тот же инструмент, только по адресу. Раньше любой resources/read
+# требовал лишь padam:read, поэтому клиент с правом чтения получал по адресу то, что как инструмент доступно только
+# владельцу: письма Семьи, пробуждение, кабинет, казну, права приложений. Здесь — явный список, всё прочее владельцу.
+READ_RESOURCES: frozenset[str] = frozenset({
+    "padam://stats", "padam://profile", "padam://recent", "padam://communities", "padam://briefing", "padam://reflect",
+    "padam://mcp-telemetry", "ui://padam/communities",
+})
+READ_RESOURCE_PREFIXES: tuple[str, ...] = (
+    "padam://record/", "padam://timeline/", "padam://scope/", "padam://asof/", "padam://asof-graph/",
+    "padam://conflicts/", "padam://graph/", "padam://help/", "padam://communities/", "padam://briefing/",
+    "padam://reflect?", "ui://padam/graph/",
+)
+OWNER_PROMPTS: frozenset[str] = frozenset({"awaken_aifa", "handoff_family", "security_self_check"})
+
 _RE_CHROME_EXT = re.compile(r"^chrome-extension://[a-z]{32}/.*$")
 _RE_MOZ_EXT = re.compile(r"^moz-extension://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/.*$", re.I)
 _RE_CHROMIUMAPP = re.compile(r"^https://[a-z]{32}\.chromiumapp\.org(/.*)?$")
+
+
+MAX_CLIENTS = 500      # программ, которым открыта регистрация; живые доступы под предел не попадают
+
+
+def is_read_resource(uri: object) -> bool:
+    """Ресурс, который можно прочитать с правом padam:read. Незнакомый адрес — только владельцу."""
+    u = str(uri or "").strip()
+    return u in READ_RESOURCES or u.startswith(READ_RESOURCE_PREFIXES)
 
 
 def required_scope_for_rpc(req: dict) -> str | None:
@@ -66,12 +90,15 @@ def required_scope_for_rpc(req: dict) -> str | None:
         return OWNER_SCOPE  # padam_export, деньги, площадки, забывание и всё новое — только владелец
     if method in ("tasks/create", "tasks/cancel"):
         return "padam:sleep"
+    params = req.get("params") if isinstance(req.get("params"), dict) else {}
+    if method in ("resources/read", "resources/subscribe"):
+        return "padam:read" if is_read_resource(params.get("uri")) else OWNER_SCOPE
+    if method == "prompts/get" and params.get("name") in OWNER_PROMPTS:
+        return OWNER_SCOPE
     if method in (
         "tools/list",
         "resources/list",
         "resources/templates/list",
-        "resources/read",
-        "resources/subscribe",
         "resources/unsubscribe",
         "prompts/list",
         "prompts/get",
@@ -97,9 +124,7 @@ def is_local_redirect_uri(uri: str, *, allow_extensions: bool = False) -> bool:
     if p.scheme not in ("http", "https"):
         return False
     host = (p.hostname or "").lower()
-    if host not in ("127.0.0.1", "localhost", "::1") and not host.startswith("127."):
-        return False
-    return True
+    return net_guard.is_loopback_host(host)
 
 
 def _s256_challenge(verifier: str) -> str:
@@ -278,6 +303,8 @@ class LocalOAuth21Server:
         if (
             not isinstance(uris, list)
             or not uris
+            or len(uris) > 10
+            or not all(isinstance(u, str) and len(u) <= 2048 for u in uris)
             or not all(is_local_redirect_uri(u, allow_extensions=self.allow_extensions) for u in uris)
         ):
             raise ValueError("redirect_uris must be a non-empty list of allowed local/extension URIs")
@@ -295,9 +322,23 @@ class LocalOAuth21Server:
         }
         with self._lock:
             self._clients[client_id] = record
+            while len(self._clients) > MAX_CLIENTS:      # здесь только копия: знакомый клиент найдётся в базе
+                self._clients.pop(next(iter(self._clients)))
         st = self._get_store()
         if st is not None:
             with st._lock:
+                # Регистрация открыта любой программе этого компьютера. Без предела она росла бы вместе с базой памяти.
+                # Место освобождают самые старые записи без действующего доступа.
+                extra = st.conn.execute("SELECT COUNT(*) FROM oauth_clients").fetchone()[0] - MAX_CLIENTS + 1
+                if extra > 0:
+                    st.conn.execute(
+                        """DELETE FROM oauth_clients WHERE client_id IN (
+                               SELECT c.client_id FROM oauth_clients c WHERE NOT EXISTS (
+                                   SELECT 1 FROM oauth_tokens t
+                                   WHERE t.client_id = c.client_id AND t.revoked_at IS NULL AND t.expires_at > ?)
+                               ORDER BY c.created_at, c.rowid LIMIT ?)""",
+                        (now_i, extra),
+                    )
                 st.conn.execute(
                     "INSERT INTO oauth_clients (client_id, client_name, redirect_uris_json, created_at) VALUES (?, ?, ?, ?)",
                     (client_id, name, json.dumps(list(uris)), now_i),
@@ -349,7 +390,13 @@ class LocalOAuth21Server:
             f'<input type="hidden" name="{html.escape(k)}" value="{html.escape(v)}">'
             for k, v in hidden.items()
         )
-        scopes_li = "".join(f"<li><code>{html.escape(s)}</code></li>" for s in auth_req["scopes"])
+        about = {
+            "padam:read": _msg("читать память и журнал действий", "read your memory and the activity log"),
+            "padam:write": _msg("добавлять записи от своего имени, подтверждать и оспаривать их", "add records under its own name, confirm and dispute them"),
+            "padam:sleep": _msg("запускать наведение порядка в памяти", "run memory housekeeping"),
+            "studio:hearth": _msg("читать и писать в ленту агентов", "read and post in the agents' feed"),
+        }
+        scopes_li = "".join(f"<li><code>{html.escape(s)}</code>{' — ' + html.escape(about[s]) if s in about else ''}</li>" for s in auth_req["scopes"])
         return (
             f"<!doctype html><html lang='{_msg('ru', 'en')}'><head><meta charset='utf-8'>"
             "<title>PADAM OAuth 2.1 Authorization</title>"
@@ -399,6 +446,7 @@ class LocalOAuth21Server:
                 "redirect_uri": redirect_uri,
                 "code_challenge": auth_req["code_challenge"],
                 "scopes": auth_req["scopes"],
+                "owner": hashlib.sha256(expected_tok.encode("utf-8")).digest(),
                 "expires_at": now + self.code_ttl,
             }
         q = {"code": code}
@@ -424,6 +472,9 @@ class LocalOAuth21Server:
         if not rec or rec["expires_at"] < now:
             raise ValueError("invalid_grant")
         if rec["client_id"] != client_id or rec["redirect_uri"] != redirect_uri:
+            raise ValueError("invalid_grant")
+        # Владелец сменил токен, возможно в другой программе: согласие, данное по старому, доступа больше не даёт.
+        if not hmac.compare_digest(rec["owner"], hashlib.sha256(self._current_owner_token().encode("utf-8")).digest()):
             raise ValueError("invalid_grant")
         expected_challenge = _s256_challenge(verifier)
         if not hmac.compare_digest(expected_challenge.encode("ascii"), rec["code_challenge"].encode("ascii")):
@@ -474,27 +525,27 @@ class LocalOAuth21Server:
         with self._lock:
             self._purge_expired_locked(now)
             rec = self._tokens.get(key_id)
-        if rec is None:
-            st = self._get_store()
-            if st is not None:
-                with st._lock:
-                    row = st.conn.execute(
-                        "SELECT key_id, client_id, client_name, salt, digest, scopes_json, expires_at, revoked_at "
-                        "FROM oauth_tokens WHERE key_id = ?",
-                        (key_id,),
-                    ).fetchone()
-                if row:
-                    rec = {
-                        "salt": bytes(row["salt"]),
-                        "digest": bytes(row["digest"]),
-                        "scopes": set(json.loads(str(row["scopes_json"]))),
-                        "client_id": str(row["client_id"]),
-                        "client_name": str(row["client_name"]),
-                        "expires_at": float(row["expires_at"]),
-                        "revoked_at": row["revoked_at"],
-                    }
-                    with self._lock:
-                        self._tokens[key_id] = rec
+        st = self._get_store()
+        if st is not None:      # база главнее памяти процесса: доступ мог отозвать другой процесс (25.12.2026)
+            rec = None
+            with st._lock:
+                row = st.conn.execute(
+                    "SELECT key_id, client_id, client_name, salt, digest, scopes_json, expires_at, revoked_at "
+                    "FROM oauth_tokens WHERE key_id = ?",
+                    (key_id,),
+                ).fetchone()
+            if row:
+                rec = {
+                    "salt": bytes(row["salt"]),
+                    "digest": bytes(row["digest"]),
+                    "scopes": set(json.loads(str(row["scopes_json"]))),
+                    "client_id": str(row["client_id"]),
+                    "client_name": str(row["client_name"]),
+                    "expires_at": float(row["expires_at"]),
+                    "revoked_at": row["revoked_at"],
+                }
+                with self._lock:
+                    self._tokens[key_id] = rec
         if not rec or rec.get("revoked_at") is not None or rec["expires_at"] < now:
             return None
         if not hmac.compare_digest(_hash_token(rec["salt"], token), rec["digest"]):
@@ -568,6 +619,24 @@ class LocalOAuth21Server:
                 if cur.rowcount > 0:
                     changed = True
         return changed
+
+    def revoke_all(self) -> int:
+        """Отзывает все выданные доступы: владелец сменил свой токен."""
+        now_i = int(time.time())
+        with self._lock:
+            n = 0
+            for rec in self._tokens.values():
+                if rec.get("revoked_at") is None:
+                    rec["revoked_at"] = now_i
+                    n += 1
+            self._codes.clear()
+        st = self._get_store()
+        if st is None:
+            return n
+        with st._lock:
+            cur = st.conn.execute("UPDATE oauth_tokens SET revoked_at = ? WHERE revoked_at IS NULL", (now_i,))
+            st.conn.commit()
+        return cur.rowcount
 
     def _purge_expired_locked(self, now: float) -> None:
         dead_c = [k for k, v in self._codes.items() if v["expires_at"] < now]

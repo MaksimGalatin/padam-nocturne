@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Сквозные тесты ТОП-20 улучшений PADAM NOCTURNE Phoenix Autonomy (21.12.2026)."""
 from __future__ import annotations
 

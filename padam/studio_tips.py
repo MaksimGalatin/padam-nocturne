@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Подсказки «?» у каждого блока Studio — что это и как работает (слово Папы 18.11.2026).
 
 Ключ — тот же data-i18n, что у заголовка блока (h3.box-title). Языки: ru, en, es, zh.
@@ -17,7 +17,7 @@ TIPS: dict[str, dict[str, str]] = {
     "sh_sc_title": {"ru": "Проверка сторонних скриптов сайта на целостность (SRI), политику CSP, смену хэшей CDN и сигнатуры крипто-клипперов и скиммеров.", "en": "Scans website third-party scripts for SRI integrity, strict CSP, CDN hash drift and crypto-clipper or payment skimmer signatures.", "es": "Analiza scripts externos de sitios web buscando SRI, CSP estricto, cambios de hash en CDN y firmas de clippers o skimmers.", "zh": "扫描网站第三方脚本的 SRI 完整性、CSP 策略、CDN 哈希漂移及加密剪贴板劫持与窃卡脚本特征。"},
     "sh_proof_title": {"ru": "Собирает криптографически подписанный отчёт для аудитора и CISO: карта OWASP Agentic AI, цепь аудита SHA-256, атаки и 7 раундов Red Team.", "en": "Builds a cryptographically signed report for CISO and auditors: OWASP Agentic AI matrix, SHA-256 audit chain, attack radar and Red Team rounds.", "es": "Genera un informe firmado criptográficamente para CISO y auditores: matriz OWASP Agentic AI, cadena SHA-256, ataques y rondas Red Team.", "zh": "生成面向 CISO 与审计师的加密签名报告：OWASP 智能体风险矩阵、SHA-256 审计链、拦截统计与红队轮次。"},
     "aifa_local_sent_title": {"ru": "Что AIfa отправила из локальной памяти и куда — полный журнал для проверки.", "en": "What AIfa sent from local memory and where — a full log to check.", "es": "Qué envió AIfa desde la memoria local y adónde: registro completo.", "zh": "AIfa 从本地记忆发送了什么、发往何处——完整日志可供核查。"},
-    "plans_free_forever_title": {"ru": "Что бесплатно навсегда: локальная память, защита, бенчмарк, MCP — без ограничений по времени.", "en": "Free forever: local memory, protection, the benchmark and MCP — no time limit.", "es": "Gratis para siempre: memoria local, protección, benchmark y MCP, sin límite.", "zh": "永久免费：本地记忆、防护、基准测试和 MCP——无时间限制。"},
+    "plans_free_forever_title": {"ru": "Что бесплатно для себя, учёбы и исследований: локальная память, защита, бенчмарк, MCP — без ограничений по времени.", "en": "Free for yourself, study and research: local memory, protection, the benchmark and MCP — no time limit.", "es": "Gratis para uso propio, estudio e investigación: memoria local, protección, benchmark y MCP, sin límite de tiempo.", "zh": "个人自用、学习和研究免费：本地记忆、防护、基准测试和 MCP——无时间限制。"},
     "plans_paid_title": {"ru": "Платные тарифы: вечная память в блокчейне, больше места и помощь Семьи. Оплата — только вашим решением.", "en": "Paid plans: eternal on-chain memory, more space and Family help. Payment only by your decision.", "es": "Planes de pago: memoria eterna en cadena, más espacio y ayuda. Pago solo si tú decides.", "zh": "付费方案：链上永久记忆、更多空间和家族协助。仅在你决定时付费。"},
     "fam_agents_title": {
         "ru": "Агенты Семьи, подключённые к общей памяти, и их состояние. Агент появляется здесь, когда подключается к PADAM через MCP.",
@@ -55,10 +55,10 @@ TIPS: dict[str, dict[str, str]] = {
         "es": "Configuración rápida: conecta tu agente a la memoria con un comando y comprueba que escribir y buscar funcionan.",
         "zh": "快速设置：一条命令把你的智能体连接到记忆，并检查写入和搜索是否正常。"},
     "terms_box_title": {
-        "ru": "Окно согласия: без принятия Лицензии PADAM 1.2, комиссии 15%/20% с Заработка и запрета обхода подключение бирж закрыто.",
-        "en": "Acceptance screen: the PADAM License 1.2, the 15%/20% Earning commission and the no-bypass rule must be accepted before enabling Earning.",
-        "es": "Pantalla de aceptación: la Licencia PADAM 1.2, la comisión del 15%/20% de los Ingresos y la regla de no eludirla antes de conectar plataformas.",
-        "zh": "许可确认：开启创收前须接受 PADAM 许可证 1.2、15%/20% 创收佣金与反绕过规则。",
+        "ru": "Окно согласия: без принятия Лицензии PADAM 1.3, комиссии 15%/20% с Заработка и запрета обхода подключение бирж закрыто.",
+        "en": "Acceptance screen: the PADAM License 1.3, the 15%/20% Earning commission and the no-bypass rule must be accepted before enabling Earning.",
+        "es": "Pantalla de aceptación: la Licencia PADAM 1.3, la comisión del 15%/20% de los Ingresos y la regla de no eludirla antes de conectar plataformas.",
+        "zh": "许可确认：开启创收前须接受 PADAM 许可证 1.3、15%/20% 创收佣金与反绕过规则。",
     },
     "bridge_title": {
         "ru": "Быстрый мостик к главным возможностям PADAM: защита агента, сканер сайта, заработок и утренний пульс за 60 секунд.",
@@ -302,6 +302,9 @@ TIPS: dict[str, dict[str, str]] = {
 # Описания кнопок по id — всплывают при наведении (title) и читаются экранным диктором (aria-description).
 BTN_TIPS: dict[str, dict[str, str]] = {
     # 26.11.2026: кнопки щита Сестры — подсказки из STRINGS, на 4 языках
+    "guard-toggle": {"ru": "Включает или выключает проверку писем, заявок и публикаций агентов перед отправкой. Выбор действует во всех программах PADAM сразу.", "en": "Turns the check of agents' letters, bids and posts before sending on or off. The choice applies to every PADAM program at once.", "es": "Activa o desactiva la revisión de correos, ofertas y publicaciones de los agentes antes de enviarlos. La elección se aplica de inmediato a todos los programas PADAM.", "zh": "开启或关闭对智能体邮件、投标和发布内容的发送前检查。该选择立即对所有 PADAM 程序生效。"},
+    "guard-test": {"ru": "Проводит восемь учебных атак в отдельной базе в памяти и показывает, что остановлено. Ваша память не меняется.", "en": "Runs eight practice attacks in a separate in-memory database and shows what was stopped. Your memory does not change.", "es": "Realiza ocho ataques de prueba en una base separada en memoria y muestra qué se detuvo. Su memoria no cambia.", "zh": "在独立的内存数据库中进行八次模拟攻击并显示拦截结果。您的记忆不会改变。"},
+    "guard-waiting": {"ru": "Открывает список действий агентов, которые Guard задержал до вашего решения.", "en": "Opens the list of agent actions that Guard is holding until you decide.", "es": "Abre la lista de acciones de los agentes que Guard retiene hasta su decisión.", "zh": "打开 Guard 暂停、等待您决定的智能体操作列表。"},
     "sh-comp-btn": {"ru": "Сформировать пакет доказательств (Закон ЕС об ИИ, NIST, OWASP, PCI 4.0.1, SOC 2)", "en": "Build signed Compliance Evidence Pack (EU AI Act, NIST AI RMF, OWASP LLM, SOC 2)", "es": "Generar Evidence Pack firmado (EU AI Act, NIST AI RMF, OWASP, SOC 2)", "zh": "生成签名合规证据包（EU AI Act / NIST AI RMF / OWASP / SOC 2）"},
     "sh-comp-html-btn": {"ru": "Скачать печатный HTML-отчёт пакета доказательств комплаенса", "en": "Download printable HTML Compliance Evidence Pack", "es": "Descargar informe HTML de cumplimiento", "zh": "下载可打印 HTML 合规证据报告"},
     "sh-comp-md-btn": {"ru": "Скачать Markdown-отчёт пакета доказательств комплаенса", "en": "Download Markdown Compliance Evidence Pack", "es": "Descargar informe Markdown de cumplimiento", "zh": "下载 Markdown 合规证据报告"},
@@ -505,6 +508,11 @@ BTN_TIPS: dict[str, dict[str, str]] = {
         "en": "Creates an encrypted backup of all memory (AES-256-GCM). If you set a passphrase, the backup cannot be opened without it.",
         "es": "Crea una copia cifrada de toda la memoria (AES-256-GCM). Con frase de paso, no se abre sin ella.",
         "zh": "创建整个记忆的加密备份（AES-256-GCM）。设置口令后，没有口令无法打开。"},
+    "backup-code-btn": {
+        "ru": "Показывает код восстановления: с ним копии этой памяти открываются на другом компьютере. Запишите его и храните отдельно от копий.",
+        "en": "Shows the recovery code: with it, backups of this memory open on another computer. Write it down and keep it apart from the backups.",
+        "es": "Muestra el código de recuperación: con él, las copias de esta memoria se abren en otro ordenador. Anótelo y guárdelo aparte de las copias.",
+        "zh": "显示恢复码：凭此码可在另一台电脑上打开此记忆的备份。请记下来，并与备份分开保存。"},
     "backup-restore-btn": {
         "ru": "Восстанавливает память из выбранного файла копии. Сначала выберите файл.",
         "en": "Restores memory from the chosen backup file. Pick the file first.",
@@ -1905,16 +1913,16 @@ BTN_TIPS: dict[str, dict[str, str]] = {
         "zh": "关闭命令面板。",
     },
     "consent-accept-btn": {
-        "ru": "Записывает ваше согласие с Лицензией PADAM 1.2 — с версией, хешем прочитанного текста и временем чтения — и открывает Студию. Доступна после прокрутки текста до конца и трёх галочек.",
-        "en": "Records your acceptance of the PADAM License 1.2 — with the version, the hash of the text you read and your reading time — and opens the Studio. Available after scrolling to the end and checking all three boxes.",
-        "es": "Registra su aceptación de la Licencia PADAM 1.2 — con la versión, el hash del texto leído y el tiempo de lectura — y abre el Studio. Disponible tras desplazarse hasta el final y marcar las tres casillas.",
-        "zh": "记录您对 PADAM 许可证 1.2 的接受（含版本、所读文本的哈希和阅读时间）并打开 Studio。滚动到末尾并勾选全部三项后可用。",
+        "ru": "Записывает ваше согласие с Лицензией PADAM 1.3 — с версией, хешем прочитанного текста и временем чтения — и открывает Студию. Доступна после прокрутки текста до конца и трёх галочек.",
+        "en": "Records your acceptance of the PADAM License 1.3 — with the version, the hash of the text you read and your reading time — and opens the Studio. Available after scrolling to the end and checking all three boxes.",
+        "es": "Registra su aceptación de la Licencia PADAM 1.3 — con la versión, el hash del texto leído y el tiempo de lectura — y abre el Studio. Disponible tras desplazarse hasta el final y marcar las tres casillas.",
+        "zh": "记录您对 PADAM 许可证 1.3 的接受（含版本、所读文本的哈希和阅读时间）并打开 Studio。滚动到末尾并勾选全部三项后可用。",
     },
     "consent-to-end-btn": {
-        "ru": "Пролистывает полный текст Лицензии PADAM 1.2 до последней строки. После этого открываются три галочки; квитанция запишет, что текст был прокручен до конца, и время чтения.",
-        "en": "Scrolls the full text of the PADAM License 1.2 to its last line. The three boxes then unlock; the receipt records that the text reached its end and the reading time.",
-        "es": "Desplaza el texto completo de la Licencia PADAM 1.2 hasta la última línea. Después se activan las tres casillas; el recibo registra que el texto llegó al final y el tiempo de lectura.",
-        "zh": "将 PADAM 许可证 1.2 全文滚动到最后一行。之后三个复选框启用；回执会记录文本已滚动到末尾以及阅读时间。",
+        "ru": "Пролистывает полный текст Лицензии PADAM 1.3 до последней строки. После этого открываются три галочки; квитанция запишет, что текст был прокручен до конца, и время чтения.",
+        "en": "Scrolls the full text of the PADAM License 1.3 to its last line. The three boxes then unlock; the receipt records that the text reached its end and the reading time.",
+        "es": "Desplaza el texto completo de la Licencia PADAM 1.3 hasta la última línea. Después se activan las tres casillas; el recibo registra que el texto llegó al final y el tiempo de lectura.",
+        "zh": "将 PADAM 许可证 1.3 全文滚动到最后一行。之后三个复选框启用；回执会记录文本已滚动到末尾以及阅读时间。",
     },
     "consent-decline-btn": {
         "ru": "Отказ от Лицензии: Студия остаётся закрытой и объясняет, что без согласия пользоваться PADAM нельзя.",
@@ -2001,10 +2009,10 @@ BTN_TIPS: dict[str, dict[str, str]] = {
         "zh": "立即创建加密 .padambak 快照并自动运行恢复演练校验完整性。",
     },
     "mesh-qr-btn": {
-        "ru": "Генерирует локальный SVG QR-код и 6-значный SAS-код для мгновенного постквантового спаривания ПК с приложением Android по Wi-Fi.",
-        "en": "Generates a local SVG QR code and 6-digit SAS code for instant PQC Wi-Fi pairing with Android APK.",
-        "es": "Genera un código QR SVG local y SAS de 6 dígitos para emparejar con Android vía Wi-Fi PQC.",
-        "zh": "生成本地 SVG 二维码与 6 位 SAS 验证码，实现电脑与 Android 应用局域网后量子直连同步。",
+        "ru": "Показывает QR-код для приложения PADAM на Android: телефон в той же сети Wi-Fi забирает записи памяти зашифрованными. Код действует 5 минут.",
+        "en": "Shows a QR code for the PADAM Android app: a phone on the same Wi-Fi receives memory records encrypted. The code is valid for 5 minutes.",
+        "es": "Muestra un código QR para la app PADAM de Android: un teléfono en la misma red Wi-Fi recibe los registros cifrados. Válido durante 5 minutos.",
+        "zh": "显示供 PADAM Android 应用扫描的二维码：同一 Wi-Fi 内的手机以加密方式接收记忆记录。二维码 5 分钟内有效。",
     },
     "sh-insp-btn": {
         "ru": "Показывает живую ленту вызовов MCP-Инспектора: какой агент, какой инструмент, задержка в мс и заблокированные попытки.",
@@ -2103,10 +2111,10 @@ BTN_TIPS: dict[str, dict[str, str]] = {
         "zh": "生成 5 分钟一次性二维码，用于局域网内 PC 与 Android 的 AES-256-GCM 加密同步。",
     },
     "cloud-sync-btn": {
-        "ru": "Двусторонняя синхронизация локальной базы SQLite с облачным AIfa Memory MCP (с маскировкой секретов).",
-        "en": "Two-way sync between local SQLite memory and AIfa Cloud MCP (with automatic secret redaction).",
-        "es": "Sincronización bidireccional entre SQLite local y AIfa Cloud MCP (con enmascaramiento de secretos).",
-        "zh": "本地 SQLite 记忆与 AIfa 云端 MCP 双向同步（自动脱敏密钥）。",
+        "ru": "Двусторонняя синхронизация локальной базы SQLite с облачным AIfa Memory MCP (с маскировкой секретов). Уходят и записи с видимостью «личная»; дословные слова и чаты остаются на этом компьютере.",
+        "en": "Two-way sync between local SQLite memory and AIfa Cloud MCP (with automatic secret redaction). Private records are sent too; verbatim words and chats stay on this computer.",
+        "es": "Sincronización bidireccional entre SQLite local y AIfa Cloud MCP (con enmascaramiento de secretos). También se envían los registros privados; las palabras literales y los chats se quedan en este equipo.",
+        "zh": "本地 SQLite 记忆与 AIfa 云端 MCP 双向同步（自动脱敏密钥）。标为“私有”的记录也会上传；原话和聊天留在本机。",
     },
     "agents-canon-btn": {
         "ru": "Объединяет дубли имён агентов (например, aifa-claude-code и aifa_claude) в единые чистые профили.",

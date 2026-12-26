@@ -166,7 +166,7 @@ UI_STRINGS = {
         "menu": "Меню",
         "search_placeholder": "Фильтр по таблице…",
         "all_docs": "Выбор языка",
-        "footer_left": "PADAM · NOCTURNE 0.8.0 · Локальная память · Лицензия PADAM 1.2 · CODE Eternal",
+        "footer_left": "PADAM · NOCTURNE 0.8.0 · Локальная память · Лицензия PADAM 1.3 · CODE Eternal",
         "footer_right": "Автономная статическая документация · Без внешних скриптов, стилей и CDN",
         "hero_badge": "Версия 0.8.0 · 1742 автотеста · Python >= 3.10 · Один локальный SQLite",
         "not_stated": "Не указано в README",
@@ -206,7 +206,7 @@ UI_STRINGS = {
             "clients": [
                 ("MCP для Claude Code / Cursor / Codex / Gemini CLI / Antigravity", "Готовые манифесты плагинов в репозитории (.claude-plugin/, plugins/cursor, plugins/codex, plugins/gemini-cli, plugins/antigravity) со скиллом и командами /recall, /remember, /profile."),
                 ("LangChain, CrewAI, Vercel AI и Mastra", "Готовые обёртки в integrations/ (Python) и официальный TypeScript SDK packages/padam-client/ с экспортом инструментов для Vercel AI SDK и Mastra."),
-                ("Настольное приложение (Tauri v2) и расширение браузера", "Установщик PADAM-Studio-Setup.exe (desktop/tauri/, 20.97 МБ, встроенный Python 3.14.4 runtime/, системный трей, уведомления Windows при удержании записей; без платной подписи кода при первом запуске в SmartScreen выберите «Подробнее -> Выполнить в любом случае») и python -m padam desktop; расширение браузера сохраняет текст как origin=external."),
+                ("Настольное приложение (Tauri v2) и расширение браузера", "Установщик PADAM-Studio-Setup.exe (desktop/tauri/, 24 МБ, встроенный Python 3.14.4 runtime/, системный трей, уведомления Windows при удержании записей; без платной подписи кода при первом запуске в SmartScreen выберите «Подробнее -> Выполнить в любом случае») и python -m padam desktop; расширение браузера сохраняет текст как origin=external."),
             ],
             "studio_features_h": "Что внутри 10 экранов PADAM Studio",
             "studio_features": [
@@ -293,7 +293,7 @@ UI_STRINGS = {
         "menu": "Menu",
         "search_placeholder": "Filter table rows…",
         "all_docs": "Languages",
-        "footer_left": "PADAM · NOCTURNE 0.8.0 · Local-first memory · PADAM License 1.2 · CODE Eternal",
+        "footer_left": "PADAM · NOCTURNE 0.8.0 · Local-first memory · PADAM License 1.3 · CODE Eternal",
         "footer_right": "Self-contained static documentation · Zero external CSS, JS, fonts or CDNs",
         "hero_badge": "Version 0.8.0 · 1742 tests · Python >= 3.10 · One local SQLite file",
         "not_stated": "Not stated in README",
@@ -333,7 +333,7 @@ UI_STRINGS = {
             "clients": [
                 ("One-click plugins (Claude Code, Cursor, Codex, Gemini CLI, Antigravity)", "Ready-to-enable manifests in .claude-plugin/, plugins/cursor, plugins/codex, plugins/gemini-cli and plugins/antigravity with /recall, /remember, /profile commands."),
                 ("LangChain, CrewAI, Vercel AI & Mastra", "Python wrappers under integrations/ and TypeScript SDK packages/padam-client/ exporting Vercel AI and Mastra tools."),
-                ("Windows Desktop Installer (Tauri v2) & browser extension", "PADAM-Studio-Setup.exe (desktop/tauri/, 20.97 MB, bundled Python 3.14.4 runtime/, system tray, Windows Toast notifications on held writes; unsigned with paid Authenticode — on first run in SmartScreen click More info -> Run anyway) plus python -m padam desktop; browser-extension forces Origin chrome-extension:// to external."),
+                ("Windows Desktop Installer (Tauri v2) & browser extension", "PADAM-Studio-Setup.exe (desktop/tauri/, 24 MB, bundled Python 3.14.4 runtime/, system tray, Windows Toast notifications on held writes; unsigned with paid Authenticode — on first run in SmartScreen click More info -> Run anyway) plus python -m padam desktop; browser-extension forces Origin chrome-extension:// to external."),
             ],
             "studio_features_h": "Inside PADAM Studio (10 screens)",
             "studio_features": [
@@ -420,7 +420,7 @@ UI_STRINGS = {
         "menu": "Menú",
         "search_placeholder": "Filtrar filas de la tabla…",
         "all_docs": "Idiomas",
-        "footer_left": "PADAM · NOCTURNE 0.8.0 · Memoria local · Licencia PADAM 1.2 · CODE Eternal",
+        "footer_left": "PADAM · NOCTURNE 0.8.0 · Memoria local · Licencia PADAM 1.3 · CODE Eternal",
         "footer_right": "Documentación estática autónoma · Cero scripts, fuentes o CDN externos",
         "hero_badge": "Versión 0.8.0 · 1742 pruebas · Python >= 3.10 · Un archivo SQLite local",
         "not_stated": "No indicado en README",
@@ -460,7 +460,7 @@ UI_STRINGS = {
             "clients": [
                 ("Plugins en un clic (Claude Code, Cursor, Codex, Gemini CLI, Antigravity)", "Manifiestos listos en .claude-plugin/, plugins/cursor, plugins/codex, plugins/gemini-cli y plugins/antigravity con comandos /recall, /remember y /profile."),
                 ("LangChain, CrewAI, Vercel AI y Mastra", "Conectores Python en integrations/ y SDK oficial en TypeScript `packages/padam-client/`."),
-                ("Instalador de escritorio (Tauri v2) y extensión", "PADAM-Studio-Setup.exe (desktop/tauri/, 20.97 MB, Python 3.14.4 integrado en runtime/, bandeja del sistema, notificaciones de Windows; en la primera ejecución con SmartScreen pulsa Más información -> Ejecutar de todas formas) más python -m padam desktop y extensión Chrome/Edge."),
+                ("Instalador de escritorio (Tauri v2) y extensión", "PADAM-Studio-Setup.exe (desktop/tauri/, 24 MB, Python 3.14.4 integrado en runtime/, bandeja del sistema, notificaciones de Windows; en la primera ejecución con SmartScreen pulsa Más información -> Ejecutar de todas formas) más python -m padam desktop y extensión Chrome/Edge."),
             ],
             "studio_features_h": "Qué incluyen las 10 pantallas de PADAM Studio",
             "studio_features": [
@@ -547,7 +547,7 @@ UI_STRINGS = {
         "menu": "菜单",
         "search_placeholder": "筛选表格行…",
         "all_docs": "语言切换",
-        "footer_left": "PADAM · NOCTURNE 0.8.0 · 本地优先记忆库 · PADAM 许可证 1.2 · CODE Eternal",
+        "footer_left": "PADAM · NOCTURNE 0.8.0 · 本地优先记忆库 · PADAM 许可证 1.3 · CODE Eternal",
         "footer_right": "完全离线的静态文档站点 · 零外部脚本、字体或 CDN 依赖",
         "hero_badge": "版本 0.8.0 · 1742 项测试 · Python >= 3.10 · 单个本地 SQLite 文件",
         "not_stated": "README 未提及",
@@ -587,7 +587,7 @@ UI_STRINGS = {
             "clients": [
                 ("五大客户端一键插件（Claude Code / Cursor / Codex / Gemini CLI / Antigravity）", "仓库内置 .claude-plugin/、plugins/cursor、plugins/codex、plugins/gemini-cli、plugins/antigravity 配置与 /recall、/remember、/profile 命令。"),
                 ("LangChain、CrewAI、Vercel AI 与 Mastra", "integrations/ 目录提供 Python 适配器，packages/padam-client/ 提供官方 TypeScript SDK。"),
-                ("Windows 桌面安装程序 (Tauri v2) 与浏览器扩展", "PADAM-Studio-Setup.exe（desktop/tauri/，20.97 MB，内置 Python 3.14.4 runtime/、系统托盘与拦截通知；首次运行如遇 SmartScreen 请点击“更多信息 -> 仍要运行”）及 python -m padam desktop 与浏览器扩展。"),
+                ("Windows 桌面安装程序 (Tauri v2) 与浏览器扩展", "PADAM-Studio-Setup.exe（desktop/tauri/，24 MB，内置 Python 3.14.4 runtime/、系统托盘与拦截通知；首次运行如遇 SmartScreen 请点击“更多信息 -> 仍要运行”）及 python -m padam desktop 与浏览器扩展。"),
             ],
             "studio_features_h": "PADAM Studio 十大界面特性",
             "studio_features": [

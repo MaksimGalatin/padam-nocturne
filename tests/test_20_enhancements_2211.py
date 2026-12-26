@@ -247,6 +247,7 @@ def test_exchange_automation_11_to_20(tmp_path: Path):
 def test_mcp_and_api_and_playwright_20_enhancements(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("PADAM_MCP_ARK_TOOLS", "1")
     monkeypatch.setenv("PADAM_MCP_SHIELD_TOOLS", "1")
+    monkeypatch.setenv("PADAM_REPO_ROOT", str(tmp_path))
     m = _mem(tmp_path, "full_e2e.db")
     prev_m = mcp_server._memory
     mcp_server._memory = m
@@ -318,6 +319,7 @@ def test_mcp_and_api_and_playwright_20_enhancements(tmp_path: Path, monkeypatch)
                 page.locator("#subnav button", has_text=page.evaluate("() => document.querySelector('#tab-attacks').textContent.trim().split('\\n')[0].trim()")).first.click()
                 page.wait_for_selector("#panel-attacks:not([hidden])", timeout=10000)
                 page.locator("#sh-sales-redteam-btn").scroll_into_view_if_needed()
+                page.fill("#sh-sales-target-inp", "Клиент")     # без имени клиента кнопка просит его, а не считает выдуманного
                 page.click("#sh-sales-redteam-btn")
                 page.wait_for_function("() => (document.getElementById('sh-sales-out')?.textContent || '').includes('blocked_attacks')", timeout=15000)
                 assert page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth + 2")

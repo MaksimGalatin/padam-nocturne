@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Тесты 2-й волны ТОП-20 улучшений PADAM NOCTURNE 0.9.6+ (взаимная страховка, биржевой гейт, SLA, шифр-контейнер)."""
 from __future__ import annotations
 
@@ -248,7 +248,7 @@ def test_wave2_11_to_20_hardening_and_cli(tmp_path: Path) -> None:
     assert wh["pid_files_present"] == 1
 
     cli_proc = subprocess.run(
-        [sys.executable, "-m", "padam.cli", "phoenix", "mesh-status"],
+        [sys.executable, "-m", "padam.cli", "phoenix", "mesh-status", "--simulate"],
         cwd=str(ROOT),
         capture_output=True,
         text=True,

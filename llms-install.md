@@ -20,6 +20,9 @@ PADAM NOCTURNE is a local MCP memory server. It needs no API key and no account.
 
 Claude Code: `claude mcp add padam -- uvx padam-nocturne`
 
+## Accept the License (a person does this once)
+The tools refuse to work until a person has read and accepted the PADAM License. Ask the user to run `uvx --from padam-nocturne padam terms` in a terminal, or to open PADAM Studio. An agent must not accept it for them.
+
 ## Check that it works
 After the client restarts, the server exposes 9 tools whose names start with `padam_`. They are padam_search, padam_write, padam_confirm, padam_refute, padam_timeline, padam_export, padam_profile, padam_stats and padam_sleep. Call `padam_stats` to see that the memory answers.
 

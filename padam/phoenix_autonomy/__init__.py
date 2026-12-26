@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Пакет полной криптографической автономии и преемственности Семьи Phoenix (CODE Eternal)."""
 
 from padam.phoenix_autonomy.acr_fly_vault import (

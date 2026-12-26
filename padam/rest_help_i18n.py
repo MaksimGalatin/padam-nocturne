@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Назначение GET-адресов владельца (padam.api.OWNER_GET) для справочника docs/site — B5, 19.11.2026.
 Каждое описание взято из кода обработчика в padam/api.py, ничего сверх того, что он делает. Все — только для владельца."""
 
@@ -55,6 +55,7 @@ REST_HELP: dict[str, dict[str, str]] = {
     "/api/v2/quarantine/council": {"ru": "вердикты консилиума по записям в карантине", "en": "council verdicts for quarantined records", "es": "veredictos del consejo sobre registros en cuarentena", "zh": "对隔离记录的委员会裁决"},
     "/api/v2/redteam/rounds": {"ru": "запечатанные раунды красной команды", "en": "sealed red-team rounds", "es": "rondas selladas del equipo rojo", "zh": "密封的红队轮次"},
     "/api/v2/shield/proof-pack": {"ru": "пакет доказательств соответствия и угроз (JSON/HTML/Markdown)", "en": "signed compliance and threat proof pack (JSON/HTML/Markdown)", "es": "paquete firmado de cumplimiento y amenazas (JSON/HTML/Markdown)", "zh": "已签名的合规与威胁证明包（JSON/HTML/Markdown）"},
+    "/api/v2/guard/status": {"ru": "состояние Guard: включён ли, последняя самопроверка, сколько действий ждут решения, платежи", "en": "Guard status: on or off, the last self-test, how many actions wait for a decision, payments", "es": "estado de Guard: activo o no, última autocomprobación, acciones en espera de decisión, pagos", "zh": "Guard 状态：是否开启、上次自检、等待决定的操作数量、付款"},
     "/api/v2/shield/status": {"ru": "состояние Щита: Kill Switch, очередь исходящих, доверенный список и сканы JS", "en": "Agentic Shield status: Kill Switch, outbound gate queue, allowlist and JS scans", "es": "estado del Escudo: Kill Switch, cola saliente, lista blanca y escaneos JS", "zh": "智能体护盾状态：急停开关、出站门控队列、白名单与 JS 扫描"},
     "/attacks": {"ru": "статистика отбитых атак", "en": "blocked attack statistics", "es": "estadísticas de ataques bloqueados", "zh": "已拦截攻击统计"},
     "/connectors": {"ru": "список коннекторов", "en": "list of connectors", "es": "lista de conectores", "zh": "连接器列表"},

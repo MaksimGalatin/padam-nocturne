@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Коннектор Slack: чтение сообщений каналов только на чтение."""
 
 from __future__ import annotations

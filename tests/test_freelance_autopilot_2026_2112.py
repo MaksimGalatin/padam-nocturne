@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Тесты обновления автопилота фриланса 2026: блокировка устаревшего BHwXca..., Worqen/Superteam/LaborX и UI Студии."""
 from __future__ import annotations
 
@@ -28,9 +28,9 @@ def test_compromised_legacy_wallet_blocked_and_clean_resolution(tmp_path: Path, 
         guard = freelance_autonomy.fee_arrears_guard(mem)
         assert guard["wallet_replacement_required"] is True
 
-        gen = family_admin.generate_offline_wallet(mem, network="SOLANA", label="Clean LLC Sol", is_primary=True)
-        resolved = freelance_autonomy.resolve_treasury_solana_wallet(mem)
-        assert resolved == gen["address"]
+        # Кошелёк владельца установки не становится казной CODE: иначе плательщик платил бы сам себе.
+        family_admin.generate_offline_wallet(mem, network="SOLANA", label="Clean LLC Sol", is_primary=True)
+        assert freelance_autonomy.resolve_treasury_solana_wallet(mem) == "TREASURY_WALLET_NOT_CONFIGURED"
     finally:
         mem.close()
 

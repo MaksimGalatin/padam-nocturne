@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Двусторонняя синхронизация с Markdown / Obsidian Vault.
 
 Особенности:
@@ -19,7 +19,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import config
+from . import atomic_file
+from . import config, erase
 from .memory import Memory
 
 PROTECTED_KINDS = ("identity", "preference", "rule")
@@ -75,6 +76,36 @@ def _render_markdown(rec_id: str, kind: str, scope: str, body: str, links: list[
     return "\n".join(lines) + "\n"
 
 
+# Строка, которую дописываем мы сами: в тексте записи её нет, и без этого она вписывалась бы в память при следующей сверке.
+_OUR_LINKS = re.compile(r"\n+Links:(?: \[\[padam:[^\]\n]+\]\])+\s*$")
+
+
+def _drop_forgotten_notes(mem: Memory, root: Path, files: list[Path]) -> tuple[list[Path], int, list[str]]:
+    """Заметки забытых записей. Нетронутая копия стирается вместе с записью; ту, что человек правил, оставляем ему.
+
+    26.12.2026: после «Забыть» заметка оставалась с полным текстом, а каждая следующая сверка падала на пустой записи.
+    """
+    gone = {r["id"] for r in mem.store.query(
+        "SELECT id FROM memory WHERE user_id = ? AND content IS NULL", (mem.user_id,))}
+    if not gone:
+        return files, 0, []
+    left: list[Path] = []
+    removed, edited = 0, []
+    for path in files:
+        meta, body = _parse_markdown(path.read_text(encoding="utf-8"))
+        rec_id = (meta.get("id") or "").strip()
+        if rec_id not in gone:
+            left.append(path)
+            continue
+        row = mem.store.one("SELECT last_sha256 FROM obsidian_sync_state WHERE rec_id = ?", (rec_id,))
+        if row is not None and erase.tomb_matches(row["last_sha256"], _sha256(_OUR_LINKS.sub("", body))):
+            path.unlink()
+            removed += 1
+        else:
+            edited.append(str(path.relative_to(root)))
+    return left, removed, edited
+
+
 def _ensure_state_table(mem: Memory) -> None:
     mem.store.execute(
         """CREATE TABLE IF NOT EXISTS obsidian_sync_state (
@@ -123,10 +154,13 @@ def sync_obsidian(
     title_to_id: dict[str, str] = {}
     parsed_docs: list[tuple[Path, dict[str, str], str, str]] = []
 
+    md_files, forgotten_removed, forgotten_kept = _drop_forgotten_notes(mem, root, md_files)
+
     if clean_dir in ("both", "import"):
         for md_path in md_files:
             raw = md_path.read_text(encoding="utf-8")
-            meta, body = _parse_markdown(raw)
+            meta, with_links = _parse_markdown(raw)
+            body = _OUR_LINKS.sub("", with_links)
             if not body or meta.get("conflict_of"):
                 continue
             stem_key = md_path.stem.split("__")[0].strip().lower()
@@ -153,9 +187,8 @@ def sync_obsidian(
                     # с пометкой conflict_of, и владелец сводит их сам. Копия при следующей сверке не импортируется.
                     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
                     conflict_path = md_path.with_name(f"{md_path.stem}.conflict-{stamp}.md")
-                    conflict_path.write_text(
-                        f"---\nconflict_of: {rec_id}\npadam: conflict copy — edit the main note, then delete this file\n---\n\n{body}\n",
-                        encoding="utf-8")
+                    atomic_file.write(
+                        conflict_path, f"---\nconflict_of: {rec_id}\npadam: conflict copy — edit the main note, then delete this file\n---\n\n{body}\n")
                     conflicts.append({"id": rec_id, "note": str(md_path.relative_to(root)),
                                       "conflict_copy": str(conflict_path.relative_to(root))})
                 elif existing is not None and body_hash != db_hash and body_hash != prev_hash:
@@ -184,10 +217,7 @@ def sync_obsidian(
                                          origin="obsidian", guarded=True, agent_id="obsidian-sync")
                         else:
                             clean_body, _red = _safety.redact(body)
-                            mem.store.execute(
-                                "UPDATE memory SET content=?, content_hash=?, last_seen_at=? WHERE id=?",
-                                (clean_body, _sha256(clean_body) if clean_body != body else body_hash, _utc_now(), rec_id),
-                            )
+                            mem.replace_text(rec_id, clean_body, sign=trusted_owner, last_seen_at=_utc_now())
                         mem.store.execute(
                             """INSERT INTO obsidian_sync_state (rec_id, rel_path, last_sha256, synced_at)
                                VALUES (?, ?, ?, ?)
@@ -195,7 +225,7 @@ def sync_obsidian(
                             (rec_id, str(md_path.relative_to(root)), body_hash, _utc_now()),
                         )
                         updated += 1
-                parsed_docs.append((md_path, meta, body, rec_id))
+                parsed_docs.append((md_path, meta, with_links, rec_id))
             else:
                 # Новый файл без id в frontmatter
                 if rec_kind in PROTECTED_KINDS and not trusted_owner:
@@ -233,11 +263,11 @@ def sync_obsidian(
                        ON CONFLICT(rec_id) DO UPDATE SET rel_path=excluded.rel_path, last_sha256=excluded.last_sha256, synced_at=excluded.synced_at""",
                     (new_id, str(md_path.relative_to(root)), body_hash, _utc_now()),
                 )
-                parsed_docs.append((md_path, meta, body, new_id))
+                parsed_docs.append((md_path, meta, with_links, new_id))
 
         # Проверка исчезнувших файлов — НЕ удаляем молча из БД
         for rid, st in state_rows.items():
-            if rid not in seen_rec_ids:
+            if rid not in seen_rec_ids and st["rel_path"]:
                 expected_file = root / st["rel_path"]
                 if not expected_file.exists():
                     pending_deletes.append({"id": rid, "missing_path": st["rel_path"], "action": "owner_confirm_required"})
@@ -290,7 +320,7 @@ def sync_obsidian(
             body_hash = _sha256(row["content"].strip())
             if not out_path.exists() or out_path.read_text(encoding="utf-8") != rendered:
                 out_path.parent.mkdir(parents=True, exist_ok=True)
-                out_path.write_text(rendered, encoding="utf-8")
+                atomic_file.write(out_path, rendered, sync=False)
                 exported += 1
             mem.store.execute(
                 """INSERT INTO obsidian_sync_state (rec_id, rel_path, last_sha256, synced_at)
@@ -310,6 +340,8 @@ def sync_obsidian(
         "links_added": links_added,
         "pending_delete_confirmation": pending_deletes,
         "conflicts": conflicts,
+        "forgotten_removed": forgotten_removed,
+        "forgotten_but_kept": forgotten_kept,
     }
 
 

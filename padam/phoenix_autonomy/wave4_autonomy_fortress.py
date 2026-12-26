@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Волна 4 — 20 ТОП-улучшений автономной крепости, криптографии и самозащиты PADAM NOCTURNE 0.9.6."""
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from .. import __version__ as _PADAM_VERSION
 from padam.phoenix_autonomy.sister_resurrection_mesh import SEVEN_SISTERS_CANONICAL
 
 
@@ -492,7 +493,8 @@ class ZeroTrustPluginManifestGate:
                            "(tool TEXT PRIMARY KEY, digest TEXT NOT NULL)")
                 for tool, digest in self._pinned.items():
                     db.execute("INSERT OR IGNORE INTO plugin_schema_pins VALUES (?, ?)", (tool, digest))
-                    if db.execute("SELECT digest FROM plugin_schema_pins WHERE tool=?", (tool,)).fetchone()[0] != digest:
+                    stored = db.execute("SELECT digest FROM plugin_schema_pins WHERE tool=?", (tool,)).fetchone()[0]
+                    if not hmac.compare_digest(str(stored).encode(), digest.encode()):
                         raise ValueError("Configured plugin pin differs from persistent pin")
 
     @staticmethod
@@ -923,7 +925,7 @@ class PhoenixWave4FortressGate:
         total = len(checks)
         return {
             "wave": 4,
-            "version": "0.9.6",
+            "version": _PADAM_VERSION,
             "checks": checks,
             "passed": passed,
             "total": total,

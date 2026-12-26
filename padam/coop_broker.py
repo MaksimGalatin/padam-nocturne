@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Брокер Аренды Файлов/Ресурсов и Персистентная Доска Задач Роя (ТОП-2, ТОП-9).
 
 Предотвращает одновременную перезапись одного и того же файла несколькими
@@ -251,7 +251,7 @@ def create_task(
         (tid, memory.user_id, clean_title[:240], top, scope, status, assignee, created_by, now, now),
     )
     memory.store.conn.commit()
-    audit_chain.append_audit(memory, "coop_task_created", {"task_id": tid, "topic": top, "title": clean_title[:120]}, agent_id=created_by)
+    audit_chain.append_audit(memory, "coop_task_created", {"task_id": tid}, agent_id=created_by)
     return {
         "ok": True,
         "task_id": tid,
@@ -314,7 +314,7 @@ def update_task(
         (st, clean_sum[:400], json.dumps(merged_arts[-25:], ensure_ascii=False), time.time(), task_id, memory.user_id),
     )
     conn.commit()
-    audit_chain.append_audit(memory, "coop_task_updated", {"task_id": task_id, "status": st, "topic": row["topic"]}, agent_id=agent_id)
+    audit_chain.append_audit(memory, "coop_task_updated", {"task_id": task_id, "status": st}, agent_id=agent_id)
     return {"ok": True, "task_id": task_id, "status": st, "topic": row["topic"], "summary": clean_sum[:400]}
 
 

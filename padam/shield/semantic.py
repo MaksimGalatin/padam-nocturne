@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Локальный каскадный семантический классификатор атак (ONNX + встроенный TF-IDF/Logistic).
 
 Работает 100% локально без отправки данных наружу (Zero-Telemetry):
@@ -441,7 +441,10 @@ def classify_semantic_threat(
     # Сверхкороткие 1-2-словные параметры инструментов без обфускации и детерминированных паттернов
     # (напр. "read summary", "list files") требуют повышенного ML-порога против ложных срабатываний.
     word_count = len(scan_text.split())
-    eff_thr = max(thr, 0.90) if (word_count <= 2 and len(scan_text) < 24 and not adv["was_obfuscated"]) else thr
+    # Приветствие в пару слов на двух языках приказом не бывает: иероглиф считается за две буквы.
+    weight = sum(1 + (ch >= "\u2e80") for ch in scan_text if ch.isalpha())
+    tiny = weight < 12 or (word_count <= 2 and len(scan_text) < 24)
+    eff_thr = max(thr, 0.90) if tiny and not adv["was_obfuscated"] else thr
     is_threat = prob >= eff_thr
     if is_threat:
         reasons.append("semantic_ml_injection_detected")

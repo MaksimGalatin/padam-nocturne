@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 # -*- coding: utf-8 -*-
 """Побайтовый инспектор транзакций Solana (Legacy + MessageV0) с Round-Trip реконструкцией.
 

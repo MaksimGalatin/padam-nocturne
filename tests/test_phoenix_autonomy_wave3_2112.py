@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Тесты Волны 3 (ещё 20 ТОП-улучшений устойчивости, криптографии и самозащиты PADAM NOCTURNE 0.9.6)."""
 from __future__ import annotations
 

@@ -1,5 +1,6 @@
 """Границы доверия: что агент может и чего не может сделать с памятью человека."""
 
+import hashlib
 import json
 import os
 import re
@@ -530,6 +531,7 @@ def test_old_database_is_upgraded_in_place(tmp_path):
     путь = tmp_path / "old.db"
     м = Memory(user_id="test", store=Store(путь))
     м.remember("Запись из старой базы", kind="fact")
+    м.store.conn.execute("DROP INDEX memory_card")      # у старой базы нет ни столбца, ни индекса с ним
     м.store.conn.execute("ALTER TABLE memory DROP COLUMN origin")
     м.store.conn.execute("ALTER TABLE memory DROP COLUMN quarantine_reason")
     м.store.conn.commit()
@@ -602,7 +604,8 @@ def test_import_cleans_secrets_and_keeps_foreign_records(mem):
     assert добавлено == 1
     строка = mem.store.one("SELECT content, content_hash FROM memory WHERE id = ?", ("imp-1",))
     assert секрет not in строка["content"]
-    assert строка["content_hash"] is None
+    # отпечаток из файла не принимается: считается свой, от очищенного текста
+    assert bytes(строка["content_hash"]) == hashlib.sha256(строка["content"].encode("utf-8")).digest()
     mem.store.execute("UPDATE memory SET user_id = 'someone-else' WHERE id = ?", ("imp-1",))
     assert mem.import_({"format": "padam-export/1", "memory": [{"id": "imp-1", "content": "подмена"}]}, overwrite=True) == 0
     assert mem.store.one("SELECT user_id FROM memory WHERE id = ?", ("imp-1",))["user_id"] == "someone-else"

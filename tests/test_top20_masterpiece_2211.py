@@ -336,6 +336,10 @@ def test_live_api_endpoints_and_studio_4_langs(tmp_mem: Memory):
         assert code == 200 and ac["ok"] is True
         assert "15:00" in ac["cleaned_text"]
 
+        # Стандартный сервер при запуске ищет имя компьютера в DNS: на macOS это десятки секунд (26.12.2026).
+        src = Path(__file__).resolve().parents[1] / "padam"
+        assert [p.name for p in src.rglob("*.py") if p.name != "_httpserver.py"
+                and _re.search(r"from http\.server import[^\n]*HTTPServer", p.read_text(encoding="utf-8"))] == []
         # /api/v2/lan-sync/offer + pull
         code, of = _http_json(f"{base}/api/v2/lan-sync/offer", method="POST", token=token, body={"ttl_sec": 120})
         assert code == 200 and of["ok"] is True and of["qr_data_uri"].startswith("data:image/svg+xml;base64,")

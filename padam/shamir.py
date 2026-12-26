@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Криптографическая схема разделения секрета Шамира (k-из-n) над GF(256).
 
 Реализация на чистом Python без внешних зависимостей для «Хранителей Семьи»:

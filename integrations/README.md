@@ -17,6 +17,8 @@ Ready-to-use configuration examples and automated compatibility verification scr
 
 Replace `REPLACE_WITH_HOME` with your actual home path (for example `/home/alice` or `C:/Users/Alice`). Never commit real API keys or tokens into config files.
 
+After the client restarts, a person reads and accepts the License once: `padam terms` in a terminal (without an installation: `uvx --from padam-nocturne padam terms`) or PADAM Studio. Until then every tool call returns a refusal. If PADAM is in a virtual environment, use the full path to `padam-mcp` in `command`; `padam setup` writes it for you.
+
 ### Automated Verification of All 8 MCP Clients
 
 Run the end-to-end stdio compatibility check against all 8 config files (uses an isolated temporary `PADAM_DB`, disables Ollama, no LLM calls, tests `initialize`, `tools/list` = 9 tools, `padam_write`, `padam_search` fence + `resource_link`, and prompt-injection quarantine):

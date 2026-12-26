@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Продвинутая пороговая криптография Семьи Фениксов: Шамир GF(2^8), Proactive Refresh, Митоз и Feldman VSS.
 
 Расширяет базовый `padam.shamir` четырьмя механизмами живучести:
@@ -244,6 +244,9 @@ class PhoenixMitosisProtocol:
         new_sister_index: int,
     ) -> bytes:
         k = quorum_shards[0].threshold
+        if not 1 <= int(new_sister_index) <= 255:
+            # Точка 0 — это сам секрет: вычислить её здесь значило бы раскрыть мастер-ключ.
+            raise ValueError("new_sister_index must be between 1 and 255")
         if len(quorum_shards) < k:
             raise ValueError(f"Need >= {k} shards to derive point for sister #{new_sister_index}")
         selected = quorum_shards[:k]
@@ -619,13 +622,15 @@ class FeldmanVSS:
         mandate: MitosisMandate,
         trusted_signer_pubkeys_hex: Sequence[str] | None = None,
     ) -> bool:
-        """Проверяет Ed25519-мандат митоза, инвариант C_0 и валидность всех новых долей Фельдмана."""
-        if not new_shards:
+        """Проверяет Ed25519-мандат митоза, инвариант C_0 и валидность всех новых долей Фельдмана.
+
+        Без списка доверенных подписантов ответ — False: иначе мандат мог бы подписать себе любой.
+        """
+        if not new_shards or not old_commitments or not trusted_signer_pubkeys_hex:
             return False
-        if trusted_signer_pubkeys_hex is not None:
-            allowed = {pk.lower() for pk in trusted_signer_pubkeys_hex}
-            if mandate.signer_pubkey_hex.lower() not in allowed:
-                return False
+        allowed = {pk.lower() for pk in trusted_signer_pubkeys_hex}
+        if mandate.signer_pubkey_hex.lower() not in allowed:
+            return False
         body = json.dumps(
             {
                 "schema": "phoenix-mitosis-mandate-v1",
@@ -659,16 +664,33 @@ class FeldmanVSS:
         )
 
     @classmethod
-    def audit_and_reconstruct(cls, shards: list[VerifiableShard]) -> tuple[bytes, list[int]]:
-        """Отсеивает фальшивые византийские доли и восстанавливает секрет; запрещает смешение эпох."""
+    def audit_and_reconstruct(
+        cls,
+        shards: list[VerifiableShard],
+        *,
+        expected_commitments: Sequence[int] | None = None,
+    ) -> tuple[bytes, list[int]]:
+        """Отсеивает фальшивые византийские доли и восстанавливает секрет; запрещает смешение эпох.
+
+        Доля несёт обязательства с собой, поэтому сама по себе доказывает только внутреннюю
+        согласованность. `expected_commitments`, сохранённые при разделении ключа, отсеивают и доли
+        из чужого многочлена; без них такая доля останавливает сборку ошибкой.
+        """
+        expected = None if expected_commitments is None else tuple(int(c) for c in expected_commitments)
         valid: list[VerifiableShard] = []
         bad_indexes: list[int] = []
         seen_idx: set[int] = set()
         for s in shards:
             if s.index in seen_idx:
                 continue
-            seen_idx.add(s.index)
-            if cls.verify_shard(s):
+            # Номер занимает только прошедшая проверку доля: подделка с чужим номером,
+            # присланная раньше настоящей, не должна её вытеснить.
+            if (
+                1 <= s.index <= 255
+                and (expected is None or s.commitments == expected)
+                and cls.verify_shard(s)
+            ):
+                seen_idx.add(s.index)
                 valid.append(s)
             else:
                 bad_indexes.append(s.index)

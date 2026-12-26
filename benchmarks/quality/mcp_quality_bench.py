@@ -26,7 +26,7 @@ os.environ["OLLAMA_URL"] = "http://127.0.0.1:9"
 os.environ["PADAM_EMBEDDER"] = "builtin"
 
 def _padam_accept_license_for_temp_db() -> None:
-    """10.12.2026: сервер MCP без принятой Лицензии 1.2 не выполняет инструменты. Этот наш замер работает на
+    """10.12.2026: сервер MCP без принятой Лицензии 1.3 не выполняет инструменты. Этот наш замер работает на
     временной базе, поэтому принимает Лицензию тем же путём, что сервер без экрана: SHA-256 файла LICENSE."""
     import hashlib as _hl
     import os as _os
@@ -47,7 +47,7 @@ if str(ROOT) not in sys.path:
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
-from padam import anchor, config, embeddings, mcp_server  # noqa: E402
+from padam import anchor, config, embeddings, mcp_server, receipt_proof  # noqa: E402
 from padam.memory import Memory  # noqa: E402
 from padam.store import Store  # noqa: E402
 
@@ -96,6 +96,13 @@ def run_benchmark(dataset_path: Path) -> dict:
                     "origin": "user",
                 })
                 assert res["isError"] is False
+                # С 0.9.7 запись о владельце, пришедшая через MCP, ждёт его даже с пометкой user. Замер ищет по памяти,
+                # поэтому владелец одобряет такие записи до поиска. Любая другая причина задержки — провал замера.
+                if res["structuredContent"]["outcome"] == "quarantined":
+                    почему = m.store.one("SELECT quarantine_reason FROM memory WHERE id = ?",
+                                         (res["structuredContent"]["id"],))["quarantine_reason"] or ""
+                    assert почему.startswith(("protected ", "would change who the owner is")), (c, почему)
+                    assert m.approve(res["structuredContent"]["id"])
 
             sh_hits = 0
             sh_rr_sum = 0.0
@@ -317,7 +324,7 @@ def run_benchmark(dataset_path: Path) -> dict:
                 rcpt = m._last_receipt
                 if (
                     rcpt
-                    and rcpt.get("format") == "padam-forget-receipt/1"
+                    and receipt_proof.verify(rcpt)["ok"]
                     and rcpt.get("memory_id") == mid
                     and rcpt.get("key_destroyed") is True
                     and rcpt.get("leaf_forget_hex")

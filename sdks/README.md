@@ -52,5 +52,5 @@ These SDKs are new (0.1.0, 14 December 2026). Published 18 December 2026:
 ## License
 
 Apache-2.0 for everything in `sdks/` ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)): use, change and ship these clients in
-your own product. The PADAM server they call stays under the [PADAM License 1.2](../LICENSE); an organisation that
+your own product. The PADAM server they call stays under the [PADAM License 1.3](../LICENSE); an organisation that
 needs a commercial licence for PADAM still needs it when it connects through an SDK.

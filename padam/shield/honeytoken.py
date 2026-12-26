@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Предиктивные Honey-Tokens (разнотипные приманки-ловушки для 0-day атак).
 
 Даже если неизвестная 0-day атака обходит эвристики и классификаторы,

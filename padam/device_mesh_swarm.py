@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Мульти-девайсный Рой и подключение пользовательских локальных моделей Ollama ($0).
 
 Позволяет:
@@ -15,6 +15,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 from functools import wraps
 import json
+import threading
 import os
 import re
 import time
@@ -90,6 +91,18 @@ def _clean_ollama_url(raw_url: str) -> str:
     )
 
 
+def _ollama_error(exc: BaseException) -> str:
+    """«<urlopen error [Errno 111]…>» человеку и агенту ни о чём не говорит: чаще всего Ollama просто не запущена."""
+    причина = getattr(exc, "reason", exc)
+    if isinstance(причина, (ConnectionRefusedError, ConnectionResetError)):
+        return _msg("Ollama на этом компьютере не запущена. Откройте Ollama и повторите.",
+                    "Ollama is not running on this computer. Open Ollama and try again.")
+    if isinstance(причина, TimeoutError):
+        return _msg("Ollama не ответила вовремя. Если модель ещё скачивается, подождите и повторите.",
+                    "Ollama did not answer in time. If the model is still downloading, wait and try again.")
+    return str(exc)[:200]
+
+
 def probe_ollama_models(ollama_url: str = "http://127.0.0.1:11434", *, timeout_s: float = 2.0) -> dict[str, Any]:
     """Опрашивает Ollama `/api/tags` и возвращает список доступных локальных моделей."""
     clean_url = _clean_ollama_url(ollama_url)
@@ -109,7 +122,7 @@ def probe_ollama_models(ollama_url: str = "http://127.0.0.1:11434", *, timeout_s
         models = [str(m.get("name") or "").strip() for m in (raw_models or []) if isinstance(m, dict) and m.get("name")]
         return {"ok": True, "online": True, "ollama_url": clean_url, "models": models}
     except Exception as exc:
-        return {"ok": True, "online": False, "ollama_url": clean_url, "models": [], "reason": str(exc)[:180]}
+        return {"ok": True, "online": False, "ollama_url": clean_url, "models": [], "reason": _ollama_error(exc)}
 
 
 @_sync
@@ -215,6 +228,7 @@ def register_compute_device(
     models = [str(m).strip()[:80] for m in (ollama_models or []) if str(m).strip()][:20]
     chosen = str(active_model or (models[0] if models else "")).strip()[:80]
     now = time.time()
+    cpu_cores, ram_gb, vram_gb = _limits(cpu_cores, ram_gb, vram_gb)
 
     memory.store.conn.execute(
         "INSERT INTO ark_compute_device "
@@ -266,7 +280,16 @@ def hashlib_slug(user_id: str, name: str, kind: str) -> str:
     return hashlib.sha256(f"{user_id}:{name.lower()}:{kind}".encode("utf-8")).hexdigest()[:10]
 
 
+def _limits(cpu_cores, ram_gb, vram_gb) -> tuple[int, float, float]:
+    """Разумные пределы: 1e308 ГБ давали «Infinity», и клиент не мог прочитать ответ целиком."""
+    def _в(v, низ, верх):
+        v = float(v)
+        return низ if v != v else max(низ, min(верх, v))
+    return int(_в(cpu_cores, 1, 4096)), _в(ram_gb, 0.5, 1_000_000.0), _в(vram_gb, 0.0, 1_000_000.0)
+
+
 def _device_power_score(cpu_cores: int, ram_gb: float, vram_gb: float, kind: str) -> float:
+    cpu_cores, ram_gb, vram_gb = _limits(cpu_cores, ram_gb, vram_gb)
     bonus = 25.0 if float(vram_gb) >= 6.0 else (10.0 if kind in ("desktop", "desktop_gpu", "server") else 0.0)
     if kind == "smartphone":
         bonus -= 5.0
@@ -360,14 +383,23 @@ def dispatch_order_across_devices(
     }
 
 
+PULL_MAX_S = 6 * 3600.0
+_pulls: dict[tuple[str, str], dict[str, Any]] = {}
+_pulls_lock = threading.Lock()
+
+
 def pull_local_ollama_model(
     memory,
     *,
     ollama_url: str = "http://127.0.0.1:11434",
     model_name: str = "",
-    timeout_s: float = 30.0,
+    wait_s: float = 8.0,
 ) -> dict[str, Any]:
-    """Запускает скачивание рекомендованной или выбранной модели через официальный локальный `/api/pull` Ollama."""
+    """Скачивание модели через локальный `/api/pull` Ollama.
+
+    Модель весит гигабайты, а Ollama бросает загрузку, когда закрывают запрос. Поэтому запрос живёт в фоне, пока
+    работает PADAM, а человек через несколько секунд получает ответ «скачивается»; повторное нажатие показывает ход.
+    """
     from . import cpu_engine
     clean_url = _clean_ollama_url(ollama_url)
     hw = cpu_engine.recommend_quantized_profile()
@@ -377,31 +409,46 @@ def pull_local_ollama_model(
         match = next((p for p in packs if p["tier"] == hw["tier"]), packs[1])
         chosen = match["ollama_pull"].replace("ollama pull ", "").strip()
 
-    req = urllib.request.Request(
-        f"{clean_url}/api/pull",
-        data=json.dumps({"name": chosen, "stream": False}).encode("utf-8"),
-        headers={"Accept": "application/json", "Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with net_guard.safe_urlopen(
-            req,
-            timeout=timeout_s,
-            allow_localhost=True,
-            allow_ipv6_loopback=False,
-            allow_http_localhost=True,
-            require_https=True,
-        ) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            info = json.loads(raw) if raw.strip() else {"status": "success"}
-        bind_res = bind_user_ollama_model(memory, ollama_url=clean_url, model_name=chosen, zero_cloud_mode=True, probe=True)
-        return {"ok": True, "pulled": True, "model": chosen, "ollama_response": info, "binding": bind_res}
-    except Exception as exc:
-        return {
-            "ok": False,
-            "pulled": False,
-            "model": chosen,
-            "install_command": f"ollama pull {chosen}",
-            "recommended_profile": hw,
-            "error": str(exc)[:200],
-        }
+    def failed(exc: BaseException) -> dict[str, Any]:
+        return {"ok": False, "pulled": False, "model": chosen, "install_command": f"ollama pull {chosen}",
+                "recommended_profile": hw, "error": _ollama_error(exc)}
+
+    key = (clean_url, chosen)
+    with _pulls_lock:
+        job = _pulls.get(key)
+        fresh = job is None
+        if fresh:
+            job = _pulls[key] = {"done": threading.Event(), "result": None}
+    if fresh:
+        def work() -> None:
+            try:
+                job["result"] = _pull_and_bind(memory, clean_url, chosen)
+            except Exception as exc:
+                job["result"] = failed(exc)
+            finally:
+                job["done"].set()
+        threading.Thread(target=work, name="padam-ollama-pull", daemon=True).start()
+    if job["done"].wait(wait_s):
+        with _pulls_lock:
+            if _pulls.get(key) is job:
+                del _pulls[key]
+        return job["result"]
+    return {"ok": True, "pulled": False, "pulling": True, "model": chosen,
+            "note": _msg("Модель скачивается. Не закрывайте PADAM и Ollama; нажмите кнопку ещё раз, чтобы узнать, готово ли.",
+                         "The model is downloading. Keep PADAM and Ollama open; press the button again to see whether it is ready.")}
+
+
+def _pull_and_bind(memory, clean_url: str, chosen: str) -> dict[str, Any]:
+    def ask(path: str, body: dict | None, timeout: float) -> str:
+        req = urllib.request.Request(
+            clean_url + path, data=None if body is None else json.dumps(body).encode("utf-8"),
+            headers={"Accept": "application/json", "Content-Type": "application/json"}, method="GET" if body is None else "POST")
+        with net_guard.safe_urlopen(req, timeout=timeout, allow_localhost=True, allow_ipv6_loopback=False,
+                                    allow_http_localhost=True, require_https=True) as resp:
+            return resp.read().decode("utf-8", errors="replace")
+
+    ask("/api/tags", None, 3.0)          # запущена ли Ollama, видно сразу, а не через полминуты
+    raw = ask("/api/pull", {"name": chosen, "stream": False}, PULL_MAX_S)
+    info = json.loads(raw) if raw.strip() else {"status": "success"}
+    bind_res = bind_user_ollama_model(memory, ollama_url=clean_url, model_name=chosen, zero_cloud_mode=True, probe=True)
+    return {"ok": True, "pulled": True, "model": chosen, "ollama_response": info, "binding": bind_res}

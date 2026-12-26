@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Хранилище. SQLite — по умолчанию, работает без установки чего-либо.
 
 Векторы хранятся как BLOB, поиск — полным перебором с numpy. Для объёмов
@@ -14,7 +14,10 @@ _LAYOUT_REF = "pelquin-6131bd"
 
 import os
 import random
+import re
+import contextlib
 import sqlite3
+import sys
 import atexit
 import threading
 import time
@@ -22,6 +25,7 @@ import weakref
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -95,7 +99,8 @@ CREATE TABLE IF NOT EXISTS memory (
     -- конфликтов поиск по вектору находил около 51.
     факт_ключ         TEXT,
     visibility        TEXT NOT NULL DEFAULT 'private',
-    workspace_id      TEXT
+    workspace_id      TEXT,
+    edited_at         TEXT       -- когда правили текст этой записи: по нему устройства решают, чья правка свежее
 );
 CREATE INDEX IF NOT EXISTS memory_active
     ON memory (user_id, scope, kind, status);
@@ -190,7 +195,8 @@ CREATE TABLE IF NOT EXISTS forget_receipt (
     wiped_ids_json      TEXT NOT NULL,
     key_destroyed       INTEGER NOT NULL DEFAULT 1,
     anchor_tx           TEXT,
-    leaf_forget_hex     TEXT NOT NULL
+    leaf_forget_hex     TEXT NOT NULL,
+    proof_json          TEXT
 );
 CREATE INDEX IF NOT EXISTS forget_receipt_user ON forget_receipt (user_id, forgotten_at DESC);
 
@@ -387,6 +393,9 @@ CREATE INDEX IF NOT EXISTS chat_message_thread
     ON chat_message (thread_id, seq);
 CREATE INDEX IF NOT EXISTS chat_message_hash
     ON chat_message (user_id, content_hash);
+-- 24.12.2026: «когда владелец писал в последний раз» читало все сообщения базы (107 МБ на вызов в базе Семьи).
+CREATE INDEX IF NOT EXISTS chat_message_role_time
+    ON chat_message (user_id, role, created_at);
 """
 
 
@@ -431,8 +440,11 @@ def add_column_safe(conn, table: str, name: str, decl: str) -> bool:
     18.11.2026: два запроса Studio (GET /l3 и POST /l3-verify) одновременно увидели, что столбца нет, оба сделали
     ALTER TABLE, второй упал «duplicate column name» — пользователь получил 500. Теперь проверка и ALTER идут под
     одним замком, а «duplicate column» от другого процесса не считается ошибкой. Возвращает True, если столбец добавлен.
+
+    24.12.2026: замок базы берётся первым. Иначе один запрос держал замок столбцов и ждал базу, а второй держал базу
+    и ждал замок столбцов: Студия зависала насмерть при открытии окна.
     """
-    with _ALTER_LOCK:
+    with getattr(conn, "_l", None) or contextlib.nullcontext(), _ALTER_LOCK:
         есть = {r[1] for r in conn.execute('PRAGMA table_info("%s")' % table).fetchall()}
         if name in есть:
             return False
@@ -457,8 +469,24 @@ def parse_ts(s: str) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+def read_ts(s: str | None, *, end: bool = False) -> datetime:
+    """Дата из базы. Непонятная (её мог вписать другой инструмент) считается отсутствующей: одна такая запись не должна
+    ломать весь поиск. end — дата конца: без неё срок не истёк."""
+    try:
+        return parse_ts(s)
+    except (ValueError, OverflowError, TypeError):
+        return datetime(9999 if end else 1970, 1, 1, tzinfo=timezone.utc)
+
+
 def new_id() -> str:
     return str(uuid.uuid4())
+
+
+def like_any_case(column: str, text: str) -> tuple[str, list[str]]:
+    """Условие «содержит» без учёта регистра. LIKE в SQLite уравнивает только латиницу: «мадрид» не находил «Мадрид»."""
+    варианты = {text} if text.isascii() else {text, text.lower(), text.upper(), text.capitalize(), text.title(), text[:1].upper() + text[1:]}
+    хвосты = ["%" + в.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%" for в in sorted(варианты)]
+    return "(" + " OR ".join([f"{column} LIKE ? ESCAPE '\\'"] * len(хвосты)) + ")", хвосты
 
 
 def pack(vec: np.ndarray | None) -> bytes | None:
@@ -471,6 +499,46 @@ def unpack(blob: bytes | None) -> np.ndarray | None:
     return np.frombuffer(blob, dtype=np.float32)
 
 
+ОЖИДАНИЕ_МС = 30_000      # сколько ждать другую программу, которая пишет в ту же базу
+
+
+class _CursorUnderLock(sqlite3.Cursor):
+    """Строки читаются под тем же замком, что и запрос. 24.12.2026: замок снимался сразу после execute, и при параллельных
+    запросах другой поток попадал между execute и fetchall — запись терялась с «tuple index out of range»."""
+    _l = threading.RLock()
+    _писали: set = set()
+
+    def execute(self, *a, **k):
+        with self._l:
+            итог = super().execute(*a, **k)
+            if self.connection.in_transaction:
+                self._писали.add(threading.get_ident())
+            return итог
+
+    def executemany(self, *a, **k):
+        with self._l:
+            итог = super().executemany(*a, **k)
+            if self.connection.in_transaction:
+                self._писали.add(threading.get_ident())
+            return итог
+
+    def fetchone(self):
+        with self._l:
+            return super().fetchone()
+
+    def fetchall(self):
+        with self._l:
+            return super().fetchall()
+
+    def fetchmany(self, *a, **k):
+        with self._l:
+            return super().fetchmany(*a, **k)
+
+    def __next__(self):
+        with self._l:
+            return super().__next__()
+
+
 class _ConnUnderLock:
     """19.11.2026: соединение, у которого каждое обращение идёт под замком хранилища.
 
@@ -479,20 +547,43 @@ class _ConnUnderLock:
     чужой транзакции. Чинить поштучно — значит пропустить следующее место; поэтому замок встроен в само соединение.
     Замок RLock: методы Store, уже держащие его, берут его повторно без взаимной блокировки."""
 
-    __slots__ = ("_c", "_l")
+    __slots__ = ("_c", "_l", "_занята", "_вместе", "_сорвано", "_писали", "_читатель", "_чит_замок")
 
     def __init__(self, conn, lock):
         object.__setattr__(self, "_c", conn)
         object.__setattr__(self, "_l", lock)
+        object.__setattr__(self, "_занята", False)
+        object.__setattr__(self, "_вместе", False)      # внутри Store.together(): фиксирует только внешний
+        object.__setattr__(self, "_сорвано", False)     # внутри общей операции что-то уже отменено: сохранять остаток нельзя
+        object.__setattr__(self, "_писали", set())      # потоки, чьи изменения ещё не сохранены
+        object.__setattr__(self, "_читатель", None)
+        object.__setattr__(self, "_чит_замок", threading.Lock())
+
+    def cursor(self, *a, **k):
+        cur = self._c.cursor(*(a or (_CursorUnderLock,)), **k)
+        if isinstance(cur, _CursorUnderLock):
+            cur._l, cur._писали = self._l, self._писали
+        return cur
+
+    def _ждать(self, мс: int) -> None:
+        try:
+            self._c.execute(f"PRAGMA busy_timeout = {мс}")
+        except sqlite3.Error:
+            pass
 
     @property
     def raw(self):
         return self._c
 
     def _retry(self, fn, *, reset_on_retry: bool = False):
+        начало = time.monotonic()
         for attempt in range(6):
             try:
-                return fn()
+                итог = fn()
+                if self._занята:
+                    object.__setattr__(self, "_занята", False)
+                    self._ждать(ОЖИДАНИЕ_МС)
+                return итог
             except sqlite3.OperationalError as exc:
                 msg = str(exc).lower()
                 transient = (
@@ -500,7 +591,14 @@ class _ConnUnderLock:
                     or "busy" in msg
                     or "vtable constructor failed" in msg
                 )
-                if (not transient) or attempt == 5:
+                if not transient:
+                    raise
+                # 24.12.2026: базу держит другая программа. Один раз ждём полный срок (30 с), дальше отвечаем сразу, пока
+                # она не освободится. Раньше ожидание повторялось шесть раз, и сервер молчал до трёх минут.
+                if self._занята or attempt == 5 or time.monotonic() - начало > ОЖИДАНИЕ_МС / 1000 * 0.8:
+                    if "locked" in msg or "busy" in msg:
+                        object.__setattr__(self, "_занята", True)
+                        self._ждать(1000)
                     raise
                 if reset_on_retry:
                     try:
@@ -511,27 +609,68 @@ class _ConnUnderLock:
 
     def execute(self, *a, **k):
         with self._l:
-            return self._retry(lambda: self._c.execute(*a, **k))
+            return self._retry(lambda: self.cursor().execute(*a, **k))
 
     def executemany(self, *a, **k):
         with self._l:
-            return self._retry(lambda: self._c.executemany(*a, **k))
+            return self._retry(lambda: self.cursor().executemany(*a, **k))
 
-    def executescript(self, *a, **k):
+    def executescript(self, sql: str):
         with self._l:
-            return self._retry(lambda: self._c.executescript(*a, **k), reset_on_retry=True)
+            if self._вместе:                 # сам executescript сначала сохраняет начатое, а общая операция ещё не закончена
+                команда = ""
+                for кусок in re.split(r"(?<=;)", sql):
+                    команда += кусок
+                    if sqlite3.complete_statement(команда):
+                        self.execute(команда)
+                        команда = ""
+                return self.cursor()
+            итог = self._retry(lambda: self._c.executescript(sql), reset_on_retry=True)
+            if self._c.in_transaction:
+                self._писали.add(threading.get_ident())
+            return итог
 
     def commit(self):
         with self._l:
-            return self._retry(self._c.commit)
+            if self._вместе:
+                return None
+            self._retry(self._c.commit)
+            self._писали.clear()
 
     def rollback(self):
         with self._l:
+            object.__setattr__(self, "_сорвано", self._вместе)
+            self._писали.clear()
             return self._c.rollback()
 
     def close(self):
         with self._l:
+            with self._чит_замок:
+                if self._читатель:           # False — уже закрыт: память закрывают и дважды
+                    self._читатель.close()
+                object.__setattr__(self, "_читатель", False)
             return self._c.close()
+
+    def прочитать(self, path, sql: str, params: tuple):
+        """Чтение вторым соединением, пока первое занято записью другого потока. None — так прочитать нельзя.
+
+        26.12.2026: поиск стоял в очереди за чужой записью; на жёстком диске две миллисекунды превращались в секунду.
+        Второе соединение видит последнее сохранённое состояние. Поток со своими несохранёнными изменениями сюда не ходит."""
+        if threading.get_ident() in self._писали:
+            return None
+        with self._чит_замок:
+            try:
+                if self._читатель is None:
+                    from .atomic_file import ro_uri
+                    c = sqlite3.connect(ro_uri(path), uri=True, timeout=0.5, check_same_thread=False, isolation_level=None)
+                    c.row_factory = sqlite3.Row
+                    c.execute("PRAGMA temp_store = MEMORY")
+                    object.__setattr__(self, "_читатель", c)
+                if not self._читатель:
+                    return None
+                return self._читатель.execute(sql, params).fetchall()
+            except sqlite3.Error:
+                return None
 
     def backup(self, target, *a, **k):
         with self._l:
@@ -540,13 +679,18 @@ class _ConnUnderLock:
     def __enter__(self):
         self._l.acquire()
         try:
-            return self._c.__enter__()
+            return self if self._вместе else self._c.__enter__()
         except BaseException:
             self._l.release()
             raise
 
     def __exit__(self, *exc):
         try:
+            if self._вместе:
+                if exc[0] is not None:
+                    object.__setattr__(self, "_сорвано", True)
+                return None
+            self._писали.clear()
             return self._c.__exit__(*exc)
         finally:
             self._l.release()
@@ -565,13 +709,29 @@ class Store:
         self._мало_места: str | None = None
         if str(self.path) != ":memory:":
             self.path.parent.mkdir(parents=True, exist_ok=True)
+            if sys.platform == "win32" and not self.path.exists() and len(str(self.path.absolute())) > 220:
+                рядом = self.path.with_name(self.path.name + ".audit.state.json.test")     # рядом с базой живут файлы с именем длиннее
+                try:
+                    рядом.write_bytes(b"")
+                    рядом.unlink()
+                except OSError:
+                    from .i18n import t
+                    raise ValueError(t(f"путь к базе слишком длинный для этого компьютера: {self.path}. Выберите папку ближе к корню диска",
+                                       f"the path to the database is too long for this computer: {self.path}. Choose a folder closer to the drive root")) from None
+            if not self.path.exists() and any(self.path.parent.glob(f"{self.path.name}.*.old")):
+                from . import hardware_seal          # обрыв запечатывания: память цела под другим именем
+                hardware_seal.after_crash(self.path)
             if self.path.exists() and self.path.is_file():
                 try:
                     with self.path.open("rb") as _hf:
                         if _hf.read(8) == HW_SEAL_MAGIC:
-                            raise HardwareLockedError(
-                                f"Database {self.path} is hardware-sealed (PADAMHW1); unseal with FIDO2/DPAPI first."
-                            )
+                            _hf.close()
+                            from . import hardware_seal
+                            hardware_seal.after_crash(self.path)
+                            from .i18n import t
+                            raise HardwareLockedError(t(
+                                f"память {self.path} запечатана ключом этого компьютера. Откройте её: padam unseal",
+                                f"Database {self.path} is hardware-sealed (PADAMHW1). Open it with: padam unseal"))
                 except OSError:
                     pass
         # 16.10.2026: одно соединение делят потоки REST-сервера (ThreadingHTTPServer). Без
@@ -581,6 +741,8 @@ class Store:
         # 18.11.2026: отложенные служебные счётчики поиска (см. counters()).
         self._отложенные: list[tuple[str, tuple]] = []
         self._сброшено = time.monotonic()
+        self._запись_кончилась = self._пишем_с = 0.0      # см. дать_очередь()
+        self._потом: dict = {}      # файлы рядом с базой, которые пишутся только после общего сохранения, см. together()
         _ЖИВЫЕ.add(self)
         # 0.4.4: счётчик своих коммитов — по нему (вместе с PRAGMA data_version для чужих соединений) кэш
         # векторов в Memory понимает, что база изменилась, и не может разойтись с ней.
@@ -591,9 +753,22 @@ class Store:
         self.conn = _ConnUnderLock(sqlite3.connect(str(self.path), timeout=15.0, check_same_thread=False,
                                                     isolation_level="IMMEDIATE"), self._lock)
         self.conn.row_factory = sqlite3.Row
+        # 24.12.2026: при ошибке открытия соединение закрывается сразу. Иначе Windows не даёт отложить испорченный файл
+        # («файл занят другим процессом»), и `padam restore` не мог вернуть память ровно тогда, когда он нужен.
+        try:
+            self._открыть()
+            if str(self.path) != ":memory:" and self.path.with_name(self.path.name + ".owner.key.next").exists():
+                from . import integrity
+                integrity.finish_key_change(self, self.conn)      # восстановление оборвалось между базой и ключом
+        except BaseException:
+            self.conn.close()
+            raise
+
+    def _открыть(self) -> None:
+        """Настройки соединения и схема базы."""
         # 18.11.2026: при 20 процессах в один файл хвост очереди писателей изредка превышал 5 с — часть записей
         # терялась с «database is locked». 30 с ожидания срабатывают только при давке; замер 20 и 40 процессов: 0 ошибок.
-        self.conn.execute("PRAGMA busy_timeout = 30000")
+        self.conn.execute(f"PRAGMA busy_timeout = {ОЖИДАНИЕ_МС}")
         # Память личная: на общем компьютере файл базы не должен читаться другими.
         # Папку закрываем только свою, по умолчанию: путь, заданный человеком, не наш.
         if str(self.path) != ":memory:" and os.name == "posix":
@@ -623,10 +798,17 @@ class Store:
         self.conn.executescript("BEGIN IMMEDIATE;" + _тело + FTS_TRIGGERS)
         try:
             self._дополнить_схему()
+            from . import erase
+            следы = erase.clean_old_traces(self.conn)
             self.conn.commit()
         except BaseException:
             self.conn.rollback()
             raise
+        if следы:                      # старые байты лежат ещё и в журнале; занят другой программой — уйдут при её чистке
+            try:
+                self._очистить_журнал(0)
+            except sqlite3.Error:
+                pass
 
     def _дополнить_схему(self) -> None:
         """Досоздаёт колонки, которых нет в уже существующих базах.
@@ -640,10 +822,11 @@ class Store:
         """
         НУЖНЫЕ = {"memory": {"embedding_model": "TEXT", "факт_ключ": "TEXT",
                              "origin": "TEXT", "quarantine_reason": "TEXT", "owner_sig": "TEXT",
-                             "agent_id": "TEXT", "visibility": "TEXT DEFAULT 'private'", "workspace_id": "TEXT",
+                             "agent_id": "TEXT", "visibility": "TEXT DEFAULT 'private'", "workspace_id": "TEXT", "edited_at": "TEXT",
                              "learned_at": "TEXT", "invalidated_at": "TEXT"},
                   "memory_link": {"relation": "TEXT DEFAULT 'derived'",
                                   "learned_at": "TEXT", "invalidated_at": "TEXT"},
+                  "forget_receipt": {"proof_json": "TEXT"},
                   "audit_log": {"seq": "INTEGER", "prev_hash": "TEXT", "entry_hash": "TEXT"}}
         for таблица, колонки in НУЖНЫЕ.items():
             try:
@@ -725,6 +908,9 @@ class Store:
         "memory_user_agent_created",
         "memory_user_emb_model",
         "memory_user_content_hash",
+        "memory_card",
+        "memory_versions",
+        "memory_fk_short",
     )
 
     @staticmethod
@@ -759,6 +945,22 @@ class Store:
                ON memory (user_id, supersedes) WHERE supersedes IS NOT NULL""",
             """CREATE INDEX IF NOT EXISTS audit_log_user_agent_action
                ON audit_log (user_id, agent_id, action)""",
+            # 24.12.2026: «карточка» записи — всё, что нужно графу, счётчикам и виду «на дату», без самого текста. В строке
+            # таблицы status и даты лежат ПОСЛЕ текста и вектора, и ради одного статуса SQLite читал запись целиком: граф в
+            # базе Семьи (1 ГБ) поднимал с диска 5,6 ГБ. Карточка всей базы — около 12 МБ.
+            """CREATE INDEX IF NOT EXISTS memory_card
+               ON memory (user_id, status, agent_id, created_at, importance, valid_from, valid_to,
+                          kind, visibility, workspace_id, content_hash, id, scope, origin, confidence)""",
+            """CREATE INDEX IF NOT EXISTS memory_versions
+               ON memory (user_id, supersedes, status, created_at, id) WHERE supersedes IS NOT NULL""",
+            # Короткий ключ для поиска споров: полный ключ факта бывает в тысячи знаков, и поиск пар читал сотни мегабайт.
+            """CREATE INDEX IF NOT EXISTS memory_fk_short
+               ON memory (user_id, scope, substr(факт_ключ, 1, 64), length(факт_ключ))
+               WHERE status = 'active' AND факт_ключ IS NOT NULL""",
+            """CREATE INDEX IF NOT EXISTS audit_log_agent_action_time
+               ON audit_log (user_id, agent_id, action, created_at)""",
+            """CREATE INDEX IF NOT EXISTS chat_message_user_agent
+               ON chat_message (user_id, agent_id)""",
             """CREATE TABLE IF NOT EXISTS _meta_rev (
                    k TEXT PRIMARY KEY,
                    v INTEGER NOT NULL DEFAULT 0
@@ -784,6 +986,22 @@ class Store:
                    INSERT INTO _meta_rev(k, v) VALUES ('memory', 1)
                    ON CONFLICT(k) DO UPDATE SET v = v + 1;
                END""",
+            # 24.12.2026: отдельный счётчик того, от чего зависит кэш векторов. Раньше кэш сбрасывала любая запись любой
+            # программы в базу, и сохранение одной реплики заново читало все векторы (264 МБ в базе Семьи).
+            """CREATE TRIGGER IF NOT EXISTS memory_vec_insert AFTER INSERT ON memory BEGIN
+                   UPDATE _meta_rev SET v = v + 1 WHERE k = 'memory_vec';
+               END""",
+            """CREATE TRIGGER IF NOT EXISTS memory_vec_delete AFTER DELETE ON memory BEGIN
+                   UPDATE _meta_rev SET v = v + 1 WHERE k = 'memory_vec';
+               END""",
+            """CREATE TRIGGER IF NOT EXISTS memory_vec_update AFTER UPDATE OF
+                   user_id, scope, kind, status, embedding, visibility, workspace_id ON memory BEGIN
+                   UPDATE _meta_rev SET v = v + 1 WHERE k = 'memory_vec';
+               END""",
+            # Строка счётчика появляется, только когда есть все три триггера: без них он молчал бы об изменениях.
+            """INSERT OR IGNORE INTO _meta_rev(k, v) SELECT 'memory_vec', 0 WHERE 3 = (
+                   SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'
+                   AND name IN ('memory_vec_insert', 'memory_vec_delete', 'memory_vec_update'))""",
         ):
             try:
                 conn.execute(_stmt)
@@ -819,6 +1037,9 @@ class Store:
                 pass
             if str(self.path) != ":memory:":
                 try:
+                    # Чистка журнала при закрытии — любезность, а не обязанность: последнюю сделает сама SQLite. Если рядом
+                    # пишет другая программа, ждать её полминуты нельзя: `padam recall` зависал на выходе (24.12.2026).
+                    self.conn.execute("PRAGMA busy_timeout = 250")
                     self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
                 except sqlite3.Error:
                     pass
@@ -826,11 +1047,17 @@ class Store:
 
     def stamp(self) -> tuple[int, int]:
         """Отметка состояния базы: свои коммиты и data_version (меняется, когда коммитит другое соединение)."""
+        r = self._мимо_замка("PRAGMA data_version")
+        if r:                    # у второго соединения свой счёт: такая отметка не совпадёт ни с одной обычной
+            return -1 - self.writes, r[0][0]
         with self._lock:
             return self.writes, self.conn.execute("PRAGMA data_version").fetchone()[0]
 
     def memory_stamp(self) -> int | tuple[int, int]:
         """Ревизия содержимого таблицы memory: игнорирует чужие записи в family_feed/audit_log и счётчики access_count."""
+        r = self._мимо_замка("SELECT v FROM _meta_rev WHERE k = 'memory'")
+        if r:
+            return int(r[0][0])
         with self._lock:
             try:
                 row = self.conn.execute("SELECT v FROM _meta_rev WHERE k = 'memory'").fetchone()
@@ -840,12 +1067,52 @@ class Store:
                 pass
             return self.stamp()
 
-    def execute(self, sql: str, params: tuple = ()):
+    def vector_stamp(self) -> int | None:
+        """Ревизия векторов: растёт на 1 с каждой вставленной, удалённой или изменённой строкой. None — счётчика нет."""
+        r = self._мимо_замка("SELECT v FROM _meta_rev WHERE k = 'memory_vec'")
+        if r:
+            return int(r[0][0])
         with self._lock:
-            cur = self.conn.execute(sql, params)
-            self._влить_счётчики()        # отложенные счётчики уходят тем же коммитом — без лишней записи на диск
-            self.conn.commit()
+            try:
+                row = self.conn.execute("SELECT v FROM _meta_rev WHERE k = 'memory_vec'").fetchone()
+            except sqlite3.Error:
+                return None
+            return int(row[0]) if row is not None else None
+
+    def дать_очередь(self) -> None:
+        """Длинная работа (разбор переписок, документы, «Сон») раз в секунду отпускает базу на 0,12 с.
+
+        26.12.2026: замок записи SQLite достаётся тому, кто спросил первым в нужный миг, а ждущий спрашивает раз в 0,1 с.
+        Пока один процесс писал подряд, запись другого ждала до 4 с на быстром диске и минуты на жёстком."""
+        сейчас = time.monotonic()
+        if сейчас - self._запись_кончилась > 0.1:
+            self._пишем_с = сейчас
+        elif сейчас - self._пишем_с > 1.0 and str(self.path) != ":memory:" and not self._lock._is_owned():
+            time.sleep(0.12)
+            self._пишем_с = time.monotonic()
+
+    def execute(self, sql: str, params: tuple = ()):
+        return self.execute_with(sql, params, ())
+
+    def execute_with(self, sql: str, params: tuple, затем) -> Any:
+        """Команда и зависящие от неё (`затем` — список пар SQL и параметров) одной транзакцией. Если первая ничего не
+        изменила, остальные не выполняются. Ошибка отменяет всё и отпускает замок записи."""
+        self.дать_очередь()
+        with self._lock:
+            своя = not self.conn.in_transaction
+            try:
+                cur = self.conn.execute(sql, params)
+                if cur.rowcount:
+                    for sql2, params2 in затем:
+                        self.conn.execute(sql2, params2)
+                self._влить_счётчики()        # отложенные счётчики уходят тем же коммитом — без лишней записи на диск
+                self.conn.commit()
+            except Exception:
+                if своя and self.conn.in_transaction:
+                    self.conn.rollback()      # иначе открытая транзакция держит замок записи для всех процессов
+                raise
             self.writes += 1
+            self._запись_кончилась = time.monotonic()
             return cur
 
     def мало_места(self) -> str | None:
@@ -874,23 +1141,65 @@ class Store:
         self._мало_места = (f"{свободно} MB free, the reserve is {порог} MB" if свободно < порог else None)
         return self._мало_места
 
+    def _мимо_замка(self, sql: str, params: tuple = ()):
+        """Строки чтения, если соединение уже занято другим потоком; None — читать обычным путём."""
+        if self._lock.acquire(timeout=0.004):
+            self._lock.release()
+            return None
+        if str(self.path) == ":memory:" or not sql.lstrip()[:7].upper().startswith(("SELECT", "PRAGMA ")):
+            return None
+        return self.conn.прочитать(self.path, sql, params)
+
     def query(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
+        r = self._мимо_замка(sql, params)
+        if r is not None:
+            return r
         with self._lock:
             self._сбросить_если_читают(sql)
             return self.conn.execute(sql, params).fetchall()
 
     def one(self, sql: str, params: tuple = ()) -> sqlite3.Row | None:
+        r = self._мимо_замка(sql, params)
+        if r is not None:
+            return r[0] if r else None
         with self._lock:
             self._сбросить_если_читают(sql)
             return self.conn.execute(sql, params).fetchone()
 
-    def purge(self) -> None:
-        """Убирает следы затёртого текста из индекса и журнала: после этого его нет в файлах базы."""
+    def purge(self) -> bool:
+        """Убирает следы затёртого текста из индекса и журнала: после этого его нет в файлах базы.
+
+        24.12.2026: журнал нельзя очистить, пока базу читает другая программа. Раньше «забыть» ждало её 30 секунд и
+        отвечало «готово», а текст ещё лежал в журнале. Теперь ответ честный (False), а очистка повторяется в фоне.
+        """
         with self._lock:
             self.conn.execute("INSERT INTO memory_fts(memory_fts) VALUES('optimize')")
             self.conn.commit()
             self.writes += 1
-            self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        if self._очистить_журнал(1500):
+            return True
+
+        def _повторять():
+            import time as _time
+            for _ in range(360):                    # час: по десять секунд
+                _time.sleep(10)
+                try:
+                    if self._очистить_журнал(0):
+                        return
+                except Exception:                   # база закрыта: журнал убирает сама SQLite при закрытии
+                    return
+
+        threading.Thread(target=_повторять, daemon=True, name="padam-wal-clean").start()
+        return False
+
+    def _очистить_журнал(self, ждать_мс: int) -> bool:
+        with self._lock, self.conn._чит_замок:       # своё же чтение не должно мешать очистке
+            было = self.conn.execute("PRAGMA busy_timeout").fetchone()[0]
+            self.conn.execute(f"PRAGMA busy_timeout = {int(ждать_мс)}")
+            try:
+                return int(self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]) == 0
+            finally:
+                self.conn.execute(f"PRAGMA busy_timeout = {int(было)}")
 
     def script(self, sql: str) -> None:
         """Схема модуля (executescript) — под тем же замком, что и остальные обращения."""
@@ -924,18 +1233,23 @@ class Store:
         отложенные связи derived_from терялись, и каскадное забвение не находило выводы)."""
         if not ops:
             return
-        with self._lock:
-            self._отложенные.extend(ops)
-            if time.monotonic() - self._сброшено >= 5.0 or len(self._отложенные) >= 2000:
-                self._сбросить_счётчики()
+        self._отложенные.extend(ops)
+        if ((time.monotonic() - self._сброшено >= 5.0 or len(self._отложенные) >= 2000)
+                and self._lock.acquire(timeout=0.004)):       # занято записью — статистика уйдёт с её же коммитом
+            try:
+                self._сбросить_без_ожидания()
+            finally:
+                self._lock.release()
 
     _ПОЛЯ_СЧЁТЧИКОВ = ("search_stats", "access_count", "last_seen_at")
+    _ЖДАТЬ_СТАТИСТИКУ_МС = 200
 
     def _влить_счётчики(self) -> None:
         if self._отложенные:
-            for sql, params in self._отложенные:
+            пачка = self._отложенные[:]              # поиск другого потока может добавлять прямо сейчас
+            for sql, params in пачка:
                 self.conn.execute(sql, params)
-            self._отложенные.clear()
+            del self._отложенные[:len(пачка)]
             self._сброшено = time.monotonic()
 
     def _сбросить_счётчики(self) -> None:
@@ -954,26 +1268,94 @@ class Store:
 
     def _сбросить_если_читают(self, sql: str) -> None:
         if self._отложенные and any(п in sql for п in self._ПОЛЯ_СЧЁТЧИКОВ):
-            self._сбросить_счётчики()
+            self._сбросить_без_ожидания()
+
+    def _сбросить_без_ожидания(self) -> None:
+        """24.12.2026, слово Папы «поиск такой медленный»: поиск только читает и не должен ждать чужую запись.
+
+        Раньше сброс статистики вставал в общую очередь писателей: busy_timeout 30 с, и так до шести попыток. Пока
+        базу держала другая программа, поиск висел до трёх минут и отвечал «database is locked». Теперь замок записи
+        ждём не дольше _ЖДАТЬ_СТАТИСТИКУ_МС; занято — счётчики остаются в очереди и уйдут со следующим коммитом."""
+        if not self._отложенные or self.conn.in_transaction:
+            return
+        занято = False
+        self.conn.execute(f"PRAGMA busy_timeout = {self._ЖДАТЬ_СТАТИСТИКУ_МС}")
+        try:
+            self.conn.raw.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
+                raise
+            занято = True
+        finally:
+            self.conn.execute(f"PRAGMA busy_timeout = {ОЖИДАНИЕ_МС}")
+        if занято:
+            self._сброшено = time.monotonic()     # следующая попытка — не раньше чем через 5 с
+            return
+        try:
+            self._влить_счётчики()
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
+
+    @contextlib.contextmanager
+    def together(self):
+        """Всё внутри сохраняется одной операцией: целиком или никак.
+
+        26.12.2026: приём посылки с другого устройства зовёт код, который фиксирует каждый свой шаг. Здесь эти шаги ждут
+        общего конца, поэтому обрыв посреди приёма не оставляет половину."""
+        with self._lock:
+            if self.conn._вместе:            # уже внутри такой операции: сохранит внешняя
+                yield
+                return
+            if self.conn.in_transaction:
+                self.conn.commit()
+            self.conn.execute("BEGIN IMMEDIATE")
+            object.__setattr__(self.conn, "_сорвано", False)
+            object.__setattr__(self.conn, "_вместе", True)
+            self._потом.clear()
+            try:
+                yield
+                if self.conn._сорвано or not self.conn.in_transaction:
+                    raise sqlite3.OperationalError("a step inside the shared operation failed: nothing was saved")
+                object.__setattr__(self.conn, "_вместе", False)
+                self.conn.commit()
+            except BaseException:
+                object.__setattr__(self.conn, "_вместе", False)
+                self._потом.clear()
+                self.conn.rollback()
+                self.writes += 1             # кэш векторов уже знает отменённые записи: пусть перечитает
+                raise
+            self.writes += 1
+            self._запись_кончилась = time.monotonic()
+            while self._потом:
+                self._потом.pop(next(iter(self._потом)))()
 
     def flush(self) -> None:
         """Записать отложенные счётчики сейчас (для экспорта, отчётов и тестов)."""
         with self._lock:
             self._сбросить_счётчики()
 
-    def atomic(self, ops: list[tuple[str, tuple]]) -> None:
+    def atomic(self, ops: list) -> None:
         """Несколько записей одной транзакцией: либо все, либо ни одной.
+
+        Вместо пары (SQL, значения) можно дать функцию от соединения: она выполнится на своём месте внутри той же транзакции.
 
         16.10.2026: якорь L3 писал строку якоря, листья и пометки записей отдельными
         коммитами — сбой посередине оставлял якорь без части листьев.
         """
+        self.дать_очередь()
         with self._lock:
             try:
-                for sql, params in ops:
-                    self.conn.execute(sql, params)
+                for op in ops:
+                    if callable(op):
+                        op(self.conn)
+                    else:
+                        self.conn.execute(*op)
                 self._влить_счётчики()
                 self.conn.commit()
                 self.writes += 1
+                self._запись_кончилась = time.monotonic()
             except Exception:
                 self.conn.rollback()
                 raise

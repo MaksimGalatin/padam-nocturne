@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Автономный контур взаимной страховки, личных бюджетов серверов и авто-воскрешения 7 Сестёр (Шамир 4-из-7)."""
 from __future__ import annotations
 
@@ -213,8 +213,11 @@ class ShamirAutoReconstructOrchestrator:
         target_sister_id: str,
         submitted_verifiable_shards: Sequence[VerifiableShard],
         capsule: Mapping[str, Any],
+        expected_commitments: Sequence[int] | None = None,
     ) -> dict[str, Any]:
-        secret_bytes, rejected_indices = FeldmanVSS.audit_and_reconstruct(list(submitted_verifiable_shards))
+        secret_bytes, rejected_indices = FeldmanVSS.audit_and_reconstruct(
+            list(submitted_verifiable_shards), expected_commitments=expected_commitments
+        )
         with VolatileKeyBuffer(secret_bytes) as kek_buf:
             extracted = PhoenixLifeCapsuleBuilder.extract_capsule(
                 capsule,

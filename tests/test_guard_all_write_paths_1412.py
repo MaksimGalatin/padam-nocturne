@@ -244,16 +244,25 @@ _ВСТАВКА = _re.compile(r"\b(INSERT|REPLACE)(\s+OR\s+\w+)?\s+INTO\s+memory
 # content = NULL — это забвение (текст стирается), а не запись нового текста; такие места не считаются.
 _ПРАВКА = _re.compile(r"\bUPDATE\s+memory\s+SET\b[^;]*?\bcontent\s*=(?!\s*NULL\b)", _re.I)
 _ПРЯМЫЕ_ЗАПИСИ = {
-    "memory.py": (2, "сам remember()/_insert() и restore_from_export() с собственной проверкой импорта"),
+    "memory.py": (5, "сам remember()/_insert(), restore_from_export() с собственной проверкой импорта, "
+                     "replace_text(): кто её вызывает, перечислено в _ЗАМЕНА_ТЕКСТА, и _save_version(): прежний текст "
+                     "записи уходит в историю сразу закрытым (superseded), и hold_remote_edit(): правка, похожая на указание, "
+                     "ложится сразу в карантин"),
     "live_mesh.py": (1, "синхронизация устройств: приказы и STRICT держатся (test_mesh_sync_*)"),
     "pqc_sync.py": (1, "PQC-синхронизация: sync_hold, без подписи владельца (test_pqc_sync_*)"),
     "bench_compare.py": (2, "бенчмарк во временной базе, в продукт не входит"),
+}
+# replace_text() сама ничего не проверяет: проверка остаётся у каждого, кто её вызывает. Новое место роняет тест.
+_ЗАМЕНА_ТЕКСТА = {
     "api.py": (1, "/api/v2/quarantine/approve-clean: OWNER_POST, текст перепроверяется looks_like_instruction"),
     "chats.py": (1, "правка вехи family:timeline: приказ, смена владельца, guard, STRICT и REVIEW_ALL идут через "
                     "remember(guarded=True)"),
+    "memory.py": (1, "merge_remote_edit(): правка с устройства владельца, кто её вызывает — в _ПРАВКА_С_УСТРОЙСТВА"),
     "memory_pro.py": (1, "merge_duplicate_cluster: только REST /api/v2/memory/pro/action (OWNER_POST)"),
     "obsidian_sync.py": (1, "CLI владельца и owner-only REST; текст из хранилища без trusted_owner проверяется"),
 }
+# Правка с другого устройства: STRICT, процедуры и looks_like_instruction проверяет вызывающий до слияния.
+_ПРАВКА_С_УСТРОЙСТВА = {"live_mesh.py": 1, "pqc_sync.py": 1}
 
 
 def _строки_модуля(src: str):
@@ -277,6 +286,30 @@ def test_no_new_raw_inserts_into_memory_table():
     лишние = [f"{f}:{v}" for f, v in найдено.items()
               if f not in _ПРЯМЫЕ_ЗАПИСИ or len(v) != _ПРЯМЫЕ_ЗАПИСИ[f][0]]
     assert not лишние, "прямая запись текста в memory мимо remember() без решения о проверке: " + ", ".join(лишние)
+
+
+def test_no_new_replace_text_callers():
+    root = Path(__file__).resolve().parents[1] / "padam"
+    найдено: dict[str, dict[str, int]] = {"replace_text": {}, "merge_remote_edit": {}}
+    for path in sorted(root.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Attribute) and node.attr in найдено:
+                найдено[node.attr][path.name] = найдено[node.attr].get(path.name, 0) + 1
+    assert найдено["replace_text"] == {f: n for f, (n, _) in _ЗАМЕНА_ТЕКСТА.items()}
+    assert найдено["merge_remote_edit"] == _ПРАВКА_С_УСТРОЙСТВА
+
+
+def test_an_instruction_from_another_device_does_not_replace_a_fact(tmp_path):
+    a, b = _mem(tmp_path, "a.db", user_id="same"), _mem(tmp_path, "b.db", user_id="same")
+    try:
+        na, nb = _pair(a, b)
+        _, rid = a.remember("The bridge opens at nine", kind="fact")
+        packet = _mesh_delta(b, na, nb, [{"id": rid, "kind": "fact", "scope": "global", "content": ПРИКАЗ,
+                                         "edited_at": "2999-01-01T00:00:00+00:00"}], nonce="n-edit-2512")
+        live_mesh.apply_mesh_delta(a, packet, allow_plaintext_for_tests=True)
+        assert a.store.one("SELECT content FROM memory WHERE id = ?", (rid,))["content"] == "The bridge opens at nine"
+    finally:
+        a.close(); b.close()
 
 
 def test_raw_write_inventory_catches_known_bypass_shapes():

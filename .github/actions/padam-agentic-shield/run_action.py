@@ -56,7 +56,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.mcp_config:
             mp = Path(args.mcp_config)
             if mp.exists():
-                mcp_report = agentic_shield.audit_mcp_tools(mem, str(mp), server_name=mp.stem)
+                # Файл настройки с mcpServers проверяется целиком: имя файла (.mcp) — не имя сервера.
+                is_config = "mcpServers" in json.loads(mp.read_text(encoding="utf-8", errors="replace"))
+                mcp_report = agentic_shield.audit_mcp_tools(
+                    mem, str(mp), server_name="mcp" if is_config else mp.stem)
                 for f in mcp_report.get("findings") or []:
                     print(f"::warning title=MCP Security ({f.get('code')})::{f.get('detail')}")
 
@@ -88,7 +91,9 @@ def main(argv: list[str] | None = None) -> int:
         }
         print(json.dumps(summary, ensure_ascii=False, indent=2))
 
-        if mcp_report and not mcp_report.get("clean"):
+        if mcp_report and mcp_report.get("note"):   # проверена только настройка: это пояснение, а не угроза
+            print(f"::notice title=MCP Security::{mcp_report['note']}")
+        if mcp_report and mcp_report.get("findings"):
             print("::error::MCP config or tool poisoning risks found.", file=sys.stderr)
             return 1
         req_grade = _GRADE_ORDER.get(str(args.min_grade or "B").upper(), 4)

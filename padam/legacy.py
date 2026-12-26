@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Завещание памяти: разделение секрета по схеме Шамира.
 
 Парольную фразу, которой защищены ключи записей (`padam protect-keys`), можно разделить на n
@@ -74,6 +74,8 @@ def _разобрать(доля: str) -> tuple[int, int, bytes]:
 
 def combine(shares: list[str]) -> bytes:
     """Собирает секрет из долей. Долей меньше порога — ошибка, а не «что-то похожее»."""
+    if not shares:
+        raise ValueError(t("доли не заданы: передайте их аргументами или по одной в строке", "no shares given: pass them as arguments or one per line"))
     разобранные = [_разобрать(д) for д in shares]
     пороги = {п for п, _, _ in разобранные}
     if len(пороги) != 1:

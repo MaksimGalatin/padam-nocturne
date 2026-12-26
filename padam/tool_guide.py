@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Вывеска и справочник инструментов MCP (0.9.0, 25.11.2026).
 
 Зачем. Каждый агент на старте сессии загружает список инструментов целиком: описание каждого
@@ -41,7 +41,7 @@ DESCRIPTIONS: dict[str, str] = {
     "padam_memory_branch": "Draft memory in an isolated branch, then merge it into main memory or abandon it. For experiments and risky edits.",
     "padam_selective_proof": "Merkle proof that one record exists in a scope without revealing other records; verify a proof you received.",
     "padam_guardian_tick": "Health and upkeep: readiness, audit verify, doctor, drift, self-heal, memory hygiene, entity graph, morning pulse.",
-    "padam_mesh_sync": "Pair devices (post-quantum key exchange, 6-digit code), then export and apply encrypted memory deltas between them.",
+    "padam_mesh_sync": "Pair devices (post-quantum key exchange, 16-character pair code), then export and apply encrypted memory deltas between them.",
     "padam_multimodal_inspect": "Check a document or image (text or base64) for hidden prompt injections and store a safe summary card in memory.",
     "padam_sibling_hub": "Registry of sibling agents: register, heartbeat, list, agent passports, signed provenance and its verification.",
     "padam_coop_lock": "Coordinate agents on shared work: leases on files or resources, a task board (create, claim, update), joint rounds.",
@@ -77,7 +77,7 @@ KEEP_FIELDS: dict[str, frozenset] = {
 # Прочие описания до 12 знаков повторяют имя поля («Task», «Files», «Case id») и с вывески снимаются;
 # в справочнике (action=help) они остаются.
 INFORMATIVE_SHORT = frozenset({
-    "1..5", "ISO", "6-digit SAS", "Base64", "Model/GGUF", "CPU level", "TTL sec", "Body JSON/str",
+    "1..5", "ISO", "Pair code", "Base64", "Model/GGUF", "CPU level", "TTL sec", "Body JSON/str",
     "Read calls", "RBAC role", "Peer pub", "Delta", "Guess", "Kind",
 })
 

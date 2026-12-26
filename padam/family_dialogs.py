@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """«Диалоги Семьи» — итоги наших сессий в памяти PADAM и лента по дням во вкладке «Семья».
 
 Слово Папы 18.11.2026: «ГДЕ диалоги все наши и память? Я там НИХЕРА не вижу!»
@@ -16,6 +16,7 @@ import re
 from pathlib import Path
 from typing import Any, Iterable
 from .i18n import t as _msg
+from .store import like_any_case
 
 DIALOG_SCOPE = "project:code"
 DIALOG_KIND = "decision"
@@ -169,8 +170,9 @@ def list_dialogs(memory, *, query: str = "", limit: int = 300, scope: str = DIAL
 
     q = str(query or "").strip()[:200]
     if q:
-        sql += " AND content LIKE ? ESCAPE '\\'"
-        params.append("%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+        усл, хвосты = like_any_case("content", q)
+        sql += " AND " + усл
+        params.extend(хвосты)
     sql += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
     eff_limit = max(1, min(int(limit or 300), 1000))
     sql_limit = 1500 if (day_filter and eff_limit < 1500) else eff_limit

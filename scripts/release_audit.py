@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Предрелизный аудит целостности PADAM Nocturne (v0.9.3+).
 
 Проверяет без изменения репозитория:
@@ -160,7 +160,7 @@ def run_release_audit(root: Path = ROOT, *, require_dist_zips: bool = True) -> d
                     if canonical and mver != canonical:
                         errors.append(f"{zp.name} manifest version {mver!r} != {canonical!r}")
 
-    # Проверка лицензионных документов, границ Apache-2.0/PADAM-1.2 и 100% SPDX
+    # Проверка лицензионных документов, границ Apache-2.0/PADAM-1.3 и 100% SPDX
     scripts_dir = str((root / "scripts").resolve())
     if scripts_dir not in sys.path:
         sys.path.insert(0, scripts_dir)

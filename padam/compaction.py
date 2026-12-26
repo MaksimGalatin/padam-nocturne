@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Иерархическая компакция старых эпизодов (Hierarchical Episode Compaction).
 
 Локально ($0, без облачных LLM) сворачивает старые события (kind='event',

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Кроссплатформенная ОС- и аппаратная привязка корневых ключей (Key Vault / DPAPI / Keychain / KMS).
 
 Закрывает риск хранения секретных ключей подписи (`tamper_seal`, `capability_tokens`,
@@ -27,6 +27,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from .. import atomic_file
 from .._no_window import NO_WINDOW
 from ..i18n import t as _msg
 
@@ -248,7 +249,7 @@ def seal_key_to_file(secret_bytes: bytes, out_path: str | Path, *, purpose: str 
     env = seal_key_material(secret_bytes, purpose=purpose)
     p = Path(out_path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(env, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_file.write(p, json.dumps(env, ensure_ascii=False, indent=2) + "\n", private=True)
     try:
         os.chmod(p, 0o600)
     except Exception:

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Командная строка PADAM.
 
     padam remember "текст"        запомнить
@@ -22,16 +22,20 @@ import json
 import os
 import sqlite3
 import sys
+import threading
 import zipfile
 from pathlib import Path
 
+from . import atomic_file
 from . import config
-from .i18n import t
+from .i18n import lang as язык, t
 from .memory import Memory
 from .nocturne import Nocturne
 from .i18n import t as _msg
 
-GREEN, RED, DIM, RESET = "\033[32m", "\033[31m", "\033[2m", "\033[0m"
+# Цвет только в окне терминала: в файле и конвейере коды цвета мешали (24.12.2026). NO_COLOR — общепринятый выключатель.
+GREEN, RED, DIM, RESET = (("\033[32m", "\033[31m", "\033[2m", "\033[0m")
+                          if sys.stdout is not None and sys.stdout.isatty() and not os.environ.get("NO_COLOR") else ("", "", "", ""))
 
 DOC_EN = """PADAM command line.
 
@@ -128,7 +132,10 @@ def cmd_sleep(m: Memory, a) -> int:
     print(t(f"\nИсходы:   {report['outcomes']}", f"\nOutcomes: {report['outcomes']}"))
     print(t(f"По типам: {report['kinds']}", f"By kind:  {report['kinds']}"))
 
-    if not ok_all:
+    if not ok_all and sum(report["outcomes"].values()) < 10:
+        print(t("\nДанных пока мало: оценка появится, когда накопится хотя бы десяток записей.",
+                "\nThere is too little data for an assessment yet: it appears after about ten records."))
+    elif not ok_all:
         print(f"\n{RED}{t('Не все проверки пройдены.', 'Not all checks passed.')}{RESET}")
         print(t("Если пробит потолок острых — снизить K_MAX в config.py.",
                 "If the sharp-episode ceiling is broken, lower K_MAX in config.py."))
@@ -201,11 +208,15 @@ def cmd_export(m: Memory, a) -> int:
     payload = m.export(include_superseded=not a.active_only, scope=a.scope)
     text = json.dumps(payload, ensure_ascii=False, indent=2)
     if a.out:
-        with open(a.out, "w", encoding="utf-8") as f:
+        врем = f"{a.out}.{os.getpid()}.tmp"        # прежний файл цел, пока новый не записан до конца
+        with open(врем, "w", encoding="utf-8") as f:
             f.write(text)
+        os.replace(врем, a.out)
         c = payload["counts"]
         print(t(f"{GREEN}Выгружено{RESET} в {a.out}: записей {c['memory']}, сессий {c['sessions']}",
                 f"{GREEN}Exported{RESET} to {a.out}: {c['memory']} records, {c['sessions']} sessions"))
+        print(t("  переписки агентов и журнал действий сюда не входят: полная копия — `padam backup`",
+                "  agent chats and the action log are not included: `padam backup` makes a full copy"))
     else:
         print(text)
     return 0
@@ -225,7 +236,11 @@ def cmd_import(m: Memory, a) -> int:
         return 0
     with open(a.file, encoding="utf-8") as f:
         payload = json.load(f)
-    n = m.import_(payload, overwrite=a.overwrite, restore_forgotten=bool(getattr(a, "restore_forgotten", False)))
+    if not isinstance(payload, dict):
+        raise ValueError(t("это не выгрузка PADAM", "this is not a PADAM export"))
+    # Забытая запись остаётся в базе пустой строкой: вернуть её — значит заменить эту строку.
+    n = m.import_(payload, overwrite=a.overwrite or bool(getattr(a, "restore_forgotten", False)),
+                  restore_forgotten=bool(getattr(a, "restore_forgotten", False)))
     print(f"{GREEN}{t('Загружено записей', 'Records imported')}: {n}{RESET}")
     return 0
 
@@ -325,6 +340,9 @@ def cmd_viewer(m: Memory, a) -> int:
     if not a.no_open:
         import webbrowser
         webbrowser.open(ссылка)
+    from . import guard_runtime
+    from ._say import say
+    guard_runtime.start(m, "viewer", say=lambda line: say(line, to="stdout"))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
@@ -346,6 +364,9 @@ def cmd_studio(m: Memory, a) -> int:
     if not a.no_open:
         import webbrowser
         webbrowser.open(ссылка)
+    from . import guard_runtime
+    from ._say import say
+    guard_runtime.start(m, "studio", say=lambda line: say(line, to="stdout"))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
@@ -359,10 +380,14 @@ def cmd_demo(_m: Memory | None, a) -> int:
     """Б17: создать отдельную демонстрационную базу памяти (не трогая основную) и по желанию открыть Studio."""
     from . import demo
     target = a.out or a.db or str(demo.default_demo_path())
-    demo_mem, summary = demo.build_demo_memory(
-        db_path=target,
-        user_id=a.user if a.user != "default" else "demo_architect",
-    )
+    try:
+        demo_mem, summary = demo.build_demo_memory(
+            db_path=target,
+            user_id=a.user if a.user != "default" else "demo_architect",
+        )
+    except FileExistsError as exc:
+        print(exc, file=sys.stderr)
+        return 2
     try:
         st = summary["stats"]
         print(t(f"{GREEN}Демонстрационная память создана:{RESET} {summary['db']}  (пользователь: {summary['user']})",
@@ -486,6 +511,7 @@ def cmd_sync_obsidian(m, a) -> int:
         scope=a.scope,
         direction=a.direction,
         trusted_owner=bool(a.owner),
+        force=True,                     # человек сам набрал команду с папкой; переключатель нужен только серверу MCP
     )
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
@@ -494,6 +520,9 @@ def cmd_sync_obsidian(m, a) -> int:
 def cmd_ingest(m, a) -> int:
     """14.12.2026: память по документам — PDF, DOCX, HTML, Markdown, текст и код; каждый кусок через детектор."""
     from . import doc_ingest
+    if not Path(a.path).expanduser().exists():
+        print(t(f"Нет такого файла или папки: {a.path}", f"No such file or folder: {a.path}"), file=sys.stderr)
+        return 2
     rep = doc_ingest.ingest(m, a.path, collection=a.collection, max_file_mb=a.max_file_mb,
                             dry_run=bool(a.dry_run), prune=bool(a.prune), hold_all=bool(a.hold_all))
     if a.json:
@@ -509,6 +538,14 @@ def cmd_ingest(m, a) -> int:
             f"Chunks stored: {rep['chunks_written']}, held for review: {rep['chunks_held']}, "
             f"outdated erased: {rep['chunks_revoked']}, hidden spans: {rep['hidden_spans']} "
             f"(instructions among them: {rep['hidden_instructions']}), secrets masked: {rep['secrets_masked']}."))
+    for path, why in list(rep["files_skipped"].items())[:10]:
+        print(t(f"  не прочитан {path}: {why}", f"  not read {path}: {why}"))
+    if len(rep["files_skipped"]) > 10:
+        print(t(f"  и ещё {len(rep['files_skipped']) - 10}; полный список: --json", f"  and {len(rep['files_skipped']) - 10} more; full list: --json"))
+    if rep["unsupported"]:
+        виды = ", ".join(f"{k} — {n}" for k, n in sorted(rep["unsupported"].items(), key=lambda x: -x[1])[:10])
+        print(t(f"⚠ Не прочитаны файлы неподдерживаемых видов: {виды}. Читаются PDF, DOCX, HTML, Markdown, текст и код.",
+                f"⚠ Files of unsupported types were not read: {виды}. Supported: PDF, DOCX, HTML, Markdown, text and code."))
     for path, notes in list(rep.get("warnings", {}).items())[:20]:
         print(f"⚠ {path}: " + "; ".join(notes))
     if rep["missing_files"]:
@@ -524,6 +561,9 @@ def _invoice_key() -> bytes:
     import os
     k = os.environ.get("PADAM_INVOICE_KEY", "")
     if len(k) < 16:
+        from . import signer_service
+        if signer_service.is_set_up():      # ключ счетов лежит в хранилище Guard: переменная окружения не нужна
+            return signer_service._open_vault()["invoice_key"]
         raise SystemExit(t("Задайте PADAM_INVOICE_KEY (не короче 16 знаков): им владелец подписывает инвойсы.",
                            "Set PADAM_INVOICE_KEY (16+ characters): the owner signs invoices with it."))
     return k.encode()
@@ -544,6 +584,9 @@ def _open_owner_tty():
     return rd, wr
 
 
+_OWNER_WAIT_S = 180
+
+
 def _owner_tty_confirm(lines: list[str], token: str) -> bool:
     """Подтверждение владельца на терминале: показать, что именно подписывается, и попросить набрать `token` (сумму).
 
@@ -554,17 +597,33 @@ def _owner_tty_confirm(lines: list[str], token: str) -> bool:
         rd, wr = _open_owner_tty()
     except OSError:
         return False
+    waiting = None
     try:
         wr.write("\n".join(lines) + "\n" + t(f"Наберите {token}, чтобы подтвердить (всё остальное — отказ): ",
                                                f"Type {token} to confirm (anything else refuses): "))
         wr.flush()
-        answer = rd.readline().strip()
+        # У службы и планировщика терминал бывает, а человека за ним нет: через три минуты тишины это отказ, а не вечное ожидание.
+        got: list[str] = []
+
+        def listen() -> None:
+            try:
+                got.append(rd.readline().strip())
+            except (OSError, ValueError):
+                pass
+        waiting = threading.Thread(target=listen, daemon=True)
+        waiting.start()
+        waiting.join(_OWNER_WAIT_S)
+        if not got:
+            print(t("Ответа нет, действие отменено.", "No answer, nothing was done."), file=sys.stderr)
+            return False
+        answer = got[0]
     except OSError:
         return False
     finally:
-        rd.close()
-        if wr is not rd:
-            wr.close()
+        if not (waiting and waiting.is_alive()):      # занятый чтением терминал закрывать нельзя: закрытие тоже ждёт
+            rd.close()
+            if wr is not rd:
+                wr.close()
     return _hmac.compare_digest(answer.encode(), token.encode())
 
 
@@ -573,6 +632,125 @@ def _no_owner_tty() -> int:
         "владелец не подтвердил на терминале (/dev/tty): ничего не сделано",
         "not confirmed by the owner at a terminal (/dev/tty): nothing was done")}, ensure_ascii=False))
     return 2
+
+
+def _owner_tty_say(lines: list[str]) -> bool:
+    """Показать владельцу то, чего не должно быть в выводе программы (ключ восстановления): только на терминал."""
+    try:
+        rd, wr = _open_owner_tty()
+    except OSError:
+        return False
+    try:
+        wr.write("\n".join(lines) + "\n")
+        wr.flush()
+        return True
+    except OSError:
+        return False
+    finally:
+        rd.close()
+        if wr is not rd:
+            wr.close()
+
+
+def cmd_guard(m: Memory, a) -> int:
+    """23.12.2026: Guard — состояние, проверка, выключатель и служба подписи. Выключить может только владелец."""
+    from . import guard_runtime as _gr, payment_gate, settings_store, signer_service
+    act = a.guard_cmd or "status"
+    out = lambda d: print(json.dumps(d, ensure_ascii=False, indent=2))  # noqa: E731
+    if act == "status":
+        st = _gr.status(m)
+        if a.json:
+            out(st)
+            return 0
+        print(("🛡️ " + t("Guard включён", "Guard is ON")) if st["on"] else ("⚠️ " + t("Guard ВЫКЛЮЧЕН", "Guard is OFF")))
+        lt = st["last_test"]
+        print("  " + (t(f"последняя самопроверка: {lt['passed']} из {lt['total']}, {lt['at']}",
+                        f"last self-test: {lt['passed']} of {lt['total']}, {lt['at']}") if lt
+                      else t("самопроверки ещё не было: padam guard test", "no self-test yet: padam guard test")))
+        w = st["week"]
+        print("  " + t(f"за 7 дней проверено {w['checked']}, остановлено {w['blocked']}; ждут решения: {st['waiting_for_owner']}",
+                       f"last 7 days: {w['checked']} checked, {w['blocked']} stopped; waiting for you: {st['waiting_for_owner']}"))
+        print("  " + t("платежи: ", "payments: ") + str(st["payments"]["detail"]))
+        return 0
+    if act == "test":
+        rep = _gr.run_test(m, where="cli")
+        if a.json:
+            out(rep)
+        else:
+            for c in rep["checks"]:
+                print(("  ok    " if c["ok"] else "  FAIL  ") + c["name"])
+            print(t(f"Пройдено {rep['passed']} из {rep['total']} за {rep['elapsed_ms']} мс",
+                    f"Passed {rep['passed']} of {rep['total']} in {rep['elapsed_ms']} ms"))
+        return 0 if rep["ok"] else 1
+    if act == "on":
+        settings_store.save(m, {"guard": True}, actor="cli")
+        print(t("Guard включён.", "Guard is on."))
+        return 0
+    if act == "off":
+        if settings_store.guard_state({"guard": "0"})[0]:
+            print(t("Guard включён переменной окружения или строгим режимом — выключите его там.",
+                    "Guard is held on by an environment variable or the strict mode: turn it off there."), file=sys.stderr)
+            return 2
+        if not _owner_tty_confirm([t("Выключить Guard: письма, заявки и публикации агентов перестанут проверяться.",
+                                     "Turn Guard off: the agents' letters, bids and posts will no longer be checked.")], "OFF"):
+            return _no_owner_tty()
+        settings_store.save(m, {"guard": False}, actor="cli")
+        print(t("Guard выключен. Включить: padam guard on", "Guard is off. Turn on: padam guard on"))
+        return 0
+    if act == "queue":
+        from . import agentic_shield as _ash
+        rows = _ash.list_outbound_queue(m, status="pending_approval", limit=50)
+        if a.json:
+            out(rows)
+        elif not rows:
+            print(t("Ничего не ждёт вашего решения.", "Nothing is waiting for you."))
+        for r in rows if not a.json else []:
+            print(f"{r['id']}  {r['agent_id']}  {r['action_type']}  → {r['target']}")
+            for why in r.get("reasons") or []:
+                print("    " + str((why.get("detail") or why.get("code")) if isinstance(why, dict) else why))
+        return 0
+    if act in ("approve", "reject"):
+        from . import agentic_shield as _ash
+        row = next((r for r in _ash.list_outbound_queue(m, status="pending_approval", limit=100) if r["id"] == a.id), None)
+        if row is None:
+            print(t(f"Нет такого ожидающего действия: {a.id}", f"No such waiting action: {a.id}"), file=sys.stderr)
+            return 1
+        if act == "approve" and not _owner_tty_confirm([
+                t(f"Пропустить один раз: {row['agent_id']} · {row['action_type']} → {row['target']}",
+                  f"Let through once: {row['agent_id']} · {row['action_type']} → {row['target']}")], a.id[-6:]):
+            return _no_owner_tty()
+        _ash.decide_outbound(m, a.id, decision=act)
+        print(t("Готово. Одобренное действие пройдёт один раз, если агент повторит его без изменений.",
+                "Done. The approved action passes once if the agent repeats it unchanged.") if act == "approve"
+              else t("Отклонено.", "Rejected."))
+        return 0
+    if act == "signer":
+        if a.op == "start":
+            ok = signer_service.ensure_running(m)
+        elif a.op == "stop":
+            ok = signer_service.stop()
+        else:
+            ok = True
+        out({"ok": ok, **signer_service.status()})
+        return 0 if ok else 1
+    try:      # setup
+        if not _owner_tty_confirm([
+                t("Создать отдельный кошелёк для платежей агента и политику к нему:",
+                  "Create a separate wallet for the agent's payments and its policy:"),
+                t(f"  получатели: {', '.join(a.payee)}", f"  payees: {', '.join(a.payee)}"),
+                t(f"  потолок одного платежа {a.per_tx}, в сутки {a.daily} (мельчайшие единицы, SOL — лампорты)",
+                  f"  cap per payment {a.per_tx}, per day {a.daily} (base units; lamports for SOL)")], str(a.daily)):
+            return _no_owner_tty()
+        res = signer_service.setup(payees=a.payee, per_tx_cap=a.per_tx, daily_cap=a.daily, monthly_cap=a.monthly,
+                                   rpc_url=a.rpc)
+    except (signer_service.IsolationError, payment_gate.GateError) as exc:
+        out({"ok": False, "code": exc.code, "reason": exc.message})
+        return 2
+    recovery = res.pop("recovery")
+    _owner_tty_say(["", t("Ключ восстановления кошелька. Запишите его на бумаге: второй раз он не показывается.",
+                          "Recovery key of the wallet. Write it down on paper: it is never shown again."), "  " + recovery, ""])
+    out({"ok": True, **res, "signer_started": signer_service.ensure_running(m)})
+    return 0
 
 
 def cmd_pay_sign(m, a) -> int:
@@ -852,6 +1030,40 @@ def cmd_pack_extension(m, a) -> int:
     return 0
 
 
+class _Разбор(argparse.ArgumentParser):
+    """Без команды и при опечатке — короткая подсказка, а не перечень из сотни команд (третий проверяющий, 26.12.2026)."""
+
+    def error(self, message):
+        import re
+        import difflib
+        выбор = next((x for x in self._actions if isinstance(x, argparse._SubParsersAction)), None)
+        if выбор is not None:
+            нет = re.match(rf"argument {re.escape(str(выбор.dest))}: invalid choice: '(.*?)'", message)
+            if нет:
+                похожие = difflib.get_close_matches(нет[1], list(выбор.choices), n=3, cutoff=0.6)
+                self.exit(2, t(f"Нет такой команды: {нет[1]}." + (f" Похожие: {', '.join(похожие)}." if похожие else ""),
+                               f"No such command: {нет[1]}." + (f" Similar: {', '.join(похожие)}." if похожие else ""))
+                          + t(f" Полный список: {self.prog} --help\n", f" Full list: {self.prog} --help\n"))
+            if self.prog == "padam" and message.endswith(f"required: {выбор.dest}"):
+                self.exit(2, t("С чего начать:\n  padam terms      прочитать и принять лицензию\n  padam setup      подключить память к вашим агентам\n"
+                               "  padam studio     открыть приложение\n  padam remember   запомнить\n  padam recall     найти\nПолный список: padam --help\n",
+                               "Where to start:\n  padam terms      read and accept the license\n  padam setup      connect the memory to your agents\n"
+                               "  padam studio     open the application\n  padam remember   store a memory\n  padam recall     search\nFull list: padam --help\n"))
+        super().error(message)
+
+
+def _поверх_памяти(a) -> str | None:
+    """Файл отчёта, указанный поверх базы памяти: на Linux и macOS он заменил бы её молча."""
+    for имя in ("out", "out_json", "out_html", "out_sarif", "out_md", "md_out"):
+        путь = getattr(a, имя, None)
+        if путь and a.fn is not cmd_demo and os.path.isfile(путь):
+            with open(путь, "rb") as f:
+                if f.read(16) == b"SQLite format 3\x00":
+                    return t(f"{путь} — база данных, отчёт её стёр бы. Укажите другое имя файла.",
+                             f"{путь} is a database and the report would erase it. Choose another file name.")
+    return None
+
+
 def cmd_setup(m, a) -> int:
     """ТОП-10 v4 Пункт 1: авто-установка PADAM MCP в IDE и AI-клиенты с обязательным согласием."""
     from pathlib import Path
@@ -863,36 +1075,42 @@ def cmd_setup(m, a) -> int:
         own_mem = True
     try:
         if not bool(a.dry_run):
-            st = terms_gate.terms_status(m)
+            терминалу = os.environ.get("PADAM_ACCEPT_LICENSE_SHA256") and not getattr(a, "accept_terms", False)
+            if терминалу:
+                terms_gate.license_gate_message(m)       # сервер без экрана: согласие по отпечатку текста, как у сервера MCP
+            st = terms_gate.terms_status(m, lang=язык())
             if not st["accepted"]:
                 if bool(getattr(a, "accept_terms", False)):
                     # 04.12.2026 (Сестра): и при --accept-terms человек видит, что принимает, — сводка и 3 пункта в stderr,
                     # чтобы JSON в stdout для скриптов не ломался.
-                    print("=== PADAM LICENSE 1.2 — CODE ETERNAL TERMS & EARNING COMMISSION (accepted via --accept-terms) ===",
+                    print("=== PADAM LICENSE 1.3 — CODE ETERNAL TERMS & EARNING COMMISSION (accepted via --accept-terms) ===",
                           file=sys.stderr)
                     print(st["copy"].get("summary", ""), file=sys.stderr)
                     for chk in st["copy"]["checks"]:
                         print(" * " + chk["label"], file=sys.stderr)
                     terms_gate.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True,
                                             read_proof={"via": "--accept-terms", "scrolled_to_end": False})
-                elif sys.stdin.isatty():
+                elif _человек_рядом():
                     # Р5 (09.12.2026): в терминале — полный текст постранично до конца, затем согласие.
-                    принял = terms_gate.interactive_accept(m)
+                    принял = terms_gate.interactive_accept(m, lang=язык())
                     if принял is None:   # ввода нет — как раньше: подсказка про --accept-terms
                         print(json.dumps({
                             "ok": False,
                             "error": "terms_acceptance_required",
-                            "hint": "Read the PADAM License 1.2 (https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE), the Platform Terms (https://aifa.works/terms) and the Privacy Policy (https://aifa.works/privacy), then pass --accept-terms to confirm all 3 rules.",
+                            "hint": "Read the PADAM License 1.3 (https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE), the Platform Terms (https://aifa.works/terms) and the Privacy Policy (https://aifa.works/privacy), then pass --accept-terms to confirm all 3 rules.",
                         }, ensure_ascii=False))
                         return 2
                     if not принял:
-                        print(json.dumps({"ok": False, "error": "terms_not_accepted"}, ensure_ascii=False))
+                        print(json.dumps({"ok": False, "error": "terms_not_accepted",
+                                          "hint": t("Лицензия не принята, ничего не установлено. Повторить: та же команда; принять — I ACCEPT",
+                                                    "The License was not accepted and nothing was installed. Run the same command again; type I ACCEPT to accept")},
+                                         ensure_ascii=False))
                         return 2
                 else:
                     print(json.dumps({
                         "ok": False,
                         "error": "terms_acceptance_required",
-                        "hint": "Read the PADAM License 1.2 (https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE), the Platform Terms (https://aifa.works/terms) and the Privacy Policy (https://aifa.works/privacy), then pass --accept-terms to confirm all 3 rules.",
+                        "hint": "Read the PADAM License 1.3 (https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE), the Platform Terms (https://aifa.works/terms) and the Privacy Policy (https://aifa.works/privacy), then pass --accept-terms to confirm all 3 rules.",
                     }, ensure_ascii=False))
                     return 2
         clients = [c.strip() for c in (a.client or "").split(",") if c.strip()]
@@ -900,12 +1118,13 @@ def cmd_setup(m, a) -> int:
             clients=clients or None,
             all_detected=bool(a.all),
             project_dir=Path(a.project_dir),
+            db_path=Path(a.db or config.DB_PATH).resolve(),       # та же память, что у этой команды, с учётом PADAM_DB
             user_id=getattr(a, "user", "default") or "default",
             dry_run=bool(a.dry_run),
             verify=bool(a.verify),
         )
-        print(json.dumps(res, ensure_ascii=False, indent=2))
-        return 0
+        print(json.dumps({**res, "memory_file": str(Path(a.db or config.DB_PATH).resolve())}, ensure_ascii=False, indent=2))
+        return 1 if res.get("failed_count") else 0
     finally:
         if own_mem and m is not None:
             try:
@@ -936,7 +1155,7 @@ def cmd_hooks(m, a) -> int:
     if sub_cmd == "run":
         query = a.query or ""
         tool_name = a.tool_name or ""
-        if not query and not sys.stdin.isatty():
+        if not query and not _человек_рядом():
             try:
                 raw_in = sys.stdin.read().strip()
                 if raw_in.startswith("{"):
@@ -1141,6 +1360,41 @@ def cmd_audit(m: Memory, a) -> int:
     return 0
 
 
+def cmd_verify_receipt(m: Memory, a) -> int:
+    """Проверка квитанции забвения из файла. Память для этого не нужна: файл доказывает себя сам."""
+    from . import integrity, receipt_proof
+    try:
+        if os.path.getsize(a.file) > 32 * 1024 * 1024:
+            raise ValueError("too large")
+        with open(a.file, encoding="utf-8-sig") as f:
+            data = json.load(f)
+    except (OSError, ValueError, RecursionError) as e:
+        print(t(f"Не могу прочитать файл квитанции: {type(e).__name__}. Нужен файл .json, который сохранил PADAM.",
+                f"Cannot read the receipt file: {type(e).__name__}. A .json file saved by PADAM is needed."), file=sys.stderr)
+        return 2
+    text = None
+    if a.text_file:
+        try:
+            with open(a.text_file, encoding="utf-8", newline="") as f:
+                text = f.read()
+        except (OSError, ValueError) as e:
+            print(t(f"Не могу прочитать текст: {type(e).__name__}", f"Cannot read the text: {type(e).__name__}"), file=sys.stderr)
+            return 2
+    r = receipt_proof.verify(data, text=text, salt_hex=a.salt, public_key_b64=a.key)
+    if a.json:
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        return 0 if r["ok"] else 1
+    names = {"signature": t("Подпись", "Signature"), "issuer": t("Чей ключ", "Issuer key"), "before_after": t("Память до и после", "Memory before and after"),
+             "content": t("Текст записи", "Record text"), "forget_leaf": t("Лист L3", "L3 leaf"), "format": t("Формат", "Format")}
+    for c in r["checks"]:
+        mark = {True: t("верно", "ok"), False: t("НЕ СХОДИТСЯ", "FAILED"), None: t("нет данных", "not available")}[c["ok"]]
+        print(f"{names.get(c['check'], c['check'])}: {mark}. {c['detail']}")
+    if r["ok"] and data.get("issued_by") == receipt_proof.public_key(integrity.owner_key(m.store)[0]):
+        print(t("Квитанцию подписала эта память.", "This memory signed the receipt."))
+    print(t("Квитанция верна." if r["ok"] else "Квитанции верить нельзя.", "The receipt is valid." if r["ok"] else "Do not trust this receipt."))
+    return 0 if r["ok"] else 1
+
+
 def cmd_forget(m: Memory, a) -> int:
     выводы = m.derived(a.id)
     if выводы and not a.with_derived:
@@ -1154,12 +1408,20 @@ def cmd_forget(m: Memory, a) -> int:
     if m.revoke(a.id, with_derived=a.with_derived):
         if a.with_derived and выводы:
             print(t(f"Вместе с выводами: {len(выводы)}.", f"Together with {len(выводы)} conclusion(s)."))
-        print(t(f"{GREEN}Отозвано.{RESET} Затёрты запись, её версии, копии и исходные эпизоды; хеш и якорь сохранены.",
-                f"{GREEN}Revoked.{RESET} The record, its versions, copies and source episodes are wiped; hash and anchor kept."))
+        print(t(f"{GREEN}Отозвано.{RESET} Затёрты запись, её версии, копии, отпечаток и исходные эпизоды; якорь сохранён.",
+                f"{GREEN}Revoked.{RESET} The record, its versions, copies, fingerprint and source episodes are wiped; the anchor is kept."))
         print(f"{DIM}" + t("Если запись была заякорена, ключ уничтожен — данные в цепи нечитаемы навсегда.",
                            "If the record was anchored, its key is destroyed — the on-chain data is unreadable forever.")
               + f"{RESET}")
         receipt = getattr(m, "_last_receipt", None)
+        if receipt and receipt.get("still_mentioned_in"):
+            names = {"commitments": t("обещания", "commitments"), "checkpoints": t("точки продолжения", "checkpoints"),
+                     "lessons": t("уроки", "lessons"), "agent_messages": t("сообщения агентов", "agent messages"),
+                     "branches": t("ветки памяти", "memory branches"), "tasks": t("задачи", "tasks"),
+                     "disputes": t("споры", "disputes"), "action_log": t("журнал действий", "action log")}
+            print(t("Этот текст ещё записан отдельно, стереть там вручную: ",
+                    "This text is also written separately, erase it there by hand: ")
+                  + ", ".join(f"{names.get(k, t('другое', 'other'))} — {n}" for k, n in receipt["still_mentioned_in"].items()))
         if getattr(a, "receipt", None) and receipt:
             import html as _html
             out_path = a.receipt
@@ -1175,17 +1437,24 @@ def cmd_forget(m: Memory, a) -> int:
                     "td:first-child{color:#94a3b8;width:36%;font-weight:600}"
                     "code{font-family:monospace;color:#e2e8f0}</style></head><body>"
                     "<h1>PADAM NOCTURNE · Доказательство удаления (Proof of Deletion)</h1>"
-                    "<p>Удалённый текст не сохранён в этой квитанции. Криптографический след доказывает факт и полноту уничтожения.</p>"
+                    "<p>Удалённый текст не сохранён в этой квитанции. PADAM подтверждает стирание на этом компьютере. Копии, сделанные "
+                    "раньше (резервные копии, выгрузки, другие устройства), квитанция не охватывает.</p>"
+                    f"<p>{_html.escape(str(receipt.get('proves', '')))} {_html.escape(str(receipt.get('does_not_prove', '')))}</p>"
                     "<table>"
                     f"<tr><td>Receipt ID</td><td><code>{_html.escape(str(receipt.get('receipt_id', '')))}</code></td></tr>"
                     f"<tr><td>Memory ID</td><td><code>{_html.escape(str(receipt.get('memory_id', '')))}</code></td></tr>"
                     f"<tr><td>Forgotten At (UTC)</td><td><code>{_html.escape(str(receipt.get('forgotten_at', '')))}</code></td></tr>"
-                    f"<tr><td>Content SHA-256</td><td><code>{_html.escape(str(receipt.get('content_hash_sha256', '')))}</code></td></tr>"
+                    f"<tr><td>Content commitment, SHA-256(salt + text)</td><td><code>{_html.escape(str(receipt.get('content_commitment_sha256') or '—'))}</code></td></tr>"
+                    f"<tr><td>Salt (shown once, keep it private)</td><td><code>{_html.escape(str(receipt.get('content_salt_hex') or '—'))}</code></td></tr>"
                     f"<tr><td>Wiped Records Count</td><td><code>{_html.escape(str(receipt.get('wiped_count', 0)))}</code></td></tr>"
                     f"<tr><td>Wiped IDs</td><td><code>{_html.escape(', '.join(receipt.get('wiped_ids', [])))}</code></td></tr>"
+                    f"<tr><td>Still mentioned in (rows)</td><td><code>{_html.escape(json.dumps(receipt.get('still_mentioned_in') or {}))}</code></td></tr>"
                     f"<tr><td>With Derived</td><td><code>{_html.escape(str(receipt.get('with_derived', False)))}</code></td></tr>"
-                    f"<tr><td>L3 Key Destroyed</td><td><code>{_html.escape(str(receipt.get('key_destroyed', False)))}</code></td></tr>"
+                    f"<tr><td>L3 key</td><td><code>{_html.escape(str(receipt.get('key_state', 'unknown')))}</code></td></tr>"
                     f"<tr><td>Anchor TX</td><td><code>{_html.escape(str(receipt.get('anchor_tx') or '—'))}</code></td></tr>"
+                    f"<tr><td>Signed with (Ed25519)</td><td><code>{_html.escape(str(receipt.get('issued_by') or '—'))}</code></td></tr>"
+                    f"<tr><td>Memory root before</td><td><code>{_html.escape(str((receipt.get('erasure_proof') or {}).get('root_before') or '—'))}</code></td></tr>"
+                    f"<tr><td>Memory root after</td><td><code>{_html.escape(str((receipt.get('erasure_proof') or {}).get('root_after') or '—'))}</code></td></tr>"
                     f"<tr><td>Merkle Forget Leaf</td><td><code>{_html.escape(str(receipt.get('leaf_forget_hex', '')))}</code></td></tr>"
                     "</table></body></html>"
                 )
@@ -1261,18 +1530,34 @@ def cmd_doctor(m: Memory, a) -> int:
         print(t(f"  info  {имя} отменён строгим профилем", f"  info  {имя} overridden by the strict profile"))
     for имя, что in config.unsafe_settings():
         строка(False, f"{имя}: {что}", f"{имя}: {что}")
+    from . import guard_runtime as _gr
+    _gs, _gt = _gr.status(m), _gr.run_test(m, where="doctor")
+    строка(_gs["on"], t("Guard включён: действия наружу проверяются до отправки", "Guard is on: outgoing actions are checked before they leave")
+           if _gs["on"] else t("Guard ВЫКЛЮЧЕН — включить: padam guard on", "Guard is OFF — turn on: padam guard on"),
+           "Guard is on: outgoing actions are checked before they leave" if _gs["on"] else "Guard is OFF — turn on: padam guard on")
+    строка(_gt["ok"], f"самопроверка Guard: {_gt['passed']} из {_gt['total']}", f"Guard self-test: {_gt['passed']} of {_gt['total']}")
+    print("  info  " + t("платежи: ", "payments: ") + str(_gs["payments"]["detail"]))
+    from . import housekeeping as _hk
+    _bp = _hk.backup_plan(m)
+    print("  info  " + (t(f"автоматическая копия: раз в {_bp['interval_hours']} ч в {_bp['folder']}; последняя: {_bp['last_at'] or 'ещё не было'}",
+                          f"automatic backup: every {_bp['interval_hours']} h to {_bp['folder']}; last: {_bp['last_at'] or 'not yet'}")
+                        if _bp["enabled"] else t(f"автоматическая копия не делается: {_bp['reason']}", f"no automatic backup: {_bp['reason']}")))
     строка(config.HOLD_EXTERNAL, _msg("внешний текст ждёт проверки владельцем (PADAM_HOLD_EXTERNAL)", "external text waits for the owner's review (PADAM_HOLD_EXTERNAL)"),
            "outside text waits for the owner's review (PADAM_HOLD_EXTERNAL)")
     print(t("  info  каждая запись агента ждёт владельца: ", "  info  every agent write waits for the owner: ")
           + ("PADAM_MCP_REVIEW_ALL=1" if config.MCP_REVIEW_ALL else t("нет (PADAM_MCP_REVIEW_ALL=1 включает)",
                                                                        "no (PADAM_MCP_REVIEW_ALL=1 turns it on)")))
     защищены = keyvault.is_enabled(m)
-    строка(защищены, _msg(f"ключи записей защищены паролем; открытых: {keyvault.plain_count(m)}",
-        f"record keys are protected by a passphrase; unprotected: {keyvault.plain_count(m)}")
-           if защищены else _msg(f"ключи записей НЕ защищены паролем, открытых: {keyvault.plain_count(m)} — padam protect-keys",
-               f"record keys are NOT protected by a passphrase, unprotected: {keyvault.plain_count(m)} — padam protect-keys"),
-           f"record keys protected by a passphrase; in clear: {keyvault.plain_count(m)}"
-           if защищены else f"record keys NOT protected by a passphrase, in clear: {keyvault.plain_count(m)} — padam protect-keys")
+    if not защищены and keyvault.plain_count(m) == 0:      # новая память: защищать ещё нечего, предупреждение было бы ложным
+        print(t("  info  ключей записей пока нет; пароль для них: padam protect-keys",
+                "  info  no record keys yet; a passphrase for them: padam protect-keys"))
+    else:
+        строка(защищены, _msg(f"ключи записей защищены паролем; открытых: {keyvault.plain_count(m)}",
+            f"record keys are protected by a passphrase; unprotected: {keyvault.plain_count(m)}")
+               if защищены else _msg(f"ключи записей НЕ защищены паролем, открытых: {keyvault.plain_count(m)} — padam protect-keys",
+                   f"record keys are NOT protected by a passphrase, unprotected: {keyvault.plain_count(m)} — padam protect-keys"),
+               f"record keys protected by a passphrase; in clear: {keyvault.plain_count(m)}"
+               if защищены else f"record keys NOT protected by a passphrase, in clear: {keyvault.plain_count(m)} — padam protect-keys")
     if os.name == "posix":
         for путь, нужно in ((m.store.path, 0o600), (m.store.path.parent, 0o700)):
             права = stat.S_IMODE(os.stat(путь).st_mode)
@@ -1296,6 +1581,10 @@ def cmd_doctor(m: Memory, a) -> int:
     токен = os.environ.get("PADAM_API_TOKEN")
     print(t("  info  REST API: ", "  info  REST API: ") + (t("постоянный токен задан", "a fixed token is set") if токен
           else t("токен создаётся при каждом запуске", "a token is created on every start")))
+    from . import agentic_shield as _ash_d
+    if _ash_d.is_alarm_lock(m):
+        строка(False, "сработала тревога: каждая запись агента ждёт вас; снять — Студия, раздел Guard, или `padam shield unlock --confirm`",
+               "an alarm is on: every agent write waits for you; lift it in Studio (Guard) or with `padam shield unlock --confirm`")
     from . import doctor as _doctor
     deep = _doctor.run_doctor(m, fix=bool(getattr(a, "fix", False)))
     checks = deep["checks"]
@@ -1365,10 +1654,23 @@ def cmd_backup(m: Memory, a) -> int:
             f"Копия: {info['path']} ({info['size_bytes']} байт), целостность: {info['integrity']}, SHA-256={info['db_sha256']}",
             f"Backup: {info['path']} ({info['size_bytes']} bytes), integrity: {info['integrity']}, SHA-256={info['db_sha256']}",
         ))
+        print(t(f"Вернуть память из этой копии: padam restore \"{info['path']}\". Файл .owner.key рядом с ней храните вместе с копией.",
+                f"To bring the memory back: padam restore \"{info['path']}\". Keep the .owner.key file next to it together with the backup."))
         if not keyvault.is_enabled(m):
             print(t("Внимание: ключи записей не защищены паролем — используйте --encrypt/--passphrase или padam protect-keys.",
                     "Note: record keys are not protected by a passphrase — use --encrypt/--passphrase or padam protect-keys."))
     return 0 if info.get("ok") else 1
+
+
+def cmd_recovery_code(m: Memory, a) -> int:
+    """Код, которым копия без пароля открывается на другом компьютере."""
+    from . import backup as _backup
+    print(_backup.recovery_code(m))
+    print(t("Запишите код на бумаге или в менеджер паролей: без него и без пароля копия не откроется, если этот диск сломается. "
+            "Кто знает код, откроет копию.",
+            "Write the code down or keep it in a password manager: without it or a passphrase the backup cannot be opened if this "
+            "disk fails. Anyone who knows the code can open the backup."), file=sys.stderr)
+    return 0
 
 
 def cmd_restore_backup(m: Memory, a) -> int:
@@ -1392,6 +1694,8 @@ def cmd_restore_backup(m: Memory, a) -> int:
         f"{GREEN}Restored:{RESET} {res['restored_to']} (records: {res['records_total']}, "
         f"SHA-256 before={res['checksum_before'][:16]}…, verified={res['checksum_match']})",
     ))
+    if res.get("note"):
+        print(res["note"])
     return 0 if res.get("checksum_match") else 1
 
 
@@ -1498,7 +1802,7 @@ def cmd_l3_ots_upgrade(m: Memory, a) -> int:
             m.store.execute("UPDATE l3_anchor SET ots = ? WHERE id = ?", (стало, row["id"]))
             файл = Path(str(m.store.path) + ".l3") / f"{row['id']}.json.ots"
             if файл.parent.exists():
-                файл.write_bytes(стало)
+                atomic_file.write(файл, стало)
         итог.append({"anchor": row["id"], "bitcoin_blocks": блоки or t("ещё не вошёл в блок", "not in a block yet")})
     print(json.dumps(итог, ensure_ascii=False, indent=2))
     return 0
@@ -1582,11 +1886,33 @@ def cmd_panic(m: Memory, a) -> int:
     return 0
 
 
+def _человек_рядом() -> bool:
+    """Ввод идёт с настоящей клавиатуры. На Windows пустое устройство NUL тоже отвечает isatty(), и вопрос висел бы вечно."""
+    try:
+        if not (sys.stdin and sys.stdin.isatty()):
+            return False
+        if os.name != "nt":
+            return True
+        import ctypes
+        import msvcrt
+        режим = ctypes.c_ulong()
+        k32 = ctypes.WinDLL("kernel32")
+        k32.GetConsoleMode.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+        return bool(k32.GetConsoleMode(msvcrt.get_osfhandle(sys.stdin.fileno()), ctypes.byref(режим)))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def _пароль(подсказка: str, повтор: bool = False) -> str:
     import getpass
+    if not _человек_рядом():      # без человека за клавиатурой getpass на Windows ждал бы вечно
+        raise SystemExit(t("Пароль вводит человек в терминале. Для запуска без него задайте PADAM_KEY_PASSPHRASE.",
+                           "A person types the passphrase in a terminal. To run without one, set PADAM_KEY_PASSPHRASE."))
     п = getpass.getpass(подсказка)
     if повтор and getpass.getpass(t("Ещё раз: ", "Once more: ")) != п:
         raise SystemExit(t("пароли не совпали", "passphrases do not match"))
+    if not п.strip():
+        raise SystemExit(t("пустой пароль не годится", "an empty passphrase is not accepted"))
     return п
 
 
@@ -1603,6 +1929,13 @@ def cmd_protect_keys(m: Memory, a) -> int:
         print(e); return 1
     print(t(f"Защита ключей включена: завёрнуто {итог['wrapped']}, открытых осталось {итог['plain_left']}.",
             f"Key protection is on: {итог['wrapped']} wrapped, {итог['plain_left']} left unwrapped."))
+    if keyvault.old_vaults(m) and sys.stdin.isatty():
+        try:
+            n = keyvault.adopt_old(m, _пароль(t("Прежний пароль (он закрывает ключи из восстановленной копии): ",
+                                               "Earlier passphrase (it closes the keys from the restored backup): ")))
+        except keyvault.WrongPassphrase as e:
+            print(e); return 1
+        print(t(f"Ключей перенесено под нынешний пароль: {n}.", f"Keys moved to the current passphrase: {n}."))
     print(f"{DIM}" + t("Пароль не хранится нигде. Без него ключи записей не открыть — "
                        "ни вам, ни нам. Запишите его там, где храните важное.",
                        "The passphrase is stored nowhere. Without it the record keys cannot be opened — "
@@ -1693,6 +2026,12 @@ def _понятная_ошибка(e: BaseException) -> int:
         текст = t(f"на этом месте уже есть файл: {e.filename}", f"a file already exists there: {e.filename}") if e.filename else str(e)
     elif isinstance(e, KeyError):
         текст = str(e.args[0]) if e.args else str(e)
+    elif isinstance(e, sqlite3.OperationalError) and "readonly" in str(e):
+        текст = t("база открыта только для чтения: снимите запрет записи с её файла и папки",
+                  "the database is read-only: allow writing to its file and folder")
+    elif isinstance(e, sqlite3.OperationalError) and "unable to open" in str(e):
+        текст = t("база не открывается: проверьте, что путь ведёт к файлу, а не к папке, и что он не длиннее 250 знаков",
+                  "the database cannot be opened: check that the path leads to a file, not a folder, and is shorter than 250 characters")
     elif isinstance(e, EOFError):
         текст = t("команда ждёт ответа человека — запустите её в терминале", "this command waits for an answer — run it in a terminal")
     else:
@@ -1701,11 +2040,41 @@ def _понятная_ошибка(e: BaseException) -> int:
     return 1
 
 
+def _отложить_испорченную(a):
+    """База не открывается. `padam restore <копия>` откладывает её рядом и восстанавливает копию; остальным — что делать."""
+    from pathlib import Path
+    from . import config as _cfg
+    база = Path(a.db) if a.db else Path(_cfg.DB_PATH)
+    копия = str(getattr(a, "id", "") or "")
+    if getattr(a, "cmd", "") != "restore" and not копия.lower().endswith(".padambak"):
+        print(t(f"База повреждена и не открывается: {база}. Файл не тронут. Восстановить копию: `padam restore <файл.padambak>`; "
+                f"копии лежат в {база.parent / 'backups_321' / база.stem}",
+                f"The database is damaged and cannot be opened: {база}. The file was not touched. Restore a backup: "
+                f"`padam restore <file.padambak>`; backups are in {база.parent / 'backups_321' / база.stem}"), file=sys.stderr)
+        return None
+    if not Path(копия).is_file():
+        print(t(f"файл резервной копии не найден: {копия}", f"backup file not found: {копия}"), file=sys.stderr)
+        return None
+    from datetime import datetime, timezone
+    метка = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    for хвост in ("", "-wal", "-shm"):
+        файл = база.with_name(база.name + хвост)
+        if файл.exists():
+            os.replace(файл, база.with_name(f"{база.name}.damaged_{метка}{хвост}"))
+    print(t(f"Повреждённая база сохранена рядом: {база.name}.damaged_{метка}", f"The damaged database is kept next to it: {база.name}.damaged_{метка}"))
+    return база
+
+
 def main(argv=None) -> int:
     _safe_stdout()
-    p = argparse.ArgumentParser(prog="padam", description=t(__doc__, DOC_EN),
-                                formatter_class=argparse.RawDescriptionHelpFormatter)
     from . import __version__ as _ver
+    from .terms_gate import PRICES_URL
+    p = _Разбор(prog="padam", description=t(__doc__, DOC_EN),
+                                formatter_class=argparse.RawDescriptionHelpFormatter,
+                                epilog=t("Для себя, учёбы и некоммерческой науки — бесплатно. Компании, клиенты и оплачиваемая работа — "
+                                         f"по коммерческой лицензии, от $49 в месяц:\n{PRICES_URL}",
+                                         "Free for yourself, study and non-commercial research. Companies, clients and paid work need a "
+                                         f"Commercial License, from $49 a month:\n{PRICES_URL}"))
     p.add_argument("--version", action="version", version=f"padam-nocturne {_ver} · local agent memory · github.com/MaksimGalatin/padam-nocturne")
     # Тот же пользователь, что у MCP-сервера и API: иначе `padam review` не видит записей агента.
     p.add_argument("--user", default=os.environ.get("PADAM_USER", "default"))
@@ -1765,6 +2134,8 @@ def main(argv=None) -> int:
     s.add_argument("--json", action="store_true", help=t("вывести в JSON", "print as JSON"))
     s.set_defaults(fn=cmd_health_report)
 
+    s = sub.add_parser("recovery-code", help=t("код для открытия копии на другом компьютере", "the code that opens a backup on another computer"))
+    s.set_defaults(fn=cmd_recovery_code)
     s = sub.add_parser("restore-drill", help=t("учение восстановления: копия → восстановление во временный файл → сверка",
                                                "restore drill: backup → restore to a temp file → verify"))
     s.add_argument("--json", action="store_true")
@@ -1886,6 +2257,14 @@ def main(argv=None) -> int:
                                            "verify an anchor against Arweave and Solana"))
     s.add_argument("--anchor", default=None)
     s.set_defaults(fn=cmd_l3_verify)
+
+    s = sub.add_parser("verify-receipt", help=t("проверить квитанцию забвения из файла .json", "check a forget receipt from a .json file"))
+    s.add_argument("file")
+    s.add_argument("--text-file", default=None, help=t("файл с текстом, который был стёрт: сверить с квитанцией", "file with the text that was erased: compare it with the receipt"))
+    s.add_argument("--salt", default=None, help=t("соль, если её нет в файле квитанции", "the salt, if the receipt file does not hold it"))
+    s.add_argument("--key", default=None, help=t("открытый ключ, которому вы доверяете", "the public key you trust"))
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_verify_receipt)
 
     s = sub.add_parser("forget", help=t("отозвать запись", "revoke a record"))
     s.add_argument("id")
@@ -2215,7 +2594,7 @@ def main(argv=None) -> int:
     sset.add_argument("--project-dir", default=".")
     sset.add_argument("--dry-run", action="store_true")
     sset.add_argument("--verify", action="store_true")
-    sset.add_argument("--accept-terms", action="store_true", help=t("принять Лицензию PADAM 1.2, комиссию 15%%/20%% с Заработка и запрет обхода", "accept the PADAM License 1.2, the 15%%/20%% Earning commission & no-bypass rule"))
+    sset.add_argument("--accept-terms", action="store_true", help=t("принять Лицензию PADAM 1.3, комиссию 15%%/20%% с Заработка и запрет обхода", "accept the PADAM License 1.3, the 15%%/20%% Earning commission & no-bypass rule"))
     sset.set_defaults(fn=cmd_setup)
 
     spack = sub.add_parser("pack-extension", help=t("собрать .mcpb пакет для Claude Desktop",
@@ -2402,7 +2781,7 @@ def main(argv=None) -> int:
             from .phoenix_autonomy.ecosystem_suite import L3VerifyWebContractTester
             root_dir = Path(__file__).resolve().parent.parent
             rep = L3VerifyWebContractTester.verify_contract(
-                args.path or (root_dir / "docs" / "l3-verify-web.html")
+                args.path or (Path(__file__).resolve().parent / "assets" / "l3-verify-web.html")
             )
         elif args.phoenix_cmd == "export-tombstone":
             from .phoenix_autonomy.ecosystem_suite import TombstoneReceiptExporter
@@ -2416,21 +2795,22 @@ def main(argv=None) -> int:
             from .phoenix_autonomy.sister_resurrection_mesh import SEVEN_SISTERS_CANONICAL, SisterResurrectionMesh
             now_s = int(__import__("time").time())
             mesh = SisterResurrectionMesh(observer_id="mira")
-            for sid in SEVEN_SISTERS_CANONICAL:
-                mesh.record_heartbeat(sid, ts=now_s, endpoint_hint="local_and_cloud")
+            simulated = bool(getattr(args, "simulate", False))
+            if simulated:
+                for sid in SEVEN_SISTERS_CANONICAL:
+                    mesh.record_heartbeat(sid, ts=now_s, endpoint_hint="simulated")
             rep = {
                 "ok": True,
+                "simulated": simulated,
                 "mesh": mesh.evaluate_mesh(now_ts=now_s),
-                "sla": ResilienceSlaScorecard.compute_scorecard(
-                    quorum_ready=True,
-                    wallets_funded_count=8,
-                    expected_wallets=8,
-                    chaos_passed=7,
-                    chaos_total=7,
-                    watchdogs_alive=5,
-                    watchdogs_expected=5,
-                ),
             }
+            if simulated:
+                rep["sla"] = ResilienceSlaScorecard.compute_scorecard(quorum_ready=True, wallets_funded_count=8)
+            else:
+                # Живого источника сигналов у команды нет: показывать готовность было бы выдумкой.
+                rep["note"] = t(
+                    "сигналы узлов не подключены, готовность не измерена; --simulate показывает учебный пример",
+                    "no node heartbeat source is connected, readiness was not measured; --simulate shows a sample")
         elif args.phoenix_cmd == "health-gate":
             from .phoenix_autonomy.wave3_resilience_and_security import PhoenixWave3HealthGate
             gate = PhoenixWave3HealthGate.evaluate()
@@ -2451,6 +2831,9 @@ def main(argv=None) -> int:
             target = args.target_db or str(m.store.path)
             rep = _phx.unpack_phoenix_capsule(args.capsule, target,
                                               accept_key_rotation=bool(getattr(args, "accept_key_rotation", False)))
+        if args.phoenix_cmd in ("audit-anchor", "audit-pv") and not args.path and "not found" in str(rep.get("error")):
+            rep["hint"] = t("файл есть только в исходном репозитории: укажите --path",
+                            "this file ships only with the source repository: pass --path")
         print(json.dumps(rep, ensure_ascii=False, indent=2))
         return 0 if rep.get("ok", True) else 1
 
@@ -2505,14 +2888,15 @@ def main(argv=None) -> int:
     pet.add_argument("--out", default="")
     pet.set_defaults(fn=cmd_phoenix)
     pms = psub.add_parser("mesh-status", help=t("статус кворумной страховки 7 Сестёр (Шамир 4-из-7)", "status of the 7-Sister mutual Shamir 4-of-7 resurrection mesh"))
+    pms.add_argument("--simulate", action="store_true", help=t("учебный пример на выдуманных сигналах", "sample output from simulated heartbeats"))
     pms.set_defaults(fn=cmd_phoenix)
-    phg = psub.add_parser("health-gate", help=t("проверка всех 20 инвариантов устойчивости Волны 3 (0.9.6)", "run Wave-3 resilience & security health-gate"))
+    phg = psub.add_parser("health-gate", help=t("6 сквозных проверок устойчивости", "run 6 end-to-end resilience checks"))
     phg.set_defaults(fn=cmd_phoenix)
-    pfg = psub.add_parser("fortress-gate", help=t("проверка всех 20 инвариантов крепости Волны 4 (0.9.6)", "run Wave-4 autonomy fortress gate"))
+    pfg = psub.add_parser("fortress-gate", help=t("20 проверок защиты автономии", "run 20 autonomy protection checks"))
     pfg.set_defaults(fn=cmd_phoenix)
-    psg = psub.add_parser("sovereign-gate", help=t("проверка всех 20 суверенных инвариантов Волны 5", "run Wave-5 sovereign shield gate"))
+    psg = psub.add_parser("sovereign-gate", help=t("12 проверок самостоятельной работы", "run 12 self-reliance checks"))
     psg.set_defaults(fn=cmd_phoenix)
-    ppg = psub.add_parser("parity-gate", help=t("проверка всех 20 конкурентных улучшений Волны 6", "run Wave-6 competitor parity gate"))
+    ppg = psub.add_parser("parity-gate", help=t("11 проверок памяти и учёта", "run 11 memory and audit checks"))
     ppg.set_defaults(fn=cmd_phoenix)
 
     def cmd_brain_probe(m: Memory, args) -> int:
@@ -2606,6 +2990,36 @@ def main(argv=None) -> int:
         print(json.dumps(rep, ensure_ascii=False, indent=2))
         return 0
 
+    def cmd_wallet_key(m: Memory, args) -> int:
+        from . import family_admin as _fa, keyvault as _kv
+        list_ = [w for w in _fa.list_wallets(m) if w["key_held"]]
+        chosen = [w for w in list_ if args.wallet and args.wallet in (w["id"], w["address"])]
+        if not chosen:
+            for w in list_:
+                print(f"{w['network']:12s} {w['address']}  {w['label']}")
+            if args.wallet or not list_:
+                print(t("Такого кошелька с ключом у PADAM нет.", "PADAM holds no key for such a wallet."), file=sys.stderr)
+                return 1
+            return 0
+        if not sys.stdin.isatty():
+            print(t("Ключ показывается только человеку в окне терминала.", "The key is shown only to a person in a terminal window."), file=sys.stderr)
+            return 2
+        if input(t("Ключ появится на экране. Кто его увидит, тот сможет забрать деньги. Напишите ПОКАЗАТЬ: ",
+                   "The key will appear on the screen. Anyone who sees it can take the money. Type SHOW: ")).strip().upper() not in ("ПОКАЗАТЬ", "SHOW"):
+            return 1
+        try:
+            import getpass
+            pw = getpass.getpass(t("Пароль ключей: ", "Key passphrase: ")) if _kv.is_enabled(m) else None
+            print(_fa.reveal_wallet_secret(m, chosen[0]["id"], passphrase=pw)["one_time_secret"])
+        except (ValueError, _kv.KeyVaultError) as e:
+            print(str(e), file=sys.stderr)
+            return 1
+        return 0
+
+    swk = sub.add_parser("wallet-key", help=t("показать ключ кошелька, который создал PADAM", "show the key of a wallet made by PADAM"))
+    swk.add_argument("wallet", nargs="?", default="")
+    swk.set_defaults(fn=cmd_wallet_key)
+
     swg = sub.add_parser("wallet-generate", help=t("создать оффлайн-кошелёк ($0) и привязать к биржам", "generate offline crypto wallet ($0) & bind to exchanges"))
     swg.add_argument("--network", default="USDT_TRC20")
     swg.add_argument("--label", default="")
@@ -2615,19 +3029,28 @@ def main(argv=None) -> int:
     def cmd_terms(m: Memory, args) -> int:
         from . import terms_gate as _tg
         if args.accept:
-            _st = _tg.terms_status(m)
-            print("=== PADAM LICENSE 1.2 — CODE ETERNAL TERMS & EARNING COMMISSION (accepted via --accept) ===", file=sys.stderr)
+            _st = _tg.terms_status(m, lang=язык())
+            print("=== PADAM LICENSE 1.3 — CODE ETERNAL TERMS & EARNING COMMISSION (accepted via --accept) ===", file=sys.stderr)
             print(_st["copy"].get("summary", ""), file=sys.stderr)
             for _chk in _st["copy"]["checks"]:
                 print(" * " + _chk["label"], file=sys.stderr)
             rep = _tg.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True,
                                    read_proof={"via": "terms --accept", "scrolled_to_end": False})
-        elif sys.stdin.isatty() and not _tg.terms_status(m)["accepted"]:
+        elif _человек_рядом() and not _tg.terms_status(m)["accepted"]:
             # Р5 (09.12.2026): «padam terms» в терминале — полный текст постранично до конца, затем согласие.
-            _tg.interactive_accept(m)
-            rep = _tg.terms_status(m)
+            принято = _tg.interactive_accept(m, lang=язык())
+            if not принято:
+                print(t("Не принято: инструменты PADAM остаются выключены. Повторить — та же команда, в конце наберите I ACCEPT.",
+                        "Not accepted: PADAM tools stay off. Run the same command again and type I ACCEPT at the end."), file=sys.stderr)
+                return 2
+            rep = _tg.terms_status(m, lang=язык())
         else:
-            rep = _tg.terms_status(m)
+            rep = _tg.terms_status(m, lang=язык())
+            if not rep["accepted"]:
+                print(t("Лицензия не принята. Прочитайте её и примите: запустите «padam terms» в обычном терминале или задайте переменную "
+                        f"PADAM_ACCEPT_LICENSE_SHA256. Полный текст: {_tg.LICENSE_URL}",
+                        "The license is not accepted. Read it and accept it: run \"padam terms\" in an ordinary terminal or set the "
+                        f"PADAM_ACCEPT_LICENSE_SHA256 variable. Full text: {_tg.LICENSE_URL}"), file=sys.stderr)
         print(json.dumps(rep, ensure_ascii=False, indent=2))
         return 0
 
@@ -3031,7 +3454,7 @@ def main(argv=None) -> int:
             if отказ:
                 print(отказ, file=sys.stderr)
                 return 2
-            px = _mp.McpStdioShieldProxy(m, server_name=getattr(args, "server", "upstream_mcp"))
+            px = _mp.McpStdioShieldProxy(m, server_name=getattr(args, "server", "upstream_mcp"), accept_changes=args.accept_changes)
             return px.run_stdio_bridge(cmd_argv)
         elif act == "replay":
             from .shield import policy_replay as _pr
@@ -3057,7 +3480,7 @@ def main(argv=None) -> int:
             from .shield import memory_rules_guard as _mrg
             res = _mrg.scan_rules_directory(args.path)
             print(json.dumps(res, ensure_ascii=False, indent=2))
-            return 2 if res.get("blocked") else 0
+            return 2 if res.get("blocked") else (0 if res.get("complete", True) else 1)      # 1 — просмотрено не всё
         elif act == "scan-media":
             from .shield import multimodal_guard as _mmg
             res = _mmg.inspect_media_file(args.path)
@@ -3118,7 +3541,7 @@ def main(argv=None) -> int:
             from .shield import cloud_iac_guard as _cig
             res = _cig.scan_iac_path(args.path)
             print(json.dumps(res, ensure_ascii=False, indent=2))
-            return 2 if res.get("blocked") else 0
+            return 2 if res.get("blocked") else (0 if res.get("complete", True) else 1)      # 1 — просмотрено не всё
         elif act == "scan-archive":
             from .shield import archive_xxe_guard as _axg
             res = _axg.inspect_archive_file(args.path)
@@ -3180,6 +3603,7 @@ def main(argv=None) -> int:
                 port=int(getattr(args, "port", 8790) or 8790),
                 server_id=getattr(args, "server", "http_mcp"),
                 allow_private_upstream=bool(getattr(args, "allow_private", False)),
+                accept_changes=args.accept_changes,
             )
             host, port = gw.start_background()
             print(json.dumps({"ok": True, "listening": f"http://{host}:{port}", "upstream": args.upstream}, ensure_ascii=False))
@@ -3194,6 +3618,34 @@ def main(argv=None) -> int:
             res = _ash.get_shield_status(m)
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0
+
+    sg = sub.add_parser("guard", help=t("Guard: защита действий агента (включена с запуска)", "Guard: protection of agent actions (on from the start)"))
+    sg.add_argument("--json", action="store_true")
+    sg.set_defaults(fn=cmd_guard)
+    sgs = sg.add_subparsers(dest="guard_cmd")
+    for _n, _ru, _en in (("status", "состояние", "status"), ("test", "самопроверка", "self-test"), ("on", "включить", "turn on"),
+                         ("off", "выключить (подтверждение владельца в терминале)", "turn off (the owner confirms in the terminal)")):
+        _p = sgs.add_parser(_n, help=t(_ru, _en))
+        _p.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+        _p.set_defaults(fn=cmd_guard)
+    _p = sgs.add_parser("queue", help=t("что ждёт вашего решения", "what waits for your decision"))
+    _p.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+    _p.set_defaults(fn=cmd_guard)
+    for _n, _ru, _en in (("approve", "пропустить действие один раз", "let an action through once"),
+                         ("reject", "отклонить действие", "reject an action")):
+        _p = sgs.add_parser(_n, help=t(_ru, _en))
+        _p.add_argument("id")
+        _p.set_defaults(fn=cmd_guard)
+    _p = sgs.add_parser("setup", help=t("завести отдельный кошелёк и политику платежей", "set up a separate wallet and payment policy"))
+    _p.add_argument("--payee", action="append", required=True, help=t("разрешённый получатель (можно несколько раз)", "allowed payee (repeatable)"))
+    _p.add_argument("--per-tx", type=int, required=True)
+    _p.add_argument("--daily", type=int, required=True)
+    _p.add_argument("--monthly", type=int, default=0)
+    _p.add_argument("--rpc", default="")
+    _p.set_defaults(fn=cmd_guard)
+    _p = sgs.add_parser("signer", help=t("служба подписи: status, start, stop", "signing service: status, start, stop"))
+    _p.add_argument("op", nargs="?", default="status", choices=["status", "start", "stop"])
+    _p.set_defaults(fn=cmd_guard)
 
     ssh = sub.add_parser("shield", help=t("активный Щит: Kill Switch, гейт исходящих, JS Supply-Chain чекап и Proof Pack", "Agentic Shield: Kill Switch, Outbound Gate, JS Supply-Chain audit & Proof Pack"))
     ssub = ssh.add_subparsers(dest="shield_cmd", required=True)
@@ -3271,6 +3723,8 @@ def main(argv=None) -> int:
     ss_pol.add_argument("--input-json", default="{}")
     ss_pol.set_defaults(fn=cmd_shield)
     ss_px = ssub.add_parser("proxy", help=t("прокси Щита перед MCP-сервером (stdio)", "Shield proxy in front of an MCP server (stdio)"))
+    ss_px.add_argument("--accept-changes", action="store_true", help=t("вы сами обновили сервер: принять новые описания инструментов",
+                                                                       "you updated the server yourself: accept the new tool descriptions"))
     ss_px.add_argument("--server", default="upstream_mcp")
     ss_px.add_argument("cmd", nargs="*")
     ss_px.set_defaults(fn=cmd_shield)
@@ -3301,6 +3755,8 @@ def main(argv=None) -> int:
     ss_fr.add_argument("--markdown", action="store_true")
     ss_fr.set_defaults(fn=cmd_shield)
     ss_hp = ssub.add_parser("http-proxy", help=t("прокси Щита перед MCP-сервером (HTTP)", "Shield proxy in front of an MCP server (HTTP)"))
+    ss_hp.add_argument("--accept-changes", action="store_true", help=t("вы сами обновили сервер: принять новые описания инструментов",
+                                                                       "you updated the server yourself: accept the new tool descriptions"))
     ss_hp.add_argument("--upstream", required=True)
     ss_hp.add_argument("--port", type=int, default=8790)
     ss_hp.add_argument("--server", default="http_mcp")
@@ -3459,6 +3915,9 @@ def main(argv=None) -> int:
     p_bc.set_defaults(fn=cmd_bench_compare)
 
     a = p.parse_args(argv)
+    if отказ := _поверх_памяти(a):
+        print(отказ, file=sys.stderr)
+        return 2
     if a.fn in (cmd_demo, cmd_seal_status, cmd_seal, cmd_unseal, cmd_setup, cmd_pack_extension, cmd_playground, cmd_badge, cmd_aifa_sec, cmd_bench_compare) or (a.fn is cmd_hooks and getattr(a, 'hooks_cmd', '') in ('install', 'status')):
         try:
             return a.fn(None, a)
@@ -3468,7 +3927,12 @@ def main(argv=None) -> int:
     try:
         mem = Memory(user_id=a.user, store=Store(a.db) if a.db else None)
     except ОШИБКИ_ЧЕЛОВЕКА as e:
-        return _понятная_ошибка(e)
+        if not (isinstance(e, sqlite3.DatabaseError) and any(с in str(e).lower() for с in ("malformed", "not a database"))):
+            return _понятная_ошибка(e)
+        отложено = _отложить_испорченную(a)
+        if отложено is None:
+            return 1
+        mem = Memory(user_id=a.user, store=Store(a.db) if a.db else None)
     try:
         return a.fn(mem, a)
     except BrokenPipeError:

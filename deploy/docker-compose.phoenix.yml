@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 # Оркестрация изолированных контейнеров 8 Сестёр Семьи CODE + Nostr-ретранслятор strfry + локальный llama.cpp
 x-sister-base: &sister-base
   build:

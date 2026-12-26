@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Авто-установщик PADAM MCP в IDE и AI-клиенты в одну команду (padam setup).
 
 Поддерживает 13 клиентов: Claude Desktop, Claude Code, Antigravity, Cursor, VS Code,
@@ -13,9 +13,13 @@ import json
 import os
 import shutil
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
+
+from . import atomic_file
+from .i18n import t
 
 SUPPORTED_CLIENTS = (
     "claude_desktop",
@@ -75,6 +79,34 @@ def _client_config_path(client: str, *, home: Path, project_dir: Path) -> tuple[
     raise ValueError(f"Unsupported client: {client}")
 
 
+def _server_command() -> str:
+    """Команда сервера для настройки клиента. 24.12.2026: у PADAM в виртуальном окружении команды нет в PATH, и клиент не
+    находил сервер. Тогда пишется полный путь к ней."""
+    if shutil.which("padam-mcp"):
+        return "padam-mcp"
+    рядом = Path(sys.executable).with_name("padam-mcp" + (".exe" if sys.platform == "win32" else ""))
+    return str(рядом) if рядом.exists() else "padam-mcp"
+
+
+def _read_json_config(path: Path) -> dict[str, Any]:
+    """Настройки клиента. Файл, который не удалось разобрать, не трогаем: 24.12.2026 он считался пустым, и при записи
+    пропадали чужие серверы и настройки человека (комментарии, хвостовые запятые и BOM в таких файлах обычны)."""
+    текст = path.read_text(encoding="utf-8-sig")
+    if not текст.strip():
+        return {}
+    данные = json.loads(текст)
+    if not isinstance(данные, dict):
+        raise ValueError("the top level is not an object")
+    for ключ in ("mcpServers", "servers", "context_servers"):
+        if данные.get(ключ) is not None and not isinstance(данные[ключ], dict):
+            raise ValueError(f"{ключ} is not an object")
+    return данные
+
+
+def _write_config(path: Path, text: str) -> None:
+    atomic_file.write(path, text)
+
+
 def _padam_entry(db_path: Path, user_id: str, command: str = "padam-mcp") -> dict[str, Any]:
     return {
         "command": command,
@@ -95,7 +127,7 @@ def _merge_json_config(existing: dict[str, Any], fmt: str, entry: dict[str, Any]
         return out
     if fmt == "json_zed":
         ctx = dict(out.get("context_servers") or {})
-        ctx["padam"] = {"command": {"path": entry["command"], "args": entry["args"], "env": entry["env"]}}
+        ctx["padam"] = {"command": entry["command"], "args": entry["args"], "env": entry["env"]}   # вид из документации Zed, 24.12.2026
         out["context_servers"] = ctx
         return out
     mcp = dict(out.get("mcpServers") or {})
@@ -109,7 +141,7 @@ def _merge_codex_toml(existing_text: str, entry: dict[str, Any]) -> str:
         return existing_text
     block = (
         "\n[mcp_servers.padam]\n"
-        f'command = "{entry["command"]}"\n'
+        f'command = {json.dumps(entry["command"], ensure_ascii=False)}\n'
         "args = []\n\n"
         "[mcp_servers.padam.env]\n"
         f'PADAM_DB = "{entry["env"]["PADAM_DB"].replace(chr(92), "/")}"\n'
@@ -142,7 +174,7 @@ def install_client(
     project_dir: Path | None = None,
     db_path: Path | None = None,
     user_id: str = "default",
-    command: str = "padam-mcp",
+    command: str | None = None,
     backup: bool = True,
     dry_run: bool = False,
 ) -> dict[str, Any]:
@@ -150,7 +182,7 @@ def install_client(
     proj = project_dir or Path.cwd()
     eff_db = db_path or (h / ".padam" / "memory.db")
     cfg_path, fmt = _client_config_path(client, home=h, project_dir=proj)
-    entry = _padam_entry(eff_db, user_id, command=command)
+    entry = _padam_entry(eff_db, user_id, command=command or _server_command())
 
     backup_path: str | None = None
     if fmt == "toml_codex":
@@ -160,9 +192,18 @@ def install_client(
         prev_obj: dict[str, Any] = {}
         if cfg_path.exists():
             try:
-                prev_obj = json.loads(cfg_path.read_text(encoding="utf-8"))
-            except json.JSONDecodeError:
-                prev_obj = {}
+                prev_obj = _read_json_config(cfg_path)
+            except (ValueError, OSError) as exc:
+                return {
+                    "client": client,
+                    "path": str(cfg_path),
+                    "format": fmt,
+                    "backup": None,
+                    "status": "error",
+                    "error": t(f"файл настроек не разобран и не изменён ({exc}). Добавьте этот фрагмент вручную",
+                               f"the settings file could not be parsed and was not changed ({exc}). Add this fragment by hand"),
+                    "add_by_hand": _merge_json_config({}, fmt, entry),
+                }
         new_obj = _merge_json_config(prev_obj, fmt, entry)
         new_text = json.dumps(new_obj, ensure_ascii=False, indent=2) + "\n"
 
@@ -170,9 +211,11 @@ def install_client(
         cfg_path.parent.mkdir(parents=True, exist_ok=True)
         if backup and cfg_path.exists():
             bak = cfg_path.with_suffix(cfg_path.suffix + ".bak")
+            if bak.exists() and bak.read_bytes() != cfg_path.read_bytes():
+                bak.replace(bak.with_name(f"{bak.name}.{datetime.now().strftime('%Y%m%d%H%M%S%f')}"))   # прежние копии целы
             shutil.copy2(cfg_path, bak)
             backup_path = str(bak)
-        cfg_path.write_text(new_text, encoding="utf-8")
+        _write_config(cfg_path, new_text)
 
     return {
         "client": client,
@@ -197,6 +240,9 @@ def setup_clients(
     h = home or Path.home()
     proj = project_dir or Path.cwd()
     targets: list[str] = list(clients or [])
+    # Имя с опечаткой узнаётся до первой записи, и человек сразу видит, из чего выбирать.
+    if unknown := [c for c in targets if c not in SUPPORTED_CLIENTS]:
+        raise ValueError(f"unknown client: {', '.join(unknown)}; choose from: {', '.join(SUPPORTED_CLIENTS)}")
     if all_detected or not targets:
         disc = discover_clients(home=h, project_dir=proj)
         targets = [d["client"] for d in disc if d["detected"]]
@@ -227,7 +273,8 @@ def setup_clients(
         }
 
     return {
-        "installed_count": len(results),
+        "installed_count": sum(r["status"] == "installed" for r in results),
+        "failed_count": sum(r["status"] == "error" for r in results),
         "results": results,
         "deeplinks": build_deeplinks(),
         "verified": verified,
@@ -262,21 +309,21 @@ def rollback_client(
     if not cfg_path.exists():
         return {"ok": False, "client": client, "path": str(cfg_path), "error": "config_not_found"}
     if fmt == "toml_codex":
-        raw = cfg_path.read_text(encoding="utf-8", errors="replace")
+        raw = cfg_path.read_text(encoding="utf-8")
         idx = raw.find("[mcp_servers.padam]")
         if idx >= 0:
-            cfg_path.write_text(raw[:idx].rstrip() + "\n", encoding="utf-8")
+            _write_config(cfg_path, raw[:idx].rstrip() + "\n")
             return {"ok": True, "client": client, "path": str(cfg_path), "removed": True}
         return {"ok": False, "client": client, "error": "padam_not_found"}
     try:
-        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        data = _read_json_config(cfg_path)
         changed = False
         for key in ("mcpServers", "servers", "context_servers"):
             if isinstance(data.get(key), dict) and "padam" in data[key]:
                 del data[key]["padam"]
                 changed = True
         if changed:
-            cfg_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            _write_config(cfg_path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
         return {"ok": changed, "client": client, "path": str(cfg_path), "removed": changed}
     except Exception as exc:
         return {"ok": False, "client": client, "error": str(exc)}

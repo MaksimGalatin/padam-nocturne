@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Постквантовый гибридный обмен ключами X-Wing (ML-KEM-768 + X25519) по стандарту NIST FIPS 203.
 
 Архитектура выбора движка (поправка приёмки 17.11):
@@ -26,6 +26,26 @@ except Exception:
     _native_mlkem = None  # type: ignore[assignment]
     HAS_NATIVE_MLKEM = False
     HAS_NATIVE_MLKEM1024 = False
+
+
+_CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"       # Crockford: без I, L, O, U
+
+
+def human_code(digest: bytes, groups: int = 4) -> str:
+    """Код сверки двух устройств: группы по четыре знака, 20 бит в группе.
+
+    25.12.2026: было шесть цифр. Посредник, который подменяет ключи, выбирает свои данные последним и подбирал
+    такой же код за секунды. 16 знаков — 80 бит, 24 знака — 120.
+    """
+    n = int.from_bytes(digest, "big") >> (len(digest) * 8 - groups * 20)
+    text = "".join(_CODE_ALPHABET[(n >> (5 * i)) & 31] for i in range(groups * 4 - 1, -1, -1))
+    return "-".join(text[i:i + 4] for i in range(0, len(text), 4))
+
+
+def plain_code(code: str) -> str:
+    """Введённый человеком код без дефисов, пробелов и регистра; похожие буквы читаются как цифры."""
+    text = "".join(ch for ch in str(code or "").upper() if ch.isascii() and ch.isalnum())
+    return text.translate(str.maketrans("OIL", "011"))
 
 
 def zeroize_buffer(buf: bytearray | memoryview | None) -> None:

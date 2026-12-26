@@ -1,7 +1,7 @@
 {
   "name": "@codeeternal/padam-client",
-  "version": "0.9.6",
-  "license": "LicenseRef-PADAM-1.2",
+  "version": "0.9.7",
+  "license": "LicenseRef-PADAM-1.3",
   "exports": "./src/index.js",
   "publish": {
     "include": [

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Бесплатная ($0) генерация изображений, векторных постеров и презентационных слайдов.
 
 Архитектура без платных ключей и подписок:
@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import html as _html
 import json
@@ -25,6 +26,7 @@ import os
 import shutil
 import subprocess
 
+from . import net_guard
 from ._no_window import NO_WINDOW
 import time
 import urllib.request
@@ -78,6 +80,39 @@ _THEMES: dict[str, dict[str, str]] = {
 }
 
 
+class BrowserMissing(RuntimeError):
+    """Слайды и картинки рисует Chromium через playwright; это необязательная часть, и её может не быть."""
+
+    code = "browser_missing"
+
+    def __init__(self) -> None:
+        super().__init__(_msg(
+            "слайды и картинки рисует браузер Chromium, его нужно поставить один раз: `pip install playwright`, затем "
+            "`python -m playwright install chromium`",
+            "slides and pictures are drawn by the Chromium browser; install it once: `pip install playwright`, then "
+            "`python -m playwright install chromium`"))
+
+
+@contextlib.contextmanager
+def _chromium():
+    """Открытый Chromium. Нет библиотеки или самого браузера — понятный отказ вместо «No module named 'playwright'»."""
+    try:
+        from playwright.sync_api import Error, sync_playwright
+    except ImportError as exc:
+        raise BrowserMissing() from exc
+    with sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch(headless=True)
+        except Error as exc:
+            if "playwright install" in str(exc) or "Executable doesn" in str(exc):
+                raise BrowserMissing() from exc
+            raise
+        try:
+            yield browser
+        finally:
+            browser.close()
+
+
 def _render_html_to_files(
     html_str: str,
     *,
@@ -86,29 +121,24 @@ def _render_html_to_files(
     height: int = 1080,
     pdf_path: Path | None = None,
 ) -> dict[str, Any]:
-    from playwright.sync_api import sync_playwright
     from . import agentic_shield
 
     safe_html = agentic_shield.sanitize_untrusted_markup(html_str)["clean"]
     t0 = time.perf_counter()
     png_path.parent.mkdir(parents=True, exist_ok=True)
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
-        try:
-            page = browser.new_page(viewport={"width": int(width), "height": int(height)}, device_scale_factor=1)
-            page.set_content(safe_html, wait_until="load")
-            page.screenshot(path=str(png_path), type="png", full_page=False)
-            if pdf_path is not None:
-                pdf_path.parent.mkdir(parents=True, exist_ok=True)
-                page.pdf(
-                    path=str(pdf_path),
-                    width=f"{width}px",
-                    height=f"{height}px",
-                    print_background=True,
-                    margin={"top": "0px", "right": "0px", "bottom": "0px", "left": "0px"},
-                )
-        finally:
-            browser.close()
+    with _chromium() as browser:
+        page = browser.new_page(viewport={"width": int(width), "height": int(height)}, device_scale_factor=1)
+        page.set_content(safe_html, wait_until="load")
+        page.screenshot(path=str(png_path), type="png", full_page=False)
+        if pdf_path is not None:
+            pdf_path.parent.mkdir(parents=True, exist_ok=True)
+            page.pdf(
+                path=str(pdf_path),
+                width=f"{width}px",
+                height=f"{height}px",
+                print_background=True,
+                margin={"top": "0px", "right": "0px", "bottom": "0px", "left": "0px"},
+            )
     elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
     return {
         "png_path": str(png_path),
@@ -245,42 +275,37 @@ def generate_slides_deck(
     all_sections: list[str] = []
     total = len(slides)
 
-    from playwright.sync_api import sync_playwright
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
-        try:
-            page = browser.new_page(viewport={"width": int(width), "height": int(height)}, device_scale_factor=1)
-            for idx, sl in enumerate(slides, 1):
-                sec = _slide_inner_html(sl, idx, total, th, deck_title)
-                all_sections.append(sec)
-                doc_one = f"<!doctype html><html><head><meta charset='utf-8'><style>{css}</style></head><body>{sec}</body></html>"
-                page.set_content(doc_one, wait_until="load")
-                png_p = out_d / f"slide_{idx:02d}.png"
-                page.screenshot(path=str(png_p), type="png", full_page=False)
-                rendered_slides.append({
-                    "index": idx,
-                    "title": str(sl.get("title") or ""),
-                    "png_path": str(png_p),
-                    "bytes": png_p.stat().st_size,
-                    "resolution": f"{width}x{height}",
-                })
+    with _chromium() as browser:
+        page = browser.new_page(viewport={"width": int(width), "height": int(height)}, device_scale_factor=1)
+        for idx, sl in enumerate(slides, 1):
+            sec = _slide_inner_html(sl, idx, total, th, deck_title)
+            all_sections.append(sec)
+            doc_one = f"<!doctype html><html><head><meta charset='utf-8'><style>{css}</style></head><body>{sec}</body></html>"
+            page.set_content(doc_one, wait_until="load")
+            png_p = out_d / f"slide_{idx:02d}.png"
+            page.screenshot(path=str(png_p), type="png", full_page=False)
+            rendered_slides.append({
+                "index": idx,
+                "title": str(sl.get("title") or ""),
+                "png_path": str(png_p),
+                "bytes": png_p.stat().st_size,
+                "resolution": f"{width}x{height}",
+            })
 
-            full_html = f"<!doctype html><html><head><meta charset='utf-8'><title>{_html.escape(deck_title)}</title><style>{css}</style></head><body>{''.join(all_sections)}</body></html>"
-            html_p = out_d / "deck.html"
-            html_p.write_text(full_html, encoding="utf-8")
+        full_html = f"<!doctype html><html><head><meta charset='utf-8'><title>{_html.escape(deck_title)}</title><style>{css}</style></head><body>{''.join(all_sections)}</body></html>"
+        html_p = out_d / "deck.html"
+        html_p.write_text(full_html, encoding="utf-8")
 
-            pdf_p = out_d / "deck.pdf" if export_pdf else None
-            if pdf_p is not None:
-                page.set_content(full_html, wait_until="load")
-                page.pdf(
-                    path=str(pdf_p),
-                    width=f"{width}px",
-                    height=f"{height}px",
-                    print_background=True,
-                    margin={"top": "0px", "right": "0px", "bottom": "0px", "left": "0px"},
-                )
-        finally:
-            browser.close()
+        pdf_p = out_d / "deck.pdf" if export_pdf else None
+        if pdf_p is not None:
+            page.set_content(full_html, wait_until="load")
+            page.pdf(
+                path=str(pdf_p),
+                width=f"{width}px",
+                height=f"{height}px",
+                print_background=True,
+                margin={"top": "0px", "right": "0px", "bottom": "0px", "left": "0px"},
+            )
 
     total_ms = round((time.perf_counter() - t0) * 1000, 1)
     return {
@@ -412,7 +437,7 @@ def _try_cloudflare_flux(prompt: str, *, out_path: Path, steps: int = 4) -> dict
         headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=45) as resp:
+    with net_guard.urlopen(req, timeout=45) as resp:
         raw = resp.read()
     ctype = (resp.headers.get("Content-Type") or "").lower()
     if "application/json" in ctype:

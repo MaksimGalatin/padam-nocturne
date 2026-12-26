@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Policy Compiler — экспорт политик PADAM в промышленные форматы инфраструктуры.
 
 Позволяет одной командой (`padam shield export-policy --target <target>`)

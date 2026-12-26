@@ -243,10 +243,8 @@ def test_supersede_closes_validity_interval(mem):
 
 # --- отзыв ------------------------------------------------------------
 
-def test_revoke_wipes_content_but_keeps_hash(mem):
+def test_revoke_wipes_content_and_its_fingerprint(mem):
     _, mid = mem.remember("Персональные данные клиента", kind="fact")
-    original_hash = mem.store.one(
-        "SELECT content_hash FROM memory WHERE id=?", (mid,))[0]
 
     assert mem.revoke(mid) is True
 
@@ -256,7 +254,8 @@ def test_revoke_wipes_content_but_keeps_hash(mem):
     assert row["content"] is None
     assert row["embedding"] is None
     assert row["status"] == "revoked"
-    assert row["content_hash"] == original_hash, "хеш должен пережить отзыв"
+    # 25.12.2026: по SHA-256 короткий текст подбирается перебором, поэтому отпечаток забытого не хранится.
+    assert row["content_hash"] is None
 
 
 def test_revoked_not_in_recall(mem):

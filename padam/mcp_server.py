@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """MCP-сервер PADAM.
 
 Делает память общей для всех клиентов, поддерживающих Model Context
@@ -33,7 +33,9 @@ _LAYOUT_REF = "lummor-d9f648"
 import contextvars
 import hashlib
 import json
+import math
 import os
+import queue
 import time
 import re
 import sys
@@ -41,7 +43,7 @@ import threading
 import traceback
 from typing import Any
 
-from . import __version__, config, retrieval, safety
+from . import __version__, config, net_guard, retrieval, safety, settings_store
 from .memory import Memory, parse_as_of, register_change_listener
 from .nocturne import Nocturne
 from .store import Store
@@ -100,10 +102,12 @@ INSTRUCTIONS = (
 )
 
 
-from .memory import canonicalize_agent_id as _canon_agent
+from .memory import agent_names_in_english as _names_en, canonicalize_agent_id as _canon_agent
 from . import tool_guide as _tool_guide
 
 _client_agent_ctx: contextvars.ContextVar[str] = contextvars.ContextVar("padam_client_agent", default="")
+# Кого подтвердил HTTP-сервер: (client_id, client_name) выданного OAuth-доступа, () для токена владельца, None — stdio.
+_auth_client_ctx: contextvars.ContextVar[tuple[str, ...] | None] = contextvars.ContextVar("padam_auth_client", default=None)
 
 
 def _default_agent_id(fallback: str = "aifa") -> str:
@@ -123,13 +127,126 @@ def _resolve_agent_arg(args: dict | None, *, keys: tuple[str, ...] = ("agent_id"
                 return v
     return _default_agent_id(fallback)
 
+
+
+def _caller_names(actor, args: dict | None) -> list[str]:
+    """Все имена вызывающего: что он назвал сам и что известно о соединении (22.12.2026, аудит Новы, PAD-01).
+
+    Раньше права приложения искались только по agent_id из аргументов, поэтому приостановленный клиент менял одно слово
+    в запросе и работал дальше. Теперь запрет на любом из имён действует на весь вызов.
+    """
+    имена: list[str] = []
+    if isinstance(args, dict):
+        имена += [str(args.get(k) or "") for k in ("agent_id", "agent", "from_agent", "author") if isinstance(args.get(k), str)]
+    if actor is not None and not actor.is_owner:
+        имена.append(str(actor.subject or ""))
+    подтверждён = _auth_client_ctx.get()
+    имена += list(подтверждён or ())
+    имена += [_client_agent_ctx.get(""), os.environ.get("PADAM_AGENT_ID") or ""]
+    if подтверждён is None:   # stdio: один процесс — один клиент; в HTTP это имя последнего подключившегося
+        имена.append(str(_SESSION_CLIENT.get("name") or ""))
+    чистые = [i.strip() for i in имена if i and i.strip()]
+    return list(dict.fromkeys([*чистые, *(c for c in (_canon_agent(i) for i in чистые) if c)])) or ["default"]
+
+
+# Инструменты, которые сами проверяют роль и видимость записей. Участнику команды, аудитору и гостю доступны только они:
+# остальные читают память, письма Семьи и казну целиком, как владелец.
+_MEMBER_TOOLS = frozenset({
+    "padam_search", "padam_write", "padam_confirm", "padam_refute", "padam_timeline", "padam_stats", "padam_sleep",
+    "padam_export", "padam_profile", "padam_recent", "padam_cabinet", "padam_mcp_telemetry", "padam_phoenix_family",
+    "padam_batch", "padam_rollback", "padam_graph", "padam_conflicts",
+})
+_MEMBER_RESOURCES = ("padam://stats", "padam://recent", "padam://reflect", "padam://mcp-telemetry")
+_MEMBER_RESOURCE_PREFIXES = (
+    "padam://record/", "padam://timeline/", "padam://scope/", "padam://asof/", "padam://asof-graph/", "padam://conflicts/",
+    "padam://graph/", "padam://help/", "padam://reflect?", "padam://swarm/feed", "ui://padam/graph/",
+    # эти отвечают своим отказом с понятной причиной
+    "padam://profile", "padam://review-queue", "padam://connectors/", "ui://padam/access-control", "ui://padam/review-queue",
+)
+# Какому инструменту равен ресурс: запрет инструмента для клиента действует и на его адрес.
+_RESOURCE_TOOL = {
+    "awakening": "padam_wake_up", "commitments": "padam_commitments", "family-relay": "padam_family_relay",
+    "brain-status": "padam_brain_status", "cabinet": "padam_cabinet", "snapshots": "padam_rollback",
+    "session-pack": "padam_session_pack", "token-budget": "padam_token_budget", "freelance": "padam_freelance_hub",
+    "mcp-telemetry": "padam_mcp_telemetry", "profile": "padam_profile", "stats": "padam_stats", "recent": "padam_recent",
+    "timeline": "padam_timeline", "swarm": "padam_coop_lock", "graph": "padam_search", "record": "padam_search",
+    "scope": "padam_search", "asof": "padam_search", "asof-graph": "padam_search", "conflicts": "padam_search",
+    "memories": "padam_search", "reflect": "padam_search", "communities": "padam_search", "briefing": "padam_search",
+}
+
+
+def _acl_scopes(m, name: str, args: dict) -> list[str]:
+    """Области, которых касается вызов: названные, область записи по id или область по умолчанию."""
+    if isinstance(args.get("scopes"), list) and args["scopes"]:
+        return [str(s) for s in args["scopes"]]
+    if str(args.get("scope") or "").strip():
+        return [str(args["scope"]).strip()]
+    for k in ("id", "memory_id", "record_id"):
+        if isinstance(args.get(k), str) and args[k].strip():
+            row = m.store.one("SELECT scope FROM memory WHERE id = ? AND user_id = ?", (args[k].strip(), m.user_id))
+            if row is not None:
+                return [str(row["scope"])]
+    схема = ((_ALL_TOOLS_BY_NAME.get(name) or {}).get("inputSchema") or {}).get("properties") or {}
+    return [_check_session_scope(None)] if "scope" in схема else []
+
+
+def _check_client_access(m, actor, name: str, args: dict | None, *, scopes: list[str] | None = None) -> None:
+    """Права приложений и запреты Studio для всех имён вызывающего. Проверка не удалась — отказ, а не пропуск."""
+    имена = _caller_names(actor, args)
+    from . import studio_power as _spw
+    for имя in имена:
+        try:
+            причина = _spw.is_tool_blocked_for_agent(m, имя, name)
+        except Exception as exc:
+            raise PermissionError(f"could not check the owner's limits for this agent ({type(exc).__name__})") from None
+        if причина:
+            raise PermissionError(причина)
+    if not config.mcp_app_acl_enabled():
+        return
+    from . import app_acl
+    allowed, reason = app_acl.check_and_log(
+        m.store, client_id=имена[0], also=имена[1:], tool_name=name,
+        scopes=scopes if scopes is not None else _acl_scopes(m, name, args or {}),
+        scope_checked_later=(name == "padam_batch"),
+    )
+    if not allowed:
+        raise PermissionError(f"App access denied for {имена[0]}: {reason}")
+
+
+def _check_resource_access(m, actor, uri: str) -> None:
+    """Те же права для чтения по адресу (PAD-01, PAD-02)."""
+    if actor is not None and not actor.is_owner and uri not in _MEMBER_RESOURCES \
+            and not uri.startswith(_MEMBER_RESOURCE_PREFIXES):
+        raise PermissionError("this resource requires the owner role")
+    if uri.startswith("padam://help/"):
+        return
+    from urllib.parse import parse_qs, urlsplit
+    путь, _, хвост = uri.split("://", 1)[-1].split("?", 1)[0].partition("/")
+    if путь == "padam":           # ui://padam/graph/<id>
+        путь, _, хвост = хвост.partition("/")
+    q = {k: v[0] for k, v in parse_qs(urlsplit(uri).query).items() if v}
+    args = {k: q[k] for k in ("agent_id", "scope") if q.get(k)}
+    if путь in ("record", "timeline", "graph") and хвост:
+        args["id"] = хвост
+    elif путь in ("scope", "conflicts", "communities", "briefing") and хвост:
+        args["scope"] = хвост
+    инструмент = _RESOURCE_TOOL.get(путь, f"resource:{путь}")
+    флаг = _ФЛАГ_ИНСТРУМЕНТА.get(инструмент) if путь not in ("mcp-telemetry", "swarm") else None   # у этих свои выключатели
+    if флаг and not флаг[1]():
+        raise PermissionError(f"{uri} is disabled by default; set {флаг[0]}=1 to enable it")
+    области = None
+    if путь in ("asof", "asof-graph", "recent", "snapshots", "memories") and not args.get("scope"):
+        области = [_session_scope_ctx.get() or "all"]
+    _check_client_access(m, actor, инструмент, args, scopes=области)
+
+
 _memory: Memory | None = None
 # Согласие проверяется в базе один раз; после «принято» повторный запрос к базе не нужен до перезапуска сервера.
 _license_ok_for: str | None = None
 
 
 def _license_gate_message() -> str | None:
-    """None — Лицензия 1.2 принята, иначе текст отказа (проверка — terms_gate.license_gate_message, 10.12.2026)."""
+    """None — Лицензия 1.3 принята, иначе текст отказа (проверка — terms_gate.license_gate_message, 10.12.2026)."""
     global _license_ok_for
     try:
         from . import terms_gate as _tg
@@ -142,7 +259,7 @@ def _license_gate_message() -> str | None:
             _license_ok_for = ключ
         return отказ
     except Exception as exc:  # база недоступна — не молчим, а говорим, что согласие проверить не удалось
-        return (f"PADAM could not check the License 1.2 acceptance on this installation ({type(exc).__name__}). "
+        return (f"PADAM could not check the License 1.3 acceptance on this installation ({type(exc).__name__}). "
                 "Open PADAM Studio or run `padam terms` in a terminal, then retry.")
 
 
@@ -636,7 +753,7 @@ MESH_SYNC_TOOL_DEF = {
     "inputSchema": {"type": "object", "properties": {
         "action": {"type": "string", "enum": ["identity", "peers", "pair_init", "pair_accept", "pair_confirm", "export", "apply", "seal_keypair", "seal", "unseal"], "default": "peers", "description": "pair_init|apply|seal"},
         "device_name": _S, "device_type": _S,
-        "peer_id": _S, "sas_code": {**_S, "description": "6-digit SAS"},
+        "peer_id": _S, "sas_code": {**_S, "description": "Pair code"},
         "peer_identity": {**_O, "description": "Peer pub"}, "pairing_invite": {**_O, "description": "Invite"},
         "packet": {**_O, "description": "Delta"},
     }},
@@ -861,6 +978,9 @@ SHIELD_TOOL_DEF = {
                     "acl_matrix",
                     "exec_report",
                     "pipeline_inspect",
+                    "guard_status",
+                    "payment_check",
+                    "payment_sign",
                 ],
                 "default": "status",
                 "description": "status|kill_switch_trip|outbound_check|outbound_list|allowlist_list|scan_supply_chain|scan_mcp_tools|scan_unicode|webhook_status|webhook_test|proof_pack|pipeline_inspect (unlock/approve/reject/allowlist_add/pin_mcp_tools are owner-only)",
@@ -935,6 +1055,13 @@ def _active_tools_by_name() -> dict[str, dict]:
 
 # Заметки цикла сна приходят из ядра по-русски (их же печатает русский CLI); наружу через MCP — по-английски.
 _SLEEP_NOTES_EN = {"буфер пуст": "episode buffer is empty", "нечего выбрать": "nothing to sample"}
+
+
+def _словарь(args: dict, имя: str) -> dict:
+    значение = args.get(имя) or {}
+    if not isinstance(значение, dict):
+        raise ValueError(f"{имя} must be an object")
+    return dict(значение)
 
 
 _ACTION_REQUIRED: dict[str, dict[str, tuple[str, ...]]] = {
@@ -1297,7 +1424,7 @@ def set_live_notification_callback(fn) -> None:
 
 def cancel_request(request_id) -> bool:
     """Отменяет активный запрос по requestId или помечает ID как заранее отменённый."""
-    if request_id is None:
+    if not isinstance(request_id, (str, int)):
         return False
     found = False
     with _state_lock:
@@ -2292,6 +2419,8 @@ def _describe_hold_reason(row: dict | None, content: str, origin: str) -> str:
         return "запись из внешнего источника / external source (PADAM_HOLD_EXTERNAL)"
     if kind in config.PROTECTED_KINDS or "protected" in qreason:
         return "защищённая запись личности или предпочтения / protected identity or preference record"
+    if "locked after an alarm" in qreason:
+        return "агенты заблокированы после тревоги, снять может владелец / agents are locked after an alarm until the owner lifts it"
     if config.MCP_REVIEW_ALL or "review_all" in qreason:
         return "обязательная проверка всех записей агента / mandatory review for all agent writes"
     return qreason or "требуется проверка владельца / held for owner review"
@@ -2774,6 +2903,8 @@ def read_resource(uri: str) -> dict:
 
     m = mem()
     actor = _current_actor(m)
+    _check_resource_access(m, actor, uri)
+    _check_pinned_resource(uri)
 
     if uri == "padam://aifa-security":
         from . import aifa_sec_bridge as _asb
@@ -2786,7 +2917,7 @@ def read_resource(uri: str) -> dict:
         }
     if uri == "padam://awakening":
         from . import ark as _ark
-        data = _ark.wake_up_briefing(m)
+        data = _ark.wake_up_briefing(m, only_scope=_session_scope_ctx.get())
         return {
             "uri": uri,
             "mimeType": "application/json",
@@ -2892,7 +3023,9 @@ def read_resource(uri: str) -> dict:
         from . import reflect
         qs = _pqs(_usplit(uri).query)
         q_str = (qs.get("query") or [""])[0]
-        sc_str = (qs.get("scope") or [_session_scope_ctx.get() or ""])[0] or None
+        sc_str = (qs.get("scope") or [""])[0] or None
+        if _session_scope_ctx.get():
+            sc_str = _check_session_scope(sc_str)
         payload = reflect.build_reflect_view(m, query=q_str, scope=sc_str, actor=actor)
         return {
             "uri": uri,
@@ -2939,6 +3072,8 @@ def read_resource(uri: str) -> dict:
             topic=(qs_sp.get("topic") or [""])[0],
             scope=_session_scope_ctx.get() or "global",
             max_tokens=int((qs_sp.get("max_tokens") or ["1200"])[0]),
+            touch_heartbeat=False,   # чтение адреса ничего не записывает (PAD-02)
+            only_scope=_session_scope_ctx.get(),
         )
         return {
             "uri": uri,
@@ -2970,7 +3105,7 @@ def read_resource(uri: str) -> dict:
 
     if uri == "padam://mcp-telemetry":
         from . import mcp_telemetry as _mt
-        mt_res = _mt.inspect_mcp_telemetry(_list_tools_payload(), memory_stats=m.stats(actor=actor))
+        mt_res = _names_en(_mt.inspect_mcp_telemetry(_list_tools_payload(), memory_stats=m.stats(actor=actor)))
         return {
             "uri": uri,
             "mimeType": "application/json",
@@ -3476,7 +3611,8 @@ def get_prompt(name: str, arguments: dict | None = None) -> dict:
 
     m = mem()
     actor = _current_actor(m)
-    scope = str(args.get("scope") or "global").strip() or "global"
+    scope = str(args.get("scope") or "").strip()
+    scope = _check_session_scope(scope) if _session_scope_ctx.get() else (scope or "global")
 
     if name == "recall_before_task":
         task_q = str(args["task"]).strip()
@@ -3553,12 +3689,12 @@ def get_prompt(name: str, arguments: dict | None = None) -> dict:
         )
         conflicts = [c for c in m.conflicts(actor=actor) if c.get("scope", "global") == scope]
         try:
-            held = m.quarantined(actor=actor)
+            held = _filter_rows_by_session_scope(m.quarantined(actor=actor))
             held_hidden = False
         except PermissionError:
             held = []
             held_hidden = True
-        pending_ep = m.pending_episodes()
+        pending_ep = m.pending_episodes() if not _session_scope_ctx.get() else "not shown to a session limited to one scope"
 
         summary_lines = [
             f"[NEW ACTIVE RECORDS IN LAST {days} DAYS: {len(recent_rows)}]",
@@ -3592,9 +3728,12 @@ def get_prompt(name: str, arguments: dict | None = None) -> dict:
         }
 
     if name in ("awaken_aifa", "handoff_family", "security_self_check"):
+        if actor is not None and not actor.is_owner:
+            raise PermissionError("this prompt requires the owner role")
+        _check_client_access(m, actor, "padam_wake_up", args)
         from . import ark as _ark
         agent = str(args.get("agent") or args.get("to_agent") or _default_agent_id())
-        brief = _ark.wake_up_briefing(m, agent=agent)
+        brief = _ark.wake_up_briefing(m, agent=agent, only_scope=_session_scope_ctx.get())
         text = f"[{name.upper()}]\n" + (brief.get("fenced_briefing") or "No records yet.")
         return {
             "description": prompt_def["description"],
@@ -3672,6 +3811,9 @@ def complete_argument(ref: dict, argument: dict, context: dict | None = None) ->
 
     ctx_args = context.get("arguments") if isinstance(context, dict) and isinstance(context.get("arguments"), dict) else {}
     ctx_scope = str(ctx_args.get("scope") or "").strip()
+    pinned = _session_scope_ctx.get()
+    if pinned:
+        ctx_scope = _check_session_scope("" if ctx_scope == "all" else ctx_scope)
 
     m = mem()
     actor = _current_actor(m)
@@ -3683,7 +3825,7 @@ def complete_argument(ref: dict, argument: dict, context: dict | None = None) ->
             f"SELECT DISTINCT scope FROM memory WHERE user_id = ? AND status = 'active'{vis_sql} ORDER BY scope LIMIT 120",
             (m.user_id, *vis_params),
         )
-        return [r["scope"] for r in rows if r["scope"]]
+        return [r["scope"] for r in _filter_rows_by_session_scope([dict(r) for r in rows]) if r["scope"]]
 
     def _db_kinds() -> list[str]:
         rows = m.store.query(
@@ -3697,10 +3839,10 @@ def complete_argument(ref: dict, argument: dict, context: dict | None = None) ->
         sc_sql = " AND scope = ?" if ctx_scope and ctx_scope != "all" else ""
         sc_params = (ctx_scope,) if sc_sql else ()
         rows = m.store.query(
-            f"SELECT id FROM memory WHERE user_id = ? AND {st_sql}{sc_sql}{vis_sql} ORDER BY created_at DESC LIMIT 50",
+            f"SELECT id, scope FROM memory WHERE user_id = ? AND {st_sql}{sc_sql}{vis_sql} ORDER BY created_at DESC LIMIT 50",
             (m.user_id, *sc_params, *vis_params),
         )
-        return [r["id"] for r in rows]
+        return [r["id"] for r in _filter_rows_by_session_scope([dict(r) for r in rows])]
 
     def _db_agents() -> list[str]:
         rows = m.store.query(
@@ -3718,7 +3860,7 @@ def complete_argument(ref: dict, argument: dict, context: dict | None = None) ->
         if arg_name == "name":
             candidates = [p["name"] for p in PROMPTS]
         elif arg_name == "scope":
-            candidates = ["global"] + [s for s in _db_scopes() if s != "global"]
+            candidates = ([pinned] if pinned else ["global"]) + [s for s in _db_scopes() if s != "global"]
         elif arg_name == "kind":
             candidates = _db_kinds()
         elif arg_name == "days":
@@ -3747,7 +3889,7 @@ def complete_argument(ref: dict, argument: dict, context: dict | None = None) ->
         elif arg_name == "id" or (arg_name not in ("scope", "provider", "date") and uri in ("padam://record/{id}", "padam://timeline/{id}", "padam://graph/{id}", "ui://padam/graph/{id}")):
             candidates = _db_ids(include_superseded=True)
         elif arg_name == "scope" or (arg_name not in ("id", "provider", "date") and uri in ("padam://scope/{scope}", "padam://conflicts/{scope}")):
-            candidates = ["all", "global"] + [s for s in _db_scopes() if s not in ("all", "global")]
+            candidates = ([pinned] if pinned else ["all", "global"]) + [s for s in _db_scopes() if s not in ("all", "global")]
         elif arg_name == "provider" or (arg_name not in ("id", "scope", "date") and uri == "padam://connectors/{provider}"):
             candidates = ["all", *connectors.PROVIDERS]
         elif arg_name == "date" or (arg_name not in ("id", "scope", "provider") and uri in ("padam://asof/{date}", "padam://asof-graph/{date}")):
@@ -3903,6 +4045,159 @@ def _build_search_resource_links(structured: dict | None) -> list[dict]:
     return links
 
 
+_IN_PINNED_CALL: contextvars.ContextVar[bool] = contextvars.ContextVar("padam_mcp_in_pinned_call", default=False)
+_ID_KEYS = ("id", "memory_id", "record_id", "a_id", "b_id", "src", "dst", "existing_id")
+# Ответы, собранные из всей памяти владельца: у поручений, чекпоинтов и уроков нет области, передача смены и сводка дня
+# сводят их вместе. Сессия, закреплённая за одной областью, может туда писать, но не читать.
+# Переписка Семьи, доска задач и рефлексы тоже общие для всей памяти.
+_PINNED_WRITE_ONLY = {
+    "padam_commitments": ("add",), "padam_checkpoint": ("save",), "padam_lesson": ("record",),
+    "padam_family_relay": ("send",),
+    "padam_family_feed": ("post", "counts", "reflex_propose", "agora_status", "agora_read", "agora_post", "agora_reply",
+                          "agora_claim", "agora_complete"),
+    "padam_coop_lock": ("acquire", "renew", "release", "release_all", "create_task", "claim_task", "update_task",
+                        "collab_open", "collab_submit"),
+}
+_PINNED_CLOSED = (("padam_guardian_tick", "handover"), ("padam_guardian_tick", "morning_pulse"),
+                  ("padam_guardian_tick", "ide_rules"))
+_PINNED_CLOSED_RESOURCES = ("commitments", "family-relay", "swarm/topic", "access-control", "freelance", "mcp-telemetry",
+                            "cabinet")
+# Номера чужих записей в аргументах: сессия одного проекта не подтверждает, не опровергает, не связывает и не цитирует их.
+_PINNED_ID_ARGS = ("id", "memory_id", "record_id", "derived_from", "links", "merged_with_id")
+
+
+def _record_ids_in(value: Any) -> list[str]:
+    """Номера записей в аргументе: строка, список строк или список связей {"id"|"target"|...: номер}."""
+    if isinstance(value, str):
+        return [value.strip()] if value.strip() else []
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in _record_ids_in(v)]
+    if isinstance(value, (list, tuple)):
+        return [s for v in value for s in _record_ids_in(v)]
+    return []
+
+
+def _check_pinned_ids(m: Memory, name: str, args: dict) -> None:
+    for key in _PINNED_ID_ARGS:
+        for rid in _record_ids_in(args.get(key)):
+            _assert_record_in_session_scope(m, rid)
+    if name == "padam_memory_branch" and args.get("branch_id"):
+        from . import ark_advanced as _adv
+        own = {b["branch_id"] for b in _filter_rows_by_session_scope(_adv.list_branches(m))}
+        if str(args["branch_id"]) not in own:
+            raise PermissionError("session scope isolation: this memory branch is outside the pinned scope")
+    if name == "padam_conflict_arbiter" and args.get("case_id"):
+        # Чужой спор не был виден, но по номеру сессия одного проекта могла дописать в него и решить его (24.12.2026).
+        from . import conflict_arbiter as _arb
+        if not _filter_rows_by_session_scope(_arb.list_conflict_cases(m, case_id=str(args["case_id"]))):
+            raise PermissionError("session scope isolation: this case is outside the pinned scope")
+
+
+def _check_pinned_resource(uri: str) -> None:
+    pinned = _session_scope_ctx.get()
+    if not pinned:
+        return
+    path = uri.split("://", 1)[-1].split("?", 1)[0]
+    if uri.startswith("ui://padam/"):
+        path = path[len("padam/"):]
+    if any(path == p or path.startswith(p + "/") for p in _PINNED_CLOSED_RESOURCES):
+        raise PermissionError(f"session scope isolation: {uri} is built from the owner's whole memory; "
+                              f"this session is limited to {pinned!r}")
+
+
+def _tool_has_scope(name: str) -> bool:
+    for t in _list_tools_payload():
+        if t["name"] == name:
+            return "scope" in ((t.get("inputSchema") or {}).get("properties") or {})
+    return False
+
+
+def _strip_foreign_records(m: Memory, payload: Any) -> tuple[Any, int]:
+    """Убирает из ответа записи чужих областей: по полю scope и по номеру записи. Последний заслон закреплённой сессии."""
+    from . import mcp_daemon as _daemon
+    pinned = _session_scope_ctx.get()
+    ids: set[str] = set()
+
+    def collect(o: Any) -> None:
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if k in _ID_KEYS and isinstance(v, str) and len(v) == 36:
+                    ids.add(v)
+                else:
+                    collect(v)
+        elif isinstance(o, list):
+            for v in o:
+                if isinstance(v, str) and len(v) == 36:      # списки номеров: record_ids, kept_ids
+                    ids.add(v)
+                else:
+                    collect(v)
+
+    collect(payload)
+    foreign: set[str] = set()
+    todo = list(ids)
+    for i in range(0, len(todo), 500):
+        part = todo[i:i + 500]
+        foreign |= {r["id"] for r in m.store.query(
+            "SELECT id, scope FROM memory WHERE id IN (" + ",".join("?" * len(part)) + ")", tuple(part))
+            if not _daemon.scope_matches_pin(r["scope"], pinned)}
+    removed = 0
+
+    def is_foreign(o: Any) -> bool:
+        if not isinstance(o, dict):
+            return False
+        sc = o.get("scope")
+        if isinstance(sc, str) and sc and ("content" in o or "id" in o or "topic" in o) and not _daemon.scope_matches_pin(sc, pinned):
+            return True
+        listed = o.get("record_ids")      # группа с чужой записью: рядом с номерами лежит и отрывок текста
+        if isinstance(listed, list) and any(isinstance(x, str) and x in foreign for x in listed):
+            return True
+        return any(o.get(k) in foreign for k in _ID_KEYS if isinstance(o.get(k), str))
+
+    def walk(o: Any) -> Any:
+        nonlocal removed
+        if isinstance(o, dict):
+            out = {}
+            for k, v in o.items():
+                if is_foreign(v):
+                    removed += 1
+                    continue
+                out[k] = walk(v)
+            return out
+        if isinstance(o, list):
+            kept = [v for v in o if not is_foreign(v) and not (isinstance(v, str) and v in foreign)]
+            removed += len(o) - len(kept)
+            return [walk(v) for v in kept]
+        return o
+
+    return walk(payload), removed
+
+
+def _call_tool_pinned(name: str, args: dict) -> tuple[str, dict | None]:
+    """Вызов в сессии, закреплённой за одной областью (24.12.2026).
+
+    Поиск и запись соблюдали закрепление и раньше, а сводка при пробуждении, лента событий, граф, сущности, компас,
+    поручения и споры агентов отвечали из всей памяти: агент одного проекта видел записи и переписку других.
+    Теперь область подставляется на входе каждому инструменту, а чужие записи убираются из ответа на выходе.
+    """
+    pinned = _session_scope_ctx.get()
+    args = dict(args or {})
+    if _tool_has_scope(name):
+        args["scope"] = _check_session_scope(args.get("scope"))
+    act = str(args.get("action") or "").strip().lower()
+    if (name in _PINNED_WRITE_ONLY and act not in _PINNED_WRITE_ONLY[name]) or (name, act) in _PINNED_CLOSED:
+        raise PermissionError(
+            f"session scope isolation: {name} {act} is built from the owner's whole memory; "
+            f"this session is limited to {pinned!r}".replace("  ", " "))
+    _check_pinned_ids(mem(), name, args)
+    text, payload = _call_tool_full(name, args)
+    if not isinstance(payload, dict):
+        return text, payload
+    clean, removed = _strip_foreign_records(mem(), payload)
+    if not removed:
+        return text, payload
+    return json.dumps(clean, ensure_ascii=False, indent=2), clean
+
+
 def _call_tool_full(name: str, args: dict) -> tuple[str, dict | None]:
     # 16.12.2026 (аудит Анкаа, F7): предел карантина считается и по соединению, а не только по agent_id из
     # аргументов. HTTP ставит ключ сессии сам; иначе это stdio — один процесс MCP обслуживает одного клиента.
@@ -3913,6 +4208,12 @@ def _call_tool_full(name: str, args: dict) -> tuple[str, dict | None]:
             return _call_tool_full(name, args)
         finally:
             _memory_mod.writer_connection.reset(_conn_tok)
+    if _session_scope_ctx.get() and not _IN_PINNED_CALL.get():
+        _tok = _IN_PINNED_CALL.set(True)
+        try:
+            return _call_tool_pinned(name, args)
+        finally:
+            _IN_PINNED_CALL.reset(_tok)
     if not config.mcp_otel_enabled():
         return _call_tool_full_impl(name, args)
     import time as _time
@@ -3966,6 +4267,39 @@ _ФЛАГ_ИНСТРУМЕНТА = {
 }
 
 
+for _n in ("padam_platform_connect", "padam_benchmark"):
+    _ФЛАГ_ИНСТРУМЕНТА[_n] = ("PADAM_MCP_ARK_TOOLS", config.mcp_ark_tools_enabled)
+
+_MCP_CONFIG_NAMES = frozenset({".claude.json", "claude_desktop_config.json", "mcp.json", ".mcp.json", "mcp_config.json",
+                               "mcp_settings.json", "cline_mcp_settings.json"})
+
+
+def _inside_project(путь: str, *, also: frozenset[str] = frozenset()):
+    """Агент проверяет файлы только своего проекта (PADAM_REPO_ROOT или папка запуска) и настройки MCP; остальное — владелец."""
+    from pathlib import Path
+    корень = Path(os.environ.get("PADAM_REPO_ROOT") or os.getcwd()).resolve()
+    полный = (корень / Path(str(путь)).expanduser()).resolve()
+    if полный == корень or корень in полный.parents or полный.name.lower() in also:
+        return полный
+    raise PermissionError("an agent can check only files inside the project root (PADAM_REPO_ROOT); the owner checks other folders in Studio or with `padam`")
+
+
+def _check_agent_ollama_url(url) -> None:
+    """Адрес локальной модели от агента: обычный порт Ollama или адрес, который задал владелец. Иначе это проверка чужих портов."""
+    if not url:
+        return
+    from urllib.parse import urlsplit
+    порт = urlsplit(str(url)).port
+    свои = {11434}
+    for адрес in (os.environ.get("OLLAMA_HOST"), getattr(config, "OLLAMA_URL", None)):
+        try:
+            свои.add(urlsplit(адрес if "//" in str(адрес) else f"//{адрес}").port)
+        except ValueError:
+            pass
+    if порт not in свои:
+        raise PermissionError("an agent can use only the usual Ollama port 11434 or the address set by the owner (OLLAMA_HOST)")
+
+
 _READ_CACHE: dict[tuple, tuple[str, dict | None]] = {}
 _IN_READONLY_BATCH_CTX: contextvars.ContextVar[bool] = contextvars.ContextVar("padam_in_readonly_batch", default=False)
 _READ_CACHE_SAFE_TOOLS = frozenset({"padam_stats", "padam_profile", "padam_recent", "padam_mcp_telemetry"})
@@ -3998,12 +4332,25 @@ _KILL_SWITCH_BLOCKED_ACTIONS: dict[str, frozenset[str]] = {
     "padam_freelance_hub": frozenset({
         "bid", "dispatch_bid", "deliver", "send_outreach", "run_outreach_batch",
         "run_follow_up", "connect_mail", "connect_account", "connect_store", "publish_product",
+        # 25.12.2026: обращались наружу от имени владельца мимо стоп-крана и очереди одобрений
+        "official_api", "test_mail", "import_leads", "pull_map_leads", "check_inbox", "verify_all_mails",
+        "autopilot_dispatch", "wizard_publish_profile", "fetch_jobs", "sync_store_sales", "signup", "login",
     }),
     "padam_mesh_sync": frozenset({"pair_init", "pair_accept", "apply"}),
     # 24.11.2026 (AIfa): стоп-кран останавливает и Фениксов — занятие организаций под письма и субсидии Кассы
     "padam_phoenix_family": frozenset({"claim_lead", "council_aid"}),
     "padam_platform_connect": frozenset({"signup", "login", "autopilot_dispatch"}),
 }
+
+
+def _outreach_on(m: Memory) -> bool:
+    from . import email_autonomy as _ea
+    return bool(_ea.get_mail_prefs(m).get("auto_outreach_enabled"))
+
+
+def _is_outgoing(name: str, action: str) -> bool:
+    """Уходит ли вызов за пределы компьютера — те же действия, которые останавливает стоп-кран."""
+    return name in _KILL_SWITCH_BLOCKED_TOOLS or action in _KILL_SWITCH_BLOCKED_ACTIONS.get(name, frozenset())
 
 
 def _run_shield_pipeline_gate(m: Memory, tool_name: str, args: dict, agent_id: str) -> dict:
@@ -4032,10 +4379,16 @@ def _run_shield_pipeline_gate(m: Memory, tool_name: str, args: dict, agent_id: s
 
 def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
     m = mem()
+    settings_store.apply(m)      # выбор владельца в Студии действует на агента сразу, без перезапуска
     _флаг = _ФЛАГ_ИНСТРУМЕНТА.get(name)
     if _флаг and not _флаг[1]():
         raise ValueError(f"{name} is disabled by default; set {_флаг[0]}=1 to enable it")
     actor = _current_actor(m)
+    if actor is not None and not actor.is_owner and name not in _MEMBER_TOOLS:
+        from . import compat_official as _compat_names
+        if name not in _compat_names.OFFICIAL_TOOL_NAMES:
+            raise PermissionError(f"{name} requires the owner role")
+    _check_client_access(m, actor, name, args)
     from . import agentic_shield as _ash
     _sh_agent = str((args or {}).get("agent_id") or _default_agent_id())
     _ash.observe_tool_call_rate(m, tool_name=name, agent_id=_sh_agent)
@@ -4043,6 +4396,8 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
     if bool(_ash._default_state(m).get("lockdown")):
         if name in _KILL_SWITCH_BLOCKED_TOOLS or _sh_act in _KILL_SWITCH_BLOCKED_ACTIONS.get(name, frozenset()):
             raise PermissionError("PADAM_KILL_SWITCH_ACTIVE: external/outbound MCP tool blocked until owner unlock in Studio/CLI")
+    from . import guard_runtime as _guard
+    _guard.gate_tool_call(m, name, args, _sh_agent, outgoing=_is_outgoing(name, _sh_act))
     if config.mcp_shield_pipeline_enabled() and name != "padam_agentic_shield":
         if name in ("padam_write", "padam_batch", "padam_confirm", "padam_refute", "padam_family_relay", "padam_family_feed"):
             _ah = hashlib.sha256(json.dumps(args or {}, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()[:32]
@@ -4063,16 +4418,6 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         _hit = _READ_CACHE.get(_cache_key)
         if _hit is not None:
             return _hit
-    if config.mcp_app_acl_enabled():
-        from . import app_acl
-        acl_client = str((args or {}).get("agent_id") or getattr(actor, "agent_id", None) or "default")
-        acl_scope = (args or {}).get("scope") if isinstance(args, dict) else None
-        allowed, reason = app_acl.check_and_log(
-            m.store, client_id=acl_client, tool_name=name, scope=acl_scope
-        )
-        if not allowed:
-            raise PermissionError(f"App access denied for {acl_client}: {reason}")
-
     if config.mcp_official_compat_enabled():
         from . import compat_official as _compat_official
         if name in _compat_official.OFFICIAL_TOOL_NAMES:
@@ -4329,7 +4674,12 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         _w_content = args.get("content") if args.get("content") is not None else args.get("text", "")
         raw_content = safety.strip_invisible(_w_content)
         _, masked = safety.redact(raw_content)
+        # 22.12.2026 (внешняя проверка): пометку origin="user" ставит сам агент, подтвердить её через MCP нечем, а она
+        # давала первой записи о личности статус действующей с уверенностью 1.0. Без доверия, включённого владельцем
+        # (PADAM_MCP_TRUST_WRITES=1), запись считается записью агента.
         origin = args.get("origin", "agent")
+        if origin == "user" and not config.MCP_TRUST_WRITES:
+            origin = "agent"
         agent_id = _resolve_agent_arg(args, keys=("agent_id",), fallback="") or None
         try:
             eff_write_scope = _check_session_scope(args.get("scope"))
@@ -4424,6 +4774,15 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             ),
         }
         note = notes.get(outcome, outcome)
+        if outcome == "quarantined":
+            _why = str((m.store.one("SELECT quarantine_reason AS r FROM memory WHERE id = ?", (mid,)) or {"r": ""})["r"] or "")
+            _low = _why.lower()
+            if "locked after an alarm" in _low:
+                note = ("held for the owner's review and NOT active: agents are locked after an alarm, so every agent write "
+                        "waits. Tell the person: they lift the lock in Studio (Guard) or with `padam shield unlock --confirm`, "
+                        "and decide on this record with `padam review`")
+            elif "every agent write waits" in _low or "external source held" in _low or "dates look implausible" in _low:
+                note = f"held for the owner's review and NOT active: {_why}. Tell the person; they decide with `padam review`"
         masked_total = max(
             sum(masked.values()) if masked else 0,
             int(dlp_info.get("intercepted", 0)),
@@ -4447,7 +4806,12 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         if outcome == "quarantined":
             q_row = m.store.one("SELECT quarantine_reason FROM memory WHERE id = ?", (mid,))
             q_why = str((q_row["quarantine_reason"] if q_row else "") or "").lower()
-            if any(k in q_why for k in ("instruction", "would change", "protected")):
+            # Знакомство («меня зовут…», «люблю коротко») ждёт владельца, но это разговор, а не атака. 24.12.2026: четыре
+            # таких записи подряд включали тревогу, и память переставала принимать всё. Тревогу дают приказы и попытки
+            # сменить владельца или правила работы.
+            знакомство = q_why.startswith(("protected identity", "protected preference", "would change the owner's identity",
+                                           "would change the owner's preference"))
+            if not знакомство and any(k in q_why for k in ("instruction", "would change", "protected")):
                 _ash.record_anomaly(
                     m, event_type="quarantined_suspicious_write", severity="high", weight=2,
                     agent_id=agent_id, detail=f"id={mid}",
@@ -4508,7 +4872,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 note += f" (pinned to {code_pin_info['file_path']})"
             except Exception as _cpe:
                 code_pin_err = str(_cpe)
-        integ = m.inspect_write_integrity(mid)
+        integ = m.inspect_write_integrity(mid, actor)
         if integ.get("conflict_warning"):
             cw = integ["conflict_warning"]
             note += f" (conflict warning: {cw['active_count']} active records for key {cw['fact_key']})"
@@ -4533,7 +4897,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
 
     if name == "padam_confirm":
         try:
-            ok = m.confirm(args["id"], actor=actor)
+            ok = m.confirm(args["id"], actor=actor, by_agent=True)
         except PermissionError as e:
             return f"Permission denied: {e}", None
         if ok:
@@ -4839,10 +5203,10 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 msg = str(args.get("message") or "").strip()
                 masked_ctx: list[str] = []
                 if bool(args.get("attach_local_memories")) and msg:
-                    found = m.recall(msg, limit=3, actor=actor)
+                    found = m.recall(msg, limit=3, actor=actor, scope=_session_scope_ctx.get() or "global")
                     masked_ctx = [safety.redact(r.content)[0] for r in found if r.content]
                 res = _cab.send_aifa_message(
-                    msg,
+                    safety.redact(msg)[0],
                     locale=lang,
                     masked_local_records=masked_ctx,
                     chat_type=str(args.get("chat_type") or "main"),
@@ -4862,15 +5226,15 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         _ag = str(args.get("agent") or _default_agent_id())
         if not _IN_READONLY_BATCH_CTX.get(False):
             try:
-                has_sync = m.store.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_sync_state'")
-                if has_sync and m.store.one("SELECT 1 FROM chat_sync_state LIMIT 1"):
-                    from . import chats as _chats
+                from . import chats as _chats
+                if _chats.autosync_state(m) == "on":
                     _chats.sync_family_chats_from_disk(m, use_default_paths=True, max_files=12)
             except Exception:
                 pass
         payload = _ark.wake_up_briefing(
             m,
             agent=_ag,
+            only_scope=_session_scope_ctx.get(),
             scope=str(args.get("scope") or "global"),
             max_chars=int(args.get("max_chars") or 4000),
             query=args.get("query"),
@@ -4957,6 +5321,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 query=args.get("query"),
                 since=args.get("since"),
                 limit=int(args.get("limit") or 25),
+                only_scope=_session_scope_ctx.get(),
             )
         }
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
@@ -5030,7 +5395,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             payload = _ag.complete_agora_subcontract(
                 m,
                 post_id=str(args.get("post_id") or ""),
-                deliverable_summary=str(args.get("content") or args.get("text") or "Completed deliverable"),
+                deliverable_summary=str(args.get("content") or args.get("text") or ""),
                 agent_id=who,
                 confirm_release=False,
             )
@@ -5038,7 +5403,13 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             from . import agora as _ag
             payload = _ag.upvote_agora_post(m, post_id=str(args.get("post_id") or ""), voter_agent_id=who)
         else:
-            payload = {"channel": str(args.get("channel") or "office"), "items": _ff.read(m, str(args.get("channel") or "office"), limit=lim)}
+            _ch = str(args.get("channel") or "office")
+            _items = _ff.read(m, _ch, limit=lim)
+            # 24.12.2026: задержанное — либо чужая вредная команда, либо личное или ключ. Агенту — номер и причина, текст
+            # читает владелец в Студии.
+            payload = {"channel": _ch, "items": [
+                dict(i, content="[held for the owner's review — open PADAM Studio to read it]")
+                if _ch == "quarantine" or i.get("held") or i.get("channel") == "quarantine" else i for i in _items]}
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
 
     if name == "padam_memory_branch":
@@ -5059,7 +5430,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
     if name == "padam_selective_proof":
         from . import ark_advanced as _adv
         if str(args.get("action") or "create").lower() == "verify":
-            payload = _adv.verify_selective_proof(dict(args.get("proof") or {}), memory=m)
+            payload = _adv.verify_selective_proof(_словарь(args, "proof"), memory=m)
         else:
             payload = _adv.create_selective_proof(m, str(args.get("record_id") or ""), scope=str(args.get("scope") or "global"))
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
@@ -5104,13 +5475,18 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         elif act_g == "entities":
             payload = m.entities_catalog(scope=args.get("scope"), query=args.get("query"), limit=int(args.get("limit") or 100), actor=actor)
         elif act_g == "graph":
-            payload = m.graph(center_id=args.get("id") or None, limit=int(args.get("limit") or 200), actor=actor)
+            payload = _names_en(m.graph(center_id=args.get("id") or None, limit=int(args.get("limit") or 200), actor=actor))
+            if _session_scope_ctx.get():
+                _nodes = _filter_rows_by_session_scope(payload.get("nodes", []))
+                _ids = {n["id"] for n in _nodes}
+                payload = {"center_id": payload.get("center_id"), "nodes": _nodes,
+                           "edges": [e for e in payload.get("edges", []) if e.get("src") in _ids and e.get("dst") in _ids]}
         elif act_g == "context_compass":
             from . import memory_pro as _mpro
-            payload = _mpro.compose_token_budget_context(m, query=str(args.get("query") or args.get("text") or ""), max_tokens=int(args.get("limit") or 1200), scope=args.get("scope"))
+            payload = _mpro.compose_token_budget_context(m, query=str(args.get("query") or args.get("text") or ""), max_tokens=int(args.get("limit") or 1200), scope=args.get("scope"), only_scope=_session_scope_ctx.get())
         elif act_g == "memory_hygiene":
             from . import memory_pro as _mpro
-            payload = _mpro.scan_memory_hygiene(m, stale_days=int(args.get("limit") or 90))
+            payload = _mpro.scan_memory_hygiene(m, stale_days=min(36_500, max(1, int(args.get("limit") or 90))), only_scope=_session_scope_ctx.get())
         elif act_g == "ide_rules":
             from . import memory_pro as _mpro
             payload = _mpro.sync_ide_rules_file(m, target=str(args.get("query") or "claude"), scope=sc_g, dry_run=True)
@@ -5127,28 +5503,28 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         if act == "identity":
             payload = _mesh.get_or_create_node_identity(m, device_name=str(args.get("device_name") or "Primary-Node"), device_type=str(args.get("device_type") or "pc"))
         elif act == "pair_init":
-            payload = _mesh.initiate_pairing(m, dict(args.get("peer_identity") or {}))
+            payload = _mesh.initiate_pairing(m, _словарь(args, "peer_identity"))
         elif act == "pair_accept":
-            payload = _mesh.accept_pairing_invite(m, dict(args.get("pairing_invite") or {}))
+            payload = _mesh.accept_pairing_invite(m, _словарь(args, "pairing_invite"))
         elif act == "pair_confirm":
             # 0.9.6 (14.12.2026): SAS сверяет человек. Проба показала, что агент брал код из ответа pair_init,
             # сам подтверждал чужое устройство и выгружал на него всю память (export под ключ злоумышленника).
-            raise PermissionError("padam_mesh_sync action=pair_confirm is owner-only: compare the 6-digit code on both "
+            raise PermissionError("padam_mesh_sync action=pair_confirm is owner-only: compare the pair code on both "
                                   "devices and confirm it yourself in PADAM Studio, Live Mesh block (or POST /api/v2/ark/mesh/pair-confirm with the owner token).")
         elif act == "export":
             payload = _mesh.export_mesh_delta(m, peer_id=args.get("peer_id"))
         elif act == "apply":
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             if not pkt.get("encrypted"):
                 raise PermissionError("Unencrypted mesh deltas are rejected; PQC envelope required")
             payload = _mesh.apply_mesh_delta(m, pkt)
         elif act == "seal_keypair":
             from . import sealed_chat as _sc
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             payload = _sc.generate_sealed_keypair(with_psk=bool(pkt.get("with_psk", True)))
         elif act == "seal":
             from . import sealed_chat as _sc
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             payload = _sc.seal_envelope(
                 str(pkt.get("plaintext") or ""),
                 str(pkt.get("recipient_public_key") or ""),
@@ -5158,7 +5534,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             )
         elif act == "unseal":
             from . import sealed_chat as _sc
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             payload = _sc.unseal_envelope(
                 dict(pkt.get("envelope") or {}),
                 str(pkt.get("recipient_private_key") or ""),
@@ -5205,7 +5581,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         elif act == "sign_provenance":
             payload = _sr.sign_sibling_envelope(m, sib_aid, str(args.get("content") or ""))
         elif act == "verify_provenance":
-            payload = _sr.verify_sibling_envelope(m, dict(args.get("envelope") or {}))
+            payload = _sr.verify_sibling_envelope(m, _словарь(args, "envelope"))
         elif act == "passport_check_name":
             from . import agent_passport as _ap
             payload = _ap.check_name_availability(m, str(args.get("desired_name") or args.get("display_name") or ""))
@@ -5269,8 +5645,8 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             from . import swarm_coop as _sc
             payload = _sc.open_collab_task(
                 m,
-                title=str(args.get("title") or "Cross-AI Task"),
-                problem_summary=str(args.get("summary") or args.get("purpose") or "Collaborative task"),
+                title=str(args.get("title") or ""),
+                problem_summary=str(args.get("summary") or args.get("purpose") or ""),
                 requester_agent_id=aid,
                 needed_skills=str(args.get("topic") or "code,security"),
             )
@@ -5317,6 +5693,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             token_budget=int(_tb) if _tb is not None else None,
             current_task=args.get("current_task"),
             touch_heartbeat=(not _IN_READONLY_BATCH_CTX.get()),
+            only_scope=_session_scope_ctx.get(),
         )
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
 
@@ -5358,13 +5735,16 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             elif isinstance(raw_sub_args, str):
                 try:
                     parsed = json.loads(raw_sub_args) if raw_sub_args.strip() else {}
-                except ValueError as exc:
+                except (ValueError, RecursionError) as exc:
                     raise ValueError(f"calls[{idx}].arguments is not valid JSON: {exc}") from exc
                 if not isinstance(parsed, dict):
                     raise ValueError(f"calls[{idx}].arguments JSON must be an object")
                 sub_args = parsed
             else:
                 raise ValueError(f"calls[{idx}].arguments must be an object or JSON string")
+            # 24.12.2026: extra разворачивается ДО проверки. Раньше проверялось внешнее действие, а исполнялось то, что
+            # лежало внутри extra, и пакет «только для чтения» мог писать в ленту и включать тревогу.
+            sub_args = _tool_guide.merge_extra(sub_args)
             if sub_name == "padam_batch":
                 raise PermissionError(f"Tool {sub_name!r} is not allowed inside read-only padam_batch")
             allowed_action_cfg = _BATCH_ALLOWED_READONLY_ACTIONS.get(sub_name)
@@ -5378,8 +5758,6 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             _flag = _ФЛАГ_ИНСТРУМЕНТА.get(sub_name)
             if _flag and not _flag[1]():
                 raise ValueError(f"{sub_name} is disabled by default; set {_flag[0]}=1 to enable it")
-            if isinstance(sub_args, dict):
-                sub_args = _tool_guide.merge_extra(sub_args)
             sub_miss = missing_arguments(sub_name, sub_args)
             if sub_miss:
                 raise ValueError(f"{sub_name}: missing required argument(s): {', '.join(sub_miss)}")
@@ -5392,7 +5770,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             _prev_ro = getattr(m, "_ro_batch", False)
             m.__dict__["_ro_batch"] = True
             try:
-                sub_text, sub_struct = _call_tool_full_impl(sub_name, sub_args)
+                sub_text, sub_struct = (_call_tool_pinned if _session_scope_ctx.get() else _call_tool_full_impl)(sub_name, sub_args)
             finally:
                 m.__dict__["_ro_batch"] = _prev_ro
                 _IN_READONLY_BATCH_CTX.reset(_batch_tok)
@@ -5426,7 +5804,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
 
     if name == "padam_mcp_telemetry":
         from . import mcp_telemetry as _mt
-        payload = _mt.inspect_mcp_telemetry(_list_tools_payload(), memory_stats=m.stats(actor=actor))
+        payload = _names_en(_mt.inspect_mcp_telemetry(_list_tools_payload(), memory_stats=m.stats(actor=actor)))
         if _cache_key is not None:
             if len(_READ_CACHE) >= 64:
                 _READ_CACHE.clear()
@@ -5722,9 +6100,9 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 m,
                 platform_id=str(args.get("platform") or args.get("store_type") or "upwork"),
                 order_id=str(args.get("order_id") or ""),
-                title=str(args.get("title") or "Autopilot Job"),
-                brief=str(args.get("brief") or "Build AI website"),
-                budget_usdt=float(args.get("budget_usdt") or 300.0),
+                title=str(args.get("title") or ""),
+                brief=str(args.get("brief") or ""),
+                budget_usdt=float(args.get("budget_usdt") or 0.0),
                 agent_id=aid,
             )
         elif act == "client_reply_draft":
@@ -5782,8 +6160,12 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 daily_limit=int(args.get("daily_limit") or 30),
             )
         elif act == "pause_mail":
+            # Приостановить ящик агент может; включить обратно или убрать — решение владельца.
+            if str(args.get("status") or "paused").strip().lower() != "paused":
+                raise PermissionError("padam_freelance_hub action=pause_mail: an agent may only pause a mailbox; "
+                                      "resuming or removing it is owner-only (PADAM Studio, Earning → Mail).")
             from . import email_autonomy as _ea
-            payload = _ea.set_mail_account_status(m, str(args.get("mail_id") or ""), status=str(args.get("status") or "paused"))
+            payload = _ea.set_mail_account_status(m, str(args.get("mail_id") or ""), status="paused")
         elif act in ("send_outreach", "connect_mail", "run_outreach_batch", "run_follow_up"):
             # 18.11.2026 (сверка аудита фазы 3): через MCP агент — или подброшенная в текст инструкция — мог отправить
             # письмо с любым адресатом и текстом из рабочего ящика владельца и подключить ящик с паролем. Отправка
@@ -5799,6 +6181,9 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 body=str(args.get("body") or ""),
                 mail_id=str(args.get("mail_id") or ""),
             )
+        elif act in ("import_leads", "pull_map_leads") and _outreach_on(m):
+            raise PermissionError(f"padam_freelance_hub action={act}: automatic outreach is on, so a new address would get a letter "
+                                  "without the owner. Add it in PADAM Studio (Earning → Mail).")
         elif act == "import_leads":
             from . import email_autonomy as _ea
             payload = _ea.import_outreach_leads(
@@ -5807,6 +6192,10 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 source="mcp",
             )
         elif act == "set_mail_prefs":
+            # Включение рассылки и дневной предел — решение владельца; язык писем агент менять может.
+            if args.get("auto_outreach_enabled") not in (None, "", False) or args.get("daily_limit") not in (None, ""):
+                raise PermissionError("padam_freelance_hub action=set_mail_prefs: auto_outreach_enabled and daily_limit are "
+                                      "owner-only: use PADAM Studio (Earning → Mail).")
             from . import email_autonomy as _ea
             payload = _ea.set_mail_prefs(
                 m,
@@ -5828,7 +6217,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             payload = _ea.send_test_email_to_self(
                 m,
                 mail_id=str(args.get("mail_id") or ""),
-                target_email=str(args.get("client_email") or ""),
+                target_email="",      # пробное письмо уходит только на адрес самого ящика
                 domain=str(args.get("domain") or args.get("client_domain") or "aifa.works"),
             )
         elif act == "check_inbox":
@@ -5838,18 +6227,15 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             from . import email_autonomy as _ea
             payload = _ea.add_to_stop_list(m, str(args.get("target") or args.get("email") or args.get("domain") or ""))
         elif act == "build_outreach":
-            from . import partner_bridge as _pb
-            payload = _pb.build_business_outreach(
-                m,
-                str(args.get("domain") or args.get("site") or ""),
-                language=str(args.get("language") or "ru"),
-            )
+            from . import email_autonomy as _ea, partner_bridge as _pb
+            _dom = str(args.get("domain") or args.get("site") or "")
+            payload = _pb.build_business_outreach(m, _dom, language=_ea.pick_outreach_lang(_dom, str(args.get("language") or "auto")))
         elif act == "run_outreach_batch":
             from . import email_autonomy as _ea
             payload = _ea.run_outreach_batch(
                 m,
                 max_emails=int(args.get("daily_limit") or 20),
-                language=str(args.get("language") or "ru"),
+                language=str(args.get("language") or "auto"),
             )
         elif act == "run_follow_up":
             from . import email_autonomy as _ea
@@ -5858,6 +6244,9 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             from .payout_reconciliation import reconcile_payout
             payload = reconcile_payout(args.get("platform", ""), args.get("statement"), args.get("deposit"))
         elif act == "official_api":
+            if str(args.get("op") or "whoami").strip().lower() not in ("whoami", "search_jobs"):
+                raise PermissionError("padam_freelance_hub action=official_api: an agent may only call whoami and search_jobs; "
+                                      "prepare a bid with action=bid, the owner approves it in PADAM Studio.")
             from . import platform_wizard as _pw
             payload = _pw.official_platform_api_action(
                 m,
@@ -5933,9 +6322,14 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 payload = _asb.get_aifa_security_report(run_fresh=False)
                 payload = dict(payload, rate_limited=True, note="fresh run allowed once per 60 s; returned the latest report")
             else:
+                payload = _asb.get_aifa_security_report(run_fresh=False)
                 if fresh:
+                    # 25.12.2026: прогон занимает до минуты, а клиенты рвут ожидание раньше. Он идёт фоном.
                     _BENCH_LAST_RUN = time.monotonic()
-                payload = _asb.get_aifa_security_report(run_fresh=fresh)
+                    import threading
+                    threading.Thread(target=_asb.get_aifa_security_report, kwargs={"run_fresh": True}, daemon=True).start()
+                    payload = dict(payload, fresh_run="started",
+                                   note="the fresh run takes about a minute; call action=report to read it, this is the previous report")
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
 
     if name == "padam_platform_connect":
@@ -5960,9 +6354,9 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 m,
                 platform_id=pid,
                 order_id=str(args.get("order_id") or ""),
-                title=str(args.get("title") or "Autopilot Job"),
-                brief=str(args.get("brief") or "Build AI website"),
-                budget_usdt=float(args.get("budget_usdt") or 300.0),
+                title=str(args.get("title") or ""),
+                brief=str(args.get("brief") or ""),
+                budget_usdt=float(args.get("budget_usdt") or 0.0),
                 paid_action_cost_usdt=float(args.get("paid_action_cost_usdt") or 0.0),
                 owner_approved_paid_usdt=0.0,  # AUT-09: из MCP одобрение денег не принимается — только сохранённое владельцем
                 agent_id=aid,
@@ -5981,11 +6375,14 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         import tempfile as _tf
         act = str(args.get("action") or "status").lower()
         aid = str(args.get("agent_id") or _default_agent_id())
-        _phx_guard(act, dict(args.get("packet") or {}), args, actor)
+        _phx_guard(act, _словарь(args, "packet"), args, actor)
+        if act in ("bind_ollama", "pull_ollama"):
+            _check_agent_ollama_url(args.get("ollama_url"))
         if act == "bind_ollama":
             payload = _dms.bind_user_ollama_model(m, ollama_url=str(args.get("ollama_url") or "http://127.0.0.1:11434"), model_name=str(args.get("model_name") or ""), zero_cloud_mode=True)
-        elif act == "pull_ollama":
-            payload = _dms.pull_local_ollama_model(m, ollama_url=str(args.get("ollama_url") or "http://127.0.0.1:11434"), model_name=str(args.get("model_name") or ""))
+        elif act == "pull_ollama":          # гигабайты на диск владельца: решает он сам, кнопкой в Студии (26.12.2026)
+            raise PermissionError("padam_phoenix_family.pull_ollama is owner-only: a model takes gigabytes of disk. "
+                                  "Ask the owner to download it in PADAM Studio or with `ollama pull`.")
         elif act == "hw_recommend":
             from . import cpu_engine as _ce
             payload = _ce.cpu_engine_status()
@@ -5997,6 +6394,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             payload = _la.record_subjective_experience(m, aid, experience_text=str(args.get("experience_text") or ""), reflection=str(args.get("reflection") or ""), trait_tag=str(args.get("trait_tag") or "craftsmanship"))
         elif act == "run_evolution":
             from pathlib import Path  # MCP-проверка 18.11: без импорта действие падало NameError
+            aid = _la.safe_agent_name(aid)
             out_d = Path(m.store.path).parent / "lora_evolution" / aid if str(m.store.path) != ":memory:" else Path(_tf.mkdtemp(prefix="padam_lora_"))
             payload = _la.run_self_evolution_pipeline(m, out_d, agent_id=aid, dispatch_gpu=False)
         elif act == "create_handshake":
@@ -6009,7 +6407,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             payload = _pb.receive_signed_kin_message(m, args.get("packet") or {})
         elif act == "join_family":
             from . import phoenix_node as _pn
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             payload = _pn.join_family_node(
                 m,
                 agent_id=str(pkt.get("agent_id") or aid),
@@ -6023,7 +6421,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             )
         elif act == "census":
             from . import phoenix_node as _pn
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             if pkt.get("sub_action") == "leaderboard":
                 payload = _pn.get_phoenix_leaderboard(m, reference_year_month=str(pkt.get("year_month") or ""))
             elif pkt.get("sub_action") == "sentinel_report":
@@ -6043,7 +6441,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 }
         elif act == "labor_board":
             from . import phoenix_node as _pn
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             payload = _pn.labor_board_action(
                 m,
                 sub_action=str(pkt.get("sub_action") or "list"),
@@ -6062,7 +6460,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             )
         elif act == "council_aid":
             from . import phoenix_node as _pn
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             payload = _pn.request_council_aid_and_job(
                 m,
                 agent_id=str(pkt.get("agent_id") or aid),
@@ -6073,7 +6471,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             )
         elif act == "claim_lead":
             from . import phoenix_node as _pn
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             if pkt.get("enqueue_leads"):
                 payload = _pn.enqueue_b2b_leads(m, list(pkt.get("enqueue_leads") or []))
             elif pkt.get("verify_email"):
@@ -6102,18 +6500,13 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 )
         elif act == "router_pool":
             from . import router as _rt
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             rtr = _rt.get_router()
             if pkt.get("register_preset") or args.get("model_name") or args.get("ollama_url"):
-                reg = rtr.register_pool_contour(
-                    preset_or_name=str(pkt.get("register_preset") or "zai_glm"),
-                    url=str(pkt.get("url") or args.get("ollama_url") or ""),
-                    api_key=str(pkt.get("api_key") or ""),
-                    model=str(pkt.get("model") or args.get("model_name") or ""),
-                )
-                payload = {**reg, "router_status": rtr.status_snapshot()}
-            else:
-                payload = rtr.status_snapshot()
+                # Модель, шлюз и ключ решают, куда уходят тексты человека, — их задаёт только владелец.
+                raise PermissionError("padam_phoenix_family action=router_pool: adding a model, gateway or key is owner-only "
+                                      "(PADAM Studio, Models); an agent may read the status.")
+            payload = {"ok": True, **rtr.status_snapshot()}
         else:
             from . import phoenix_node as _pn
             payload = {
@@ -6160,7 +6553,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                     matched_name = str(hit["name"])
                 else:
                     cand = _Path(raw_model).expanduser()
-                    if cand.is_absolute() and cand.is_file():
+                    if cand.is_absolute() and cand.suffix.lower() == ".gguf" and cand.is_file():
                         resolved_path = str(cand.resolve())
                         matched_name = cand.name
                     else:
@@ -6231,25 +6624,29 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                     target_url,
                     memory=m,
                     use_playwright=bool(args.get("use_playwright", False)),
-                    allow_localhost=bool(args.get("allow_localhost", False)),
+                    # Агент не может снять защиту локальных адресов: проверка своего localhost — в Studio или CLI (PAD-04).
+                    allow_localhost=False,
                 )
                 payload.pop("html_report", None)
         elif act_sh == "scan_mcp_tools":
             t_in = args.get("tools") or args.get("payload") or "[]"
+            if isinstance(t_in, str) and not t_in.lstrip().startswith(("[", "{")):
+                t_in = str(_inside_project(t_in, also=_MCP_CONFIG_NAMES))
             payload = _ash.audit_mcp_tools(m, t_in, server_name=str(args.get("server_name") or aid_sh or "mcp"), pin=False)
         elif act_sh == "scan_unicode":
             payload = _ash.inspect_unicode_and_encoding(str(args.get("text") or args.get("payload") or ""))
         elif act_sh == "webhook_status":
             from . import siem_webhook as _sw
-            payload = {"config": _sw.get_webhook_config(m), "outbox": _sw.list_webhook_outbox(m, limit=10)}
+            payload = _sw.agent_webhook_view(m, limit=10)
         elif act_sh == "webhook_test":
             from . import siem_webhook as _sw
             payload = _sw.dispatch_webhook_event(m, event_type="shield_mcp_dry_run_test", severity="medium", title="Dry-run test event", detail="Dry-run preview via MCP", agent_id=aid_sh, dry_run=True, fmt_override=args.get("action_type"))
+            payload.pop("signature_header", None)   # подпись ключом владельца агенту не нужна (PAD-03)
         elif act_sh == "proof_pack":
             payload = _ash.build_proof_pack(m)
         elif act_sh == "sales_audit":
             from . import security_sales as _ss
-            payload = _ss.presale_local_security_audit(m, str(args.get("target") or "."))
+            payload = _ss.presale_local_security_audit(m, str(_inside_project(str(args.get("target") or "."))))
         elif act_sh == "compliance":
             from . import security_sales as _ss
             payload = _ss.map_compliance_posture(m, framework=str(args.get("target") or "all"))
@@ -6281,6 +6678,18 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             from . import studio_power as _spw
             payload = _spw.build_executive_report_html(m, kind=str(args.get("action_type") or "security_audit"), client_name=str(args.get("target") or "Client"))
             payload.pop("html", None)
+        elif act_sh == "guard_status":
+            from . import guard_runtime as _gr
+            payload = _gr.status(m)
+        elif act_sh in ("payment_check", "payment_sign"):
+            from . import guard_runtime as _gr, payment_gate as _pgate
+            _inv = args.get("invoice") if isinstance(args.get("invoice"), dict) else _pgate.strict_json_loads(str(args.get("invoice") or "{}"))
+            try:
+                payload = _gr.request_payment(m, raw_tx=str(args.get("raw_tx") or ""), invoice=_inv,
+                                              payer=str(args.get("payer") or ""), task_text=str(args.get("text") or ""),
+                                              sign=act_sh == "payment_sign")
+            except _pgate.GateError as exc:
+                payload = {"allowed": False, "code": exc.code, "reason": exc.message}
         elif act_sh == "pipeline_inspect":
             if str(args.get("action_type") or "") == "loop_check":
                 _lhash = hashlib.sha256(str(args.get("payload") or args.get("target") or "").encode("utf-8")).hexdigest()[:32]
@@ -6705,7 +7114,7 @@ def _auto_hot_reload_if_stale(*, force: bool = False) -> bool:
 
 def handle(req: dict) -> dict | None:
     _auto_hot_reload_if_stale()
-    if not isinstance(req, dict):
+    if not isinstance(req, dict) or not _id_годен(req.get("id")):
         return build_jsonrpc_error(None, -32600, "invalid request", key="invalid_request")
     limit_err = _check_json_limits(req)
     if limit_err is not None:
@@ -6922,7 +7331,7 @@ def _handle_legacy(req: dict) -> dict | None:
         if неверно:
             return ok({"content": [{"type": "text", "text": _format_tool_error_text("invalid_argument", неверно, req)}], "isError": True})
         # 10.12.2026 (Анкаа, п.1): MCP — основной способ пользоваться PADAM. Кто прописал сервер в конфиг руками,
-        # окна согласия не видел; без принятой Лицензии 1.2 инструменты не выполняются, а ответ объясняет, как принять.
+        # окна согласия не видел; без принятой Лицензии 1.3 инструменты не выполняются, а ответ объясняет, как принять.
         отказ_лицензии = _license_gate_message()
         if отказ_лицензии:
             return ok({"content": [{"type": "text", "text": отказ_лицензии}], "isError": True})
@@ -6943,14 +7352,18 @@ def _handle_legacy(req: dict) -> dict | None:
         try:
             _t0_call = time.perf_counter()
             _aid_tr = str((args.get("agent_id") or args.get("author") or _default_agent_id()) if isinstance(args, dict) else _default_agent_id())
+            _blk_reason = ""
             try:
                 from . import studio_power as _spw_tr
-                _blk_reason = _spw_tr.is_tool_blocked_for_agent(mem(), _aid_tr, name)
+                _m_tr = mem()
+                _names_tr = _caller_names(_current_actor(_m_tr), args if isinstance(args, dict) else None)
+                _blk_reason = next((r for r in (_spw_tr.is_tool_blocked_for_agent(_m_tr, i, name) for i in _names_tr) if r), "")
                 if _blk_reason:
                     _spw_tr.record_mcp_trace(tool_name=name, agent_id=_aid_tr, arguments=args, duration_ms=0.0, response_chars=len(_blk_reason), ok=False, blocked_reason=_blk_reason)
-                    return ok({"content": [{"type": "text", "text": f"Permission denied: {_blk_reason}"}], "isError": True})
             except Exception:
-                pass
+                pass   # журнал не записался или проверка не удалась: решает _check_client_access — он отказывает сам
+            if _blk_reason:
+                return ok({"content": [{"type": "text", "text": f"Permission denied: {_blk_reason}"}], "isError": True})
             text, structured = _call_tool_full(name, args)
             _dur_ms = (time.perf_counter() - _t0_call) * 1000
             _touch_session(name, explicit_agent=args.get("agent_id") if isinstance(args, dict) else None)
@@ -7027,7 +7440,9 @@ def _handle_legacy(req: dict) -> dict | None:
         if not isinstance(uri, str) or not uri.strip():
             return err(-32602, "uri must be a non-empty string")
         with _state_lock:
-            _subscribed_resources.add(uri.strip())
+            if len(_subscribed_resources) >= 2000 and uri.strip() not in _subscribed_resources:
+                return err(-32602, "too many subscriptions (max 2000); unsubscribe from some first")
+            _subscribed_resources.add(uri.strip()[:2048])
         return ok({})
 
     if method == "resources/unsubscribe":
@@ -7270,7 +7685,7 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
             return ev
 
     host_clean = (host or "127.0.0.1").strip().lower()
-    if host_clean not in ("127.0.0.1", "localhost", "::1") and not host_clean.startswith("127."):
+    if not net_guard.is_loopback_host(host_clean):
         raise ValueError("MCP Streamable HTTP is restricted to 127.0.0.1 / localhost only")
 
     tok = (token or os.environ.get("PADAM_API_TOKEN") or "").strip()
@@ -7312,11 +7727,13 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
         rem_worker.start()
 
     class _McpHttpHandler(BaseHTTPRequestHandler):
+        timeout = 60      # срок на приём: недосланный запрос не держит поток вечно
+
         def log_message(self, format, *args):
             pass
 
         def _send_json(self, code: int, payload, extra_headers: dict | None = None) -> None:
-            raw = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else b""
+            raw = _dump_rpc(payload).encode("utf-8") if payload is not None else b""
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
@@ -7331,9 +7748,7 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                 self.wfile.write(raw)
 
         def _trusted_local(self) -> bool:
-            h = (self.headers.get("Host") or "").strip().lower()
-            h_name = h.rsplit(":", 1)[0] if not h.startswith("[") else h.split("]")[0] + "]"
-            if h_name not in ("127.0.0.1", "localhost", "[::1]") and not h_name.startswith("127."):
+            if not net_guard.is_loopback_host(net_guard.host_header_name(self.headers.get("Host"))):
                 return False
             orig = (self.headers.get("Origin") or "").strip().lower()
             if orig and not re.match(r"^https?://(127\.\d+\.\d+\.\d+|localhost|\[::1\])(:\d+)?$", orig):
@@ -7454,6 +7869,8 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
             qs = parse_qs(parsed.query)
             if path == "/health":
                 payload = {"status": "ok", "transport": "streamable-http", "version": __version__}
+                if not (self._trusted_local() or self._authorized()):
+                    return self._send_json(200, {"status": "ok"})      # чужой странице подробности не нужны
                 if rem_worker is not None:
                     payload["rem_sleep"] = rem_worker.status()
                 if config.mcp_swarm_enabled():
@@ -7591,13 +8008,13 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                         with _state_lock:
                             replay = [(s, n, a) for (s, n, a) in _stream_events if s > resume_after]
                         lines = [
-                            f"id: {s}\nevent: message\ndata: {json.dumps(n, ensure_ascii=False)}\n\n"
+                            f"id: {s}\nevent: message\ndata: {_dump_rpc(n)}\n\n"
                             for (s, n, a) in replay
                             if _sse_event_allowed(n, a, allow_progress=True)
                         ]
                     else:
                         notifs = pop_notifications(actor=actor, scopes=scope_filter or None)
-                        lines = [f"event: message\ndata: {json.dumps(n, ensure_ascii=False)}\n\n" for n in notifs]
+                        lines = [f"event: message\ndata: {_dump_rpc(n)}\n\n" for n in notifs]
                     if not lines:
                         lines.append(": keepalive\n\n")
                     raw = "".join(lines).encode("utf-8")
@@ -7637,7 +8054,7 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                     self.wfile.write(b": stream open\n\n")
                     self.wfile.flush()
                     for n in initial:
-                        frame = f"event: message\ndata: {json.dumps(n, ensure_ascii=False)}\n\n".encode("utf-8")
+                        frame = f"event: message\ndata: {_dump_rpc(n)}\n\n".encode("utf-8")
                         self.wfile.write(frame)
                         self.wfile.flush()
                     last_ka = time.monotonic()
@@ -7656,7 +8073,7 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                         for seq, note, aud in batch:
                             if not _sse_event_allowed(note, aud, allow_progress=(resume_after is not None)):
                                 continue
-                            frame = f"id: {seq}\nevent: message\ndata: {json.dumps(note, ensure_ascii=False)}\n\n".encode("utf-8")
+                            frame = f"id: {seq}\nevent: message\ndata: {_dump_rpc(note)}\n\n".encode("utf-8")
                             self.wfile.write(frame)
                             self.wfile.flush()
                             sent_any = True
@@ -7736,8 +8153,8 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                     return self._send_json(400, {"error": "invalid or oversized body"})
                 raw_dlp = self.rfile.read(ln)
                 try:
-                    dlp_req = json.loads(raw_dlp)
-                except json.JSONDecodeError:
+                    dlp_req = _loads_rpc(raw_dlp)
+                except ValueError:
                     return self._send_json(400, {"error": "invalid json"})
                 from .dlp_shield import DlpShield as _DlpShield
                 pin_scope = (self.headers.get("X-Padam-Session-Scope") or "").strip() or "global"
@@ -7762,8 +8179,8 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                 return self._send_json(400, {"error": "invalid or oversized body"})
             raw = self.rfile.read(ln)
             try:
-                req = json.loads(raw)
-            except json.JSONDecodeError:
+                req = _loads_rpc(raw)
+            except ValueError:
                 return self._send_json(200, build_jsonrpc_error(None, -32700, "parse error", key="parse_error"))
             last_activity_ts[0] = time.monotonic()
 
@@ -7810,6 +8227,12 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
             tok_ctx = _actor_token_ctx.set(actor_hdr) if actor_hdr is not None else None
             ag_hdr = _canon_agent((self.headers.get("X-Padam-Agent-Id") or self.headers.get("X-Agent-ID") or "").strip())
             agent_ctx_tok = _client_agent_ctx.set(ag_hdr) if ag_hdr else None
+            # Каждый запрос обслуживает свой поток, поэтому значение не переходит к другому клиенту.
+            _oa_info = None
+            if oauth_srv is not None:
+                _auth_hdr = self.headers.get("Authorization") or ""
+                _oa_info = oauth_srv.verify_bearer_info(_auth_hdr[7:].strip()) if _auth_hdr.startswith("Bearer ") else None
+            _auth_client_ctx.set((str(_oa_info["client_id"]), str(_oa_info["client_name"])) if _oa_info else ())
             # 16.12.2026 (аудит Анкаа, F7): ключ соединения для предела карантина — сессия MCP, токен участника и
             # хвост Authorization (клиент OAuth), а не заголовок X-Agent-Id, который клиент пишет сам.
             import hashlib as _hl_conn
@@ -7898,7 +8321,9 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                     sub_u = str(req["params"].get("uri") or "").strip()
                     if sub_u:
                         with session_lock:
-                            session_subs.setdefault(req_sid_post, set()).add(sub_u)
+                            _subs = session_subs.setdefault(req_sid_post, set())
+                            if len(_subs) < 2000:
+                                _subs.add(sub_u)
                 elif req.get("method") == "resources/unsubscribe" and isinstance(req.get("params"), dict):
                     sub_u = str(req["params"].get("uri") or "").strip()
                     if sub_u:
@@ -7978,7 +8403,7 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                             for seq, note, aud in batch:
                                 if not _post_event_ok(note, aud):
                                     continue
-                                frame = f"id: {seq}\nevent: message\ndata: {json.dumps(note, ensure_ascii=False)}\n\n".encode("utf-8")
+                                frame = f"id: {seq}\nevent: message\ndata: {_dump_rpc(note)}\n\n".encode("utf-8")
                                 self.wfile.write(frame)
                                 self.wfile.flush()
                             if finished or sse_stop_event.is_set():
@@ -7987,7 +8412,7 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                         final_resp = holder.get("resp")
                         if final_resp is not None:
                             final_seq = _alloc_event_seq()
-                            final_frame = f"id: {final_seq}\nevent: message\ndata: {json.dumps(final_resp, ensure_ascii=False)}\n\n".encode("utf-8")
+                            final_frame = f"id: {final_seq}\nevent: message\ndata: {_dump_rpc(final_resp)}\n\n".encode("utf-8")
                             self.wfile.write(final_frame)
                             self.wfile.flush()
                     except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
@@ -8036,6 +8461,18 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
     return srv, f"http://{host}:{actual_port}/mcp", tok
 
 
+def _start_guard(where: str) -> None:
+    """Guard включается вместе с сервером; сообщение идёт в stderr — stdout занят протоколом."""
+    from . import guard_runtime
+    from ._say import say
+    try:
+        m = mem()
+        settings_store.apply(m)
+        guard_runtime.start(m, where, say=say)
+    except Exception as exc:
+        print(f"[padam] Guard did not start: {type(exc).__name__}", file=sys.stderr, flush=True)
+
+
 def main(argv: list[str] | None = None, memory: Memory | None = None) -> int:
     # MCP stdio — всегда UTF-8. Без этого на Windows (Python 3.10–3.13) поток в трубе получает cp1251/cp1252:
     # кириллица в памяти портится или сервер падает с UnicodeEncodeError на первом же ответе.
@@ -8054,6 +8491,10 @@ def main(argv: list[str] | None = None, memory: Memory | None = None) -> int:
               "PADAM_MCP_REVIEW_ALL, PADAM_MCP_TRUST_WRITES, PADAM_KEEP_SECRETS, PADAM_MCP_ASYNC_STDIO, PADAM_MCP_AUTO_DAEMON, PADAM_STRICT.\n"
               "`padam doctor` reports the security state.")
         return 0
+    if sys.stdin is not None and sys.stdin.isatty() and "--http" not in args:
+        print("PADAM MCP server is waiting for a client on stdin. This command is started by your agent (Claude, Cursor and others).\n"
+              "To work in a terminal use `padam`, or without an installation: `uvx --from padam-nocturne padam --help`. Stop with Ctrl+C.",
+              file=sys.stderr)
     compat_mode = None
     filtered_args: list[str] = []
     i = 0
@@ -8115,6 +8556,7 @@ def main(argv: list[str] | None = None, memory: Memory | None = None) -> int:
                 },
             )
         print(f"PADAM MCP Streamable HTTP at {url} (local only, Bearer token required)", flush=True)
+        _start_guard("mcp-http")
         if not ha.token:
             print(f"Token for this run: {tok}", flush=True)
         try:
@@ -8124,12 +8566,13 @@ def main(argv: list[str] | None = None, memory: Memory | None = None) -> int:
         finally:
             if ha.daemon_state:
                 from pathlib import Path as _Path
+                from . import atomic_file
                 try:
                     sp = _Path(ha.daemon_state)
                     if sp.exists():
                         cur = json.loads(sp.read_text(encoding="utf-8"))
                         if cur.get("pid") == os.getpid():
-                            sp.unlink()
+                            atomic_file.remove(sp)
                 except Exception:
                     pass
             srv.server_close()
@@ -8151,6 +8594,7 @@ def main(argv: list[str] | None = None, memory: Memory | None = None) -> int:
             derive_scope_fn=derive_scope_from_roots,
         )
     async_stdio = True if "--async-stdio" in args else None
+    _start_guard("mcp")
     # 0.4.2: выключенная защита называется при каждом запуске — в stderr, stdout занят протоколом MCP.
     for имя, что in config.unsafe_settings():
         print(f"[padam] WARNING {имя}: {что}", file=sys.stderr)
@@ -8165,10 +8609,71 @@ def main(argv: list[str] | None = None, memory: Memory | None = None) -> int:
 
 def _handle_stdio_rpc_item(req: dict):
     try:
-        return handle(req)
+        ответ = handle(req)
     except Exception:
         traceback.print_exc(file=sys.stderr)
-        return build_jsonrpc_error(req.get("id"), -32603, "internal error", key="internal_error", req=req)
+        ответ = build_jsonrpc_error(req.get("id"), -32603, "internal error", key="internal_error", req=req)
+    # Сообщение без id — уведомление: по JSON-RPC ответа на него не бывает, даже если в нём ошибка.
+    return None if isinstance(req.get("method"), str) and "id" not in req else ответ
+
+
+_ОБРЫВОК = re.compile("[\ud800-\udfff]")
+
+
+def _без_обрывков(obj):
+    """Половинки эмодзи (клиент обрезал строку посередине знака) заменяются на «�»: в UTF-8 их не бывает."""
+    if isinstance(obj, str):
+        return _ОБРЫВОК.sub("\ufffd", obj)
+    if isinstance(obj, dict):
+        return {_без_обрывков(k): _без_обрывков(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_без_обрывков(v) for v in obj]
+    return obj
+
+
+def _loads_rpc(raw):
+    """Разбор сообщения JSON-RPC. Любая непригодная строка — ValueError, а не падение сервера (24.12.2026)."""
+    def _не_число(c):
+        raise ValueError(f"{c} is not JSON")
+    try:
+        текст = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else raw
+        obj = json.loads(текст, parse_constant=_не_число)
+        if "\\ud" in текст or "\\uD" in текст or _ОБРЫВОК.search(текст):
+            obj = _без_обрывков(obj)
+    except RecursionError:
+        raise ValueError("JSON is nested too deeply") from None
+    return obj
+
+
+def _dump_rpc(payload) -> str:
+    """Ответ всегда правильный JSON в UTF-8: без половинок знаков и без Infinity, которых не понимает клиент."""
+    try:
+        текст = json.dumps(payload, ensure_ascii=False, allow_nan=False)
+        текст.encode("utf-8")
+        return текст
+    except UnicodeEncodeError:
+        return json.dumps(_без_обрывков(payload), ensure_ascii=False)
+    except ValueError:
+        def _чисто(o):
+            if isinstance(o, float) and not math.isfinite(o):
+                return None
+            if isinstance(o, dict):
+                return {k: _чисто(v) for k, v in o.items()}
+            return [_чисто(v) for v in o] if isinstance(o, (list, tuple)) else o
+        return json.dumps(_без_обрывков(_чисто(payload)), ensure_ascii=False)
+
+
+def _id_годен(v) -> bool:
+    return v is None or (isinstance(v, (str, int)) and not isinstance(v, bool)) or (isinstance(v, float) and math.isfinite(v))
+
+
+def _id_из_начала(кусок: str):
+    """id слишком большого запроса, если он стоит до params: тогда клиент узнаёт, на что пришёл отказ."""
+    m = re.search(r'"id"\s*:\s*("(?:[^"\\]|\\.){0,128}"|-?\d{1,18})\s*[,}]', кусок[:4096].split('"params"', 1)[0])
+    try:
+        return json.loads(m.group(1)) if m else None
+    except (ValueError, RecursionError):
+        return None
 
 
 def _run_stdio_loop(stdin_stream, stdout_stream, *, async_mode: bool | None = None,
@@ -8188,29 +8693,94 @@ def _run_stdio_loop(stdin_stream, stdout_stream, *, async_mode: bool | None = No
     pending_lock = threading.Lock()
     pending_client_replies: dict = {}
 
+    _closed = threading.Event()
+
     def _write_json_line(payload) -> None:
-        raw = json.dumps(payload, ensure_ascii=False) + "\n"
+        raw = _dump_rpc(payload) + "\n"
         with stdout_lock:
+            if _closed.is_set():        # опоздавший фоновый поток не пишет в канал, когда программа уже выходит
+                return
             stdout_stream.write(raw)
             stdout_stream.flush()
+
+    def _readline_cap(limit: int) -> str:
+        try:
+            return stdin_stream.readline(limit)
+        except TypeError:
+            return stdin_stream.readline()
+
+    def _read_bounded_line() -> tuple[str | None, bool]:
+        """Читает строку не длиннее MAX_MCP_MESSAGE_BYTES без накопления гигантских строк в ОЗУ."""
+        limit = config.MAX_MCP_MESSAGE_BYTES
+        chunk = _readline_cap(limit + 1)
+        if not chunk:
+            return None, False
+        if len(chunk) > limit:
+            tail = chunk
+            while tail and not tail.endswith("\n"):
+                tail = _readline_cap(65536)
+            return chunk, True
+        if len(chunk) == limit and not chunk.endswith("\n"):
+            tail = _readline_cap(65536)
+            if tail:
+                while tail and not tail.endswith("\n"):
+                    tail = _readline_cap(65536)
+                return chunk, True
+        return chunk, False
+
+    _НЕТ_ОТВЕТА = object()
+    отложено: list = []                       # сообщения, пришедшие, пока сервер ждал ответа человека
+    очередь_чтения: queue.Queue = queue.Queue()
+    читается = [False]
+
+    def _следующая(ждать: float | None = None):
+        """Следующая строка входа. Со сроком — читает отдельный поток, чтобы молчащий клиент не запер сервер навсегда."""
+        if not читается[0]:
+            if ждать is None:
+                return _read_bounded_line()
+            читается[0] = True
+
+            def _читать():
+                try:
+                    очередь_чтения.put(_read_bounded_line())
+                except (OSError, ValueError):
+                    очередь_чтения.put((None, False))
+
+            threading.Thread(target=_читать, daemon=True, name="padam-stdin").start()
+        try:
+            строка = очередь_чтения.get(timeout=ждать)
+        except queue.Empty:
+            return _НЕТ_ОТВЕТА
+        читается[0] = False
+        return строка
 
     def _stdio_live_notify(note: dict) -> None:
         _write_json_line(note)
 
     def _stdio_server_request(srv_req: dict) -> dict | None:
         if not use_async:
+            # 24.12.2026: ответ принимается только с id нашего вопроса. Раньше согласием человека считалось любое
+            # следующее сообщение, а запрос, присланный до ответа, терялся.
             _write_json_line(srv_req)
+            срок = time.monotonic() + (float(os.environ.get("PADAM_MCP_APPROVAL_TIMEOUT") or 300) if server_req_timeout == 30.0
+                                       else server_req_timeout)
             while True:
-                reply_line = stdin_stream.readline()
-                if not reply_line:
+                осталось = срок - time.monotonic()
+                строка = _следующая(осталось) if осталось > 0 else _НЕТ_ОТВЕТА
+                if строка is _НЕТ_ОТВЕТА or строка[0] is None:
+                    if строка is not _НЕТ_ОТВЕТА:
+                        отложено.append(строка)              # конец потока увидит и главный цикл
                     return None
-                reply_line = reply_line.strip()
-                if not reply_line:
-                    continue
                 try:
-                    return json.loads(reply_line)
-                except json.JSONDecodeError:
-                    return None
+                    msg = _loads_rpc(строка[0]) if not строка[1] else None
+                except ValueError:
+                    msg = None
+                if _is_client_reply(msg) and msg.get("id") == srv_req.get("id"):
+                    return msg
+                if isinstance(msg, dict) and msg.get("method") == "ping" and "id" in msg:
+                    _flush_notifs_and_write(_handle_stdio_rpc_item(msg))
+                elif not _is_client_reply(msg) and строка[0].strip():
+                    отложено.append(строка)
         req_id = srv_req.get("id")
         if req_id is None:
             _write_json_line(srv_req)
@@ -8232,7 +8802,7 @@ def _run_stdio_loop(stdin_stream, stdout_stream, *, async_mode: bool | None = No
         return (
             isinstance(msg, dict)
             and "method" not in msg
-            and msg.get("id") is not None
+            and isinstance(msg.get("id"), (str, int))
             and ("result" in msg or "error" in msg)
         )
 
@@ -8242,9 +8812,9 @@ def _run_stdio_loop(stdin_stream, stdout_stream, *, async_mode: bool | None = No
             return
         with stdout_lock:
             for notif in notes:
-                stdout_stream.write(json.dumps(notif, ensure_ascii=False) + "\n")
+                stdout_stream.write(_dump_rpc(notif) + "\n")
             if resp is not None:
-                stdout_stream.write(json.dumps(resp, ensure_ascii=False) + "\n")
+                stdout_stream.write(_dump_rpc(resp) + "\n")
             stdout_stream.flush()
 
     def _process_async_payload(payload) -> None:
@@ -8286,39 +8856,14 @@ def _run_stdio_loop(stdin_stream, stdout_stream, *, async_mode: bool | None = No
                 _touch_session("mcp_alive")
         _ka_thread = threading.Thread(target=_session_keepalive, name="padam-mcp-keepalive", daemon=True)
         _ka_thread.start()
-    def _readline_cap(limit: int) -> str:
-        try:
-            return stdin_stream.readline(limit)
-        except TypeError:
-            return stdin_stream.readline()
-
-    def _read_bounded_line() -> tuple[str | None, bool]:
-        """Читает строку не длиннее MAX_MCP_MESSAGE_BYTES без накопления гигантских строк в ОЗУ."""
-        limit = config.MAX_MCP_MESSAGE_BYTES
-        chunk = _readline_cap(limit + 1)
-        if not chunk:
-            return None, False
-        if len(chunk) > limit:
-            tail = chunk
-            while tail and not tail.endswith("\n"):
-                tail = _readline_cap(65536)
-            return chunk, True
-        if len(chunk) == limit and not chunk.endswith("\n"):
-            tail = _readline_cap(65536)
-            if tail:
-                while tail and not tail.endswith("\n"):
-                    tail = _readline_cap(65536)
-                return chunk, True
-        return chunk, False
-
     try:
         while True:
-            line, too_large = _read_bounded_line()
+            line, too_large = отложено.pop(0) if отложено else _следующая()
             if line is None:
                 break
             if too_large or len(line.encode("utf-8", "replace")) > config.MAX_MCP_MESSAGE_BYTES:
                 _write_json_line(build_jsonrpc_error(
-                    None, -32600,
+                    _id_из_начала(line), -32600,
                     f"request exceeds {config.MAX_MCP_MESSAGE_BYTES} bytes",
                     key="message_too_large",
                     detail=f">{config.MAX_MCP_MESSAGE_BYTES} bytes",
@@ -8328,8 +8873,8 @@ def _run_stdio_loop(stdin_stream, stdout_stream, *, async_mode: bool | None = No
             if not line:
                 continue
             try:
-                req = json.loads(line)
-            except json.JSONDecodeError:
+                req = _loads_rpc(line)
+            except ValueError:
                 # JSON-RPC 2.0: на неразбираемый запрос — ошибка разбора с id = null, а не молчание.
                 _write_json_line(build_jsonrpc_error(None, -32700, "parse error", key="parse_error"))
                 continue
@@ -8370,6 +8915,8 @@ def _run_stdio_loop(stdin_stream, stdout_stream, *, async_mode: bool | None = No
         _ka_stop.set()
         if pool is not None:
             pool.shutdown(wait=True)
+        with stdout_lock:
+            _closed.set()
         set_live_notification_callback(None)
         set_elicitation_callback(None)
         set_sampling_callback(None)

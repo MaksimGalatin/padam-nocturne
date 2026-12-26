@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """B6 дорожной карты Сестры (19.11.2026): Plugin SDK — инструменты сообщества без форка репозитория.
 
 Плагин — папка в PADAM_HOME/plugins/<имя>/ с двумя файлами:
@@ -23,6 +23,7 @@ import os
 import re
 from pathlib import Path
 from typing import Any, Callable
+from . import atomic_file
 from .i18n import t as _msg
 
 РАЗРЕШЁННЫЕ_ПРАВА = {"memory:read"}
@@ -44,7 +45,7 @@ def _approvals_file() -> Path:
 def _approvals() -> dict[str, str]:
     try:
         return json.loads(_approvals_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
 
 
@@ -97,14 +98,14 @@ def approve(name: str) -> dict[str, Any]:
     _manifest(folder)
     ok = _approvals()
     ok[name] = fingerprint(folder)
-    _approvals_file().write_text(json.dumps(ok, ensure_ascii=False, indent=1), encoding="utf-8")
+    atomic_file.write(_approvals_file(), json.dumps(ok, ensure_ascii=False, indent=1))
     return {"approved": name, "fingerprint": ok[name][:16]}
 
 
 def revoke(name: str) -> dict[str, Any]:
     ok = _approvals()
     was = ok.pop(name, None) is not None
-    _approvals_file().write_text(json.dumps(ok, ensure_ascii=False, indent=1), encoding="utf-8")
+    atomic_file.write(_approvals_file(), json.dumps(ok, ensure_ascii=False, indent=1))
     return {"revoked": name, "was_approved": was}
 
 

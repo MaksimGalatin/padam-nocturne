@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Ленты Семьи: решения отдельно от карантина, «Офис» и «Очаг Семьи» (до 23.11.2026 — «Курилка»), книга рефлексов (18.11.2026).
 
 Слово Архитектора: разделить карантин памяти и рабочие решения на две ленты; чат «Офис/Очаг Семьи» и книга
@@ -259,7 +259,9 @@ def record_council_verdict(memory, verdict: dict[str, Any]) -> dict[str, Any]:
     """Вердикт Совета: вето LANCE — в карантин, остальное — в рабочую ленту."""
     text = str(verdict.get("consensus", ""))[:1500]
     if verdict.get("veto"):
-        return post(memory, "quarantine", "lance", "[council veto] " + str(verdict.get("task_redacted", ""))[:1200],
+        return post(memory, "quarantine", "lance", _msg("Совет остановил задачу. Полный текст — у владельца, в проверке Совета.",
+                                                          "The council stopped a task. The owner sees the full text in the council check.")
+                    + f" sha256:{hashlib.sha256(str(verdict.get('task_redacted', '')).encode('utf-8')).hexdigest()[:16]}",
                     kind="council_veto")
     kind = "council_needs_owner" if verdict.get("needs_owner") else "council_approved"
     return post(memory, "work", "aifa", text, kind=kind)

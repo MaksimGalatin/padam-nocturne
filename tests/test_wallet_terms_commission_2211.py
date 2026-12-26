@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -59,7 +60,7 @@ def test_offline_wallet_keygen_5_networks_and_binding(tmp_path: Path):
         assert all("one_time_secret" not in w for w in listed)
         sec_rows = mem.store.conn.execute("SELECT secret_enc FROM owner_wallet_secrets").fetchall()
         assert len(sec_rows) == 5
-        assert all(str(r["secret_enc"]).startswith(("w1:", "kv1:", "aesgcm")) for r in sec_rows)
+        assert all(str(r["secret_enc"]).startswith("k1:") for r in sec_rows)
 
         # Последний сгенерированный кошелёк привязан к настройкам выплат и к белому списку Shield
         prefs = freelance_autonomy.get_freelance_prefs(mem)
@@ -86,8 +87,9 @@ def test_terms_clickwrap_cli_setup_and_api_enforcement(tmp_path: Path):
         repo_root = Path(__file__).resolve().parents[1]
         proj = tmp_path / "proj"
         proj.mkdir()
+        without_consent = {k: v for k, v in os.environ.items() if k != "PADAM_ACCEPT_LICENSE_SHA256"}
         r_no = subprocess.run(
-            [sys.executable, "-m", "padam", "--db", str(db_cli), "setup", "--client", "claude_code", "--project-dir", str(proj)],
+            [sys.executable, "-m", "padam", "--db", str(db_cli), "setup", "--client", "claude_code", "--project-dir", str(proj)], env=without_consent,
             cwd=str(repo_root), stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
         )
         assert r_no.returncode == 2
@@ -110,7 +112,9 @@ def test_terms_clickwrap_cli_setup_and_api_enforcement(tmp_path: Path):
         mem.close()
 
 
-def test_code_fee_invoice_autosplit_and_arrears_tamper_guard(tmp_path: Path):
+def test_code_fee_invoice_autosplit_and_arrears_tamper_guard(tmp_path: Path, monkeypatch):
+    # Просрочка блокирует работу, только когда есть адрес, на который комиссию можно заплатить.
+    monkeypatch.setenv("PADAM_TREASURY_SOLANA_WALLET", "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin")
     mem = Memory(user_id="fee_inv_u", store=Store(tmp_path / "fee.db"))
     try:
         # 1. Наш канал (aifafocus_mcp) -> автоматический сплит settled
@@ -190,7 +194,7 @@ def test_studio_terms_and_offline_wallet_gen_playwright(tmp_path: Path):
 
             # Окно согласия видно сразу и закрывает Студию; галочки и кнопка выключены до прокрутки
             page.wait_for_selector("#consent-modal:not([hidden])", timeout=15000)
-            assert page.inner_text("#consent-license-txt").startswith("PADAM LICENSE 1.2")
+            assert page.inner_text("#consent-license-txt").startswith("PADAM LICENSE 1.3")
             for sel in ("#consent-chk-license", "#consent-chk-commission", "#consent-chk-nobypass", "#consent-accept-btn"):
                 assert page.is_disabled(sel), sel
 
@@ -259,3 +263,43 @@ def test_studio_terms_and_offline_wallet_gen_playwright(tmp_path: Path):
             t_srv.join(timeout=2)
         time.sleep(0.1)
         mem.close()
+
+
+def test_wallet_key_can_be_shown_again_only_to_the_owner(tmp_path: Path):
+    """25.12.2026: ключ лежал зашифрованным, а показать его второй раз было нечем."""
+    import pytest
+
+    from padam import keyvault, roles
+    mem = Memory(user_id="wal_show", store=Store(tmp_path / "w.db"))
+    try:
+        созданные = {n: family_admin.generate_offline_wallet(mem, network=n) for n in ("SOLANA", "USDT_TRC20", "EVM", "BITCOIN")}
+        for r in созданные.values():
+            assert family_admin.reveal_wallet_secret(mem, r["wallet_id"])["one_time_secret"] == r["one_time_secret"]
+        sol = созданные["SOLANA"]
+        assert all(w["key_held"] for w in family_admin.list_wallets(mem))
+        чужой = family_admin.add_wallet(mem, network="SOLANA", address="11111111111111111111111111111112")
+        assert not next(w for w in family_admin.list_wallets(mem) if w["id"] == чужой["wallet_id"])["key_held"]
+        with pytest.raises(ValueError):
+            family_admin.reveal_wallet_secret(mem, чужой["wallet_id"])
+        агент = roles.ActorContext(subject="agent", role="contributor", workspace_id="ws")
+        with pytest.raises(PermissionError):
+            family_admin.reveal_wallet_secret(mem, sol["wallet_id"], actor=агент)
+
+        keyvault.enable(mem, "пароль ключей 1")
+        новый = family_admin.generate_offline_wallet(mem, network="EVM", label="под паролем")
+        for r in (sol, новый):
+            with pytest.raises(keyvault.Locked):
+                family_admin.reveal_wallet_secret(mem, r["wallet_id"])            # хранилище открыто, но пароль нужен заново
+            with pytest.raises(keyvault.WrongPassphrase):
+                family_admin.reveal_wallet_secret(mem, r["wallet_id"], passphrase="не тот")
+            assert family_admin.reveal_wallet_secret(mem, r["wallet_id"], passphrase="пароль ключей 1")["one_time_secret"] == r["one_time_secret"]
+        след = mem.store.query("SELECT details FROM ark_audit_chain WHERE action = 'owner_wallet_secret_shown'")
+        assert len(след) == 6 and not any(r["one_time_secret"] in str(x["details"]) for x in след for r in созданные.values())
+    finally:
+        mem.close()
+
+
+def test_agents_have_no_way_to_ask_for_a_wallet_key():
+    import padam.mcp_server as srv
+    текст = Path(srv.__file__).read_text(encoding="utf-8")
+    assert "reveal_wallet_secret" not in текст and "wallet-key" not in текст

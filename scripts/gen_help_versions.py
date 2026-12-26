@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Собирает padam/help_versions.py (хронология версий для раздела «Справка» Studio) из CHANGELOG.md.
 
 Запускать при каждом выпуске: python scripts/gen_help_versions.py
@@ -70,12 +70,12 @@ def main() -> None:
     src = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     out = []
     for m in re.finditer(r"^## (\d+\.\d+\.\d+) — (.+?)\n(.*?)(?=^## |\Z)", src, re.S | re.M):
-        ver, date, body = m.group(1), m.group(2).strip().split(" — ")[0], m.group(3)  # «10 December 2026 — PADAM License 1.2» → дата
+        ver, date, body = m.group(1), m.group(2).strip().split(" — ")[0], m.group(3)  # «10 December 2026 — PADAM License 1.3» → дата
         summary = _pick_sentences(body, limit=260)
         out.append({"version": ver, "date": date, "summary": summary})
 
     text = (
-        '# SPDX-License-Identifier: LicenseRef-PADAM-1.2\n'
+        '# SPDX-License-Identifier: LicenseRef-PADAM-1.3\n'
         '"""Хронология версий для раздела «Справка» Studio. Собрано scripts/gen_help_versions.py из CHANGELOG.md —\n'
         'не править руками."""\n\nVERSIONS = ' + repr(out) + "\n"
     )

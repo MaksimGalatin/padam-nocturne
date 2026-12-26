@@ -9,7 +9,7 @@ please tell us privately first.
 (`pip show padam-nocturne`).
 
 We will confirm receipt, keep you informed while we fix it, and credit you in the release notes unless you prefer
-otherwise. Please do not publish exploit details until a fix is released or ninety (90) days have passed since your report, whichever is earlier (PADAM License 1.2, Section 2(e)).
+otherwise. Please do not publish exploit details until a fix is released or ninety (90) days have passed since your report, whichever is earlier (PADAM License 1.3, Section 2(e)).
 
 Reviewing PADAM? The short path with all measured numbers and the known gaps is [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md).
 
@@ -35,4 +35,4 @@ How the fence works, where it is applied and its one exception (`padam_export` i
 
 Out of scope: an attacker with code execution as the owner's user, the operating system and Python itself, and the hosted server at aifa.works (described at <https://aifa.works/mcp>; its code is not in this repository). `padam doctor` reports the switches that weaken this model; the server names them on stderr at every start.
 
-`forget` removes the record, its versions, its exact copies and its source episodes from the database files, including the search index and the WAL, and destroys the per-record keys. The same words inside other, unrelated records stay until those are forgotten too. It does not reach backups you made yourself, and on a copy-on-write or journaling disk the operating system may keep older blocks that SQLite cannot overwrite. Full-disk encryption covers that case.
+`forget` removes the record, its versions, its exact copies and its source episodes from the database files, including the search index and the WAL, the recycle bin, the memory-branch draft it came from, graph group summaries and the saved list of disputes, and destroys the per-record keys. If another program is reading the database at that moment, SQLite cannot empty the WAL yet: the receipt then says `files_clean: false`, and PADAM keeps retrying in the background until it is empty. The same words inside other, unrelated records stay until those are forgotten too. It does not reach backups you made yourself, and on a copy-on-write or journaling disk the operating system may keep older blocks that SQLite cannot overwrite. Full-disk encryption covers that case.

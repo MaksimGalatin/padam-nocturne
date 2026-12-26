@@ -40,6 +40,7 @@ def test_виды_текста_не_переживают_запись(tmp_path):
     try:
         m.remember("пароль от сервера — Qw7!zx2Lp9", kind="fact", origin="agent", guarded=True)
         assert safety._КЭШ_ВАРИАНТОВ is None
+        safety._ОТВЕТЫ_О_ПРИКАЗЕ.clear()
         with safety.одна_запись():
             safety.looks_like_instruction("текст")
             assert "текст" in safety._КЭШ_ВАРИАНТОВ

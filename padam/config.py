@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Настройки PADAM. Всё имеет значение по умолчанию — работает без настройки."""
 
 import os
@@ -48,6 +48,8 @@ KINDS = tuple(HALF_LIFE_DAYS.keys())
 
 ORIGINS = ("user", "agent", "external")
 ORIGIN_CONFIDENCE = {"user": 1.0, "agent": 0.8, "external": 0.6}
+# Выше этого агент не поднимет через padam_confirm запись, которую сделал не владелец: 1.0 остаётся за владельцем.
+AGENT_CONFIRM_CAP = 0.9
 
 # Эти типы не затухают, поэтому подмена через агента осталась бы навсегда.
 PROTECTED_KINDS = ("identity", "preference")
@@ -124,6 +126,7 @@ def strict_ignored() -> list[str]:
     return list(_STRICT_IGNORED)
 
 MAX_CONTENT_CHARS = 20000
+MAX_RECORD_CHARS = 1_000_000        # одна запись из любого места; MCP и REST берут не больше MAX_CONTENT_CHARS
 MAX_RECALL_LIMIT = 50
 # Столько несведённых эпизодов — повод предложить цикл консолидации.
 CONSOLIDATION_DUE = 1000

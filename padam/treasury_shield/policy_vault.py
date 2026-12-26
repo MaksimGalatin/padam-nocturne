@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 # -*- coding: utf-8 -*-
 """Хранилище суверенной политики, анти-откат эпох, привязка к хосту и цепь аудита (SovereignPolicyVault).
 
@@ -132,7 +132,8 @@ class SovereignPolicyVault:
             if p.is_symlink():
                 raise VaultError("db_symlink", "vault database path cannot be a symlink")
             p.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(self.db_path, isolation_level="IMMEDIATE", check_same_thread=False)
+        self._conn = sqlite3.connect(self.db_path, isolation_level="IMMEDIATE", check_same_thread=False,
+                                     timeout=30)     # как у основной базы: при давке запись журнала не теряется
         self._conn.row_factory = sqlite3.Row
         self._init_schema()
 
@@ -291,6 +292,9 @@ class SovereignPolicyVault:
     ) -> str:
         """Добавляет запись в криптографически сцепленный журнал аудита."""
         now_ts = time.time() if now is None else float(now)
+        # Чтение хвоста и запись идут под одной блокировкой: иначе два процесса продолжат цепь от одной записи.
+        if not self._conn.in_transaction:
+            self._conn.execute("BEGIN IMMEDIATE")
         last = self._conn.execute(
             "SELECT entry_hash FROM tamper_evident_ledger ORDER BY seq DESC LIMIT 1"
         ).fetchone()

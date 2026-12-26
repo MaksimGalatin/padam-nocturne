@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Замкнутые подсистемы Суверенного мозга (ВЫКЛЮЧЕНЫ ПО УМОЛЧАНИЮ 🔒).
 
 Три критических контура:
@@ -21,6 +21,8 @@ import time
 import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable
+
+from . import atomic_file, net_guard
 
 
 class SovereignLockError(PermissionError):
@@ -59,7 +61,7 @@ class GpuRentalManager:
     def _default_post(url: str, headers: dict, payload: dict, timeout_s: float) -> tuple[int, dict]:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        with net_guard.urlopen(req, timeout=timeout_s) as resp:
             return int(resp.status), json.loads(resp.read().decode("utf-8", errors="replace"))
 
     def build_order_quote(self, spec: GpuOrderSpec) -> dict[str, Any]:
@@ -119,7 +121,7 @@ def fetch_arweave_phoenix_bundle(
     if http_get_fn is not None:
         status, raw = http_get_fn(url, 30.0)
     else:
-        with urllib.request.urlopen(urllib.request.Request(url, method="GET"), timeout=30.0) as resp:
+        with net_guard.urlopen(urllib.request.Request(url, method="GET"), timeout=30.0) as resp:
             status = int(resp.status)
             raw = resp.read()
     if not (200 <= status < 300):
@@ -251,7 +253,7 @@ class TreasuryComputeManager:
         try:
             p = self._topup_log_path()
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(json.dumps([[ts, a] for ts, a in hist]), encoding="utf-8")
+            atomic_file.write(p, json.dumps([[ts, a] for ts, a in hist]))
         except OSError:
             pass
 

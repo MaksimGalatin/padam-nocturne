@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Одностороннее обновление подписанных баз сигнатур угроз без телеметрии (`padam update-db`).
 
 Аналог ClamAV / trivy-db для ИИ-агентов:

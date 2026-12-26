@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Клиент единого кабинета CODE Eternal / AIfa для PADAM Studio.
 
 Отвечает за:
@@ -22,7 +22,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from . import net_guard
+from . import atomic_file, net_guard
 from .hardware_seal import _dpapi_protect, _dpapi_unprotect
 
 DEFAULT_CABINET_URL = "https://aifa.works"
@@ -140,11 +140,7 @@ def save_session(email: str, cookie_token: str, cabinet_url: str | None = None) 
         "dpapi": is_dpapi,
         "token_b64": enc_b64,
     }
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    net_guard.restrict_file_to_owner(tmp)
-    os.replace(tmp, path)
-    net_guard.restrict_file_to_owner(path)
+    atomic_file.write(path, json.dumps(payload, ensure_ascii=False, indent=2), private=True)
     return {"authenticated": True, "email": payload["email"], "cabinet_url": payload["cabinet_url"], "dpapi_protected": is_dpapi}
 
 
@@ -194,12 +190,7 @@ def clear_session() -> bool:
         except Exception:
             return False
     path = _session_path()
-    existed = path.exists()
-    try:
-        path.unlink(missing_ok=True)
-    except OSError:
-        pass
-    return existed
+    return atomic_file.remove(path)
 
 
 def get_public_status() -> dict[str, Any]:

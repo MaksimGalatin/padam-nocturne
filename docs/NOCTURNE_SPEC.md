@@ -188,7 +188,7 @@ score = similarity
 status     = 'revoked'
 content    = NULL          # затирается физически
 embedding  = NULL
-content_hash               # сохраняется
+content_hash               # стирается: по нему короткий текст можно подобрать
 anchor_tx                  # сохраняется
 anchor_key.key_ref         # затирается ('destroyed') — собственный ключ записи
 ```

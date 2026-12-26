@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Локальный общий пул-демон MCP (--auto-daemon) с жёсткой изоляцией проектных сессий между IDE."""
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import config, net_guard
+from . import atomic_file, config
 
 
 def _now_iso() -> str:
@@ -50,12 +50,7 @@ def daemon_state_path(db_path: str | Path | None = None, user_id: str | None = N
 def write_daemon_state(state_path: Path, data: dict) -> None:
     """Атомарно записывает JSON-дескриптор пула (0600 на POSIX / ACL владельца на Windows)."""
     state_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = state_path.with_name(f".{state_path.name}.{os.getpid()}.tmp")
-    raw = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
-    tmp.write_bytes(raw)
-    net_guard.restrict_file_to_owner(tmp)
-    os.replace(tmp, state_path)
-    net_guard.restrict_file_to_owner(state_path)
+    atomic_file.write(state_path, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"), private=True)
 
 
 def read_daemon_state(state_path: Path) -> dict | None:
@@ -106,8 +101,7 @@ def spawn_or_attach_daemon(
 
     # Удаляем протухший файл состояния перед запуском нового демона
     try:
-        if sp.exists():
-            sp.unlink()
+        atomic_file.remove(sp)
     except OSError:
         pass
 
@@ -261,7 +255,7 @@ def run_stdio_proxy(
                 continue
             try:
                 msg = json.loads(line)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError):
                 err_obj = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
                 stdout_stream.write(json.dumps(err_obj, ensure_ascii=False) + "\n")
                 stdout_stream.flush()

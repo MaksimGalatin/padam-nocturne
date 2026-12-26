@@ -142,7 +142,7 @@ def test_live_mesh_pairing_sas_mandatory_hmac_and_api_encryption(tmp_path):
         # 2. Запускаем сопряжение (обмен общим sync_key по X-Wing + 6-значный SAS)
         pair_init = live_mesh.initiate_pairing(pc, ph_node)
         pair_acc = live_mesh.accept_pairing_invite(phone, pair_init["pairing_invite"])
-        assert len(pair_init["sas_code"]) == 6 and pair_init["sas_code"] == pair_acc["sas_code"]
+        assert len(pair_init["sas_code"].replace("-", "")) == 16 and pair_init["sas_code"] == pair_acc["sas_code"]
 
         # Неверный SAS-код отклоняется
         with pytest.raises(PermissionError, match="SAS"):

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Классификация записей.
 
 Две задачи:
@@ -67,8 +67,22 @@ _RULES: list[tuple[str, tuple[str, ...]]] = [
 ]
 
 
+# Маркеры ищутся подстрокой, поэтому «The API works» содержало «i work», «el trabajo en» — «trabajo en», а «我叫了外卖»
+# («заказал еду») — «我叫». Эти обороты говорят не о хозяине памяти и вырезаются до поиска маркеров.
+_ЧУЖОЕ = re.compile(
+    r"(?<=[\w\-])i (?:work|live)"                                      # API works, Wi-Fi works, taxi works
+    r"|\bpreferred\b"
+    r"|\b(?:clients?|customers?|suppliers?|vendors?|buyers?|guests?|cat|dog) prefers?\b"
+    r"|(?:клиент|покупател|поставщик|заказчик|гост|кот|кошк|собак)\w* предпочита\w+"
+    r"|\b(?:el|un|su|mucho|poco|este|del|al) trabajo en\b|\ben vivo en\b"
+    r"|(?:покупать|приносить|подавать|звонить|везти|брать|платить) не надо"
+    r"|мой проект по (?!созда|разработ)\w+"
+    r"|我叫了|我叫[^\s,,。]{1,4}(?:帮|来|去|送|取)|我住在(?:酒店|宾馆|旅馆)"
+    r"|(?:上|里|背面)不要写|不要写(?:进|入|到|在|死|字)|(?:客户|顾客|供应商)更喜欢")
+
+
 def infer_kind_rules(text: str) -> str:
-    t = text.lower()
+    t = _ЧУЖОЕ.sub(" ", text.lower())
     for kind, markers in _RULES:
         if any(m in t for m in markers):
             return kind

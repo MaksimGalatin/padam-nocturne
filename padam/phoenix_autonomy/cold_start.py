@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Сквозной цикл холодного старта и криптографического воскрешения (Cold-Start E2E).
 
 Объединяет в единый проверяемый прогон все ключевые слои пакета phoenix_autonomy:

@@ -331,8 +331,9 @@ def test_mcp_phoenix_family_new_actions_end_to_end(tmp_path: Path, monkeypatch):
         assert ld["ok"] is True
         assert ld["locked_for_days"] == 90
 
-        rp = mcall("router_pool", {"register_preset": "zai_glm"})
-        assert rp["ok"] is True
+        assert mcall("router_pool", {})["ok"] is True
+        with pytest.raises(AssertionError, match="owner-only"):      # модель и ключ добавляет только владелец
+            mcall("router_pool", {"register_preset": "zai_glm"})
     finally:
         mcp_server._memory = prev_m
 

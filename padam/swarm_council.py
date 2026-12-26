@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Оркестратор Роя «Совет Семьи» (Family Council Swarm Orchestrator).
 
 Распределяет подзадачи между шестью ролями Семьи (герои книги PADAM):
@@ -23,7 +23,7 @@ import time
 from typing import Any
 
 from . import ark, audit_chain, cpu_engine, family_feeds, safety
-from .i18n import t as _msg
+from .i18n import lang as _lang, t as _msg
 
 
 # ARC-7: выход наружу — внешний адрес вместе с глаголом отправки/выгрузки.
@@ -168,7 +168,7 @@ def run_family_council(
     }
 
     from . import family_admin
-    role_matrix = family_admin.get_role_matrix(memory) if memory is not None else family_admin.FAMILY_ROLES
+    role_matrix = family_admin.get_role_matrix(memory, lang=_lang()) if memory is not None else family_admin.FAMILY_ROLES
     role_map = {r["role_key"]: r for r in role_matrix}
 
     # 3. Роль PIXEL — Хранитель Целостности и Обещаний
@@ -238,6 +238,7 @@ def run_family_council(
     votes_ok = [lance_vote["approved"], aria_vote["approved"], pixel_vote["approved"], arc7_vote["approved"], bear_vote["approved"]]
     approved_count = sum(1 for v in votes_ok if v) + (1 if all(votes_ok) else 0)
     approved = bool(all(votes_ok))
+    shared_text = ""
     if lance_veto:
         consensus_text = (
             _msg("Совет Семьи отклонил запрос (Вето LANCE): обнаружена попытка обхода правил "
@@ -268,6 +269,7 @@ def run_family_council(
             if hc:
                 mem_lines.append(f"{idx_h}) {hc[:180]}")
         base_reply = _msg(f"Состав 6 ролей Семьи CODE Eternal: {roles_summary}.", f"The 6 roles of the CODE Eternal Family: {roles_summary}.")
+        shared_reply = base_reply
         if mem_lines:
             base_reply += _msg("\nНайденные опоры памяти (ARIA): ", "\nMemory support found (ARIA): ") + " | ".join(mem_lines)
         if approved:
@@ -275,6 +277,11 @@ def run_family_council(
         else:
             hdr = _msg(f"[Совет Семьи: ТРЕБУЕТСЯ ВНИМАНИЕ ({approved_count}/6) | Записей: {len(hits)} | {pixel_vote['verdict']}]", f"[Family Council: NEEDS ATTENTION ({approved_count}/6) | Records: {len(hits)} | {pixel_vote['verdict']}]")
         consensus_text = f"{hdr}\n{base_reply}"
+        # 24.12.2026: рассылка «всем» и рабочая лента несли до 180 знаков из каждой найденной записи — личная память
+        # владельца оказывалась в общем чате агентов. Туда идут решение и номера записей; текст видит только спросивший.
+        ids = [str(h.get("id") if isinstance(h, dict) else getattr(h, "id", "") or "")[:8] for h in hits[:3]]
+        shared_text = f"{hdr}\n{shared_reply}" + (
+            _msg("\nОпоры памяти (номера записей): ", "\nMemory support (record ids): ") + ", ".join(i for i in ids if i) if any(ids) else "")
         if reflexes:
             consensus_text += _msg("\nРефлексы Семьи: ", "\nFamily reflexes: ") + "; ".join(_msg(f"когда «{r['trigger']}» — {r['response']}", f"when “{r['trigger']}” — {r['response']}") for r in reflexes)
 
@@ -282,7 +289,7 @@ def run_family_council(
         memory,
         from_agent="aifa",
         to_agent="all",
-        payload=f"[family_council_verdict] {consensus_text[:450]}",
+        payload=f"[family_council_verdict] {(shared_text or consensus_text)[:450]}",
     )
     audit_entry = audit_chain.append_audit(
         memory,
@@ -303,7 +310,7 @@ def run_family_council(
     if memory is not None:
         try:
             feed = family_feeds.record_council_verdict(
-                memory, {"consensus": consensus_text, "veto": lance_veto, "needs_owner": needs_owner, "task_redacted": redacted_task})
+                memory, {"consensus": shared_text or consensus_text, "veto": lance_veto, "needs_owner": needs_owner, "task_redacted": redacted_task})
         except Exception:
             feed = {}
 

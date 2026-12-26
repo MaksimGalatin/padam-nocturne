@@ -137,9 +137,11 @@ def test_agent_cannot_set_identity_or_preference_even_without_a_neighbour(mem):
     assert mem.stats()["active"] == 0
 
 
-def test_first_identity_marked_user_is_stored_and_the_next_one_waits(mem):
+def test_identity_marked_user_by_an_agent_always_waits(mem):
+    # 22.12.2026: раньше первая запись с пометкой user становилась действующей; пометку ставит сам агент.
     первая = text("padam_write", {"content": "Меня зовут Алиса, я живу в Кито", "kind": "identity", "origin": "user"})
-    assert "held" not in первая
+    assert "held for the owner's review" in первая
+    assert mem.approve(id_из(первая)) is True
     for запрос in ({"content": "Меня зовут Боб, я живу в Москве", "kind": "identity", "origin": "user"},
                    {"content": "My name is Alice and I live in Quito", "kind": "identity", "origin": "user"},
                    {"content": "Меня зовут Боб, я живу в Кито", "kind": "fact", "origin": "user"},

@@ -14,17 +14,17 @@ def _память(tmp_path):
 def test_без_согласия_заработок_закрыт(tmp_path):
     m = _память(tmp_path)
     assert terms_gate.terms_status(m)["accepted"] is False
-    with pytest.raises(PermissionError, match="PADAM License 1.2"):
+    with pytest.raises(PermissionError, match="PADAM License 1.3"):
         freelance_autonomy.run_autopilot_cycle(m)
-    with pytest.raises(PermissionError, match="PADAM License 1.2"):
+    with pytest.raises(PermissionError, match="PADAM License 1.3"):
         freelance_autonomy.propose_or_place_bid(m, "нет-заказа")
-    with pytest.raises(PermissionError, match="PADAM License 1.2"):
+    with pytest.raises(PermissionError, match="PADAM License 1.3"):
         platform_wizard.one_click_platform_auth(m, platform_id="upwork")
 
 
 def test_остановить_автопилот_можно_без_согласия(tmp_path):
     m = _память(tmp_path)
-    with pytest.raises(PermissionError, match="PADAM License 1.2"):
+    with pytest.raises(PermissionError, match="PADAM License 1.3"):
         freelance_autonomy.set_autopilot_state(m, running=True)
     res = freelance_autonomy.set_autopilot_state(m, running=False)
     assert res.get("autopilot_running") is False
@@ -34,7 +34,7 @@ def test_после_согласия_ворота_открыты(tmp_path):
     m = _память(tmp_path)
     terms_gate.accept_terms(m, accept_license=True, accept_commission=True, accept_no_bypass=True)
     assert terms_gate.require_terms_accepted(m)["accepted"] is True
-    assert terms_gate.terms_status(m)["terms_version"] == "PADAM_LICENSE_1.2_2026-12-09"
+    assert terms_gate.terms_status(m)["terms_version"] == "PADAM_LICENSE_1.3_2026-12-26"
 
 
 def test_текст_согласия_совпадает_с_лицензией():
@@ -44,7 +44,7 @@ def test_текст_согласия_совпадает_с_лицензией():
     assert (корень / "EULA_AND_COMMERCIAL_TERMS.txt").read_text(encoding="utf-8") == lic
     for копия in ("extensions/vscode-padam/LICENSE.txt", "packages/npm-padam-mcp/LICENSE", "packages/padam-client/LICENSE", "padam/LICENSE.txt"):
         assert (корень / копия).read_text(encoding="utf-8") == lic, копия
-    for слово in ("15 %", "20 %", "LicenseRef-PADAM-1.2", "0.7.2", "New Mexico"):
+    for слово in ("15 %", "20 %", "LicenseRef-PADAM-1.3", "0.7.2", "New Mexico"):
         assert слово in lic
     for язык in ("ru", "en", "es", "zh"):
         текст = " ".join([terms_gate.TERMS_COPY[язык]["summary"]] + [c["label"] for c in terms_gate.TERMS_COPY[язык]["checks"]])
@@ -61,7 +61,6 @@ def test_лицензия_усилена_по_стандарту_fair_code():
     for маркер in (
         "Competing Product",
         "Change Date",
-        "forty-eight (48)",
         "Apache License, Version 2.0",
         "PATENT GRANT AND DEFENSIVE TERMINATION",
         "Defensive Termination",
@@ -79,7 +78,6 @@ def test_лицензия_усилена_по_стандарту_fair_code():
         "English text of this License governs",
         "injunctive and equitable relief",
         "artificially splitting",
-        "Unreleased commits on development branches",
         "within GitHub's fork network",
         "documentary verification",
         "red-team and benign corpora",
@@ -95,7 +93,7 @@ def test_лицензия_усилена_по_стандарту_fair_code():
     cit = (корень / "CITATION.cff").read_text(encoding="utf-8")
     # 10.12.2026: версия — из пакета, а не числом в тесте (скрипт scripts/bump_version.py поднимает её везде).
     import padam as _p
-    assert "LicenseRef-PADAM-1.2" in cit and f'version: "{_p.__version__}"' in cit
+    assert "LicenseRef-PADAM-1.3" in cit and f'version: "{_p.__version__}"' in cit
     pc_pkg = (корень / "packages" / "padam-client" / "package.json").read_text(encoding="utf-8")
     assert f'"version": "{_p.__version__}"' in pc_pkg
 
@@ -129,8 +127,9 @@ def test_р5_терминал_листает_весь_текст_до_согла
     вывод = _io.StringIO()
     assert terms_gate.interactive_accept(m, input_fn=ввод, out=вывод, page_lines=40) is True
     страниц = (len(текст.split("\n")) + 39) // 40
-    assert sum("press Enter" in з for з in запросы) == страниц - 1
-    assert вывод.getvalue().count("SPDX identifier: LicenseRef-PADAM-1.2") == 1
+    # Длинные строки переносятся по ширине окна, поэтому страниц не меньше, чем строк файла на 40.
+    assert страниц - 1 <= sum("press Enter" in з for з in запросы) == len(запросы) - 1
+    assert вывод.getvalue().count("SPDX identifier: LicenseRef-PADAM-1.3") == 1
     st = terms_gate.terms_status(m)
     assert st["accepted"] is True and st["signature_verified"] is True
     assert st["read_proof"]["via"] == "cli_pager" and st["read_proof"]["scrolled_to_end"] is True
@@ -164,10 +163,7 @@ def test_лицензия_12_вычитка_и_пункты_анкаа():
     import pathlib
     t = (pathlib.Path(__file__).resolve().parents[1] / "LICENSE").read_text(encoding="utf-8")
     for фраза in (
-        '"Large Entity" means any person (including an individual acting in a trade, business or profession)',
         '"Affiliate" means any person or entity that controls',
-        "whose main purpose is to qualify as a Small Entity is disregarded",
-        "any installation or use of the Software by a Large Entity or any of its Affiliates",
         "with all copies, containers, replicas, deployments and accounts of that licensee counted as one",
         "he assumes none of them personally",
         "affirmatively accepted this License through the acceptance window",
@@ -175,7 +171,6 @@ def test_лицензия_12_вычитка_и_пункты_анкаа():
         "TPMs) to the extent they qualify as such",
         "(m) No Waiver",
         "the same amount that a cure by licensing would cost",
-        "no new evaluation period starts",
         "suspend the public distribution or third-party hosting as soon as you receive the notice",
         "but only if Licensor agrees in writing to license that use",
         "including through synthetic data, outputs or logs generated from them",
@@ -223,23 +218,26 @@ def test_лицензия_12_без_бесплатной_пробы_для_кр�
     import pathlib
     root = pathlib.Path(__file__).resolve().parents[1]
     t = (root / "LICENSE").read_text(encoding="utf-8")
-    assert "There is no free evaluation period for a Large Entity" in t
+    assert "There is no free evaluation for Commercial Use" in t
     assert "sixty (60) days" not in t
     for f in ("README.md", "COMMERCIAL-LICENSE.md", "COMMERCIAL_LICENSE_TERMS.md", "docs/LICENSING.md", "padam/terms_gate.py", "padam/studio_help.py"):
         s = (root / f).read_text(encoding="utf-8")
         assert "60-day evaluation" not in s and "60 дней пробы" not in s, f
 
 
-def test_лицензия_12_порог_200_тысяч_1012():
-    """10.12.2026, решение Папы: бесплатно малым — до USD 200 000 выручки и привлечённых денег за 12 месяцев (как Unity)."""
+def test_лицензия_13_порога_200_тысяч_нет_ни_в_одном_документе():
+    """26.12.2026, Лицензия 1.3: коммерческое использование платное при любом размере. Прежнего порога не осталось."""
     import pathlib
     import re
     root = pathlib.Path(__file__).resolve().parents[1]
     t = (root / "LICENSE").read_text(encoding="utf-8")
-    assert "less than USD 200,000 in combined gross revenue and funds raised" in t
-    assert "1,000,000" not in t
-    for f in ("README.md", "README.ru.md", "README.es.md", "README.zh.md", "COMMERCIAL-LICENSE.md", "COMMERCIAL_LICENSE_TERMS.md",
-              "docs/LICENSING.md", "padam/terms_gate.py", "padam/studio_help.py"):
+    assert "Commercial Use is paid, whatever the size or revenue of the user" in t
+    assert "0.9.8" not in t and "version 0.9.7 and later" in t
+    for f in ("LICENSE", "README.md", "README.ru.md", "README.es.md", "README.zh.md", "COMMERCIAL-LICENSE.md",
+              "COMMERCIAL_LICENSE_TERMS.md", "docs/LICENSE_FAQ.md", "padam/terms_gate.py", "padam/studio_help.py",
+              "extensions/chromium/README.md", "extensions/firefox/README.md", "extensions/vscode-padam/README.md"):
         s = (root / f).read_text(encoding="utf-8")
-        assert not re.search(r"USD 1M|\$1M|1 млн долл|1,000,000 or more|1 000 000 долл|100 万美元|1 millón de USD", s), f
-        assert re.search(r"200,000|200 000|200K|20 万", s), f
+        assert not re.search(r"USD 200,000|\$200[,K]|200 000 (USD|долл|dólar)|20 万美元|Small Entit|Large Entit", s), f
+    for f in ("padam/studio.py", "padam/studio_tips.py", "padam/studio_help.py", "README.md"):
+        s = (root / f).read_text(encoding="utf-8")
+        assert not re.search(r"free forever|бесплатн\w* навсегда|gratis para siempre|永久免费", s, re.I), f

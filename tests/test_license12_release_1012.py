@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Доработки перед выпуском 0.9.4 и Лицензии 1.2 (10.12.2026): Сёстры Анкаа и Луна, Вега.
 
 Тесты с «real_license_gate» в имени проверяют настоящую дверь Лицензии сервера MCP (conftest её не подменяет).
@@ -42,8 +42,8 @@ def test_real_license_gate_blocks_tools_until_accepted(monkeypatch, tmp_path):
     r = _call("padam_search", {"query": "x"})
     assert r["result"]["isError"] is True
     txt = r["result"]["content"][0]["text"]
-    assert "has not been accepted" in txt and "padam terms" in txt and "PADAM_ACCEPT_LICENSE_SHA256" in txt
-    assert "USD 200,000" in txt
+    assert "has not been accepted" in txt and "padam --db" in txt and " terms`" in txt and "PADAM_ACCEPT_LICENSE_SHA256" in txt
+    assert "USD 200,000" not in txt and "paid for any commercial use" in txt
     # справка по инструменту работает и без согласия
     активные = mcp_server._active_tools_by_name()
     с_гидом = [n for n in mcp_server._tool_guide.DESCRIPTIONS if n in активные]
@@ -93,7 +93,7 @@ def test_ci_scripts_pass_acceptance_to_server_processes():
                 "benchmarks/aifa_security/experiments_d6_d10.py", "scripts/mcp_fuzz_check.py"):
         assert "_padam_accept_license_for_temp_db()" in (ROOT / rel).read_text(encoding="utf-8"), rel
     пример = (ROOT / "examples" / "forget_two_agents.py").read_text(encoding="utf-8")
-    assert "Read the PADAM License 1.2" in пример and "setdefault(\"PADAM_ACCEPT" not in пример
+    assert "Read the PADAM License 1.3" in пример and "setdefault(\"PADAM_ACCEPT" not in пример
 
 
 # ---------- Анкаа п.5–7: сводки окна согласия и документы ----------
@@ -114,7 +114,7 @@ def test_summaries_mention_consumer_courts_company_check_and_tag_link():
 def test_signed_receipt_summary_matches_license_threshold_and_cap():
     src = terms_gate.TERMS_TEXT_HASH_SOURCE
     assert "Free to install and use" not in src
-    assert "USD 200,000" in src and "Large Entity needs a Commercial License" in src
+    assert "USD 200,000" not in src and "Commercial Use is paid whatever the size of the user" in src
     assert "per licensee" in src and "per copy" not in src
     lic = (ROOT / "LICENSE").read_text(encoding="utf-8")
     assert "USD 10,000) for each licensee" in lic
@@ -137,8 +137,9 @@ def test_license_faq_four_languages_threshold_and_release_table():
     t = (ROOT / "docs" / "LICENSE_FAQ.md").read_text(encoding="utf-8")
     for заголовок in ("## Русский", "## Español", "## 中文"):
         assert заголовок in t
-    assert "USD 200,000" in t and "200 000 долларов" in t and "200 000 USD" in t and "200,000 美元" in t
-    for ver in ("0.7.2", "0.8.0", "0.9.3", "0.9.4"):
+    assert not re.search(r"200,000|200 000|20 万", t)      # с 1.3 порога нет
+    assert "whatever its size or revenue" in t and "при любом размере и выручке" in t and "sea cual sea su tamaño" in t and "与规模和收入无关" in t
+    for ver in ("0.7.2", "0.8.0", "0.9.3", "0.9.4", "0.9.6", "0.9.7"):
         assert ver in t
     assert "48 months" in t and "24 months" in t and "Section 5(c)" in t
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -236,9 +237,9 @@ def test_bump_version_raises_android_version_code_once(tmp_path):
     bump_version.apply("9.9.9", "2030-01-02", root=tmp_path)  # повторный запуск того же номера
     assert код() == было + 1
 
-def test_citation_comment_names_license_12():
+def test_citation_comment_names_license_13():
     cff = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
-    assert "LicenseRef-PADAM-1.2 for 0.9.4+" in cff
+    assert "LicenseRef-PADAM-1.3 for 0.9.7+" in cff
     assert re.search(r'(?m)^version:\s*"' + re.escape(padam.__version__) + '"', cff)
 
 
@@ -267,7 +268,7 @@ def test_license_text_is_this_release_not_a_foreign_site_packages_file(tmp_path,
         assert "MIT License" not in текст
     (pkg / "LICENSE.txt").write_bytes((ROOT / "LICENSE").read_bytes())
     текст, sha = terms_gate.license_full_text()
-    assert текст and sha == terms_gate.LICENSE_SHA256 and текст.startswith("PADAM LICENSE 1.2")
+    assert текст and sha == terms_gate.LICENSE_SHA256 and текст.startswith("PADAM LICENSE 1.3")
 
 
 def test_no_window_acceptance_without_the_license_text(tmp_path, monkeypatch):
@@ -313,7 +314,7 @@ def test_summaries_do_not_promise_free_use_unconditionally():
         s = terms_gate.TERMS_COPY[lg]["summary"]
         assert старое not in s and "2(f)" in s.split(".")[0] + s.split("。")[0], lg
     es = terms_gate.TERMS_COPY["es"]["summary"]
-    assert "ingresos o financiación" not in es and "sumados" in es
+    assert "sea cual sea el tamaño" in es and "ingresos más la financiación" not in es
 
 
 def test_bump_version_writes_nothing_when_a_marker_is_missing(tmp_path):

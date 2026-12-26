@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-PADAM-1.2
+// SPDX-License-Identifier: LicenseRef-PADAM-1.3
 package com.codeofdigitaleternity.padam
 
 import android.Manifest
@@ -27,6 +27,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -36,6 +37,7 @@ import com.chaquo.python.android.AndroidPlatform
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 /**
  * Главный экран PADAM Studio на Android:
@@ -292,7 +294,7 @@ class MainActivity : AppCompatActivity() {
             val dataStr = intent.dataString?.trim()
             if (StudioSecurityPolicy.isTrustedLanPairUri(dataStr) && !dataStr.isNullOrEmpty()) {
                 if (studioReady) {
-                    dispatchLanPairUri(dataStr)
+                    confirmLanPairUri(dataStr)
                 } else {
                     pendingLanPairUri = dataStr
                 }
@@ -328,22 +330,42 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    /** Ссылку padam:// может открыть и страница в браузере, поэтому чужой компьютер без «Принять» не подключается (25.12.2026). */
+    private fun confirmLanPairUri(pairUri: String) {
+        val address = runCatching { Uri.parse(Uri.parse(pairUri).getQueryParameter("url")).authority }.getOrNull().orEmpty()
+        val ru = Locale.getDefault().language == "ru"
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            AlertDialog.Builder(this)
+                .setTitle(if (ru) "Принять память с этого компьютера?" else "Receive memory from this computer?")
+                .setMessage(
+                    if (ru) "Адрес: $address. Нажмите «Принять», только если вы сами показали код в PADAM Studio."
+                    else "Address: $address. Accept only if you opened this code in PADAM Studio yourself.",
+                )
+                .setPositiveButton(if (ru) "Принять" else "Accept") { _, _ -> dispatchLanPairUri(pairUri) }
+                .setNegativeButton(if (ru) "Отмена" else "Cancel", null)
+                .show()
+        }
+    }
+
     private fun dispatchLanPairUri(pairUri: String) {
         Thread {
             val res = PadamAndroidBridge().syncLanFromUri(pairUri)
             val safeUri = JSONObject.quote(pairUri)
             val safeRes = JSONObject.quote(res)
-            val ok = runCatching { JSONObject(res).optBoolean("ok", false) }.getOrDefault(false)
+            val answer = runCatching { JSONObject(res) }.getOrDefault(JSONObject())
+            val left = answer.optInt("remaining", 0) + answer.optInt("too_long", 0)
+            val text = when {
+                !answer.optBoolean("ok", false) -> "PADAM: память с компьютера не принята"
+                left > 0 -> "PADAM: принято ${answer.optInt("received", 0)}, осталось $left. Покажите новый код"
+                else -> "PADAM: память с компьютера принята, записей ${answer.optInt("received", 0)}"
+            }
             runOnUiThread {
                 webView.evaluateJavascript(
                     "window.__padamOnLanPairUri && window.__padamOnLanPairUri($safeUri, $safeRes);",
                     null,
                 )
-                Toast.makeText(
-                    this,
-                    if (ok) "PADAM LAN Sync: completed" else "PADAM LAN Sync: error",
-                    Toast.LENGTH_SHORT,
-                ).show()
+                Toast.makeText(this, text, Toast.LENGTH_LONG).show()
             }
         }.start()
     }
@@ -583,7 +605,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 pendingLanPairUri?.let { uriStr ->
                     pendingLanPairUri = null
-                    dispatchLanPairUri(uriStr)
+                    confirmLanPairUri(uriStr)
                 }
             }
         }.start()

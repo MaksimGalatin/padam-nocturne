@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Гибридное извлечение.
 
 Одна стратегия поиска всегда что-то упускает. Векторная не находит точных
@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import functools
 import re
 from collections import defaultdict
 
@@ -107,72 +108,136 @@ def reciprocal_rank_fusion(rankings: dict[str, list[str]],
 MIN_NEURAL_SIM = 0.15
 
 
-def _query_terms_and_stems(query: str) -> tuple[list[str], list[str]]:
-    """Значимые термины запроса (с нормализацией диакритики) и их основы для охвата и BM25."""
+@functools.lru_cache(maxsize=256)
+def _query_terms(query: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     q_norm = embeddings.fold_diacritics((query or "").lower())
     raw = [t for t in re.findall(r"\w+", q_norm) if len(t) > 1]
     if not raw:
-        return [], []
+        return (), ()
     sig = [t for t in raw if t not in _СЛУЖЕБНЫЕ]
-    terms = sig if sig else raw
-    terms = list(dict.fromkeys(terms))
-    stems = [
+    terms = tuple(dict.fromkeys(sig if sig else raw))
+    stems = tuple(
         (t[:max(6, len(t) - 3)] if len(t) >= 10 else (t[:max(5, len(t) - 2)] if len(t) > 5 else t))
         for t in terms
-    ]
+    )
     return terms, stems
 
 
-def phrase_proximity_score(query: str, content: str, window: int = 4) -> float:
-    """Доля соседних значимых пар запроса, встретившихся в тексте в узком окне (0.0..1.0)."""
-    terms, stems = _query_terms_and_stems(query)
-    if len(terms) < 2 or not content:
-        return 0.0
-    doc_norm = embeddings.fold_diacritics(content.lower())
-    doc_words = re.findall(r"\w+", doc_norm)
-    if len(doc_words) < 2:
-        return 0.0
-    pos_by_term: list[list[int]] = []
-    for term, stem in zip(terms, stems):
-        hits = [
-            idx for idx, w in enumerate(doc_words)
-            if w == term or w.startswith(stem) or (len(term) >= 5 and w.startswith(term[:5]))
-        ]
-        pos_by_term.append(hits)
+def _query_terms_and_stems(query: str) -> tuple[list[str], list[str]]:
+    """Значимые термины запроса (с нормализацией диакритики) и их основы для охвата и BM25."""
+    terms, stems = _query_terms(query)
+    return list(terms), list(stems)
+
+
+_ДЕФИСЫ = "-\u2010\u2011"
+_СОСТАВНОЕ_RE = re.compile(rf"[^\W\d_]+(?:[{_ДЕФИСЫ}][^\W\d_]+)+")
+_ДЕФИС_В_СЛОВЕ_RE = re.compile(rf"(?<=[^\W\d_])[{_ДЕФИСЫ}](?=[^\W\d_])")
+
+
+def join_hyphens(text: str) -> str:
+    """«Wi-Fi» → «WiFi»: одно слово, записанное через дефис и слитно. Дефисы у цифр не трогаются: «10-2» — не «102»."""
+    return _ДЕФИС_В_СЛОВЕ_RE.sub("", text)
+
+
+@functools.lru_cache(maxsize=256)
+def _query_compounds(query: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """Слова запроса, написанные через дефис: (слитно, части)."""
+    q = embeddings.fold_diacritics((query or "").lower())
+    return tuple(dict.fromkeys((join_hyphens(w), tuple(re.findall(r"\w+", w))) for w in _СОСТАВНОЕ_RE.findall(q)))
+
+
+@functools.lru_cache(maxsize=256)
+def _other_spellings(query: str) -> tuple[str, ...]:
+    """Выражения FTS5 для другого написания слов запроса: «wifi» ищет и «Wi-Fi», «Wi-Fi» — и «wifi».
+
+    Индекс хранит «Wi-Fi» как два соседних слова, поэтому слитное слово ищется фразами из двух частей. Редкое слово
+    находит только своё написание через дефис или пробел: фразы, которой в памяти нет, поиск просто не встретит.
+    """
+    out = [f'"{joined[:80]}"*' for joined, _ in _query_compounds(query)]
+    terms, _ = _query_terms(query)
+    if len(terms) <= 4:                      # длинный вопрос и так находит записи по остальным словам
+        for t in terms:
+            if 4 <= len(t) <= 12 and t.isalpha():
+                out += [f'"{t[:i]} {t[i:]}"' for i in range(1, len(t) - 1)
+                        if not (t[:i] in _СЛУЖЕБНЫЕ and t[i:] in _СЛУЖЕБНЫЕ)]
+    return tuple(dict.fromkeys(out))
+
+
+def _same_spelling(query: str, terms: tuple[str, ...], text: str, words: list[str]) -> list[str]:
+    """Слова текста, приведённые к написанию запроса, чтобы охват считался одинаково для «wifi» и «Wi-Fi»."""
+    if any(d in text for d in _ДЕФИСЫ):
+        joined = {join_hyphens(w): tuple(re.findall(r"\w+", w)) for w in _СОСТАВНОЕ_RE.findall(text)}
+        for t in terms:
+            parts = joined.get(t)
+            if parts:
+                out, i = [], 0
+                while i < len(words):
+                    if tuple(words[i:i + len(parts)]) == parts:
+                        out.append(t)
+                        i += len(parts)
+                    else:
+                        out.append(words[i])
+                        i += 1
+                words = out
+    for whole, parts in _query_compounds(query):
+        if whole in words:
+            words = [p for w in words for p in (parts if w == whole else (w,))]
+    return words
+
+
+def _positions(terms: tuple[str, ...], doc_words: list[str]) -> list[list[int]]:
+    """Где в тексте стоит каждый термин. Слово подходит, если совпадают первые 5 букв (короткий термин — целиком в начале).
+
+    25.12.2026: один проход по тексту. Раньше текст просматривался заново для каждого термина, а вопрос разбирался
+    для каждой записи: 22 мс процессора на поиск среди 600 записей.
+    """
+    by_size: dict[int, dict[str, list[int]]] = {}
+    for term in terms:
+        start = term[:5]
+        by_size.setdefault(len(start), {})[start] = []
+    for size, found in by_size.items():
+        for idx, w in enumerate(doc_words):
+            hit = found.get(w[:size])
+            if hit is not None:
+                hit.append(idx)
+    return [by_size[len(term[:5])][term[:5]] for term in terms]
+
+
+def _coverage(terms: tuple[str, ...], doc_words: list[str], places: list[list[int]]) -> tuple[float, float]:
+    whole = set(doc_words)
+    return sum(1 for p in places if p) / len(terms), sum(1 for t in terms if t in whole) / len(terms)
+
+
+def _proximity(places: list[list[int]], window: int) -> float:
+    total_pairs = len(places) - 1
     pair_hits = 0
-    total_pairs = len(terms) - 1
-    for i in range(total_pairs):
-        a_pos, b_pos = pos_by_term[i], pos_by_term[i + 1]
-        if not a_pos or not b_pos:
-            continue
-        found = any(0 < abs(pb - pa) <= window for pa in a_pos[:12] for pb in b_pos[:12])
-        if found:
+    for a_pos, b_pos in zip(places, places[1:]):
+        if a_pos and b_pos and any(0 < abs(pb - pa) <= window for pa in a_pos[:12] for pb in b_pos[:12]):
             pair_hits += 1
     return pair_hits / total_pairs
 
 
+def query_match(query: str, content: str, window: int = 4) -> tuple[float, float, float]:
+    """(охват терминов, доля точных слов, близость фразы) за один разбор текста."""
+    terms, _ = _query_terms(query)
+    text = embeddings.fold_diacritics(content.lower()) if terms and content else ""
+    doc_words = re.findall(r"\w+", text)
+    if not doc_words:
+        return 0.0, 0.0, 0.0
+    doc_words = _same_spelling(query, terms, text, doc_words)
+    places = _positions(terms, doc_words)
+    near = _proximity(places, window) if len(terms) >= 2 and len(doc_words) >= 2 else 0.0
+    return (*_coverage(terms, doc_words, places), near)
+
+
+def phrase_proximity_score(query: str, content: str, window: int = 4) -> float:
+    """Доля соседних значимых пар запроса, встретившихся в тексте в узком окне (0.0..1.0)."""
+    return query_match(query, content, window)[2]
+
+
 def query_term_coverage(query: str, content: str) -> tuple[float, float]:
     """Возвращает (доля совпавших значимых терминов/основ, доля точных целых слов) в [0.0, 1.0]."""
-    terms, stems = _query_terms_and_stems(query)
-    if not terms or not content:
-        return 0.0, 0.0
-    doc_norm = embeddings.fold_diacritics(content.lower())
-    doc_words = set(re.findall(r"\w+", doc_norm))
-    if not doc_words:
-        return 0.0, 0.0
-    doc_prefixes_5 = {w[:5] for w in doc_words if len(w) >= 5}
-    stem_hits = 0
-    exact_hits = 0
-    for term, stem in zip(terms, stems):
-        if term in doc_words:
-            exact_hits += 1
-            stem_hits += 1
-            continue
-        # Префиксное совпадение по основе (русские падежи и окончания вроде сервер/сервере, cedul/cedula)
-        if any(w.startswith(stem) for w in doc_words) or (len(term) >= 5 and term[:5] in doc_prefixes_5):
-            stem_hits += 1
-    n = len(terms)
-    return stem_hits / n, exact_hits / n
+    return query_match(query, content)[:2]
 
 
 def _builtin_query_features(query: str) -> set[str]:
@@ -441,7 +506,7 @@ def rank_lexical(store, user_id: str, scope: str | tuple[str, ...] | list[str], 
     # 15.12.2026: «слово» в 20 000 знаков FTS5 читает как фразу из тысяч токенов; начала в 80 знаков хватает (поиск по префиксу)
     terms = list(dict.fromkeys(s[:80] for s in stems))[:400]
     # OR по терминам: пусть BM25 сам взвесит редкие выше частых, а затем поднимем записи с полным охватом терминов
-    match = " OR ".join(f'"{t}"*' for t in terms)
+    match = " OR ".join([*(f'"{t}"*' for t in terms), *_other_spellings(query)])
     st_placeholders = ",".join("?" * len(statuses))
     if isinstance(scope, (tuple, list)):
         scopes_list = [s for s in dict.fromkeys(scope) if s]
@@ -473,23 +538,31 @@ def rank_lexical(store, user_id: str, scope: str | tuple[str, ...] | list[str], 
             (*rank_map.keys(), user_id, *scope_params, *statuses),
         )
         if len(m_rows) < limit and len(fts_rows) >= pre_limit:
-            m_rows = store.query(
-                f"""SELECT m.rowid, m.id, m.content, bm25(memory_fts) AS r FROM memory_fts f
-                   JOIN memory m ON m.rowid = f.rowid
-                   WHERE memory_fts MATCH ? AND m.user_id = ? AND {scope_cond_join}
-                     AND m.status IN ({st_placeholders})
-                   ORDER BY r, m.rowid LIMIT ?""",
-                (match, user_id, *scope_params, *statuses, max(limit * 2, limit)),
+            # 24.12.2026, слово Папы «поиск такой медленный»: прежний JOIN читал из большой таблицы memory КАЖДУЮ
+            # совпавшую запись, чтобы узнать её область. В базе Семьи (58 603 записи, 298 в global) это 10–19 тысяч
+            # чтений вразброс: на SSD 0,1 с, на занятом жёстком диске больше двух минут. Теперь область, владелец и
+            # статус берутся из индекса memory_user_status_scope, а содержимое читается только у победителей.
+            # «+» перед rowid не даёт SQLite гонять запрос FTS5 отдельно по каждой строке области.
+            fts_rows = store.query(
+                f"""SELECT f.rowid AS rowid, bm25(memory_fts) AS r FROM memory_fts f
+                   WHERE memory_fts MATCH ? AND +f.rowid IN (
+                         SELECT m.rowid FROM memory m
+                          WHERE m.user_id = ? AND m.status IN ({st_placeholders}) AND {scope_cond_join})
+                   ORDER BY r, f.rowid LIMIT ?""",
+                (match, user_id, *statuses, *scope_params, max(limit * 2, limit)),
             )
-            rank_map = {int(mr["rowid"]): (float(mr["r"]), idx) for idx, mr in enumerate(m_rows)}
+            rank_map = {int(fr["rowid"]): (float(fr["r"]), idx) for idx, fr in enumerate(fts_rows)}
+            m_rows = store.query(
+                f"SELECT rowid, id, content FROM memory WHERE rowid IN ({','.join('?' * len(rank_map))})",
+                tuple(rank_map),
+            ) if rank_map else []
 
         if len(orig_terms) >= 2:
             # Многословный запрос: записи с большим охватом терминов и плотной фразой (биграммами) выше.
             def _lex_key(mr):
                 bm, pos = rank_map[int(mr["rowid"])]
                 txt = mr["content"] or ""
-                cov, ex = query_term_coverage(query, txt)
-                prox = phrase_proximity_score(query, txt)
+                cov, ex, prox = query_match(query, txt)
                 return (-round(cov, 4), -round(prox, 3), -round(ex, 4), bm, pos)
             m_sorted = sorted(m_rows, key=_lex_key)
         else:

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 from __future__ import annotations
 from .i18n import t as _msg
 
@@ -278,10 +278,12 @@ def _http_json(
     form_body: dict[str, Any] | None = None,
     allow_localhost: bool = False,
     timeout_s: float = 10.0,
+    memory=None,
 ) -> tuple[int, dict[str, Any]]:
     """Безопасный HTTP-вызов к официальному API магазина через проверку SSRF."""
     local_allowed = bool(allow_localhost or (os.environ.get("PADAM_FREELANCE_ALLOW_LOCALHOST", "").strip() == "1"))
-    clean_url = freelance_autonomy._validate_api_url(url, allow_localhost=local_allowed)
+    with freelance_autonomy._без_блокировки_базы(memory):       # проверка адреса спрашивает DNS
+        clean_url = freelance_autonomy._validate_api_url(url, allow_localhost=local_allowed)
     hdrs: dict[str, str] = {"User-Agent": "PADAM-DigitalStores/1.0"}
     if headers:
         hdrs.update(headers)
@@ -295,7 +297,8 @@ def _http_json(
 
     req = urllib.request.Request(clean_url, data=data, headers=hdrs, method=method.upper())
     try:
-        with net_guard.safe_urlopen(
+        # Пока магазин отвечает, база свободна для остальных запросов Студии.
+        with freelance_autonomy._без_блокировки_базы(memory), net_guard.safe_urlopen(
             req,
             timeout=timeout_s, max_redirects=0,
             allow_localhost=local_allowed,
@@ -346,20 +349,21 @@ def _verify_store_credentials(
     *,
     seller_id: str = "",
     allow_localhost: bool = False,
+    memory=None,
 ) -> dict[str, Any]:
     """Проверяет API-ключ в живом/тестовом контуре магазина и извлекает владельца и валюту."""
     hdrs = _store_headers(store_type, api_key)
     base = base_url.rstrip("/")
 
     if store_type == "lemonsqueezy":
-        _, me = _http_json("GET", f"{base}/users/me", headers=hdrs, allow_localhost=allow_localhost)
+        _, me = _http_json("GET", f"{base}/users/me", headers=hdrs, allow_localhost=allow_localhost, memory=memory)
         me_attr = ((me.get("data") or {}).get("attributes") or {}) if isinstance(me, dict) else {}
         owner_name = str(me_attr.get("name") or "")
         owner_email = str(me_attr.get("email") or "")
         ext_store_id = ""
         currency = "USD"
         try:
-            _, st = _http_json("GET", f"{base}/stores", headers=hdrs, allow_localhost=allow_localhost)
+            _, st = _http_json("GET", f"{base}/stores", headers=hdrs, allow_localhost=allow_localhost, memory=memory)
             stores_data = st.get("data") if isinstance(st, dict) else None
             if isinstance(stores_data, list) and stores_data:
                 s0 = stores_data[0]
@@ -378,7 +382,7 @@ def _verify_store_credentials(
         }
 
     if store_type == "gumroad":
-        _, res = _http_json("GET", f"{base}/user", headers=hdrs, allow_localhost=allow_localhost)
+        _, res = _http_json("GET", f"{base}/user", headers=hdrs, allow_localhost=allow_localhost, memory=memory)
         if isinstance(res, dict) and res.get("success") is False:
             raise RuntimeError(_msg(f"Gumroad отклонил ключ: {res.get('message') or 'success=false'}", f"Gumroad refused the key: {res.get('message') or 'success=false'}"))
         user = (res.get("user") or {}) if isinstance(res, dict) else {}
@@ -390,7 +394,7 @@ def _verify_store_credentials(
         }
 
     if store_type == "payhip":
-        _, res = _http_json("GET", f"{base}/coupons", headers=hdrs, allow_localhost=allow_localhost)
+        _, res = _http_json("GET", f"{base}/coupons", headers=hdrs, allow_localhost=allow_localhost, memory=memory)
         return {
             "external_store_id": str(seller_id or (res.get("store_id") if isinstance(res, dict) else "") or "payhip-account"),
             "owner_name": str((res.get("owner_name") if isinstance(res, dict) else "") or "Payhip Seller"),
@@ -399,7 +403,7 @@ def _verify_store_credentials(
         }
 
     if store_type == "sellfy":
-        _, res = _http_json("GET", f"{base}/v1/products?limit=1", headers=hdrs, allow_localhost=allow_localhost)
+        _, res = _http_json("GET", f"{base}/v1/products?limit=1", headers=hdrs, allow_localhost=allow_localhost, memory=memory)
         store_meta = (res.get("store") or {}) if isinstance(res, dict) else {}
         return {
             "external_store_id": str(seller_id or store_meta.get("id") or "sellfy-store"),
@@ -409,7 +413,7 @@ def _verify_store_credentials(
         }
 
     # Whop (v1)
-    _, res = _http_json("GET", f"{base}/accounts/me", headers=hdrs, allow_localhost=allow_localhost)
+    _, res = _http_json("GET", f"{base}/accounts/me", headers=hdrs, allow_localhost=allow_localhost, memory=memory)
     data = res.get("data") if isinstance(res.get("data"), dict) else res
     return {
         "external_store_id": str(seller_id or data.get("id") or ""),
@@ -506,6 +510,7 @@ def connect_and_verify_store(
         raw_key,
         seller_id=seller_id,
         allow_localhost=allow_localhost,
+        memory=memory,
     )
 
     now = time.time()
@@ -763,7 +768,28 @@ def list_product_drafts(memory, *, store_type: str = "") -> list[dict[str, Any]]
     return [_public_draft_dict(dict(r)) for r in rows]
 
 
-def publish_product_to_store(
+def publish_product_to_store(memory, draft_id: str, **kw) -> dict[str, Any]:
+    """Создаёт или обновляет товар в магазине СТРОГО после явного подтверждения владельца (owner_approved=True)."""
+    with freelance_autonomy._только_одно(f"publish {memory.user_id} {draft_id}", _msg(
+            "Этот товар уже отправляется в магазин. Дождитесь ответа.", "This product is already being sent to the store. Wait for the answer.")):
+        if not kw.get("owner_approved"):
+            return _publish_product_to_store(memory, draft_id, **kw)
+        # Студия и сервер MCP — разные программы: очередь внутри одной из них вторую не остановит, поэтому заявка лежит в базе.
+        # Заявка старше пяти минут осталась от упавшей программы.
+        _ensure_schema(memory)
+        store, ключ, сейчас = memory.store, f"{memory.user_id} {draft_id}", time.time()
+        store.execute("CREATE TABLE IF NOT EXISTS ark_publish_claim (claim TEXT PRIMARY KEY, at REAL NOT NULL)")
+        if not store.execute("INSERT INTO ark_publish_claim (claim, at) VALUES (?, ?) ON CONFLICT(claim) DO UPDATE SET at = excluded.at "
+                             "WHERE ark_publish_claim.at < ?", (ключ, сейчас, сейчас - 300)).rowcount:
+            raise ValueError(_msg("Этот товар уже отправляется в магазин. Дождитесь ответа.",
+                                  "This product is already being sent to the store. Wait for the answer."))
+        try:
+            return _publish_product_to_store(memory, draft_id, **kw)
+        finally:
+            store.execute("UPDATE ark_publish_claim SET at = 0 WHERE claim = ? AND at = ?", (ключ, сейчас))
+
+
+def _publish_product_to_store(
     memory,
     draft_id: str,
     *,
@@ -815,7 +841,7 @@ def publish_product_to_store(
     if not spec["supports_product_write"]:
         found_id = str(draft.get("external_product_id") or "")
         if target_st == "lemonsqueezy":
-            _, prod_res = _http_json("GET", f"{base}/products", headers=hdrs, allow_localhost=allow_localhost)
+            _, prod_res = _http_json("GET", f"{base}/products", headers=hdrs, allow_localhost=allow_localhost, memory=memory)
             for item in (prod_res.get("data") or []):
                 p_attr = item.get("attributes") or {}
                 if str(p_attr.get("name") or "").strip().lower() == str(draft["title"]).strip().lower():
@@ -860,9 +886,9 @@ def publish_product_to_store(
         if draft.get("delivery_url"):
             form_payload["url"] = draft["delivery_url"]
         if ext_id:
-            _, resp = _http_json("PUT", f"{base}/products/{ext_id}", headers=hdrs, form_body=form_payload, allow_localhost=allow_localhost)
+            _, resp = _http_json("PUT", f"{base}/products/{ext_id}", headers=hdrs, form_body=form_payload, allow_localhost=allow_localhost, memory=memory)
         else:
-            _, resp = _http_json("POST", f"{base}/products", headers=hdrs, form_body=form_payload, allow_localhost=allow_localhost)
+            _, resp = _http_json("POST", f"{base}/products", headers=hdrs, form_body=form_payload, allow_localhost=allow_localhost, memory=memory)
         prod = resp.get("product") if isinstance(resp, dict) and isinstance(resp.get("product"), dict) else resp
         ext_id = str(prod.get("id") or ext_id or "")
         ext_url = str(prod.get("short_url") or prod.get("url") or ext_url or "")
@@ -876,9 +902,9 @@ def publish_product_to_store(
             "delivery_url": draft.get("delivery_url") or "",
         }
         if ext_id:
-            _, resp = _http_json("PATCH", f"{base}/v1/products/{ext_id}", headers=hdrs, json_body=body, allow_localhost=allow_localhost)
+            _, resp = _http_json("PATCH", f"{base}/v1/products/{ext_id}", headers=hdrs, json_body=body, allow_localhost=allow_localhost, memory=memory)
         else:
-            _, resp = _http_json("POST", f"{base}/v1/products", headers=hdrs, json_body=body, allow_localhost=allow_localhost)
+            _, resp = _http_json("POST", f"{base}/v1/products", headers=hdrs, json_body=body, allow_localhost=allow_localhost, memory=memory)
         prod = resp.get("product") if isinstance(resp, dict) and isinstance(resp.get("product"), dict) else resp
         ext_id = str(prod.get("id") or ext_id or "")
         ext_url = str(prod.get("url") or ext_url or "")
@@ -893,9 +919,9 @@ def publish_product_to_store(
             "delivery_url": draft.get("delivery_url") or "",
         }
         if ext_id:
-            _, resp = _http_json("PATCH", f"{base}/products/{ext_id}", headers=hdrs, json_body=body, allow_localhost=allow_localhost)
+            _, resp = _http_json("PATCH", f"{base}/products/{ext_id}", headers=hdrs, json_body=body, allow_localhost=allow_localhost, memory=memory)
         else:
-            _, resp = _http_json("POST", f"{base}/products", headers=hdrs, json_body=body, allow_localhost=allow_localhost)
+            _, resp = _http_json("POST", f"{base}/products", headers=hdrs, json_body=body, allow_localhost=allow_localhost, memory=memory)
         prod = resp.get("data") if isinstance(resp, dict) and isinstance(resp.get("data"), dict) else resp
         ext_id = str(prod.get("id") or ext_id or "")
         ext_url = str(prod.get("url") or prod.get("route") or ext_url or "")
@@ -903,15 +929,24 @@ def publish_product_to_store(
     note = _msg(f"Товар отправлен в {spec['title']} с подтверждением владельца (external_product_id={ext_id}).",
         f"The product was sent to {spec['title']} with the owner's confirmation (external_product_id={ext_id}).")
     with freelance_autonomy._lock_of(memory):
-        conn.execute(
+        same = conn.execute(
             """
             UPDATE ark_digital_product_draft
             SET store_type = ?, store_account_id = ?, owner_approved = 1, status = 'published',
                 external_product_id = ?, external_url = ?, publish_note = ?, updated_at = ?
-            WHERE user_id = ? AND draft_id = ?
+            WHERE user_id = ? AND draft_id = ? AND updated_at = ?
             """,
-            (target_st, acc["store_account_id"], ext_id, ext_url, note, now, memory.user_id, draft["draft_id"]),
-        )
+            (target_st, acc["store_account_id"], ext_id, ext_url, note, now, memory.user_id, draft["draft_id"], draft["updated_at"]),
+        ).rowcount
+        if not same:      # владелец поправил черновик, пока магазин отвечал: там прежний текст и цена
+            conn.execute(
+                "UPDATE ark_digital_product_draft SET store_type = ?, store_account_id = ?, external_product_id = ?, external_url = ?, "
+                "publish_note = ? WHERE user_id = ? AND draft_id = ?",
+                (target_st, acc["store_account_id"], ext_id, ext_url,
+                 _msg("Вы изменили товар во время отправки. В магазине прежний вариант — отправьте ещё раз.",
+                      "You changed the product while it was being sent. The store has the earlier version — send it again."),
+                 memory.user_id, draft["draft_id"]),
+            )
         conn.commit()
         updated_row = conn.execute(
             "SELECT * FROM ark_digital_product_draft WHERE user_id = ? AND draft_id = ?",
@@ -1541,7 +1576,7 @@ def _sync_store_sales(
             truncated = True
             break
         seen_urls.add(next_url)
-        code, res = _http_json("GET", next_url, headers=hdrs, allow_localhost=allow_localhost)
+        code, res = _http_json("GET", next_url, headers=hdrs, allow_localhost=allow_localhost, memory=memory)
         if not 200 <= code < 300:
             return {"ok": False, "status_code": code, "store_type": st, "pages_fetched": pages_fetched, "error": _msg("Не удалось прочитать продажи.", "Could not read the sales.")}
 

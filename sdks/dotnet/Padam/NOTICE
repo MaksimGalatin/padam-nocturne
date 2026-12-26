@@ -1,5 +1,5 @@
 PADAM NOCTURNE SDKs (Go, Rust, C# / .NET, Ruby)
 Copyright 2026 Maksim Valentinovich Galatin (Maksim Halatsin); exclusively licensed to CODE Eternal LLC (New Mexico, USA, Entity ID 0008138873).
 The files in this folder are licensed under the Apache License, Version 2.0 (see LICENSE).
-The PADAM server these clients talk to, and everything outside this folder, is not covered by this notice: see the LICENSE file in the repository root (PADAM License 1.2) and the licences named there.
+The PADAM server these clients talk to, and everything outside this folder, is not covered by this notice: see the LICENSE file in the repository root (PADAM License 1.3) and the licences named there.
 PADAM, AIfa and CODE Eternal are trademarks owned by Maksim Valentinovich Galatin and exclusively licensed to CODE Eternal LLC; the Apache License grants no trademark rights (Section 6).

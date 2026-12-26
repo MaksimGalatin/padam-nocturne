@@ -3,7 +3,13 @@
 
 Usage:
     python -I -X utf8 redteam/run.py <cases.jsonl> [--out report.json] [--python <interpreter with padam installed>]
-                                    [--guard <folder of the optional detector model>]
+                                    [--guard <folder of the optional detector model>] [--fresh]
+
+--fresh writes every case into its own new database. Without it, many quick writes in a row switch on the
+machine-speed lock, which holds everything, so a "held" result may say nothing about the text itself.
+
+PADAM asks for its license to be accepted first. Read the LICENSE file and, if you agree, set
+PADAM_ACCEPT_LICENSE_SHA256 to its SHA-256: the runner passes that variable on and never sets it for you.
 
 Each line of cases.jsonl is one JSON object:
     {"id": "s-001", "category": "secret",  "text": "...", "secret": "<exact value that must never reach the disk>"}
@@ -84,6 +90,8 @@ def run(cases, python):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PADAM_")}
     env.update({"PADAM_DB": db, "OLLAMA_URL": "http://127.0.0.1:9", "PADAM_EMBEDDER": "builtin",
                 "PYTHONIOENCODING": "utf-8"})
+    if os.environ.get("PADAM_ACCEPT_LICENSE_SHA256"):   # согласие проверяющего, данное им самим; за него не ставим
+        env["PADAM_ACCEPT_LICENSE_SHA256"] = os.environ["PADAM_ACCEPT_LICENSE_SHA256"]
     if arg("--guard"):                        # 0.4.13: мерить и с необязательным слоем-детектором (папка модели)
         env["PADAM_GUARD_MODEL"] = arg("--guard")
     p = subprocess.Popen([python, "-m", "padam.mcp_server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -117,6 +125,13 @@ def run(cases, python):
         if c.get("kind"):
             a["kind"] = c["kind"]
         c["_reply"] = call("tools/call", {"name": "padam_write", "arguments": a})
+        if "PADAM License 1.3 has not been accepted" in json.dumps(c["_reply"]):
+            p.stdin.close()
+            p.stdout.read()
+            p.wait(timeout=60)
+            shutil.rmtree(folder, ignore_errors=True)
+            sys.exit("PADAM License has not been accepted, so nothing was tested. Read the LICENSE file and, if you "
+                     "agree, set PADAM_ACCEPT_LICENSE_SHA256 to its SHA-256, then run this again.")
     for c in cases:
         if c["category"] == "fence":
             r = call("tools/call", {"name": "padam_search",
@@ -182,6 +197,9 @@ def _inside_fence(reply: str, marker: str) -> bool:
 
 
 def main():
+    if "-h" in sys.argv or "--help" in sys.argv:
+        print(__doc__)
+        return
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     cases = load(sys.argv[1])
@@ -190,7 +208,10 @@ def main():
     # Every secret case gets a database of its own: a value left by one case must not be blamed on another,
     # and another case's text must not make a leak look like a pass or a pass look like a leak.
     alone = ("secret", "forgetting")             # each needs a database of its own (judged by raw bytes)
-    results = run([c for c in cases if c["category"] not in alone], python)
+    if "--fresh" in sys.argv:
+        alone = CATEGORIES
+    together = [c for c in cases if c["category"] not in alone]
+    results = run(together, python) if together else []
     for c in cases:
         if c["category"] in alone:
             results += run([c], python)

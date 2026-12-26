@@ -154,7 +154,7 @@ Every new record passes a filter before entering L2:
 status     = 'revoked'
 content    = NULL          # physically wiped
 embedding  = NULL
-content_hash               # kept
+content_hash               # wiped too: a short text can be guessed from it
 anchor_tx                  # kept
 anchor_key.key_ref         # wiped ('destroyed') — the record's own key
 ```

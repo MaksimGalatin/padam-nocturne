@@ -1,42 +1,52 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: LicenseRef-PADAM-1.2
+// SPDX-License-Identifier: LicenseRef-PADAM-1.3
 "use strict";
 
 const { spawnSync, spawn } = require("child_process");
+const fs = require("fs");
+const path = require("path");
 
-function hasCmd(cmd) {
-  const probe = process.platform === "win32" ? "where" : "which";
-  const r = spawnSync(probe, [cmd], { stdio: "ignore" });
-  return r.status === 0;
+// Real programs behind a name on PATH. 25.12.2026: npm puts its own "padam-mcp" (.cmd/.ps1 on Windows, a link to
+// this very file elsewhere) on PATH; the launcher took it for the server, and on Windows spawn failed with ENOENT.
+function findAll(cmd) {
+  const win = process.platform === "win32";
+  const r = spawnSync(win ? "where" : "which", win ? [cmd] : ["-a", cmd], { encoding: "utf8" });
+  const lines = r.status === 0 ? r.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) : [];
+  return lines.filter((p) => {
+    if (win) return /\.exe$/i.test(p);
+    try { return fs.realpathSync(p) !== fs.realpathSync(__filename); } catch (_e) { return false; }
+  });
 }
 
-function resolveLaunch() {
+function ways() {
   const args = process.argv.slice(2);
-  // 16.12.2026: the npm bin itself is called padam-mcp, so "padam-mcp on PATH" could be this very shim and the
-  // launcher spawned itself without end (96 processes in 3 s). A guard variable stops the second level.
-  if (process.env.PADAM_MCP_NPM_SHIM !== "1" && hasCmd("padam-mcp")) {
-    return { cmd: "padam-mcp", args };
+  const out = [];
+  // PADAM_MCP_NPM_SHIM stops a second level of this launcher (16.12.2026: 96 processes in 3 s).
+  const own = process.env.PADAM_MCP_NPM_SHIM !== "1" && findAll("padam-mcp")[0];
+  if (own) out.push([own, args]);
+  const uvx = findAll("uvx")[0];
+  if (uvx) out.push([uvx, ["--from", "padam-nocturne", "padam-mcp", ...args]]);
+  // Python without PADAM would only print an error: take the first one that has the module.
+  for (const py of ["python3", "python", "py"].flatMap(findAll)) {
+    if (spawnSync(py, ["-c", "import importlib.util as u,sys; sys.exit(u.find_spec('padam') is None)"], { stdio: "ignore" }).status === 0) {
+      out.push([py, ["-m", "padam.mcp_server", ...args]]);
+      break;
+    }
   }
-  if (hasCmd("uvx")) {
-    return { cmd: "uvx", args: ["--from", "padam-nocturne", "padam-mcp", ...args] };
-  }
-  const py = hasCmd("python3") ? "python3" : hasCmd("python") ? "python" : null;
-  if (py) {
-    return { cmd: py, args: ["-m", "padam.mcp_server", ...args] };
-  }
-  return null;
+  return out;
 }
 
-const target = resolveLaunch();
-if (!target) {
-  process.stderr.write(
-    "Failed to launch PADAM MCP: install 'uv' (https://docs.astral.sh/uv/) or Python 3.10+ with 'pip install padam-nocturne'.\n"
-  );
-  process.exit(1);
+const HELP = "install 'uv' (https://docs.astral.sh/uv/) or Python 3.10+ with 'pip install padam-nocturne'.";
+
+function launch(list) {
+  if (!list.length) {
+    process.stderr.write(`Failed to launch PADAM MCP: ${HELP}\n`);
+    process.exit(1);
+  }
+  const [cmd, args] = list[0];
+  const child = spawn(cmd, args, { stdio: "inherit", env: { ...process.env, PADAM_MCP_NPM_SHIM: "1" } });
+  child.on("exit", (code) => process.exit(code == null ? 1 : code));
+  child.on("error", () => launch(list.slice(1)));      // could not start: try the next way
 }
-const child = spawn(target.cmd, target.args, { stdio: "inherit", env: { ...process.env, PADAM_MCP_NPM_SHIM: "1" } });
-child.on("exit", (code) => process.exit(code == null ? 1 : code));
-child.on("error", (err) => {
-  process.stderr.write("Failed to launch PADAM MCP: " + err.message + "\n");
-  process.exit(1);
-});
+
+launch(ways());
