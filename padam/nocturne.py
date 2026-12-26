@@ -424,6 +424,7 @@ class Nocturne:
                         source_episode_id=episodes[chosen[pos_list[0]]]["id"],
                         origin="agent",
                         guarded=True,
+                        journal=True,
                     )
                     if fk_override and mid:
                         try:

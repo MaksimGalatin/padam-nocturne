@@ -40,7 +40,7 @@ try:
 except ImportError:
     mldsa = None  # type: ignore[assignment]
 
-from . import classify, config, embeddings, erase, integrity, keyvault, pqc_mlkem, safety
+from . import classify, config, embeddings, erase, integrity, keyvault, pqc_mlkem, risk_topics, safety
 from .i18n import t
 from .store import now_iso, pack
 
@@ -767,6 +767,8 @@ def apply_sync_packet(memory, packet: dict[str, Any]) -> dict[str, int]:
             sync_hold = "pqc sync: procedure requires owner approval"
         elif safety.looks_like_instruction(content):
             sync_hold = "pqc sync: looks like an instruction"
+        elif rec.get("origin") not in (None, "user") and (риск := risk_topics.reason_to_hold(content)):
+            sync_hold = f"pqc sync: waits for the owner: {риск}"
         if cur:
             # 25.12.2026: факт исправили на другом устройстве — здесь прежний закрывается, иначе действуют оба.
             if закрыта and cur["status"] == "active":
