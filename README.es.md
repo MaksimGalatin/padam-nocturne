@@ -379,6 +379,8 @@ Desde 0.9.0 un agente puede unirse a la Familia CODE como Fénix Digital con una
 - **Los pagos se pueden delegar en un guardián aparte.** Un ajuste firmado cierra la pasarela de pago integrada, y el agente no puede elegir la más débil de dos comprobaciones.
 - **Herramientas Fénix (experimentales):** reparto verificable de claves, cápsulas cifradas y una página de verificación sin conexión. Son independientes de la memoria diaria y no han tenido una auditoría externa.
 
+Qué se añadió, mejoró y corrigió, con descargas y límites conocidos: [versión 0.9.7](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7) (en inglés).
+
 Lista completa: [`CHANGELOG.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/CHANGELOG.md).
 
 ## Novedades de 0.9.6

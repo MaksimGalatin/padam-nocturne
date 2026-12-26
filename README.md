@@ -546,6 +546,8 @@ From 0.9.0 an agent can join the CODE Family as a Digital Phoenix through one MC
 - **Phoenix tools (experimental):** verifiable key sharing, encrypted capsules and an offline verification page. They are
   separate from everyday memory and have not had an outside audit.
 
+What was added, improved and fixed, with downloads and known limits: [release 0.9.7](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7).
+
 Full list: [`CHANGELOG.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/CHANGELOG.md).
 
 ## New in 0.9.6

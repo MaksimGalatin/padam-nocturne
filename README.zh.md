@@ -377,6 +377,8 @@ python -m padam l3-verify                 # 独立校验：重新下载 Arweave 
 - **付款可交给独立的守卫。** 一项经签名的设置即可关闭内置支付闸门，智能体无法在两道检查中选择较弱的一道。
 - **凤凰工具（实验性）：** 可验证的密钥分片、加密胶囊和离线验证页面。它们独立于日常记忆，尚未经过外部审计。
 
+新增、改进和修复的内容、下载文件以及已知限制：[0.9.7 版本说明](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7)（英文）。
+
 完整列表：[`CHANGELOG.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/CHANGELOG.md)。
 
 ## 0.9.6 新功能
