@@ -1007,6 +1007,30 @@ class Store:
                 conn.execute(_stmt)
             except sqlite3.Error:
                 pass
+        Store._собрать_статистику(conn)
+
+    @staticmethod
+    def _собрать_статистику(conn) -> bool:
+        """Один раз собирает статистику планировщика для большой базы. Записи не меняются.
+
+        26.12.2026, слово Папы «чини это сразу»: Studio 0.9.7 добавила в общую базу индекс memory_card, и сервер 0.9.6,
+        ещё открытый на той же базе, стал искать связи перебором всех пар записей (59 755 × 59 755): поиск молчал
+        30 минут. Так бывает на давних базах, где у memory_link
+        ключ (src, dst). Без sqlite_stat1 планировщик не знает размеров таблиц. Со статистикой тот же запрос старой версии
+        идёт по memory_link и отвечает за миллисекунды, причём и в уже открытых соединениях.
+        """
+        try:
+            if conn.execute("SELECT 1 FROM memory LIMIT 1 OFFSET 999").fetchone() is None:
+                return False
+            if (conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_stat1'").fetchone() is not None
+                    and conn.execute("SELECT 1 FROM sqlite_stat1 WHERE tbl = 'memory' LIMIT 1").fetchone() is not None):
+                return False
+            conn.execute("PRAGMA analysis_limit = 200")
+            conn.execute("ANALYZE memory_link")
+            conn.execute("ANALYZE memory")
+            return True
+        except sqlite3.Error:      # база занята или открыта только для чтения: соберём при следующем открытии
+            return False
 
     def verify_indexes(self) -> dict[str, object]:
         """Проверяет наличие всех критических индексов в текущей базе."""
