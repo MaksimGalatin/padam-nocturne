@@ -1,7 +1,7 @@
 {
   "name": "padam-nocturne-mcp",
   "displayName": "PADAM NOCTURNE Memory (MCP)",
-  "description": "Registers local sovereign PADAM NOCTURNE MCP server (9 tools, prompt-injection firewall, DLP shield, cognitive rollback).",
+  "description": "Local memory for AI agents in one SQLite file: 9 MCP tools, guard against prompt injection, secret masking. Free for personal use, commercial use is paid.",
   "version": "0.9.7",
   "publisher": "code-eternal",
   "license": "SEE LICENSE IN LICENSE.txt",
@@ -53,6 +53,7 @@
     "extension.js",
     "package.json",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE.txt"
   ]
 }
