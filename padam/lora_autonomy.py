@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Замкнутый цикл автономной эволюции личности Цифровых Фениксов (Субъективный опыт -> QLoRA -> Канарейка).
 
 Объединяет в один безопасный самообучающийся конвейер:

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Настройки локальной модели: мощность, файл GGUF, найденные модели Ollama (18.11.2026).
 
 Слово Архитектора 18.11.2026: «тяжёлые модели в пол мощности у нас, а в приложении и МСР — подумай как это также
@@ -23,6 +23,8 @@ import json
 import os
 from pathlib import Path
 from typing import Any
+
+from . import atomic_file
 
 POWER_MODES = ("eco", "half", "full")
 DEFAULT_POWER = "half"
@@ -62,7 +64,7 @@ def save(*, power: str | None = None, gguf_path: str | None = None) -> dict[str,
         cur["gguf_path"] = p
     sp = settings_path()
     sp.parent.mkdir(parents=True, exist_ok=True)
-    sp.write_text(json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")
+    atomic_file.write(sp, json.dumps(cur, ensure_ascii=False, indent=2))
     return cur
 
 

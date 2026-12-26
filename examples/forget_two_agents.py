@@ -19,9 +19,9 @@ import tempfile
 PY = sys.executable
 ОКР = {**os.environ, "PADAM_DB": str(БАЗА), "PADAM_USER": "owner", "PADAM_EMBEDDER": "builtin"}
 if not os.environ.get("PADAM_ACCEPT_LICENSE_SHA256"):
-    # 10.12.2026: с 0.9.4 инструменты PADAM работают только после принятия Лицензии 1.2. Пример заводит свою временную
+    # 10.12.2026: с 0.9.4 инструменты PADAM работают только после принятия Лицензии 1.3. Пример заводит свою временную
     # базу, поэтому согласие передаётся так же, как серверу без экрана: прочитайте LICENSE и укажите его SHA-256.
-    raise SystemExit("Read the PADAM License 1.2 (LICENSE) first, then set PADAM_ACCEPT_LICENSE_SHA256 to its SHA-256. "
+    raise SystemExit("Read the PADAM License 1.3 (LICENSE) first, then set PADAM_ACCEPT_LICENSE_SHA256 to its SHA-256. "
                      "That records, in your name, the three confirmations of the acceptance window: the License, the "
                      "15%/20% commission on Earning (charged only if you use the Earning features) and the rule not to "
                      "bypass the commission controls "

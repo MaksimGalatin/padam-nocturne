@@ -57,4 +57,4 @@ Both clients refuse to send a token over plain `http://` to any host other than 
 
 ## License
 
-- **PADAM NOCTURNE & Client SDK (`v0.9.4+`; `0.8.0`–`0.9.3`: `PADAM License 1.0, from 0.9.2 — 1.1`, 24 months):** [`PADAM License 1.2`](LICENSE) (`LicenseRef-PADAM-1.2`) — source-available with 48-month delayed conversion to `Apache-2.0`; copyright © 2026 **Maksim Valentinovich Galatin (Maksim Halatsin)**; exclusively licensed to **CODE Eternal LLC** (New Mexico, USA · Entity ID `0008138873`). Commercial MSA: [`COMMERCIAL-LICENSE.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/COMMERCIAL-LICENSE.md).
+- **PADAM NOCTURNE & Client SDK (`v0.9.7+`; earlier versions keep the license published with them):** [`PADAM License 1.3`](LICENSE) (`LicenseRef-PADAM-1.3`) — source-available: free for personal use, study and non-commercial research, paid for commercial use; copyright © 2026 **Maksim Valentinovich Galatin (Maksim Halatsin)**; exclusively licensed to **CODE Eternal LLC** (New Mexico, USA · Entity ID `0008138873`). Commercial MSA: [`COMMERCIAL-LICENSE.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/COMMERCIAL-LICENSE.md).

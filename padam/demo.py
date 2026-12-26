@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Демонстрационная база памяти `padam demo` (Б17).
 
 Одной командой создаёт отдельную базу (по умолчанию ~/.padam/demo.db) с публичными
@@ -19,11 +19,13 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import anchor, keyvault
-from .i18n import lang
+from . import anchor, atomic_file, keyvault
+from .i18n import lang, t
 from .memory import Memory
 from .nocturne import Nocturne
 from .store import Store
@@ -33,24 +35,46 @@ def default_demo_path() -> Path:
     return Path.home() / ".padam" / "demo.db"
 
 
+def is_demo(path: Path) -> bool:
+    """Это наше демо, а не чужой файл: метка стоит с 0.9.7, прежние узнаются по вымышленной обсерватории."""
+    try:
+        con = sqlite3.connect(atomic_file.ro_uri(path), uri=True)
+        try:
+            tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if "padam_demo" in tables:
+                return True
+            if "memory" not in tables:
+                return False
+            return con.execute("SELECT 1 FROM memory WHERE kind = 'identity' AND (content LIKE '%Северный Маяк%' "
+                               "OR content LIKE '%Northern Beacon%') LIMIT 1").fetchone() is not None
+        finally:
+            con.close()
+    except (sqlite3.Error, OSError):
+        return False
+
+
 def build_demo_memory(db_path: str | Path | None = None, user_id: str = "demo_architect") -> tuple[Memory, dict]:
     """Создаёт с нуля демонстрационную базу в db_path (не трогая основную память)."""
     target = Path(db_path) if db_path else default_demo_path()
     # Защита: никогда не перезаписывать основную базу memory.db через padam demo
     if target.name == "memory.db":
         target = target.with_name("demo.db")
+    if target.exists() and target.stat().st_size and not is_demo(target):
+        raise FileExistsError(t(f"Файл уже есть, и это не демонстрационная память: {target}. Ничего не изменено. "
+                                "Укажите другое имя: padam demo --out <файл>",
+                                f"The file exists and is not a demo memory: {target}. Nothing was changed. "
+                                "Choose another name: padam demo --out <file>"))
     target.parent.mkdir(parents=True, exist_ok=True)
-    for suffix in ("", "-wal", "-shm"):
-        p = Path(str(target) + suffix)
-        if p.exists():
-            p.unlink()
     l3_dir = Path(str(target) + ".l3")
-    if l3_dir.exists():
-        for f in l3_dir.glob("*"):
-            f.unlink()
+    # Прежнее демо не стирается, а откладывается рядом: человек мог успеть записать в него своё.
+    метка = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    for path in (*(Path(str(target) + s) for s in ("", "-wal", "-shm", ".owner.key")), l3_dir):
+        if path.exists():
+            os.replace(path, path.with_name(path.name.replace(target.name, f"{target.name}.before_{метка}", 1)))
 
     is_ru = (lang() == "ru")
     mem = Memory(user_id=user_id, store=Store(target))
+    mem.store.execute("CREATE TABLE IF NOT EXISTS padam_demo (created_at TEXT NOT NULL)")
 
     # 1. Личность и предпочтения владельца
     if is_ru:

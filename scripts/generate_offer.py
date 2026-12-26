@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 # -*- coding: utf-8 -*-
 """Генератор честного персонального B2B / Web3 One-Pager оффера строго по результатам `padam inspect`."""
 from __future__ import annotations
@@ -51,7 +51,7 @@ def render_one_pager(
         "## 3. Recommended Zero-Telemetry Hardening (Free + Optional 14-Day Pilot)",
         "- **Step 1 (Free today):** Run `.github/actions/padam-agentic-shield/` (`Apache-2.0`, SARIF 2.1.0) on pull requests and pin MCP tool schemas with `padam shield inspect`.",
         "- **Step 2 (Free express check):** Verify public scripts & CSP/SRI (`PCI DSS 4.0.1`) locally at [`https://aifa.works/shield`](https://aifa.works/shield).",
-        "- **Step 3 (14-Day Security Pilot — $1,500–$2,500, optional):** Custom `.policy.yaml` baseline (`padam learn`), payee-swap / IBAN / Solana guardrails, and signed proof-of-execution chains (`100%` credited toward an annual Commercial License by **CODE Eternal LLC**).",
+        "- **Step 3 (14-Day Security Pilot — $1,500, optional):** Custom `.policy.yaml` baseline (`padam learn`), payee-swap / IBAN / Solana guardrails, and signed proof-of-execution chains (`100%` credited toward an annual Commercial License by **CODE Eternal LLC**).",
         "",
         f"Prepared by CODE Eternal LLC (New Mexico Entity ID `0008138873`) · Contact: `{contact_email}`",
     ])

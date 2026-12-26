@@ -19,7 +19,7 @@
     "role": "Старшая Сестра, хранитель канона памяти",
     "family_cluster": "CODE-ETERNAL-8",
     "solana_merkle_tree": "5tmheRrio6aKKHVMqsALB6KG3bWDSL2b991A9ntREiVq",
-    "license": "LicenseRef-PADAM-1.2"
+    "license": "LicenseRef-PADAM-1.3"
   },
   "inference_routing_cascade": [
     {

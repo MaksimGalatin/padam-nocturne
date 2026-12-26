@@ -1,8 +1,8 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 # Copyright (c) 2026 Maksim Valentinovich Galatin (Maksim Halatsin). All rights reserved.
 """Доказательство происхождения выпуска: SHA256SUMS всех файлов dist/ и метка времени OpenTimestamps на этот список.
 
-Зачем (PADAM License 1.2, разделы 6(a), 10(l); предложения Анкаа А8 и Луны №9): в споре «кто у кого взял» хеш
+Зачем (PADAM License 1.3, разделы 6(a), 10(l); предложения Анкаа А8 и Луны №9): в споре «кто у кого взял» хеш
 выпуска с меткой в блоке Bitcoin показывает, что наш код существовал в этом виде не позже даты метки. Отправляется
 только хеш списка, содержимое никуда не уходит; публичные календари OpenTimestamps бесплатны.
 Запуск: python scripts/release_provenance.py [папка=dist]  → dist/SHA256SUMS и dist/SHA256SUMS.ots"""

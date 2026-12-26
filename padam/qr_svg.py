@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Генератор SVG QR-кодов (0 внешних зависимостей) и защищённая LAN-синхронизация ПК <-> Android.
 
 Позволяет навести камеру телефона Android на экран PADAM Studio на ПК и за 2 секунды
@@ -558,7 +558,7 @@ def import_encrypted_delta(memory, token: str, payload: dict[str, Any]) -> dict[
 
 # --- Временная дверь для телефона ---
 
-_DOOR: dict[str, Any] = {}
+_DOORS: dict[tuple, dict[str, Any]] = {}
 
 
 def open_lan_door(get_memory, *, host: str | None = None, ttl_sec: int = 300) -> tuple[str, int]:
@@ -566,16 +566,24 @@ def open_lan_door(get_memory, *, host: str | None = None, ttl_sec: int = 300) ->
 
     25.12.2026: Studio слушает только этот компьютер, и телефон по QR-коду не мог до неё достучаться. Дверь умеет две
     вещи — отдать и принять зашифрованный пакет по действующему одноразовому коду — и закрывается сама.
+    26.12.2026: у каждой памяти своя дверь, и код действует только у своей. Раньше дверь была одна на программу, и телефон
+    с кодом второй открытой памяти получал записи первой.
     """
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from urllib.parse import parse_qs, urlsplit
 
     ip = host or detect_lan_ip()
     until = time.time() + max(30, min(int(ttl_sec), 1800))
+    memory = get_memory()
+    path = str(memory.store.path)
+    if path == ":memory:":      # у таких памятей путь общий, поэтому имя своё
+        path = vars(memory.store).setdefault("_door_name", secrets.token_hex(8))
+    key = (ip, path, memory.user_id)
     with _PAIR_LOCK:
-        if _DOOR.get("ip") == ip and _DOOR.get("until", 0) > time.time():
-            _DOOR["until"] = max(_DOOR["until"], until)
-            return ip, _DOOR["port"]
+        door = _DOORS.get(key)
+        if door and door["until"] > time.time():
+            door["until"] = max(door["until"], until)
+            return ip, door["port"]
 
     class Door(BaseHTTPRequestHandler):
         timeout = 15
@@ -592,11 +600,15 @@ def open_lan_door(get_memory, *, host: str | None = None, ttl_sec: int = 300) ->
             self.end_headers()
             self.wfile.write(raw)
 
+        def _mine(self, token: str) -> bool:
+            offer = get_active_offer(token)
+            return bool(offer) and int(offer.get("port") or 0) == int(self.server.server_address[1])
+
         def do_GET(self):
             url = urlsplit(self.path)
             args = parse_qs(url.query)
             token, after = (args.get("token") or [""])[0], (args.get("after") or ["0"])[0]
-            if url.path != "/api/v2/lan-sync/pull" or not get_active_offer(token):
+            if url.path != "/api/v2/lan-sync/pull" or not self._mine(token):
                 return self._answer(401, {"ok": False, "error": "invalid_or_expired_token"})
             if not after.isdigit() or len(after) > 18:
                 return self._answer(400, {"ok": False, "error": "bad_request"})
@@ -609,10 +621,10 @@ def open_lan_door(get_memory, *, host: str | None = None, ttl_sec: int = 300) ->
                     return self._answer(400, {"ok": False, "error": "bad_request"})
                 data = json.loads(self.rfile.read(size))
                 token = str(data.get("token") or "")
-                if not get_active_offer(token):
+                if not self._mine(token):
                     return self._answer(401, {"ok": False, "error": "invalid_or_expired_token"})
                 self._answer(200, import_encrypted_delta(get_memory(), token, data))
-            except (ValueError, AttributeError):
+            except (ValueError, AttributeError, RecursionError):
                 self._answer(400, {"ok": False, "error": "bad_request"})
 
     server = ThreadingHTTPServer((ip, 0), Door)
@@ -622,18 +634,18 @@ def open_lan_door(get_memory, *, host: str | None = None, ttl_sec: int = 300) ->
     def _close_in_time() -> None:
         while True:
             with _PAIR_LOCK:
-                left = _DOOR["until"] - time.time() if _DOOR.get("port") == port else 0
+                door = _DOORS.get(key) or {}
+                left = door["until"] - time.time() if door.get("port") == port else 0
                 if left <= 0:
-                    if _DOOR.get("port") == port:
-                        _DOOR.clear()
+                    if door.get("port") == port:
+                        _DOORS.pop(key)
                     break
             time.sleep(min(2.0, left + 0.05))
         server.shutdown()
         server.server_close()
 
     with _PAIR_LOCK:
-        _DOOR.clear()
-        _DOOR.update(ip=ip, port=port, until=until)
+        _DOORS[key] = {"port": port, "until": until}
     threading.Thread(target=server.serve_forever, name="padam-lan-door", daemon=True).start()
     threading.Thread(target=_close_in_time, name="padam-lan-door-timer", daemon=True).start()
     return ip, port

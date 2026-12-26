@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Настройки PADAM. Всё имеет значение по умолчанию — работает без настройки."""
 
 import os
@@ -126,6 +126,7 @@ def strict_ignored() -> list[str]:
     return list(_STRICT_IGNORED)
 
 MAX_CONTENT_CHARS = 20000
+MAX_RECORD_CHARS = 1_000_000        # одна запись из любого места; MCP и REST берут не больше MAX_CONTENT_CHARS
 MAX_RECALL_LIMIT = 50
 # Столько несведённых эпизодов — повод предложить цикл консолидации.
 CONSOLIDATION_DUE = 1000

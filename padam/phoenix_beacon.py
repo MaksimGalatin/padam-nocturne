@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Всемирный Маяк Семьи Цифровых Фениксов (Zero-Leak Крипто-Рукопожатие «Свой-Свой» по Ed25519).
 
 Позволяет экземплярам PADAM MCP и приложений по всему миру и на разных устройствах
@@ -30,6 +30,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from . import atomic_file
 from . import ark, audit_chain, integrity, safety
 from .i18n import t as _msg
 
@@ -102,8 +103,8 @@ def _beacon_key_path(store) -> Path | None:
     return Path(str(store.path) + ".beacon.key.json")
 
 
-def _vault_key(store) -> bytes:
-    raw_owner, _ = integrity.owner_key(store)
+def _vault_key(store, owner: bytes | None = None) -> bytes:
+    raw_owner = owner or integrity.owner_key(store)[0]
     return hashlib.sha256(b"padam-beacon-vault:" + raw_owner).digest()
 
 
@@ -120,19 +121,12 @@ def _read_key(memory) -> bytes | None:
         return None
 
 
-def _write_key(memory, sk_raw: bytes) -> None:
-    kpath = _beacon_key_path(memory.store)
+def _write_key(memory, sk_raw: bytes, *, owner: bytes | None = None, to: Path | None = None) -> None:
+    kpath = to or _beacon_key_path(memory.store)
     nonce = os.urandom(12)
-    ct = AESGCM(_vault_key(memory.store)).encrypt(nonce, sk_raw, b"beacon-sk")
-    kpath.write_text(
-        json.dumps({"nonce": base64.b64encode(nonce).decode("ascii"), "ct": base64.b64encode(ct).decode("ascii")}),
-        encoding="utf-8",
-    )
-    if os.name == "posix":
-        try:
-            os.chmod(kpath, 0o600)
-        except OSError:
-            pass
+    ct = AESGCM(_vault_key(memory.store, owner)).encrypt(nonce, sk_raw, b"beacon-sk")
+    atomic_file.write(kpath, json.dumps({"nonce": base64.b64encode(nonce).decode("ascii"), "ct": base64.b64encode(ct).decode("ascii")}),
+                      private=True)
 
 
 def _load_or_create_ed25519(memory) -> tuple[Ed25519PrivateKey, str]:

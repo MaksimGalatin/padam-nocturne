@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 # -*- coding: utf-8 -*-
 """Пакет усиленной защиты казначейства PADAM NOCTURNE (`padam.treasury_shield`).
 

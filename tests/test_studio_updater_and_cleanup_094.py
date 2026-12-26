@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 # -*- coding: utf-8 -*-
 """Регрессионные тесты автообновления (latest.json без BOM) и гарантированной остановки старого python-сервера Studio."""
 from __future__ import annotations

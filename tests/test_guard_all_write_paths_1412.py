@@ -244,9 +244,10 @@ _ВСТАВКА = _re.compile(r"\b(INSERT|REPLACE)(\s+OR\s+\w+)?\s+INTO\s+memory
 # content = NULL — это забвение (текст стирается), а не запись нового текста; такие места не считаются.
 _ПРАВКА = _re.compile(r"\bUPDATE\s+memory\s+SET\b[^;]*?\bcontent\s*=(?!\s*NULL\b)", _re.I)
 _ПРЯМЫЕ_ЗАПИСИ = {
-    "memory.py": (4, "сам remember()/_insert(), restore_from_export() с собственной проверкой импорта, "
+    "memory.py": (5, "сам remember()/_insert(), restore_from_export() с собственной проверкой импорта, "
                      "replace_text(): кто её вызывает, перечислено в _ЗАМЕНА_ТЕКСТА, и _save_version(): прежний текст "
-                     "записи уходит в историю сразу закрытым (superseded)"),
+                     "записи уходит в историю сразу закрытым (superseded), и hold_remote_edit(): правка, похожая на указание, "
+                     "ложится сразу в карантин"),
     "live_mesh.py": (1, "синхронизация устройств: приказы и STRICT держатся (test_mesh_sync_*)"),
     "pqc_sync.py": (1, "PQC-синхронизация: sync_hold, без подписи владельца (test_pqc_sync_*)"),
     "bench_compare.py": (2, "бенчмарк во временной базе, в продукт не входит"),

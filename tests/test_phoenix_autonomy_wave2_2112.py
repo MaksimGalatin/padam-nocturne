@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Тесты 2-й волны ТОП-20 улучшений PADAM NOCTURNE 0.9.6+ (взаимная страховка, биржевой гейт, SLA, шифр-контейнер)."""
 from __future__ import annotations
 

@@ -143,6 +143,8 @@ def test_studio_earning_desktop_1280x800_accounts_visible_and_bid_flow_playwrigh
     mem = Memory(user_id="owner_pw", store=Store(str(tmp_path / "pw.db")))
     srv = None
     try:
+        from padam import settings_store
+        settings_store.save(mem, {"chat_autosync": False})      # вопрос о чатах зависит от того, какие агенты стоят на компьютере
         mem.remember("Опыт построения высоконагруженных Python FastAPI шлюзов с нуля.", kind="fact")
         for p in ("fiverr_desk", "upwork_api", "freelancer_api", "kwork_desk", "custom_webhook"):
             fa.connect_exchange_account(

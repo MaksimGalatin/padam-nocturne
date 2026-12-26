@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Бесплатная ($0) генерация изображений, векторных постеров и презентационных слайдов.
 
 Архитектура без платных ключей и подписок:
@@ -26,6 +26,7 @@ import os
 import shutil
 import subprocess
 
+from . import net_guard
 from ._no_window import NO_WINDOW
 import time
 import urllib.request
@@ -436,7 +437,7 @@ def _try_cloudflare_flux(prompt: str, *, out_path: Path, steps: int = 4) -> dict
         headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=45) as resp:
+    with net_guard.urlopen(req, timeout=45) as resp:
         raw = resp.read()
     ctype = (resp.headers.get("Content-Type") or "").lower()
     if "application/json" in ctype:

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Переключатель автопилота в Studio показывает выбранную площадку и не врёт во время сохранения."""
 from __future__ import annotations
 

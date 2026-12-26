@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Укрепление ядра PADAM NOCTURNE 0.9.6+: подписи MCP SEP, кроссчейн-сверка, SLA-карта и аудит офферов."""
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from cryptography.hazmat.primitives.hashes import SHA256
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from padam import atomic_file
 from padam.phoenix_autonomy.acr_fly_vault import VolatileKeyBuffer
 from padam.phoenix_autonomy.semantic_engine import SepDataFencingStandardEngine
 
@@ -142,7 +143,7 @@ class ColdStartSnapshotIntegrityAudit:
         path = Path(db_path)
         if not path.is_file() or path.is_symlink():
             return {"ok": False, "error": "Database must be a regular non-symlink file"}
-        conn = sqlite3.connect(f"file:{path.resolve().as_posix()}?mode=ro", uri=True, timeout=5.0)
+        conn = sqlite3.connect(atomic_file.ro_uri(path), uri=True, timeout=5.0)
         try:
             conn.execute("PRAGMA trusted_schema = OFF")
             ic = conn.execute("PRAGMA integrity_check").fetchall()

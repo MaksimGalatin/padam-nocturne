@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """16.12.2026: совет «как поставить движок» подходит тому Python, на котором работает Studio."""
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Единая «Феникс-Капсула» (`padam phoenix pack / unpack`) для переноса личности за 10 секунд.
 
 Упаковывает в переносимый ZIP-архив с SHA-256 манифестом:
@@ -18,7 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import erase, restore_guard
+from . import atomic_file, erase, restore_guard
+from .i18n import t as _t
 
 CAPSULE_SCHEMA = "padam-phoenix-capsule-v1"
 
@@ -45,9 +46,11 @@ def pack_phoenix_capsule(
     import contextlib, sqlite3, tempfile
     with tempfile.TemporaryDirectory(prefix="padam_snap_") as snap_td:
         snap_db = Path(snap_td) / "memory.db"
-        with contextlib.closing(sqlite3.connect(f"file:{db_file.as_posix()}?mode=ro", uri=True)) as src_c:
+        with contextlib.closing(sqlite3.connect(atomic_file.ro_uri(db_file), uri=True)) as src_c:
             with contextlib.closing(sqlite3.connect(snap_db)) as dst_c:
                 src_c.backup(dst_c)
+                if not dst_c.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memory'").fetchone():
+                    raise ValueError(_t("в файле нет памяти PADAM, капсула не создана", "this file holds no PADAM memory; no capsule was made"))
         entries["memory.db"] = snap_db.read_bytes()
 
     owner_key = db_file.with_name(db_file.name + ".owner.key")
@@ -93,12 +96,30 @@ def pack_phoenix_capsule(
     }
 
 
+def _merge_journal(db: Path) -> None:
+    """Влить журнал в файл базы и убрать его. База открыта другой программой — отказ: подменять её файл нельзя."""
+    import sqlite3
+    con = sqlite3.connect(str(db), timeout=2)
+    try:
+        con.execute("PRAGMA journal_mode = WAL").fetchone()
+        mode = str(con.execute("PRAGMA journal_mode = DELETE").fetchone()[0]).lower()
+    except sqlite3.OperationalError:
+        mode = "busy"
+    except sqlite3.DatabaseError:       # повреждённая база: её и заменяют
+        return
+    finally:
+        con.close()
+    if mode != "delete":
+        raise ValueError(_t("база открыта другой программой (Студия, MCP-сервер): закройте её и повторите, ничего не изменено",
+                           "another program has the database open (Studio, an MCP server): close it and try again; nothing was changed"))
+
+
 def _collect_forgetting(db: Path) -> tuple[list[dict], set[str]]:
     """Аудит GLM PHX-01: что в текущей базе уже забыто — квитанции и id отозванных записей (только чтение)."""
     import sqlite3
     if not db.exists():
         return [], set()
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    con = sqlite3.connect(atomic_file.ro_uri(db), uri=True)
     con.row_factory = sqlite3.Row
     try:
         try:
@@ -215,77 +236,87 @@ def unpack_phoenix_capsule(
                 key_action = "rotated"
         else:
             key_action = "installed"
+    new_key = None
+    if key_action in ("installed", "rotated"):
+        from . import integrity
+        try:
+            new_key = integrity._распечатать(cap_key.decode("ascii").strip())
+        except Exception as exc:
+            raise ValueError("The owner key in this capsule is sealed by another Windows computer; nothing was changed.") from exc
+    l3_dir = Path(str(target_db) + ".l3")
+    extra: list[tuple[str, Path, bytes]] = []
+    for name, raw in verified.items():
+        if name.startswith("l3/"):
+            dst = (l3_dir / name[3:]).resolve()
+            if not dst.is_relative_to(l3_dir.resolve()):
+                raise ValueError(f"Path traversal blocked: {name}")
+            extra.append((name, dst, raw))
+        elif name.startswith("lora/"):
+            extra.append((name, (target_db.parent / "lora" / Path(name).name).resolve(), raw))
+
+    # Новая база собирается целиком в стороне и встаёт на место прежней одним шагом: обрыв раньше него ничего не меняет.
+    import sqlite3 as _sq
+    from types import SimpleNamespace
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     receipts, forgotten_ids = _collect_forgetting(target_db)
     decisions = None
     backup = None
-    if target_db.exists():
-        import sqlite3 as _sq
-        backup = target_db.with_name(f"{target_db.name}.before_phoenix_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}")
-        _s = _sq.connect(f"file:{target_db}?mode=ro", uri=True); _d = _sq.connect(str(backup))
-        try:
-            _s.backup(_d)
-            decisions = restore_guard.collect(_d)      # из снимка: он уже не изменится
-        finally:
-            _d.close(); _s.close()
-        # Журнал прежней базы к новому файлу не относится: SQLite приложил бы его страницы и испортил восстановленное.
-        # Всё из журнала уже есть в страховочной копии. Файл занят (открыта Студия) — отказ до подмены базы.
-        for _ext in ("-wal", "-shm"):
-            _side = target_db.with_name(target_db.name + _ext)
-            if _side.exists():
-                os.replace(_side, backup.with_name(backup.name + ".old" + _ext))
-
-    # Атомарная запись после полной проверки целостности всех файлов
-    tmp_db = target_db.with_name(f".{target_db.name}.{os.getpid()}.tmp")
-    tmp_db.write_bytes(verified["memory.db"])
-    os.replace(tmp_db, target_db)
     kept: dict[str, Any] = {}
-    if decisions is not None:
-        import sqlite3 as _sq
-        _c = _sq.connect(str(target_db))
+    store = SimpleNamespace(path=target_db)
+    tmp_db = target_db.with_name(f".{target_db.name}.{os.getpid()}.tmp")
+    try:
+        if target_db.exists():
+            _merge_journal(target_db)
+            backup = target_db.with_name(f"{target_db.name}.before_phoenix_{stamp}")
+            _s = _sq.connect(atomic_file.ro_uri(target_db), uri=True)
+            _d = _sq.connect(str(backup))
+            try:
+                _s.backup(_d)
+                decisions = restore_guard.collect(_d)      # из снимка: он уже не изменится
+            finally:
+                _d.close()
+                _s.close()
+        atomic_file.write(tmp_db, verified["memory.db"], private=True)
+        _c = _sq.connect(str(tmp_db))
         try:
-            kept = restore_guard.apply(_c, decisions)
+            if decisions is not None:
+                kept = restore_guard.apply(_c, decisions)
+            if key_action == "rotated":          # токены и секреты остались нынешними: закрываем их ключом из капсулы
+                from . import reseal
+                was = key_dst.read_text("ascii").strip()
+                kept["sealed_lost"] = reseal.carry(_c, integrity._распечатать(was), new_key)
+                atomic_file.write(key_dst.with_name(key_dst.name + f".before_phoenix_{stamp}"), was, private=True)
+            from . import audit_chain, integrity
+            if new_key is not None:
+                integrity.plan_key_change(store, _c, new_key)
+            if new_key is not None or key_dst.exists():
+                audit_chain.accept_marks(store, _c, new_key or integrity._распечатать(key_dst.read_text("ascii").strip()))
             _c.commit()
         finally:
             _c.close()
-    reforgotten = _reapply_forgetting(target_db, receipts, forgotten_ids)
-
-    if key_action in ("installed", "rotated"):
-        if key_action == "rotated":
-            key_dst.with_name(key_dst.name + f".before_phoenix_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}").write_bytes(key_dst.read_bytes())
-        if key_action == "rotated":          # токены и секреты остались нынешними: закрываем их ключом из капсулы
-            import sqlite3 as _sq
-            from . import integrity, reseal
-            _c = _sq.connect(str(target_db))
-            try:
-                kept["sealed_lost"] = reseal.carry(_c, integrity._распечатать(key_dst.read_text("ascii").strip()),
-                                                   integrity._распечатать(cap_key.decode("ascii").strip()))
-                _c.commit()
-            finally:
-                _c.close()
-        key_dst.write_bytes(cap_key)
-        try:
-            from . import net_guard as _ng
-            _ng.restrict_file_to_owner(key_dst)
-        except Exception:
-            pass
-
-    l3_dir = Path(str(target_db) + ".l3")
-    restored_files = ["memory.db"]
-    for name, raw in verified.items():
-        if name.startswith("l3/"):
-            rel = name[3:]
-            dst = (l3_dir / rel).resolve()
-            if not str(dst).startswith(str(l3_dir.resolve())):
-                raise ValueError(f"Path traversal blocked: {name}")
+        reforgotten = _reapply_forgetting(tmp_db, receipts, forgotten_ids)
+        _merge_journal(tmp_db)
+        restored_files = ["memory.db"]
+        for name, dst, raw in extra:
             dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(raw)
+            atomic_file.write(dst, raw)
             restored_files.append(name)
-        elif name.startswith("lora/"):
-            lora_dir = target_db.parent / "lora"
-            lora_dir.mkdir(parents=True, exist_ok=True)
-            dst = (lora_dir / Path(name).name).resolve()
-            dst.write_bytes(raw)
-            restored_files.append(name)
+        # Журнал прежней базы к новому файлу не относится: SQLite приложил бы его страницы и испортил восстановленное.
+        # У целой базы он уже влит; остаться он может только у повреждённой, и тогда всё из него есть в страховочной копии.
+        for _ext in ("-wal", "-shm"):
+            _side = target_db.with_name(target_db.name + _ext)
+            if _side.exists() and backup is not None:
+                os.replace(_side, backup.with_name(backup.name + ".old" + _ext))
+        os.replace(tmp_db, target_db)
+    finally:
+        for _ext in ("", "-wal", "-shm"):
+            tmp_db.with_name(tmp_db.name + _ext).unlink(missing_ok=True)
+    if new_key is not None:
+        _c = _sq.connect(str(target_db))
+        try:
+            integrity.finish_key_change(store, _c)
+        finally:
+            _c.close()
 
     return {
         "ok": True,
@@ -331,9 +362,9 @@ def run_phoenix_drill(db_path: str | Path) -> dict[str, Any]:
         steps.append({"step": "unpack_capsule", "ok": unp_res["ok"], "restored_count": unp_res["restored_count"]})
 
         import contextlib
-        with contextlib.closing(sqlite3.connect(f"file:{src_db.as_posix()}?mode=ro", uri=True)) as c1:
+        with contextlib.closing(sqlite3.connect(atomic_file.ro_uri(src_db), uri=True)) as c1:
             src_count = c1.execute("SELECT COUNT(*) FROM memory").fetchone()[0]
-        with contextlib.closing(sqlite3.connect(f"file:{restored_db.as_posix()}?mode=ro", uri=True)) as c2:
+        with contextlib.closing(sqlite3.connect(atomic_file.ro_uri(restored_db), uri=True)) as c2:
             dst_count = c2.execute("SELECT COUNT(*) FROM memory").fetchone()[0]
         db_ok = (src_count == dst_count)
         steps.append({"step": "verify_sqlite_records", "ok": db_ok, "records": dst_count})

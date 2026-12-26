@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Time-Lock (задержка охлаждения) и M-of-N кворум для критических операций агентов.
 
 Для крупных финансовых переводов, обновлений контрактов и необратимых команд:

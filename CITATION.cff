@@ -10,11 +10,11 @@ authors:
     affiliation: "CODE Eternal LLC"
 repository-code: "https://github.com/MaksimGalatin/padam-nocturne"
 url: "https://aifa.works/nocturne"
-# license: LicenseRef-PADAM-1.2 for 0.9.4+ (0.8.0–0.9.3: LicenseRef-PADAM-1.1; see LICENSE). Not set as the `license` field: Zenodo's CFF parser rejects
+# license: LicenseRef-PADAM-1.3 for 0.9.7+ (0.9.4–0.9.6: LicenseRef-PADAM-1.2; earlier texts: see LICENSE). Not set as the `license` field: Zenodo's CFF parser rejects
 # LicenseRef identifiers and then fails to archive the release (0.9.0 and 0.9.1, 26.11.2026).
 license-url: "https://github.com/MaksimGalatin/padam-nocturne/blob/v0.9.7/LICENSE"
 version: "0.9.7"
-date-released: "2026-12-22"
+date-released: "2026-12-26"
 keywords:
   - AI agents
   - long-term memory

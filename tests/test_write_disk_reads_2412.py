@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """24.12.2026: сохранение записи не перечитывает остальную память, а кэш векторов не устаревает."""
 from __future__ import annotations
 

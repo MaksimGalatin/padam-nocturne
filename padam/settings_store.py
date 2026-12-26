@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Настройки владельца, общие для всех программ PADAM на одной базе (23.12.2026).
 
 Прежде выключатели Студии меняли переменные только в её собственном процессе: сервер памяти агента (`padam serve`)
@@ -100,7 +100,7 @@ def apply(memory: Any, *, force: bool = False) -> bool:
         if not force and store.__dict__.get("_padam_setting_stamp") == stamp:
             return False
         rows = read(memory)
-        store.__dict__["_padam_setting_stamp"] = store.stamp()
+        store.__dict__["_padam_setting_stamp"] = stamp      # снят ДО чтения: выбор, сохранённый в этот миг, прочтётся в следующий раз
     except Exception:
         # База занята или закрыта: остаются прежние значения, а не значения по умолчанию.
         return False

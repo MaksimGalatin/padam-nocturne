@@ -2,7 +2,7 @@
 
 **Препринт (arXiv `cs.CR` / `cs.AI` черновик от CODE Eternal LLC, New Mexico, Entity ID `0008138873`)**
 **Автор:** Maksim Valentinovich Galatin (`contact@codeofdigitaleternity.com`)
-**Репозиторий:** `https://github.com/MaksimGalatin/padam-nocturne` (лицензия ядра: `LicenseRef-PADAM-1.2`)
+**Репозиторий:** `https://github.com/MaksimGalatin/padam-nocturne` (лицензия ядра: `LicenseRef-PADAM-1.3`)
 
 ---
 

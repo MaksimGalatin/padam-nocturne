@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 # Copyright (c) 2026 Maksim Valentinovich Galatin (Maksim Halatsin). All rights reserved.
 """Ведомость авторства по модулям для регистрации авторского права в США (раздел 6 плана защиты 1.2).
 

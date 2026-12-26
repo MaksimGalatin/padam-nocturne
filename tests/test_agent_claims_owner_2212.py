@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """22.12.2026, внешняя проверка: агент не говорит от имени владельца, а два процесса не удваивают одну запись."""
 from __future__ import annotations
 

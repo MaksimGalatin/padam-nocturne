@@ -8,8 +8,8 @@
 
 Собранный установщик предоставляет привычную установку настольной программы на ПК без использования командной строки:
 
-1. **Единая точка правды для версии (`1.1`):** версия установщика, исполняемого файла и заголовка окна (`PADAM · NOCTURNE Studio 0.4.18`) автоматически синхронизируется из `padam/__init__.py` (`__version__`) скриптами `desktop/build_windows_installer.ps1` и `desktop/tauri/build.rs`.
-2. **Мастер установки в два шага (`1.2`):** выбор языка интерфейса (русский, английский, испанский, китайский) и папки установки, создание ярлыков **«PADAM Studio»** с нашей иконкой CODE на **Рабочем столе** и в **меню «Пуск»**, регистрация в системном списке **«Установка и удаление программ»** (`DisplayName = PADAM Studio`, `DisplayVersion = 0.4.18`, `Publisher = CODE Eternal LLC`) и чистое удаление через `uninstall.exe`.
+1. **Единая точка правды для версии (`1.1`):** версия установщика, исполняемого файла и заголовка окна (`PADAM · NOCTURNE Studio 0.9.7`) автоматически синхронизируется из `padam/__init__.py` (`__version__`) скриптами `desktop/build_windows_installer.ps1` и `desktop/tauri/build.rs`.
+2. **Мастер установки в два шага (`1.2`):** выбор языка интерфейса (русский, английский, испанский, китайский) и папки установки, создание ярлыков **«PADAM Studio»** с нашей иконкой CODE на **Рабочем столе** и в **меню «Пуск»**, регистрация в системном списке **«Установка и удаление программ»** (`DisplayName = PADAM Studio`, `DisplayVersion = 0.9.7`, `Publisher = CODE Eternal LLC`) и чистое удаление через `uninstall.exe`.
 3. **Собственное окно Studio (WebView2):** открывается в отдельном нативном окне без вкладок браузера и адресной строки, запоминает размер и положение на экране в `%LOCALAPPDATA%\PADAM Studio\window-state.json`.
 4. **Встроенный Python 3.14.4 (`runtime/python.exe`):** приложение включает официальный интерпретатор Python 3.14.4 (`python-3.14.4-embed-amd64`), колёса `numpy`, `requests`, `cryptography` и пакет `padam` в открытой папке `runtime/` — пользователю не нужно устанавливать Python, Git или Visual Studio.
 5. **Системный трей с логотипом CODE (`1.3`):** при нажатии на крестик `[X]` окно не убивает защиту памяти, а сворачивается в область уведомлений (трей). Меню значка в трее содержит:
@@ -30,14 +30,14 @@
 
 | Путь назначения | Что именно кладётся | Назначение |
 |---|---|---|
-| `%LOCALAPPDATA%\Programs\PADAM Studio\padam-studio-desktop.exe` | Нативный бинарник Tauri v2 (Rust + системный WebView2) | Главное окно, системный трей и отправка уведомлений Windows |
-| `%LOCALAPPDATA%\Programs\PADAM Studio\runtime\python.exe`, `python314.dll`, `*.pyd`, `*.dll` | Официальный дистрибутив `python-3.14.4-embed-amd64` с цифровой подписью **Python Software Foundation** | Локальный интерпретатор Python без самораспаковки в `%TEMP%` |
-| `%LOCALAPPDATA%\Programs\PADAM Studio\runtime\Lib\site-packages\` | Зависимости `numpy`, `requests`, `cryptography` | Векторный поиск и шифрование AES-256-GCM / Ed25519 |
-| `%LOCALAPPDATA%\Programs\PADAM Studio\runtime\app\padam\` | Исходный пакет `padam` | Локальный сервер защиты памяти (`127.0.0.1`) и интерфейс Studio |
-| `%LOCALAPPDATA%\Programs\PADAM Studio\uninstall.exe` | Штатный деинсталлятор NSIS | Полное удаление файлов приложения, ярлыков и записи автозапуска |
+| `%LOCALAPPDATA%\PADAM Studio\padam-studio-desktop.exe` | Нативный бинарник Tauri v2 (Rust + системный WebView2) | Главное окно, системный трей и отправка уведомлений Windows |
+| `%LOCALAPPDATA%\PADAM Studio\runtime\python.exe`, `python314.dll`, `*.pyd`, `*.dll` | Официальный дистрибутив `python-3.14.4-embed-amd64` с цифровой подписью **Python Software Foundation** | Локальный интерпретатор Python без самораспаковки в `%TEMP%` |
+| `%LOCALAPPDATA%\PADAM Studio\runtime\Lib\site-packages\` | Зависимости `numpy`, `requests`, `cryptography` | Векторный поиск и шифрование AES-256-GCM / Ed25519 |
+| `%LOCALAPPDATA%\PADAM Studio\runtime\app\padam\` | Исходный пакет `padam` | Локальный сервер защиты памяти (`127.0.0.1`) и интерфейс Studio |
+| `%LOCALAPPDATA%\PADAM Studio\uninstall.exe` | Штатный деинсталлятор NSIS | Полное удаление файлов приложения, ярлыков и записи автозапуска |
 | `%USERPROFILE%\Desktop\PADAM Studio.lnk` | Ярлык на Рабочем столе с логотипом CODE | Запуск одним двойным щелчком |
 | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\PADAM Studio.lnk` | Ярлык в меню «Пуск» | Запуск из меню «Пуск» и поиска Windows |
-| `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\PADAM Studio` | Запись в «Установке и удалении программ» (`Publisher = CODE Eternal LLC`, `DisplayVersion = 0.4.18`) | Просмотр версии, издателя и удаление через Параметры Windows |
+| `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\PADAM Studio` | Запись в «Установке и удалении программ» (`Publisher = CODE Eternal LLC`, `DisplayVersion = 0.9.7`) | Просмотр версии, издателя и удаление через Параметры Windows |
 | `%LOCALAPPDATA%\PADAM Studio\window-state.json`, `desktop.log`, `server.log` | Состояние геометрии окна и журналы работы | Сохранение позиции окна между запусками |
 
 ---

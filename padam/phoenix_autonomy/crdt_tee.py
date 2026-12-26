@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """CRDT-синхронизация памяти (HLC + Semantic Merge), TEE-аттестация и 4-сетевое распыление.
 
 Реализует:

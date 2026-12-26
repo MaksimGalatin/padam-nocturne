@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Тесты Волны 5 — 20 ТОП-улучшений суверенной защиты PADAM NOCTURNE."""
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ def test_wave5_budget_clock_rollback_matrix_and_runners(tmp_path: Path):
         raised = True
     assert raised is True
 
-    (tmp_path / "a.py").write_text("# SPDX-License-Identifier: LicenseRef-PADAM-1.2\nx = 1\n", encoding="utf-8")
+    (tmp_path / "a.py").write_text("# SPDX-License-Identifier: LicenseRef-PADAM-1.3\nx = 1\n", encoding="utf-8")
     ck = DeterministicBundleChecksum.compute(tmp_path)
     assert ck["files_hashed"] == 1 and len(ck["bundle_sha256"]) == 64
     assert LicenseSpdxHeaderValidator.check_source((tmp_path / "a.py").read_text(encoding="utf-8")) is True

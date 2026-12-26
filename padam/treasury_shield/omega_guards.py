@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 # -*- coding: utf-8 -*-
 """Конвейер из 100 именованных проверок казначейства в 8 эшелонах (`Omega100SupremeShield`).
 

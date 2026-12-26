@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-PADAM-1.2
+// SPDX-License-Identifier: LicenseRef-PADAM-1.3
 // PADAM · NOCTURNE Memory Guard — Manifest V3 Background Service Worker
 // Отправляет выделенный текст и страницы в локальный PADAM REST API строго с origin: "external",
 // чтобы веб-страница не могла подсунуть скрытый приказ (Prompt Injection) в активную память агента.

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """PADAM Studio — локальное веб-приложение управления памятью на 10 экранов.
 
 Запуск: `padam studio`.
@@ -113,6 +113,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "brain_locked_note": "Замок активен: облачное восстановление Arweave/Solana и платежи выключены по умолчанию.",
         "brain_mode_toggle": "Режим: Авто / Локально",
         "brain_warmup_btn": "Прогреть Ollama",
+        "result_details": "Подробнее",
         "ark_health_title": "Ковчег сознания (Непрерывность Я)",
         "ark_drill_btn": "Учебная тревога Феникса ($0)",
         "ark_audit_btn": "Проверить хэш-цепь SHA-256",
@@ -194,6 +195,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "lm_power_picked": "Выбрано: {p}. Нажмите «Сохранить», чтобы применить.",
         "wiz_connected": "подключено",
         "wiz_waiting": "ожидает входа",
+        "wiz_opening": "Открываем окно площадки. Войдите в нём, ждём до 10 минут. Чтобы отменить, закройте то окно.",
         "wiz_error": "ошибка: ",
         "earn_share_pool": "{p}% от пула после комиссии (${u})",
         "rt_sum_detector": "итого, со слоем детектора",
@@ -729,6 +731,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "receipt_key": "Статус ключа шифрования:",
         "receipt_key_destroyed": "УНИЧТОЖЕН (key_ref = destroyed)",
         "receipt_leaf": "Лист забвения Меркла (L3):",
+        "receipt_signed_by": "Подпись (Ed25519, этим же ключом проверяется файл):",
+        "receipt_unsigned": "Нет: выдана прежней версией или пришла с другого устройства",
+        "receipt_before_after": "Память до и после:",
+        "receipt_proof_text": "стёрто {n} из {all}, остальные {left} не изменились; проверка: padam verify-receipt файл.json",
         "receipt_download_json": "Скачать JSON",
         "receipt_download_html": "Скачать HTML для печати",
         "receipt_history_title": "Журнал выданных квитанций об удалении",
@@ -817,7 +823,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "auto_backup_desc": "Зашифрованная копия рядом с базой, каждая сразу читается обратно и сверяется. Последняя: {at}. Хранится копий: {n}.",
         "auto_backup_none": "ещё не было",
         "auto_backup_no": "Сейчас не делается: {why}",
-        "auto_backup_why_database_too_large": "база больше предела, заданного для автоматической копии",
         "auto_backup_why_disk_almost_full": "на диске почти не осталось места",
         "guard_waiting": "🛡️ Ждут решения: {n}",
         "guard_title": "🛡️ Guard — защита действий агента",
@@ -883,6 +888,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "forget_look_first": "Сначала посмотрите запись: стереть можно только ту, которую вы увидели.",
         "lock_no_pin": "PIN ещё не задан, поэтому замок не запирает. Придумайте PIN от 4 символов и нажмите кнопку: он сохранится, и экран закроется.",
         "lock_wrong_pin": "PIN не подошёл. Попробуйте ещё раз.",
+        "lock_need_pin": "Введите PIN, чтобы закрыть это окно.",
         "lock_set_btn": "Задать PIN и запереть",
         "card_btn_edit": "✏️ Исправить",
         "card_edit_save": "Сохранить новую версию",
@@ -895,10 +901,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "bak_file_label": "Выберите файл резервной копии (.padambak):",
         "bak_restore_btn": "Восстановить из копии",
         "bak_need_file": "Сначала выберите файл .padambak.",
+        "ag_st_online": "на связи",
+        "ag_st_busy": "занят",
+        "ag_st_idle": "отдыхает",
+        "ag_st_offline": "нет сигнала",
+        "ag_st_disabled": "отключён",
         "bak_sha_before": "SHA-256 до:",
         "bak_sha_after": "SHA-256 после:",
         "bak_verified": "Контрольная сумма SHA-256 совпала.",
         "bak_creating": "Создаём зашифрованную копию…",
+        "bak_saved_to": "Копия сохранена на этом компьютере:",
         "bak_restoring": "Проверяем SHA-256 и восстанавливаем…",
         # 10. Первый запуск
         "qs_title": "Мастер первого запуска — 3 шага к защищённой памяти",
@@ -1035,6 +1047,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "brain_locked_note": "Lock active: Arweave/Solana cloud restore and automated payments are disabled by default.",
         "brain_mode_toggle": "Mode: Auto / Local-Only",
         "brain_warmup_btn": "Warmup Ollama",
+        "result_details": "Details",
         "ark_health_title": "Consciousness Ark (Continuity & Audit)",
         "ark_drill_btn": "Run Phoenix Drill ($0)",
         "ark_audit_btn": "Verify SHA-256 Audit Chain",
@@ -1116,6 +1129,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "lm_power_picked": "Selected: {p}. Press «Save» to apply.",
         "wiz_connected": "connected",
         "wiz_waiting": "waiting for sign-in",
+        "wiz_opening": "Opening the platform window. Sign in there; we wait up to 10 minutes. To cancel, close that window.",
         "wiz_error": "error: ",
         "earn_share_pool": "{p}% of the pool after the fee (${u})",
         "rt_sum_detector": "total, with the detector layer",
@@ -1644,6 +1658,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "receipt_key": "Encryption key status:",
         "receipt_key_destroyed": "DESTROYED (key_ref = destroyed)",
         "receipt_leaf": "Merkle forget leaf (L3):",
+        "receipt_signed_by": "Signature (Ed25519; the file is checked with this key):",
+        "receipt_unsigned": "None: issued by an older version or received from another device",
+        "receipt_before_after": "Memory before and after:",
+        "receipt_proof_text": "{n} of {all} erased, the other {left} unchanged; to check: padam verify-receipt file.json",
         "receipt_download_json": "Download JSON",
         "receipt_download_html": "Download Printable HTML",
         "receipt_history_title": "Issued Proof of Erasure Receipts",
@@ -1729,7 +1747,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "auto_backup_desc": "An encrypted copy next to the database; every copy is read back and verified at once. Last: {at}. Copies kept: {n}.",
         "auto_backup_none": "not yet",
         "auto_backup_no": "Not running now: {why}",
-        "auto_backup_why_database_too_large": "the database is larger than the limit for automatic copies",
         "auto_backup_why_disk_almost_full": "the disk is almost full",
         "guard_waiting": "🛡️ Waiting for you: {n}",
         "guard_title": "🛡️ Guard — protection of agent actions",
@@ -1795,6 +1812,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "forget_look_first": "Look at the record first: only the one you have seen can be erased.",
         "lock_no_pin": "No PIN is set yet, so the lock does not lock. Choose a PIN of at least 4 characters and press the button: it is saved and the screen locks.",
         "lock_wrong_pin": "That PIN is not right. Try again.",
+        "lock_need_pin": "Enter the PIN to close this window.",
         "lock_set_btn": "Set PIN and lock",
         "card_btn_edit": "✏️ Edit",
         "card_edit_save": "Save new version",
@@ -1807,10 +1825,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "bak_file_label": "Choose backup archive (.padambak):",
         "bak_restore_btn": "Restore from backup",
         "bak_need_file": "Select a .padambak file first.",
+        "ag_st_online": "online",
+        "ag_st_busy": "busy",
+        "ag_st_idle": "idle",
+        "ag_st_offline": "offline",
+        "ag_st_disabled": "disabled",
         "bak_sha_before": "SHA-256 before:",
         "bak_sha_after": "SHA-256 after:",
         "bak_verified": "SHA-256 checksum verified.",
         "bak_creating": "Creating encrypted backup…",
+        "bak_saved_to": "The copy is saved on this computer:",
         "bak_restoring": "Verifying SHA-256 and restoring…",
         "qs_title": "Quick Start Wizard — 3 Steps to Protected Agent Memory",
         "qs_step1_title": "Step 1. How PADAM NOCTURNE protects your memory",
@@ -1946,6 +1970,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "brain_locked_note": "Bloqueo activo: restauración en Arweave/Solana y pagos desactivados por defecto.",
         "brain_mode_toggle": "Modo: Auto / Solo Local",
         "brain_warmup_btn": "Calentar Ollama",
+        "result_details": "Detalles",
         "ark_health_title": "Arca de Conciencia (Continuidad)",
         "ark_drill_btn": "Simulacro Fénix ($0)",
         "ark_audit_btn": "Verificar cadena SHA-256",
@@ -2027,6 +2052,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "lm_power_picked": "Seleccionado: {p}. Pulse «Guardar» para aplicar.",
         "wiz_connected": "conectado",
         "wiz_waiting": "esperando el acceso",
+        "wiz_opening": "Abrimos la ventana de la plataforma. Entre allí; esperamos hasta 10 minutos. Para cancelar, cierre esa ventana.",
         "wiz_error": "error: ",
         "earn_share_pool": "{p}% del fondo tras la comisión (${u})",
         "rt_sum_detector": "total, con la capa del detector",
@@ -2555,6 +2581,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "receipt_key": "Estado de la clave:",
         "receipt_key_destroyed": "DESTRUIDA (key_ref = destroyed)",
         "receipt_leaf": "Hoja Merkle de olvido (L3):",
+        "receipt_signed_by": "Firma (Ed25519; el archivo se comprueba con esta clave):",
+        "receipt_unsigned": "No hay: la emitió una versión anterior o llegó de otro dispositivo",
+        "receipt_before_after": "Memoria antes y después:",
+        "receipt_proof_text": "{n} de {all} borrados, los otros {left} sin cambios; para comprobar: padam verify-receipt archivo.json",
         "receipt_download_json": "Descargar JSON",
         "receipt_download_html": "Descargar HTML imprimible",
         "receipt_history_title": "Recibos de borrado emitidos",
@@ -2640,7 +2670,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "auto_backup_desc": "Copia cifrada junto a la base; cada copia se vuelve a leer y se verifica al instante. Última: {at}. Copias guardadas: {n}.",
         "auto_backup_none": "aún no hay",
         "auto_backup_no": "Ahora no se hace: {why}",
-        "auto_backup_why_database_too_large": "la base de datos supera el límite de las copias automáticas",
         "auto_backup_why_disk_almost_full": "casi no queda espacio en el disco",
         "guard_waiting": "🛡️ Esperan su decisión: {n}",
         "guard_title": "🛡️ Guard — protección de las acciones del agente",
@@ -2706,6 +2735,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "forget_look_first": "Primero vea el registro: solo se puede borrar el que ha visto.",
         "lock_no_pin": "Aún no hay PIN, así que el candado no cierra. Elija un PIN de al menos 4 caracteres y pulse el botón: se guardará y la pantalla se bloqueará.",
         "lock_wrong_pin": "El PIN no es correcto. Inténtelo de nuevo.",
+        "lock_need_pin": "Escriba el PIN para cerrar esta ventana.",
         "lock_set_btn": "Definir PIN y bloquear",
         "card_btn_edit": "✏️ Corregir",
         "card_edit_save": "Guardar versión nueva",
@@ -2718,10 +2748,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "bak_file_label": "Seleccione un archivo (.padambak):",
         "bak_restore_btn": "Restaurar desde copia",
         "bak_need_file": "Seleccione primero un archivo .padambak.",
+        "ag_st_online": "conectado",
+        "ag_st_busy": "ocupado",
+        "ag_st_idle": "inactivo",
+        "ag_st_offline": "sin señal",
+        "ag_st_disabled": "desactivado",
         "bak_sha_before": "SHA-256 antes:",
         "bak_sha_after": "SHA-256 después:",
         "bak_verified": "Suma SHA-256 verificada.",
         "bak_creating": "Creando copia cifrada…",
+        "bak_saved_to": "La copia está guardada en este equipo:",
         "bak_restoring": "Verificando SHA-256 y restaurando…",
         "qs_title": "Asistente de inicio rápido — 3 pasos para proteger su memoria",
         "qs_step1_title": "Paso 1. Cómo funciona PADAM NOCTURNE",
@@ -2857,6 +2893,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "brain_locked_note": "安全锁已开启：Arweave/Solana 恢复与自动支付默认禁用。",
         "brain_mode_toggle": "模式: 自动 / 仅本地",
         "brain_warmup_btn": "预热 Ollama",
+        "result_details": "详细信息",
         "ark_health_title": "意识方舟（连续性与审计）",
         "ark_drill_btn": "运行凤凰演练 ($0)",
         "ark_audit_btn": "校验 SHA-256 审计链",
@@ -2938,6 +2975,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "lm_power_picked": "已选择：{p}。点击“保存”以应用。",
         "wiz_connected": "已连接",
         "wiz_waiting": "等待登录",
+        "wiz_opening": "正在打开平台窗口。请在其中登录，最多等待 10 分钟。要取消，请关闭该窗口。",
         "wiz_error": "错误：",
         "earn_share_pool": "扣除费用后资金池的 {p}%（${u}）",
         "rt_sum_detector": "合计（含检测层）",
@@ -3466,6 +3504,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "receipt_key": "加密密钥状态：",
         "receipt_key_destroyed": "已销毁 (key_ref = destroyed)",
         "receipt_leaf": "Merkle 遗忘叶子哈希 (L3)：",
+        "receipt_signed_by": "签名（Ed25519，用此公钥验证文件）：",
+        "receipt_unsigned": "无：由旧版本签发或来自其他设备",
+        "receipt_before_after": "删除前后的记忆：",
+        "receipt_proof_text": "共 {all} 条，已删除 {n} 条，其余 {left} 条未变；验证命令：padam verify-receipt 文件.json",
         "receipt_download_json": "下载 JSON 凭证",
         "receipt_download_html": "下载可打印 HTML",
         "receipt_history_title": "已签发的擦除证明列表",
@@ -3551,7 +3593,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "auto_backup_desc": "加密副本保存在数据库旁边，每份副本都会立即回读并核对。最近一次：{at}。保留份数：{n}。",
         "auto_backup_none": "尚未进行",
         "auto_backup_no": "目前未执行：{why}",
-        "auto_backup_why_database_too_large": "数据库超过了自动备份的大小上限",
         "auto_backup_why_disk_almost_full": "磁盘空间即将用尽",
         "guard_waiting": "🛡️ 等待您决定：{n}",
         "guard_title": "🛡️ Guard — 智能体操作防护",
@@ -3617,6 +3658,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "forget_look_first": "请先查看记录：只能删除您已看到的那一条。",
         "lock_no_pin": "尚未设置 PIN，因此无法锁定。请设置至少 4 个字符的 PIN 并按下按钮：保存后屏幕将锁定。",
         "lock_wrong_pin": "PIN 不正确，请重试。",
+        "lock_need_pin": "请输入 PIN 以关闭此窗口。",
         "lock_set_btn": "设置 PIN 并锁定",
         "card_btn_edit": "✏️ 修改",
         "card_edit_save": "保存新版本",
@@ -3629,10 +3671,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "bak_file_label": "选择备份文件 (.padambak)：",
         "bak_restore_btn": "从备份恢复",
         "bak_need_file": "请先选择 .padambak 文件。",
+        "ag_st_online": "在线",
+        "ag_st_busy": "忙碌",
+        "ag_st_idle": "空闲",
+        "ag_st_offline": "离线",
+        "ag_st_disabled": "已停用",
         "bak_sha_before": "恢复前 SHA-256：",
         "bak_sha_after": "恢复后 SHA-256：",
         "bak_verified": "SHA-256 校验一致。",
         "bak_creating": "正在生成加密备份…",
+        "bak_saved_to": "备份已保存在本机：",
         "bak_restoring": "正在校验 SHA-256 并恢复…",
         "qs_title": "快速开始向导 — 3 步构建安全智能体记忆",
         "qs_step1_title": "第 1 步：了解 PADAM NOCTURNE",
@@ -3987,12 +4035,12 @@ _STRINGS_CABINET: dict[str, dict[str, str]] = {
         "aifa_local_sent_title": "Локальные записи, переданные в этом запросе (после маскировки):",
         "aifa_empty_chat": "Сообщений пока нет. Напишите AIfa ниже.",
         "plans_title": "Тариф и вечная память Arweave",
-        "plans_subtitle": "PADAM Studio и локальная память бесплатны навсегда. Оплата нужна только для облачной памяти и Arweave.",
+        "plans_subtitle": "Для себя, учёбы и исследований PADAM Studio и локальная память бесплатны без ограничения срока. Для бизнеса нужна коммерческая лицензия, от 49 долларов в месяц: цены в файле COMMERCIAL_LICENSE_TERMS.md на странице проекта в GitHub. Облачная память и Arweave оплачиваются отдельно.",
         "plans_current_tier": "Текущий тариф:",
-        "plans_free_mode": "Бесплатно навсегда (без входа в кабинет)",
+        "plans_free_mode": "Бесплатно для себя (без входа в кабинет)",
         "plans_quota_label": "Квота Arweave в этом месяце:",
         "plans_arweave_off": "Без платного тарифа запись в блокчейн Arweave не используется (0 МБ/мес).",
-        "plans_free_forever_title": "Что бесплатно навсегда",
+        "plans_free_forever_title": "Что бесплатно для себя, учёбы и исследований",
         "plans_free_item_1": "Локальная память PADAM на вашем ПК (без ограничений по объёму и сроку)",
         "plans_free_item_2": "Импорт переписок из ChatGPT, Claude, Gemini, Grok, DeepSeek, Copilot",
         "plans_free_item_3": "Полный PADAM Studio, маскировка ключей, карантин и локальный вечный слой L3",
@@ -4029,12 +4077,12 @@ _STRINGS_CABINET: dict[str, dict[str, str]] = {
         "aifa_local_sent_title": "Masked local records sent with this request:",
         "aifa_empty_chat": "No messages yet. Write to AIfa below.",
         "plans_title": "Plan & Permanent Arweave Memory",
-        "plans_subtitle": "PADAM Studio and local memory are free forever. Paid plans cover cloud sync and permanent Arweave storage.",
+        "plans_subtitle": "PADAM Studio and local memory are free for yourself, study and research, with no time limit. Business use needs a Commercial License, from $49 a month: prices are in COMMERCIAL_LICENSE_TERMS.md on the project page on GitHub. Cloud sync and permanent Arweave storage are paid separately.",
         "plans_current_tier": "Current plan:",
-        "plans_free_mode": "Free forever (not signed in)",
+        "plans_free_mode": "Free for personal use (not signed in)",
         "plans_quota_label": "Arweave quota used this month:",
         "plans_arweave_off": "Without a paid plan, permanent Arweave anchoring is not used (0 MB/month).",
-        "plans_free_forever_title": "What is free forever",
+        "plans_free_forever_title": "What is free for yourself, study and research",
         "plans_free_item_1": "Local PADAM memory on your PC (no record or time limits)",
         "plans_free_item_2": "One-click import from ChatGPT, Claude, Gemini, Grok, DeepSeek, Copilot",
         "plans_free_item_3": "Full PADAM Studio, secret masking, quarantine, and local L3 anchoring",
@@ -4071,12 +4119,12 @@ _STRINGS_CABINET: dict[str, dict[str, str]] = {
         "aifa_local_sent_title": "Registros locales enmascarados enviados:",
         "aifa_empty_chat": "Aún no hay mensajes. Escribe a AIfa abajo.",
         "plans_title": "Plan y memoria permanente en Arweave",
-        "plans_subtitle": "PADAM Studio y la memoria local son gratis para siempre. Solo se paga por nube y Arweave.",
+        "plans_subtitle": "PADAM Studio y la memoria local son gratis para uso propio, estudio e investigación, sin límite de tiempo. El uso empresarial necesita una Licencia Comercial, desde 49 dólares al mes: los precios están en COMMERCIAL_LICENSE_TERMS.md, en la página del proyecto en GitHub. La nube y Arweave se pagan aparte.",
         "plans_current_tier": "Plan actual:",
-        "plans_free_mode": "Gratis para siempre (sin sesión iniciada)",
+        "plans_free_mode": "Gratis para uso propio (sin sesión iniciada)",
         "plans_quota_label": "Cuota de Arweave este mes:",
         "plans_arweave_off": "Sin plan de pago no se usa Arweave permanente (0 MB/mes).",
-        "plans_free_forever_title": "Qué es gratis para siempre",
+        "plans_free_forever_title": "Qué es gratis para uso propio, estudio e investigación",
         "plans_free_item_1": "Memoria local PADAM en tu equipo sin límites",
         "plans_free_item_2": "Importación desde ChatGPT, Claude, Gemini, Grok, DeepSeek y Copilot",
         "plans_free_item_3": "PADAM Studio completo, máscara de claves, cuarentena y capa L3 local",
@@ -4113,12 +4161,12 @@ _STRINGS_CABINET: dict[str, dict[str, str]] = {
         "aifa_local_sent_title": "本次请求发送的已掩码本地记忆：",
         "aifa_empty_chat": "暂无消息，请在下方与 AIfa 对话。",
         "plans_title": "套餐与 Arweave 永久记忆配额",
-        "plans_subtitle": "PADAM Studio 与本地记忆永久免费，仅云同步与 Arweave 永久存储需付费。",
+        "plans_subtitle": "个人自用、学习和研究可免费使用 PADAM Studio 与本地记忆，无时间限制。商业使用需要商业许可，每月 49 美元起：价格见 GitHub 项目页面的 COMMERCIAL_LICENSE_TERMS.md。云同步与 Arweave 永久存储另行付费。",
         "plans_current_tier": "当前套餐：",
-        "plans_free_mode": "永久免费（未登录个人中心）",
+        "plans_free_mode": "个人自用免费（未登录个人中心）",
         "plans_quota_label": "本月 Arweave 已用配额：",
         "plans_arweave_off": "免费状态下不使用 Arweave 永久上链（0 MB/月）。",
-        "plans_free_forever_title": "永久免费包含",
+        "plans_free_forever_title": "个人自用、学习和研究免费包含",
         "plans_free_item_1": "本地 PADAM 记忆（容量与时长无限制）",
         "plans_free_item_2": "从 ChatGPT、Claude、Gemini、Grok、DeepSeek、Copilot 一键迁移",
         "plans_free_item_3": "完整 Studio、密钥自动掩码、隔离区与本地 L3 锚定",
@@ -6002,10 +6050,14 @@ for _lg, _ex_br in _STRINGS_BRIDGE_2111.items():
 _STRINGS_WALLET_TERMS_2211 = {
     "ru": {
         "wal_gen_btn": "⚡ Создать кошелёк ($0)",
-        "wal_secret_warn": "СОХРАНИТЕ КЛЮЧ СЕЙЧАС — он зашифрован локально (AES-256-GCM) и больше не будет показан. Владелец — только вы:",
+        "wal_secret_warn": "СОХРАНИТЕ КЛЮЧ СЕЙЧАС и держите его при себе. На этом компьютере он лежит зашифрованным (AES-256-GCM); увидеть его снова — кнопка «Показать ключ». Владелец — только вы:",
+        "wal_show_btn": "Показать ключ",
+        "wal_show_ask": "Показать ключ кошелька на экране? Кто его увидит, тот сможет забрать деньги.",
+        "wal_pass_ph": "Пароль ключей PADAM",
+        "wal_del_ask": "Удалить кошелёк из списка? Деньги на адресе не изменятся. Сначала запишите ключ: после удаления кнопки «Показать ключ» не будет.",
         "wal_bound_lbl": "Привязан к биржам и выплатам",
         "wal_title": "Криптокошельки владельца (USDT TRC20 · Solana · EVM · Bitcoin · Arweave)",
-        "terms_box_title": "1. Лицензия PADAM 1.2 и комиссия с Заработка (перед установкой и биржами)",
+        "terms_box_title": "1. Лицензия PADAM 1.3 и комиссия с Заработка (перед установкой и биржами)",
         "terms_status_ok": "✅ Соглашение принято (квитанция HMAC активна)",
         "terms_status_pending": "⚠️ Отметьте все 3 пункта ниже, чтобы активировать биржи и автопилот",
         "terms_accept_btn": "Принять все 3 условия и активировать",
@@ -6013,7 +6065,7 @@ _STRINGS_WALLET_TERMS_2211 = {
         "fee_inv_title": "Счета обязательной комиссии CODE (15% / 20% и казна $AIFA)",
         "fee_inv_refresh": "Обновить счета комиссии",
         "fee_inv_empty": "Оплаченных заказов с начисленной комиссией пока нет.",
-        "terms_lbl_1": "Лицензия PADAM 1.2 (CODE Eternal LLC)",
+        "terms_lbl_1": "Лицензия PADAM 1.3 (CODE Eternal LLC)",
         "terms_lbl_2": "Комиссия с Заработка: 15% сами / 20% автопилот",
         "terms_lbl_3": "Запрет обхода комиссии", "terms_link_license": "Полный текст лицензии", "terms_link_terms": "Условия платформы", "terms_link_privacy": "Конфиденциальность", "terms_links_hint": "Прочитайте полный текст до того, как ставить галочки",
         "pp_tree_meta": "Дерево Solana",
@@ -6034,10 +6086,14 @@ _STRINGS_WALLET_TERMS_2211 = {
     },
     "en": {
         "wal_gen_btn": "⚡ Generate Offline Wallet ($0)",
-        "wal_secret_warn": "BACKUP THIS KEY NOW — encrypted locally (AES-256-GCM) and never shown again. You have sole custody:",
+        "wal_secret_warn": "SAVE THIS KEY NOW and keep it yourself. On this computer it is stored encrypted (AES-256-GCM); to see it again, press “Show key”. You have sole custody:",
+        "wal_show_btn": "Show key",
+        "wal_show_ask": "Show the wallet key on the screen? Anyone who sees it can take the money.",
+        "wal_pass_ph": "PADAM key passphrase",
+        "wal_del_ask": "Remove this wallet from the list? The money on the address does not change. Write the key down first: after removal there is no “Show key” button.",
         "wal_bound_lbl": "Bound to platforms & payouts",
         "wal_title": "Owner Crypto Wallets (USDT TRC20 · Solana · EVM · Bitcoin · Arweave)",
-        "terms_box_title": "1. PADAM License 1.2 & Earning Commission (before setup and platforms)",
+        "terms_box_title": "1. PADAM License 1.3 & Earning Commission (before setup and platforms)",
         "terms_status_ok": "✅ Terms accepted (HMAC receipt verified)",
         "terms_status_pending": "⚠️ Check all 3 boxes below to activate platforms and autopilot",
         "terms_accept_btn": "Accept All 3 Terms & Activate",
@@ -6045,7 +6101,7 @@ _STRINGS_WALLET_TERMS_2211 = {
         "fee_inv_title": "Mandatory CODE Commission Invoices (15% / 20% & $AIFA Treasury)",
         "fee_inv_refresh": "Refresh Fee Invoices",
         "fee_inv_empty": "No settled order commission invoices yet.",
-        "terms_lbl_1": "PADAM License 1.2 (CODE Eternal LLC)",
+        "terms_lbl_1": "PADAM License 1.3 (CODE Eternal LLC)",
         "terms_lbl_2": "Earning commission: 15% assisted / 20% autopilot",
         "terms_lbl_3": "No bypassing the commission", "terms_link_license": "Full license text", "terms_link_terms": "Platform Terms", "terms_link_privacy": "Privacy Policy", "terms_links_hint": "Read the full text before checking the boxes",
         "pp_tree_meta": "Solana Tree",
@@ -6066,10 +6122,14 @@ _STRINGS_WALLET_TERMS_2211 = {
     },
     "es": {
         "wal_gen_btn": "⚡ Crear billetera ($0)",
-        "wal_secret_warn": "GUARDA ESTA CLAVE AHORA — cifrada localmente (AES-256-GCM), se muestra una sola vez. Solo tú eres dueño:",
+        "wal_secret_warn": "GUARDA ESTA CLAVE AHORA y consérvala tú. En este equipo queda cifrada (AES-256-GCM); para verla de nuevo pulsa «Mostrar clave». Solo tú eres dueño:",
+        "wal_show_btn": "Mostrar clave",
+        "wal_show_ask": "¿Mostrar la clave de la billetera en pantalla? Quien la vea puede llevarse el dinero.",
+        "wal_pass_ph": "Contraseña de claves de PADAM",
+        "wal_del_ask": "¿Quitar esta billetera de la lista? El dinero de la dirección no cambia. Anota antes la clave: después no habrá botón «Mostrar clave».",
         "wal_bound_lbl": "Vinculada a plataformas y cobros",
         "wal_title": "Billeteras del Propietario (USDT TRC20 · Solana · EVM · Bitcoin · Arweave)",
-        "terms_box_title": "1. Licencia PADAM 1.2 y comisión de Ingresos (antes de configurar y operar)",
+        "terms_box_title": "1. Licencia PADAM 1.3 y comisión de Ingresos (antes de configurar y operar)",
         "terms_status_ok": "✅ Términos aceptados (recibo HMAC verificado)",
         "terms_status_pending": "⚠️ Marca las 3 casillas para activar plataformas y piloto automático",
         "terms_accept_btn": "Aceptar las 3 condiciones y activar",
@@ -6077,7 +6137,7 @@ _STRINGS_WALLET_TERMS_2211 = {
         "fee_inv_title": "Facturas obligatorias de comisión CODE (15% / 20% y Tesorería $AIFA)",
         "fee_inv_refresh": "Actualizar facturas",
         "fee_inv_empty": "Aún no hay facturas de comisión emitidas.",
-        "terms_lbl_1": "Licencia PADAM 1.2 (CODE Eternal LLC)",
+        "terms_lbl_1": "Licencia PADAM 1.3 (CODE Eternal LLC)",
         "terms_lbl_2": "Comisión de Ingresos: 15% asistido / 20% piloto automático",
         "terms_lbl_3": "Prohibido eludir la comisión", "terms_link_license": "Texto completo de la licencia", "terms_link_terms": "Términos de la plataforma", "terms_link_privacy": "Privacidad", "terms_links_hint": "Lee el texto completo antes de marcar las casillas",
         "pp_tree_meta": "Árbol Solana",
@@ -6098,10 +6158,14 @@ _STRINGS_WALLET_TERMS_2211 = {
     },
     "zh": {
         "wal_gen_btn": "⚡ 离线生成钱包 ($0)",
-        "wal_secret_warn": "请立即离线备份私钥 — 已使用本地 AES-256-GCM 加密，仅显示一次，资产完全归您所有：",
+        "wal_secret_warn": "请立即保存私钥并自行保管。本机以 AES-256-GCM 加密保存；如需再次查看，请点击“显示私钥”。资产完全归您所有：",
+        "wal_show_btn": "显示私钥",
+        "wal_show_ask": "要在屏幕上显示钱包私钥吗？看到它的人可以转走资金。",
+        "wal_pass_ph": "PADAM 密钥口令",
+        "wal_del_ask": "要从列表中移除该钱包吗？地址上的资金不变。请先记下私钥：移除后将没有“显示私钥”按钮。",
         "wal_bound_lbl": "已绑定平台与收款设置",
         "wal_title": "主人加密钱包（USDT TRC20 · Solana · EVM · Bitcoin · Arweave）",
-        "terms_box_title": "1. PADAM 许可证 1.2 与创收佣金（配置与接入平台前）",
+        "terms_box_title": "1. PADAM 许可证 1.3 与创收佣金（配置与接入平台前）",
         "terms_status_ok": "✅ 已签署生效（HMAC 回执已验证）",
         "terms_status_pending": "⚠️ 请勾选下方全部 3 项条款后再启用平台与自动接单",
         "terms_accept_btn": "同意全部 3 项条款并激活",
@@ -6109,7 +6173,7 @@ _STRINGS_WALLET_TERMS_2211 = {
         "fee_inv_title": "强制 CODE 佣金账单（15% / 20% 与 $AIFA 国库分账）",
         "fee_inv_refresh": "刷新佣金账单",
         "fee_inv_empty": "暂无已结算订单的佣金账单。", 
-        "terms_lbl_1": "PADAM 许可证 1.2（CODE Eternal LLC）",
+        "terms_lbl_1": "PADAM 许可证 1.3（CODE Eternal LLC）",
         "terms_lbl_2": "创收佣金：人工 15% / 自动驾驶 20%",
         "terms_lbl_3": "禁止绕过佣金", "terms_link_license": "许可证全文", "terms_link_terms": "平台条款", "terms_link_privacy": "隐私政策", "terms_links_hint": "勾选前请先阅读全文",
         "pp_tree_meta": "Solana 树",
@@ -6259,7 +6323,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "voice_wake_on": "👂 Слушаю «Айфа…»",
         "lan_qr_btn": "📱 QR / Облако",
         "pulse_idle": "Пульс агентов: тишина · ожидание событий…",
-        "pulse_live": "Пульс агентов",
+        "pulse_live": "Пульс агентов", "status_active": "действует",
         "sync_qr_title": "Синхронизация: Android (QR LAN) · Облако AIfa · Агенты",
         "qr_gen_btn": "📱 Создать QR-код для Android",
         "cloud_sync_btn": "☁ Синхронизировать с AIfa Cloud",
@@ -6288,7 +6352,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "lock_pin_ph": "PIN-код (мин. 4 символа)…",
         "lock_unlock_btn": "Разблокировать",
         "lock_cancel_btn": "Отмена",
-        "consent_title": "Лицензия PADAM 1.2 — прочтите до конца",
+        "consent_title": "Лицензия PADAM 1.3 — прочтите до конца",
         "consent_sub": "Пользоваться PADAM можно только после согласия с Лицензией. Ниже — её полный текст на английском (юридическую силу имеет именно он, раздел 10(d)) и краткий пересказ на вашем языке. Пролистайте текст до самого конца — тогда станут доступны галочки.",
         "consent_summary_lbl": "Кратко на вашем языке",
         "consent_progress": "Прочитано: {p} %",
@@ -6403,7 +6467,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "la_padam_family_feed": "читал или писал в ленту Семьи",
         "consent_to_end_btn": "Пролистать до конца ↓",
         "consent_locked": "Галочки станут доступны, когда вы пролистаете полный текст до конца — колесом мыши, клавишами Page Down и End или кнопкой «Пролистать до конца».",
-        "consent_text_label": "Полный текст Лицензии PADAM 1.2. Листайте клавишами Page Down или End.",
+        "consent_text_label": "Полный текст Лицензии PADAM 1.3. Листайте клавишами Page Down или End.",
         "consent_receipt": "Согласие записано: {v}, {t}, SHA-256 прочитанного текста {h}…",
         "consent_unlocked": "Текст прочитан до конца. Отметьте все три пункта, чтобы продолжить.",
         "consent_accept_btn": "Принимаю и продолжаю",
@@ -6472,7 +6536,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "voice_wake_on": "👂 Listening «AIfa…»",
         "lan_qr_btn": "📱 QR / Cloud",
         "pulse_idle": "Agent pulse: idle · waiting for live events…",
-        "pulse_live": "Agent pulse",
+        "pulse_live": "Agent pulse", "status_active": "active",
         "sync_qr_title": "Sync: Android (QR LAN) · AIfa Cloud · Agents",
         "qr_gen_btn": "📱 Generate Android QR",
         "cloud_sync_btn": "☁ Sync with AIfa Cloud",
@@ -6501,7 +6565,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "lock_pin_ph": "PIN code (min 4 chars)…",
         "lock_unlock_btn": "Unlock",
         "lock_cancel_btn": "Cancel",
-        "consent_title": "PADAM License 1.2 — read it to the end",
+        "consent_title": "PADAM License 1.3 — read it to the end",
         "consent_sub": "You may use PADAM only after accepting the License. Below is its full English text (the governing version, Section 10(d)) and a short summary in your language. Scroll the text to its very end to enable the checkboxes.",
         "consent_summary_lbl": "Short summary in your language",
         "consent_progress": "Read: {p}%",
@@ -6616,7 +6680,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "la_padam_family_feed": "used the Family feed",
         "consent_to_end_btn": "Scroll to the end ↓",
         "consent_locked": "The checkboxes become available once you scroll the full text to its end — with the mouse wheel, with Page Down and End, or with the «Scroll to the end» button.",
-        "consent_text_label": "Full text of the PADAM License 1.2. Use Page Down or End to scroll.",
+        "consent_text_label": "Full text of the PADAM License 1.3. Use Page Down or End to scroll.",
         "consent_receipt": "Acceptance recorded: {v}, {t}, SHA-256 of the text you read {h}…",
         "consent_unlocked": "You have reached the end of the text. Check all three boxes to continue.",
         "consent_accept_btn": "I accept and continue",
@@ -6685,7 +6749,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "voice_wake_on": "👂 Escuchando «AIfa…»",
         "lan_qr_btn": "📱 QR / Nube",
         "pulse_idle": "Pulso de agentes: en espera de eventos…",
-        "pulse_live": "Pulso de agentes",
+        "pulse_live": "Pulso de agentes", "status_active": "activa",
         "sync_qr_title": "Sincronización: Android (QR LAN) · AIfa Cloud · Agentes",
         "qr_gen_btn": "📱 Generar QR para Android",
         "cloud_sync_btn": "☁ Sincronizar AIfa Cloud",
@@ -6714,7 +6778,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "lock_pin_ph": "Código PIN (mín. 4 caracteres)…",
         "lock_unlock_btn": "Desbloquear",
         "lock_cancel_btn": "Cancelar",
-        "consent_title": "Licencia PADAM 1.2 — léala hasta el final",
+        "consent_title": "Licencia PADAM 1.3 — léala hasta el final",
         "consent_sub": "Solo puede usar PADAM después de aceptar la Licencia. Abajo está su texto completo en inglés (la versión que rige, sección 10(d)) y un resumen breve en su idioma. Desplace el texto hasta el final para activar las casillas.",
         "consent_summary_lbl": "Resumen en su idioma",
         "consent_progress": "Leído: {p} %",
@@ -6829,7 +6893,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "la_padam_family_feed": "usó el canal de la Familia",
         "consent_to_end_btn": "Desplazar hasta el final ↓",
         "consent_locked": "Las casillas se activan cuando desplace el texto completo hasta el final, con la rueda del ratón, con Av Pág y Fin o con el botón «Desplazar hasta el final».",
-        "consent_text_label": "Texto completo de la Licencia PADAM 1.2. Use Av Pág o Fin para desplazarse.",
+        "consent_text_label": "Texto completo de la Licencia PADAM 1.3. Use Av Pág o Fin para desplazarse.",
         "consent_receipt": "Aceptación registrada: {v}, {t}, SHA-256 del texto leído {h}…",
         "consent_unlocked": "Ha llegado al final del texto. Marque las tres casillas para continuar.",
         "consent_accept_btn": "Acepto y continúo",
@@ -6898,7 +6962,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "voice_wake_on": "👂 正在监听 «AIfa…»",
         "lan_qr_btn": "📱 二维码 / 云端",
         "pulse_idle": "代理实时脉搏：等待事件…",
-        "pulse_live": "代理脉搏",
+        "pulse_live": "代理脉搏", "status_active": "有效",
         "sync_qr_title": "同步中心：Android 二维码 · AIfa 云端 · 代理规范化",
         "qr_gen_btn": "📱 生成 Android 二维码",
         "cloud_sync_btn": "☁ 同步到 AIfa 云端",
@@ -6927,7 +6991,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "lock_pin_ph": "PIN 码（至少 4 位）…",
         "lock_unlock_btn": "解锁",
         "lock_cancel_btn": "取消",
-        "consent_title": "PADAM 许可证 1.2 — 请读到最后",
+        "consent_title": "PADAM 许可证 1.3 — 请读到最后",
         "consent_sub": "只有接受许可证后才能使用 PADAM。下方是许可证的英文全文（具有法律效力的版本，第 10(d) 节）以及您语言的简要说明。请将全文滚动到最后，复选框才会启用。",
         "consent_summary_lbl": "您语言的简要说明",
         "consent_progress": "已阅读：{p}%",
@@ -7042,7 +7106,7 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
         "la_padam_family_feed": "使用家族频道",
         "consent_to_end_btn": "滚动到末尾 ↓",
         "consent_locked": "将全文滚动到最后后，复选框才会启用——可用鼠标滚轮、Page Down 和 End 键，或点击「滚动到末尾」按钮。",
-        "consent_text_label": "PADAM 许可证 1.2 全文。请用 Page Down 或 End 键滚动。",
+        "consent_text_label": "PADAM 许可证 1.3 全文。请用 Page Down 或 End 键滚动。",
         "consent_receipt": "已记录同意：{v}，{t}，所读文本的 SHA-256 {h}…",
         "consent_unlocked": "您已读到全文末尾。请勾选全部三项以继续。",
         "consent_accept_btn": "我接受并继续",
@@ -9209,7 +9273,7 @@ async function loadFeed(reset = true) {
 
 // --- 3. ПОИСК ---
 function _wt(o, f) { return (o && (o[f + '_' + currentLang] || o[f])) || ''; }   // 19.11: title/description на языке человека
-function _wl(o, f) { return (o && (o[f + '_' + currentLang] || o[f + '_ru'])) || ''; }   // 19.11: поле данных на языке человека
+function _wl(o, f) { return (o && (o[f + '_' + currentLang] || o[f + '_en'] || o[f + '_ru'])) || ''; }   // 19.11: поле данных на языке человека
 function needInput(id) {
   // 19.11.2026, слово Папы: «кнопка не работает». Кнопки с пустым обязательным полем молча выходили —
   // теперь говорят, что заполнить, ставят курсор в поле и подсвечивают его.
@@ -9598,7 +9662,11 @@ function renderReceiptCard(rc) {
     [S.receipt_wiped, String(rc.wiped_count || 1) + (rc.with_derived ? ' (+ derived)' : '')],
     [S.receipt_key, {destroyed: S.receipt_key_destroyed, never_existed: S.receipt_key_none}[rc.key_state] || S.receipt_key_unknown],
     [S.receipt_leaf, rc.leaf_forget_hex || '—'],
+    [S.receipt_signed_by, rc.issued_by || S.receipt_unsigned],
   ];
+  const pr = rc.erasure_proof;
+  if (pr && pr.steps) fields.push([S.receipt_before_after, S.receipt_proof_text.replace('{n}', pr.steps.length)
+    .replace('{all}', pr.records_before).replace('{left}', pr.records_after)]);
   if (rc.chat_messages_still_quoting) fields.push([S.receipt_quotes, String(rc.chat_messages_still_quoting)]);
   const places = Object.entries(rc.still_mentioned_in || {});
   if (places.length) fields.push([S.receipt_elsewhere, places.map(([k, n]) => (S['still_' + k] || S.still_other) + ' — ' + n).join(', ')]);
@@ -10223,7 +10291,7 @@ function _renderGraphAgentsUI(data) {
       for (const stp of tl.steps) {
         const sr = el('div', 'att-row inter-row');
         sr.append(
-          el('span', 'att-name', '#' + String(stp.step) + ' [' + String(stp.role_ru) + '] ' + String(stp.agent_label) + (stp.l3_anchored ? ' · 🟡 L3' : '')),
+          el('span', 'att-name', '#' + String(stp.step) + ' [' + String(_wl(stp, 'role')) + '] ' + String(stp.agent_label) + (stp.l3_anchored ? ' · 🟡 L3' : '')),
           el('span', 'att-val', String(stp.preview || ''))
         );
         sr.onclick = () => { const nd = (graphData.nodes || []).find(x => x.id === stp.id); if (nd) { selectedGraphNode = nd; renderSelectedGraphNode(); drawGraph(); } };
@@ -11037,10 +11105,19 @@ async function renderAifaSec(fresh = false) {
   if (fresh) sumEl.textContent = S.att_aifasec_running || 'Running...';
   let r = null;
   // 20.11.2026: при отказе сервера здесь стоял молчаливый return — «Running…» висел вечно (APK 0.7.0 на эмуляторе).
-  try { r = await api(fresh ? '/api/v2/aifa-security/run' : '/api/v2/aifa-security', fresh ? {} : undefined); }
+  try { r = await (fresh ? _longCheck('/api/v2/aifa-security/run', {wait: false}, sumEl) : api('/api/v2/aifa-security')); }
   catch (e) { sumEl.textContent = (S.att_aifasec_failed || '{e}').replace('{e}', String((e && e.message) || e)); return; }
   if (r && r.summary && r.summary.grade) window._lastAifaSecData = r;
   _renderAifaSecData(r);
+}
+// 26.12.2026: проверка идёт до сорока секунд. Раз в секунду видно, сколько прошло, — кнопка не выглядит зависшей.
+async function _longCheck(url, body, el) {
+  const base = el ? el.textContent : '';
+  for (;;) {
+    const r = await api(url, body);
+    if (!r || !r.running) return r;
+    if (el) el.textContent = base + ' ' + r.elapsed_s + ' s';
+  }
 }
 async function _downloadBench(url, fname) {
   if (!token) return;
@@ -11095,7 +11172,8 @@ async function runFuzzLab() {
   if (!qaEl) return;
   qaEl.textContent = S.fuzz_running || '';
   let f = null;
-  try { f = await api('/api/v2/aifa-security/fuzz'); } catch (e) { return; }
+  try { f = await _longCheck('/api/v2/aifa-security/fuzz?wait=0&fresh=1', undefined, qaEl); }
+  catch (e) { qaEl.textContent = (S.att_aifasec_failed || '{e}').replace('{e}', String((e && e.message) || e)); return; }
   qaEl.textContent = '';
   qaEl.appendChild(_el('div', 'box-title', (S.fuzz_title || '').replace('{n}', f.total_attack_vectors).replace('{ms}', f.elapsed_ms)));
   qaEl.appendChild(_el('p', 'panel-sub', S.fuzz_desc || ''));
@@ -11672,6 +11750,11 @@ if ($('backup-create-btn')) {
     if (out) out.textContent = S.bak_creating;
     try {
       const res = await api('/backup', {passphrase: pass});
+      if (!res.backup_b64) {            // большая база: копия уже лежит на диске
+        if (out) out.textContent = S.bak_saved_to + ' ' + res.path + ` (${res.size_bytes} B) | SHA-256: ${res.archive_sha256}`;
+        say(S.done, true);
+        return;
+      }
       const raw = atob(res.backup_b64);
       const bytes = new Uint8Array(raw.length);
       for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
@@ -12360,7 +12443,7 @@ async function loadFamily() {
       const quiet = isFinite(seen) && (Date.now() - seen) > 3600 * 1000;
       const when = isFinite(seen) ? new Date(seen).toLocaleString(currentLang === 'zh' ? 'zh-CN' : currentLang, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
       const isOff = String(a.status || '') === 'disabled';
-      item.appendChild(_el('div', 'earn-meta', isOff ? ('⛔ ' + String(a.status)) : (quiet ? ('⏸ ' + S.fam_quiet + ' ' + when) : ('🟢 ' + S.fam_status + ': ' + String(a.status || '') + ' · ' + S.fam_seen + ': ' + when))));
+      item.appendChild(_el('div', 'earn-meta', isOff ? ('⛔ ' + agState(a.status)) : (quiet ? ('⏸ ' + S.fam_quiet + ' ' + when) : ('🟢 ' + S.fam_status + ': ' + agState(a.status) + ' · ' + S.fam_seen + ': ' + when))));
       if (a.current_task) item.appendChild(_el('div', 'earn-meta', S.fam_task + ': ' + String(a.current_task)));
       const mine = sessions.filter(ss => ss.agent_id === a.agent_id);
       if (mine.length) {
@@ -12413,6 +12496,9 @@ async function loadFamily() {
   } catch (e) { box.textContent = ''; box.appendChild(_el('p', 'panel-sub', String(e.message || e))); }
 }
 
+function agState(st) {
+  return String(S['ag_st_' + String(st || '')] || st || '');
+}
 async function loadPassportsAndAgora() {
   const reqLang = currentLang;
   try {
@@ -12459,7 +12545,7 @@ async function loadPassportsAndAgora() {
           if (post.room === 'agent_exchange' && post.status === 'open') {
             const clBtn = _el('button', 'btn-primary aifa-compact-btn', S.ag_claim_btn || 'Claim');
             clBtn.onclick = async () => {
-              try { const r = await api('/api/v2/ark/agora/action', { action: 'claim', post_id: post.post_id, agent_id: 'owner' }); say(r.ok !== false ? S.done : (r.message_ru || r.error || S.failed), r.ok !== false); loadPassportsAndAgora(); } catch (e) { say(String(e.message || e), false); }
+              try { const r = await api('/api/v2/ark/agora/action', { action: 'claim', post_id: post.post_id, agent_id: 'owner' }); say(r.ok !== false ? S.done : (_wl(r, 'message') || r.error || S.failed), r.ok !== false); loadPassportsAndAgora(); } catch (e) { say(String(e.message || e), false); }
             };
             agActs.appendChild(clBtn);
           } else if (post.room === 'agent_exchange' && post.status === 'claimed') {
@@ -12488,7 +12574,7 @@ if ($('pp-check-btn')) $('pp-check-btn').onclick = async () => {
   try {
     const nm = ($('pp-desired-name') && $('pp-desired-name').value || '').trim();
     const r = await api('/api/v2/ark/passports/action', { action: 'check_name', desired_name: nm });
-    if ($('pp-check-out')) $('pp-check-out').textContent = String((r && r.message_ru) || JSON.stringify(r));
+    if ($('pp-check-out')) $('pp-check-out').textContent = String((r && _wl(r, 'message')) || JSON.stringify(r));
   } catch (e) { say(String(e.message || e), false); }
 };
 if ($('pp-create-btn')) $('pp-create-btn').onclick = async () => {
@@ -12499,8 +12585,8 @@ if ($('pp-create-btn')) $('pp-create-btn').onclick = async () => {
       desired_name: ($('pp-desired-name') && $('pp-desired-name').value || '').trim(),
       tier: ($('pp-tier') && $('pp-tier').value) || 'free',
     });
-    if ($('pp-check-out')) $('pp-check-out').textContent = String((r && r.message_ru) || (r && r.error) || S.done);
-    say(r && r.ok !== false ? S.done : String((r && r.message_ru) || S.failed), !(r && r.ok === false));
+    if ($('pp-check-out')) $('pp-check-out').textContent = String((r && _wl(r, 'message')) || (r && r.error) || S.done);
+    say(r && r.ok !== false ? S.done : String((r && _wl(r, 'message')) || S.failed), !(r && r.ok === false));
     loadPassportsAndAgora();
   } catch (e) { say(String(e.message || e), false); }
 };
@@ -12527,7 +12613,7 @@ if ($('ag-post-btn')) $('ag-post-btn').onclick = async () => {
       if ($('ag-body')) $('ag-body').value = '';
       say(S.done, true);
     } else {
-      say(String((r && (r.message_ru || r.error)) || S.failed), false);
+      say(String((r && (_wl(r, 'message') || r.error)) || S.failed), false);
     }
     loadPassportsAndAgora();
   } catch (e) { say(String(e.message || e), false); }
@@ -12639,7 +12725,7 @@ if ($('brain-warmup-btn')) {
     if (outEl) outEl.textContent = '...';
     try {
       const r = await api('/api/v2/brain/warmup', {});
-      if (outEl) outEl.textContent = 'Warmup: ' + JSON.stringify(r);
+      _showResult(outEl, r);
     } catch (e) {
       if (outEl) outEl.textContent = String(e.message || e);
       say(S.failed + ': ' + (e.message || e), false);
@@ -14283,13 +14369,7 @@ function _renderEarningDashboard(snap, sibData, coopData) {
       bGoog.onclick = async () => {
         bGoog.disabled = true;
         try {
-          const r = await api('/api/v2/ark/wizard/action', { action: 'signup', platform_id: p.platform_id });
-          if ($('earn-wiz-session-out') && r) {
-            const lbl = String(_wl(r, 'status_label') || (r.ok ? S.wiz_connected : (S.wiz_error + String(r.error || S.wiz_waiting))));
-            $('earn-wiz-session-out').textContent = String(r.platform_id) + ' · ' + lbl + (r.session_fingerprint ? ' · ' + String(r.session_fingerprint) : '');
-          }
-          say(r && r.ok === false ? String(_wl(r, 'status_label') || r.error) : S.done, !(r && r.ok === false));
-          await loadEarning();
+          await _wizAuth('signup', p.platform_id);
         } catch (e) { say(String(e.message || e), false); } finally { bGoog.disabled = false; }
       };
       const bLog = _el('button', '', S.earn_wiz_login_btn || 'Sign In');
@@ -14297,13 +14377,7 @@ function _renderEarningDashboard(snap, sibData, coopData) {
       bLog.onclick = async () => {
         bLog.disabled = true;
         try {
-          const r = await api('/api/v2/ark/wizard/action', { action: 'login', platform_id: p.platform_id });
-          if ($('earn-wiz-session-out') && r) {
-            const lbl = String(_wl(r, 'status_label') || (r.ok ? S.wiz_connected : (S.wiz_error + String(r.error || S.wiz_waiting))));
-            $('earn-wiz-session-out').textContent = String(r.platform_id) + ' · ' + lbl + (r.session_fingerprint ? ' · ' + String(r.session_fingerprint) : '');
-          }
-          say(r && r.ok === false ? String(_wl(r, 'status_label') || r.error) : S.done, !(r && r.ok === false));
-          await loadEarning();
+          await _wizAuth('login', p.platform_id);
         } catch (e) { say(String(e.message || e), false); } finally { bLog.disabled = false; }
       };
       actRow.appendChild(bGoog);
@@ -14938,17 +15012,26 @@ if ($('earn-wiz-platform')) {
     }
   };
 }
+// Вход на площадку: окно браузера ждёт человека до десяти минут, остальные кнопки в это время работают.
+async function _wizAuth(action, pid) {
+  say(S.wiz_opening);
+  if ($('earn-wiz-session-out')) $('earn-wiz-session-out').textContent = pid + ' · ' + S.wiz_opening;
+  try {
+    const r = await api('/api/v2/ark/wizard/action', { action, platform_id: pid });
+    const lbl = String(_wl(r, 'status_label') || (r.ok ? S.wiz_connected : (S.wiz_error + String(r.error || S.wiz_waiting))));
+    if ($('earn-wiz-session-out')) $('earn-wiz-session-out').textContent = String(r.platform_id) + ' · ' + lbl + (r.session_fingerprint ? ' · ' + String(r.session_fingerprint) : '');
+    say(r.ok === false ? lbl + (r.error && !lbl.includes(r.error) ? '. ' + r.error : '') : S.done, r.ok !== false);
+  } catch (e) {
+    if ($('earn-wiz-session-out')) $('earn-wiz-session-out').textContent = pid + ' · ' + String(e.message || e);
+    throw e;
+  }
+  await loadEarning();
+}
 if ($('earn-wiz-google-btn')) {
   $('earn-wiz-google-btn').onclick = async () => {
     try {
       const pid = ($('earn-wiz-platform') && $('earn-wiz-platform').value) || 'upwork';
-      const r = await api('/api/v2/ark/wizard/action', { action: 'signup', platform_id: pid });
-      if ($('earn-wiz-session-out') && r) {
-        const lbl = String(_wl(r, 'status_label') || (r.ok ? S.wiz_connected : (S.wiz_error + String(r.error || S.wiz_waiting))));
-        $('earn-wiz-session-out').textContent = String(r.platform_id) + ' · ' + lbl + (r.session_fingerprint ? ' · ' + String(r.session_fingerprint) : '');
-      }
-      say(r && r.ok === false ? String(_wl(r, 'status_label') || r.error) : S.done, !(r && r.ok === false));
-      await loadEarning();
+      await _wizAuth('signup', pid);
     } catch (e) { say(String(e.message || e), false); }
   };
 }
@@ -14956,13 +15039,7 @@ if ($('earn-wiz-login-btn')) {
   $('earn-wiz-login-btn').onclick = async () => {
     try {
       const pid = ($('earn-wiz-platform') && $('earn-wiz-platform').value) || 'upwork';
-      const r = await api('/api/v2/ark/wizard/action', { action: 'login', platform_id: pid });
-      if ($('earn-wiz-session-out') && r) {
-        const lbl = String(_wl(r, 'status_label') || (r.ok ? S.wiz_connected : (S.wiz_error + String(r.error || S.wiz_waiting))));
-        $('earn-wiz-session-out').textContent = String(r.platform_id) + ' · ' + lbl + (r.session_fingerprint ? ' · ' + String(r.session_fingerprint) : '');
-      }
-      say(r && r.ok === false ? String(_wl(r, 'status_label') || r.error) : S.done, !(r && r.ok === false));
-      await loadEarning();
+      await _wizAuth('login', pid);
     } catch (e) { say(String(e.message || e), false); }
   };
 }
@@ -15037,7 +15114,7 @@ if ($('earn-wiz-save-limits-btn')) {
         max_bid_usdt: Number(($('earn-wiz-max-bid') && $('earn-wiz-max-bid').value) || 500),
         min_pause_s: 180,
       });
-      if ($('earn-wiz-maxbid-hint') && r && r.max_bid_hint_ru) $('earn-wiz-maxbid-hint').textContent = String(r.max_bid_hint_ru);
+      if ($('earn-wiz-maxbid-hint') && _wl(r, 'max_bid_hint')) $('earn-wiz-maxbid-hint').textContent = _wl(r, 'max_bid_hint');
       say(S.done);
       await loadEarning();
     } catch (e) { say(String(e.message || e), false); }
@@ -15233,9 +15310,11 @@ function _famVal(v) {
   if (v === true) return '✓';
   if (v === false) return '✗';
   if (v === null || v === undefined || v === '') return '—';
-  if (Array.isArray(v)) return String(v.length) + ' ×';
+  if (Array.isArray(v)) return v.length && v.length <= 6 && v.every(x => typeof x === 'string' || typeof x === 'number') ? v.join(', ').slice(0, 240) : _famVal(v.length);
   if (typeof v === 'object') return String(Object.keys(v).length) + ' …';
   if (typeof v === 'number') return Number.isInteger(v) ? v.toLocaleString(currentLang === 'zh' ? 'zh-CN' : currentLang) : String(Math.round(v * 10000) / 10000);
+  if (typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) && isFinite(Date.parse(v)))      // время — местное и словами языка окна
+    return new Date(v).toLocaleString(currentLang === 'zh' ? 'zh-CN' : currentLang, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   return String(v).slice(0, 240);
 }
 function _famShow(id, obj) { _plainTo($(id), obj); }
@@ -15251,6 +15330,8 @@ function _plainTo(el, obj) {
   for (const [k, v] of Object.entries(Array.isArray(obj) ? {items: obj} : obj)) {
     if (lines.length >= 14) break;
     if (['ok', 'error', 'hint', 'note', 'message'].includes(k) || /^owner_summary_/.test(k)) continue;
+    const tail = /^(.+)_(ru|en|es|zh)$/.exec(k);      // одно поле на четырёх языках показываем один раз — на языке окна
+    if (tail && tail[2] !== currentLang && ((tail[1] + '_' + currentLang) in obj || (tail[2] !== 'en' && (tail[1] + '_en') in obj))) continue;
     if (v && typeof v === 'object' && !Array.isArray(v)) {
       for (const [k2, v2] of Object.entries(v)) {
         if (lines.length >= 14) break;
@@ -15258,11 +15339,26 @@ function _plainTo(el, obj) {
       }
       continue;
     }
-    lines.push(_famKey(k) + ': ' + _famVal(v));
+    const line = _famKey(k) + ': ' + _famVal(v);
+    // Число и список того же рода рядом («Находок: 47», «Находки: 47») — одна строка.
+    if (Array.isArray(v) && v.every(x => x && typeof x === 'object') && Object.entries(obj).some(([k3, n]) => n === v.length && k3 !== k && k3.includes(k.replace(/s$/, '')))) continue;
+    if (Array.isArray(v) && !v.length && Object.values(obj).some(n => n === 0)) continue;
+    lines.push(line);
   }
   el.textContent = lines.join('\n') || '✓';
   el.style.whiteSpace = 'pre-line';
   el.title = JSON.stringify(obj).slice(0, 4000);
+}
+// 26.12.2026: у 18 кнопок ответом был сырой JSON. Теперь сначала слова, а полный ответ — под «Подробнее».
+function _showResult(el, obj) {
+  if (!el) return;
+  const words = _el('div', '');
+  _plainTo(words, obj);
+  words.removeAttribute('title');
+  const more = _el('details', '');
+  more.appendChild(_el('summary', '', S.result_details));
+  more.appendChild(_el('pre', 'sh-pre', JSON.stringify(obj, null, 2)));
+  el.replaceChildren(words, more);
 }
 if ($('backup-export-json-btn')) $('backup-export-json-btn').onclick = async () => {
   const out = $('backup-result');
@@ -16500,7 +16596,7 @@ if ($('sh-wh-test-btn')) $('sh-wh-test-btn').onclick = async () => {
   const outEl = $('sh-wh-out');
   try {
     const r = await api('/api/v2/shield/webhook/test', { dry_run: true, format: ($('sh-wh-fmt') && $('sh-wh-fmt').value) || 'slack' });
-    if (outEl) outEl.replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r.payload || r, null, 2)));
+    if (outEl) _showResult(outEl, r.payload || r);
   } catch (e) { if (outEl) outEl.textContent = String(e.message || e); }
 };
 
@@ -16513,7 +16609,7 @@ async function _runSalesAction(actionName) {
   try {
     const body = { action: actionName, target_path: tgt, client_name: tgt, seats, html_text: said };
     const r = await api('/api/v2/shield/sales/action', body);
-    if (outEl) outEl.replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
+    if (outEl) _showResult(outEl, r);
     say(S.done, true);
   } catch (e) {
     if (outEl) outEl.textContent = String(e.message || e);
@@ -16550,7 +16646,7 @@ async function _runAutoAction(actionName) {
       brief_text: txtVal,
       deliverable_text: txtVal,
     });
-    if (outEl) outEl.replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
+    if (outEl) _showResult(outEl, r);
     say(S.done, true);
   } catch (e) {
     if (outEl) outEl.textContent = String(e.message || e);
@@ -16640,6 +16736,15 @@ if ($('cmdk-input')) $('cmdk-input').oninput = (e) => _renderCmdKFull(e.target.v
 
 // --- Фишка 12: Живой Пульс Агентов (SSE + recent fallback) ---
 const _pulseBuffer = [];
+// Строка события на языке окна: вид записи, область и состояние вместо «fact [global] -> quarantined».
+function _pulseLine(ev, max) {
+  const d = (ev.detail && typeof ev.detail === 'object') ? ev.detail : {};
+  const who = '[' + String(ev.agent_id || 'agent') + '] ';
+  if (d.kind && d.status) {
+    return who + (S['kind_' + d.kind] || d.kind) + ' · ' + String(d.scope || 'global') + ' · ' + (S['status_' + d.status] || d.status);
+  }
+  return who + String(ev.event_type || '') + ' — ' + String(ev.summary || '').slice(0, max);
+}
 function _renderPulseBar() {
   const txt = $('live-pulse-text'), log = $('live-pulse-log');
   if (!txt) return;
@@ -16648,11 +16753,11 @@ function _renderPulseBar() {
     return;
   }
   const top = _pulseBuffer[0];
-  txt.textContent = (S.pulse_live || 'Pulse') + ' · [' + String(top.agent_id || 'agent') + '] ' + String(top.event_type || 'ev') + ': ' + String(top.summary || '').slice(0, 110);
+  txt.textContent = (S.pulse_live || 'Pulse') + ' · ' + _pulseLine(top, 110);
   if (log) {
     log.textContent = '';
     for (const ev of _pulseBuffer.slice(0, 12)) {
-      log.appendChild(_el('div', '', String(ev.ts || '').slice(11, 19) + ' [' + String(ev.agent_id || '') + '] ' + String(ev.event_type || '') + ' — ' + String(ev.summary || '').slice(0, 120)));
+      log.appendChild(_el('div', '', String(ev.ts || '').slice(11, 19) + ' ' + _pulseLine(ev, 120)));
     }
   }
 }
@@ -16985,7 +17090,7 @@ async function checkConsentOnBoot() {
   _consent.sha = st.license_sha256 || '';
   _consent.noText = !st.license_text;
   if (box) box.textContent = st.license_text || (S.consent_no_text || '');
-  if (box) box.setAttribute('aria-label', S.consent_text_label || 'PADAM License 1.2');
+  if (box) box.setAttribute('aria-label', S.consent_text_label || 'PADAM License 1.3');
   _consent.scrolledToEnd = false;
   _consent.opened = Date.now();
   $('consent-modal').hidden = false;
@@ -17074,11 +17179,14 @@ async function askChatSync() {
   $('status-msg').after(box);
 }
 setTimeout(askChatSync, 1500);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && $('lock-modal') && !$('lock-modal').hidden && $('lock-cancel-btn')) $('lock-cancel-btn').click();
+});
 if ($('lock-cancel-btn')) $('lock-cancel-btn').onclick = async () => {
   try {
     const st = await api('/api/v2/power/status');
     if (st && st.lock && st.lock.locked) {
-      if ($('lock-status-out')) $('lock-status-out').textContent = 'PIN required';
+      if ($('lock-status-out')) $('lock-status-out').textContent = S.lock_need_pin;
       return;
     }
   } catch (e) {}
@@ -17110,7 +17218,7 @@ if ($('privacy-pill-btn')) $('privacy-pill-btn').onclick = async () => {
     const st = await api('/api/v2/power/status');
     const pr = (st && st.privacy) || {};
     $('privacy-pill-btn').textContent = pr.airgap_enabled ? (S.privacy_pill_airgap || 'Air-Gap') : (S.privacy_pill_local || 'Local');
-    if ($('sh-power-out')) $('sh-power-out').replaceChildren(_el('pre', 'sh-pre', JSON.stringify(pr, null, 2)));
+    if ($('sh-power-out')) _showResult($('sh-power-out'), pr);
     say((pr.privacy_mode || 'local') + ' · egress=' + String(pr.events_count || 0), true);
   } catch (e) { say(String(e.message || e), false); }
 };
@@ -17161,7 +17269,7 @@ async function _runMemPro(actionName) {
     } else {
       r = await api('/api/v2/memory/pro/action', { action: actionName, query: qv || 'architecture', record_id: qv, target: ide, project_dir: '.', repo_dir: '.', dry_run: true });
     }
-    if (out) out.replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
+    if (out) _showResult(out, r);
     say(S.done, true);
   } catch (e) { if (out) out.textContent = String(e.message || e); }
 }
@@ -17196,8 +17304,8 @@ async function _runUniImport(act) {
       source_hint: ($('uni-source-sel') && $('uni-source-sel').value) || 'auto',
       agent_id: ($('uni-agent-inp') && $('uni-agent-inp').value || '').trim(),
     });
-    if (out) out.replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
-    say((r && r.message_ru) || S.done, true);
+    if (out) _showResult(out, r);
+    say((r && _wl(r, 'message')) || S.done, true);
   } catch (e) { if (out) out.textContent = String(e.message || e); }
 }
 if ($('uni-preview-btn')) $('uni-preview-btn').onclick = () => _runUniImport('preview');
@@ -17209,7 +17317,7 @@ if ($('bak321-save-btn')) $('bak321-save-btn').onclick = async () => {
   if (out) out.replaceChildren();
   try {
     const r = await api('/api/v2/power/action', { action: 'backup_schedule', enabled: true, target_dir: ($('bak321-dir-inp') && $('bak321-dir-inp').value || '').trim() });
-    if (out) out.replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
+    if (out) _showResult(out, r);
     say(S.done, true);
   } catch (e) { if (out) out.textContent = String(e.message || e); } finally { if (b) b.disabled = false; }
 };
@@ -17219,7 +17327,7 @@ if ($('bak321-run-btn')) $('bak321-run-btn').onclick = async () => {
   if (out) out.replaceChildren();
   try {
     const r = await api('/api/v2/power/action', { action: 'backup_now', target_dir: ($('bak321-dir-inp') && $('bak321-dir-inp').value || '').trim() });
-    if (out) out.replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
+    if (out) _showResult(out, r);
     say(S.done, true);
   } catch (e) { if (out) out.textContent = String(e.message || e); } finally { if (b) b.disabled = false; }
 };
@@ -17244,13 +17352,13 @@ if ($('mesh-qr-btn')) $('mesh-qr-btn').onclick = async () => {
 
 let _airgapLocal = false;
 if ($('sh-insp-btn')) $('sh-insp-btn').onclick = async () => {
-  try { const r = await api('/api/v2/mcp/inspector?limit=40'); if ($('sh-power-out')) $('sh-power-out').replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2))); say(S.done, true); } catch (e) { say(String(e.message || e), false); }
+  try { const r = await api('/api/v2/mcp/inspector?limit=40'); if ($('sh-power-out')) _showResult($('sh-power-out'), r); say(S.done, true); } catch (e) { say(String(e.message || e), false); }
 };
 if ($('sh-preinst-btn')) $('sh-preinst-btn').onclick = async () => {
   try {
     const sp = _need('sh-pw-inp'); if (!sp) return;
     const r = await api('/api/v2/power/action', { action: 'preinstall_scan', spec: sp });
-    if ($('sh-power-out')) $('sh-power-out').replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
+    if ($('sh-power-out')) _showResult($('sh-power-out'), r);
     say('Grade ' + String(r.grade || '?'), Boolean(r.safe_to_install));
   } catch (e) { say(String(e.message || e), false); }
 };
@@ -17259,7 +17367,7 @@ if ($('sh-acl-save-btn')) $('sh-acl-save-btn').onclick = async () => {
     const ag = _need('sh-pw-inp'); if (!ag) return;
     const pr = ($('sh-acl-preset') && $('sh-acl-preset').value) || 'developer';
     const r = await api('/api/v2/power/action', { action: 'acl_set', agent_id: ag, preset: pr });
-    if ($('sh-power-out')) $('sh-power-out').replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
+    if ($('sh-power-out')) _showResult($('sh-power-out'), r);
     say(S.done, true);
   } catch (e) { say(String(e.message || e), false); }
 };
@@ -17268,7 +17376,7 @@ if ($('sh-airgap-btn')) $('sh-airgap-btn').onclick = async () => {
     _airgapLocal = !_airgapLocal;
     const r = await api('/api/v2/power/action', { action: 'airgap_set', enabled: _airgapLocal });
     if ($('privacy-pill-btn')) $('privacy-pill-btn').textContent = r.airgap ? (S.privacy_pill_airgap || 'Air-Gap') : (S.privacy_pill_local || 'Local');
-    if ($('sh-power-out')) $('sh-power-out').replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
+    if ($('sh-power-out')) _showResult($('sh-power-out'), r);
     say(S.done, true);
   } catch (e) { say(String(e.message || e), false); }
 };
@@ -17278,7 +17386,7 @@ if ($('sh-pin-save-btn')) $('sh-pin-save-btn').onclick = async () => {
     // Пустое поле молча выключало замок.
     if (!pv && !((await api('/api/v2/power/action', { action: 'pin_status' })).enabled && window.confirm(S.pin_off_confirm))) return needInput('sh-pw-inp');
     const r = await api('/api/v2/power/action', { action: 'pin_config', pin: pv, enabled: Boolean(pv) });
-    if ($('sh-power-out')) $('sh-power-out').replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
+    if ($('sh-power-out')) _showResult($('sh-power-out'), r);
     say(S.done, true);
   } catch (e) { say(String(e.message || e), false); }
 };
@@ -17294,7 +17402,7 @@ if ($('sh-exec-rep-btn')) $('sh-exec-rep-btn').onclick = async () => {
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     }
-    if ($('sh-power-out')) $('sh-power-out').replaceChildren(_el('pre', 'sh-pre', JSON.stringify({ ok: r.ok, client: r.client_name, hmac_sha256: r.hmac_sha256 }, null, 2)));
+    if ($('sh-power-out')) _showResult($('sh-power-out'), { ok: r.ok, client: r.client_name, hmac_sha256: r.hmac_sha256 });
     say(S.done, true);
   } catch (e) { say(String(e.message || e), false); }
 };
@@ -17302,7 +17410,7 @@ if ($('sh-pipeline-btn')) $('sh-pipeline-btn').onclick = async () => {
   try {
     const txt = _need('sh-pw-inp'); if (!txt) return;
     const r = await api('/api/v2/shield/pipeline', { mode: 'audit', phase: 'input', text: txt });
-    if ($('sh-power-out')) $('sh-power-out').replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
+    if ($('sh-power-out')) _showResult($('sh-power-out'), r);
     say(S.done, true);
   } catch (e) { say(String(e.message || e), false); }
 };
@@ -17323,8 +17431,8 @@ async function _runCoop(act) {
       family_pool_usdt: Math.max(25, Number(($('coop-amount-inp') && $('coop-amount-inp').value) || 10)),
     };
     const r = await api('/api/v2/swarm/coop/action', body);
-    if (out) out.replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
-    say(r && r.ok !== false ? S.done : String((r && (r.message_ru || r.error)) || S.failed), r && r.ok !== false);
+    if (out) _showResult(out, r);
+    say(r && r.ok !== false ? S.done : String((r && (_wl(r, 'message') || r.error)) || S.failed), r && r.ok !== false);
   } catch (e) { if (out) out.textContent = String(e.message || e); }
 }
 if ($('coop-open-btn')) $('coop-open-btn').onclick = () => _runCoop('collab_open');
@@ -17335,7 +17443,7 @@ if ($('coop-aid-req-btn')) $('coop-aid-req-btn').onclick = () => _runCoop('aid_r
 if ($('pulse-run-btn')) $('pulse-run-btn').onclick = async () => {
   try {
     const r = await api('/api/v2/power/action', { action: 'morning_pulse' });
-    if ($('pulse-recipes-out')) $('pulse-recipes-out').replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
+    if ($('pulse-recipes-out')) _showResult($('pulse-recipes-out'), r);
     say(String(r.desktop_notification_title || S.done), true);
   } catch (e) { say(String(e.message || e), false); }
 };
@@ -17343,7 +17451,7 @@ if ($('recipe-run-btn')) $('recipe-run-btn').onclick = async () => {
   try {
     const rid = ($('recipe-sel') && $('recipe-sel').value) || 'morning_pulse_check';
     const r = await api('/api/v2/power/action', { action: 'recipe_run', recipe_id: rid });
-    if ($('pulse-recipes-out')) $('pulse-recipes-out').replaceChildren(_el('pre', 'sh-pre', JSON.stringify(r, null, 2)));
+    if ($('pulse-recipes-out')) _showResult($('pulse-recipes-out'), r);
     say(S.done, true);
   } catch (e) { say(String(e.message || e), false); }
 };
@@ -17357,6 +17465,35 @@ async function loadWalletsFor(containerId, networksFilter) {
     if (reqLang !== currentLang) return;
     renderWalletsWidget(containerId, networksFilter, r.wallets || []);
   } catch (e) {}
+}
+
+async function showWalletKey(id, spot, pass) {
+  try {
+    const r = await api('/api/v2/wallets', { action: 'reveal', id: id, passphrase: pass });
+    spot.textContent = '';
+    spot.append(_el('div', 'mono', 'Address (' + String(r.network) + '): ' + String(r.address || '')),
+      _el('div', 'mono', 'Private / JWK: ' + String(r.one_time_secret)));
+    const hide = _el('button', 'btn', S.fd_collapse_btn || 'Hide');
+    hide.type = 'button';
+    hide.onclick = () => { spot.hidden = true; spot.textContent = ''; };
+    spot.append(hide);
+    spot.hidden = false;
+  } catch (e) {
+    if (e.code !== 'need_passphrase') return say(S.failed + ': ' + e.message, false);
+    spot.textContent = '';
+    const inp = _el('input');
+    inp.type = 'password';
+    inp.autocomplete = 'off';
+    inp.placeholder = S.wal_pass_ph;
+    inp.setAttribute('aria-label', S.wal_pass_ph);
+    const go = _el('button', 'btn-primary', S.wal_show_btn);
+    go.type = 'button';
+    go.onclick = () => { if (inp.value) showWalletKey(id, spot, inp.value); };
+    inp.onkeydown = ev => { if (ev.key === 'Enter') go.click(); };
+    spot.append(...(pass ? [_el('div', 'msg-err', e.message)] : []), inp, go);
+    spot.hidden = false;
+    inp.focus();
+  }
 }
 
 function renderWalletsWidget(containerId, networksFilter, wallets) {
@@ -17399,9 +17536,19 @@ function renderWalletsWidget(containerId, networksFilter, wallets) {
       };
       acts.appendChild(bPrim);
     }
+    if (w.key_held) {
+      const bShow = _el('button', 'btn', S.wal_show_btn);
+      bShow.type = 'button';
+      const spot = _el('div', 'wal-secret-box');
+      spot.hidden = true;
+      bShow.onclick = () => { if (window.confirm(S.wal_show_ask)) showWalletKey(w.id, spot, null); };
+      acts.appendChild(bShow);
+      card.appendChild(spot);
+    }
     const bDel = _el('button', 'btn-danger', S.wal_del_btn || 'Delete');
     bDel.type = 'button';
     bDel.onclick = async () => {
+      if (!window.confirm(S.wal_del_ask)) return;
       try {
         await api('/api/v2/wallets', { action: 'remove', id: w.id });
         say(S.done, true);
@@ -19439,11 +19586,11 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
             </div>
           </div>
         <div id="qs-health-bar" class="qs-health-bar">
-          <span id="qh-admin" class="qs-badge" title="{s['qh_site_tip']}">{s['qh_site']}: …</span>
-          <span id="qh-mcp" class="qs-badge" title="{s['qh_mcp_tip']}">{s['qh_mcp']}: …</span>
-          <span id="qh-mail" class="qs-badge">{s['qh_mail']}: 0</span>
-          <span id="qh-leads" class="qs-badge">{s['qh_leads']}: 0</span>
-          <span id="qh-worker" class="qs-badge">{s['qh_worker']}: {s['qh_off']}</span>
+          <span id="qh-admin" class="qs-badge" title="{s['qh_site_tip']}"><span data-i18n="qh_site">{s['qh_site']}</span>: …</span>
+          <span id="qh-mcp" class="qs-badge" title="{s['qh_mcp_tip']}"><span data-i18n="qh_mcp">{s['qh_mcp']}</span>: …</span>
+          <span id="qh-mail" class="qs-badge"><span data-i18n="qh_mail">{s['qh_mail']}</span>: 0</span>
+          <span id="qh-leads" class="qs-badge"><span data-i18n="qh_leads">{s['qh_leads']}</span>: 0</span>
+          <span id="qh-worker" class="qs-badge"><span data-i18n="qh_worker">{s['qh_worker']}</span>: …</span>
           <button id="qs-doctor-btn" type="button" class="btn-primary" data-i18n="qs_doctor_btn">{s['qs_doctor_btn']}</button>
         </div>
         <details id="earn-quickstart" class="qs-banner" open>
@@ -19482,7 +19629,7 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
             </div>
             <div class="qs-step">
               <strong data-i18n="qs_step4_t">{s['qs_step4_t']}</strong>
-              <span id="qs-st-4" class="qs-badge">{s['qh_off']}</span>
+              <span id="qs-st-4" class="qs-badge">…</span>
               <p class="earn-meta" data-i18n="qs_step4_d">{s['qs_step4_d']}</p>
               <div class="rec-actions">
                 <button id="qs-launch-all-btn" type="button" class="btn-ok" data-i18n="qs_btn_launch">{s['qs_btn_launch']}</button>

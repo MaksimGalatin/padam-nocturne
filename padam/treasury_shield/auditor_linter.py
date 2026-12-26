@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 # -*- coding: utf-8 -*-
 """Статический AST и регулярный аудитор финансовой и агентской безопасности (OMEGA-001..018 + OMEGA-AST-01..03).
 

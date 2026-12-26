@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Executive Security Scorecard & OWASP ASI01–ASI10 Live File-Verified Auditor.
 
 Формирует криптографически подписанную сводку покрытия OWASP Agentic AI Top 10

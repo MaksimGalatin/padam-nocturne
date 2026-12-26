@@ -1,5 +1,5 @@
 /* @ts-self-types="./index.d.ts" */
-// SPDX-License-Identifier: LicenseRef-PADAM-1.2
+// SPDX-License-Identifier: LicenseRef-PADAM-1.3
 /**
  * PADAM · NOCTURNE TypeScript/JavaScript Client (Б5)
  * Клиент для локального REST API (`padam.api` / `padam studio`) и облачного MCP (`aifa.works/api/mcp`),

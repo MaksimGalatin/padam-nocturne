@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Подписанный журнал передачи эстафеты между сессиями (Signed Session Handover, пункт 10).
 
 Собирает проверяемый срез состояния памяти (последний чекпоинт, открытые обещания,

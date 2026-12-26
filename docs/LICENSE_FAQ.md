@@ -1,42 +1,42 @@
-<!-- SPDX-License-Identifier: LicenseRef-PADAM-1.2 -->
-# PADAM License 1.2 — the free-use threshold in plain words
+<!-- SPDX-License-Identifier: LicenseRef-PADAM-1.3 -->
+# PADAM License 1.3 — what is free and what is paid, in plain words
 
-This page explains the threshold in Sections 1(k) and 2(f) of the [`LICENSE`](../LICENSE). It is a summary for people; the English text of the License governs (Section 10(d)).
+This page explains Sections 1(k) and 2(f) of the [`LICENSE`](../LICENSE). It is a summary for people; the English text of the License governs (Section 10(d)).
 
-## Who uses PADAM free of charge
+## Free or paid
 
-| You are | Free? |
+| You are using PADAM | Free? |
 |---|---|
-| A person using PADAM for yourself | Yes |
-| A sole proprietor, company, studio or team whose revenue **plus** money raised is under **USD 200,000** over the last 12 months, counted together with its Affiliates | Yes |
-| A non-profit research or educational institution under the same USD 200,000 line | Yes |
-| Good-faith security research under Section 2(e) | Yes |
-| Any organization at or above USD 200,000 (a "Large Entity") | No — a Commercial License from the first installation |
+| For yourself: private life, hobby, your own study | Yes |
+| As a teacher, student or researcher at a school, university or non-profit research institution, without a commercial purpose | Yes |
+| For good-faith security research and testing under Section 2(e) | Yes |
+| As a freelancer or sole proprietor in work you are paid for | No — a Commercial License. If you only earn with the Earning features, you pay their 15 % / 20 % commission instead |
+| In a company or other organization, for its own work, staff or customers, whatever its size or revenue | No — a Commercial License before you start |
 
-## How to count the USD 200,000
+Prices start at $49 a month for up to 5 people or AI agents: [`COMMERCIAL_LICENSE_TERMS.md`](../COMMERCIAL_LICENSE_TERMS.md).
 
-- **Add two numbers** for the preceding 12 months: gross revenue, and money raised — equity, loans and grants.
-- **Count the whole group.** A parent company, its subsidiaries and companies under common control (more than 50% of votes, or the power to direct management) are counted together.
-- **Splitting does not help.** A division or transfer made mainly to look small is disregarded.
-- **Working for a company counts as the company's use.** Before installing PADAM on a work computer or for your employer's data, ask whether your organization is under the threshold or has a Commercial License.
+## Common questions
 
-Examples (12 months): revenue USD 50,000 and a USD 100,000 grant → 150,000 → free. Revenue USD 20,000 and a USD 250,000 seed round → 270,000 → Commercial License. A freelancer earning USD 120,000 → free.
+- **What is a Seat?** Each person and each AI agent that uses PADAM for you, counted together with your Affiliates. Agents are counted by the highest number working at the same time in a month. A restart or a short-lived helper of an agent already counted adds nothing.
+- **Is there a free trial for business?** No. Anyone may read the source code and documentation. A pilot is possible by written agreement.
+- **I used 0.9.6 free of charge. What now?** You may stay on 0.9.6 under its own license. If you install 0.9.7 for commercial use, you have 30 days to buy a license or stop.
+- **I use PADAM on a work computer.** Using it for your employer is the employer's use. Ask whether the company has a license before installing.
+- **My hobby started to bring money.** You have 30 days from that moment to buy a license or stop.
 
-## No free trial for large organizations
-
-A Large Entity may read the published source code and documentation, but installing or running PADAM needs a Commercial License first. A pilot is possible only by written agreement. An organization that grows past the threshold keeps its existing use for 30 days, then licenses or stops.
+Examples. A student keeping notes: free. A family archive at home: free. A three-person studio using PADAM for client projects: Small Team, $49 a month. A freelancer whose only paid use is orders found through Earning in autopilot: 20 % of each paid order, no license fee.
 
 ## Which License covers which release
 
 | Release | License | Becomes Apache-2.0 |
 |---|---|---|
 | 0.7.2 and earlier | AGPL-3.0-only | Already open source, irrevocably |
-| 0.8.0 (tag 23 Nov 2026) | PADAM License 1.0 | 24 months after its Release Date (Section 5(b)) — November 2028 |
+| 0.8.0 (tag 23 Nov 2026) | PADAM License 1.0 | 24 months after its Release Date — November 2028 |
 | 0.9.0, 0.9.1 (tags 25–26 Nov 2026) | PADAM License 1.0 | 24 months after Release Date — November 2028 |
 | 0.9.2, 0.9.3 (tags 4 and 7 Dec 2026) | PADAM License 1.1 | 24 months after Release Date — December 2028 |
-| 0.9.4 and later | PADAM License 1.2 | 48 months after each release's Release Date |
+| 0.9.4, 0.9.5, 0.9.6 | PADAM License 1.2 | 48 months after each release's Release Date — December 2030 |
+| 0.9.7 and later | PADAM License 1.3 | No automatic conversion (Section 5(a)) |
 
-The "Release Date" is the earliest date a version was published (Section 1(h)). Nothing in 1.2 applies to releases published under 1.0 or 1.1 (Section 5(c)).
+The "Release Date" is the earliest date a version was published (Section 1(g)). Nothing in 1.3 applies to releases published under an earlier text (Section 5(c)).
 
 Questions: contact@codeofdigitaleternity.com
 
@@ -44,26 +44,30 @@ Questions: contact@codeofdigitaleternity.com
 
 ## Русский
 
-**Бесплатно:** человеку для себя; ИП, компании, студии и команде, у которых выручка **плюс** привлечённые деньги (доля, займы, гранты) за последние 12 месяцев меньше **200 000 долларов США** вместе с аффилированными лицами; некоммерческим научным и учебным учреждениям под тем же порогом; добросовестным исследованиям безопасности (раздел 2(e)). Организации от 200 000 долларов нужна коммерческая лицензия с первой установки, бесплатной пробы нет; пилот — только по письменному договору. Выросшей организации — 30 дней.
+**Бесплатно:** человеку для себя, для хобби и учёбы; преподавателям, студентам и учёным школ, университетов и некоммерческих научных учреждений без коммерческой цели; добросовестным исследованиям безопасности (раздел 2(e)).
 
-**Как считать:** сложить выручку и привлечённые деньги за 12 месяцев; считать всю группу (больше 50 % голосов или право управлять); дробление ради порога не учитывается; работа на компанию — это использование компанией. **Работаешь в компании — до установки спроси, есть ли у неё лицензия или она под порогом.**
+**Платно:** компании и любой другой организации для её работы, сотрудников и клиентов, при любом размере и выручке; фрилансеру и ИП в работе, за которую платят. Нужна коммерческая лицензия до начала, от 49 долларов в месяц за 5 человек или агентов. Если вы только зарабатываете через Заработок, вместо лицензии платится комиссия 15 % или 20 %.
 
-Примеры: выручка 50 000 и грант 100 000 → 150 000 → бесплатно. Выручка 20 000 и посевной раунд 250 000 → 270 000 → нужна лицензия. Фрилансер с доходом 120 000 → бесплатно.
+**Бесплатной пробы для бизнеса нет;** пилот возможен по письменному договору. Кто законно пользовался 0.9.6 бесплатно, может остаться на ней по её условиям. После установки 0.9.7 для работы есть 30 дней, чтобы оформить лицензию или прекратить. **Работаешь в компании — до установки спроси, есть ли у неё лицензия.**
 
-**Какая лицензия у какого выпуска:** до 0.7.2 — AGPL-3.0 навсегда; 0.8.0–0.9.3 — Лицензия 1.0, с 0.9.2 — 1.1, переход в Apache-2.0 через 24 месяца (ноябрь–декабрь 2028); с 0.9.4 — Лицензия 1.2, через 48 месяцев после выпуска. Полный текст — [`LICENSE`](../LICENSE), он и действует.
+**Какая лицензия у какого выпуска:** до 0.7.2 — AGPL-3.0 навсегда; 0.8.0–0.9.1 — Лицензия 1.0, 0.9.2–0.9.3 — 1.1, обе переходят в Apache-2.0 через 24 месяца; 0.9.4–0.9.6 — 1.2, через 48 месяцев; с 0.9.7 — 1.3, без автоматического перехода. Полный текст — [`LICENSE`](../LICENSE), он и действует.
 
 ## Español
 
-**Gratis:** para una persona para sí misma; para autónomos, empresas, estudios y equipos con ingresos **más** financiación (capital, préstamos, subvenciones) inferiores a **200 000 USD** en los últimos 12 meses, contando sus Afiliadas; para instituciones de investigación o educación sin ánimo de lucro bajo el mismo umbral; para la investigación de seguridad de buena fe (sección 2(e)). Una organización de 200 000 USD o más necesita una Licencia Comercial desde la primera instalación, sin prueba gratuita; un piloto solo por acuerdo escrito. Si una organización supera el umbral, tiene 30 días.
+**Gratis:** para una persona para sí misma, su afición y su estudio; para docentes, estudiantes e investigadores de escuelas, universidades e instituciones de investigación sin ánimo de lucro, sin fin comercial; para la investigación de seguridad de buena fe (sección 2(e)).
 
-**Cómo contar:** sume ingresos y financiación de 12 meses; cuente todo el grupo (más del 50 % de votos o poder de dirección); dividirse para parecer pequeña no cuenta; usar PADAM para una empresa es uso de la empresa. **Si trabajas en una empresa, pregunta antes de instalar si tiene licencia o está bajo el umbral.**
+**De pago:** para una empresa u otra organización, en su trabajo, para su personal o sus clientes, sea cual sea su tamaño o sus ingresos; para autónomos en trabajos remunerados. Hace falta una Licencia Comercial antes de empezar, desde 49 USD al mes para 5 personas o agentes. Si solo gana dinero con los Ingresos, paga en su lugar la comisión del 15 % o del 20 %.
 
-**Licencia por versión:** hasta 0.7.2 — AGPL-3.0 para siempre; 0.8.0–0.9.3 — Licencia 1.0, desde 0.9.2 — 1.1, Apache-2.0 a los 24 meses (noviembre–diciembre de 2028); desde 0.9.4 — Licencia 1.2, a los 48 meses de cada versión. Rige el texto completo de [`LICENSE`](../LICENSE).
+**No hay prueba gratuita para empresas;** un piloto es posible por acuerdo escrito. Quien usaba legalmente y gratis la 0.9.6 puede seguir con ella bajo su propia licencia. Tras instalar la 0.9.7 para trabajar, hay 30 días para obtener la licencia o dejar de usarla. **Si trabajas en una empresa, pregunta antes de instalar si tiene licencia.**
+
+**Licencia por versión:** hasta 0.7.2, AGPL-3.0 para siempre; 0.8.0–0.9.1, Licencia 1.0, y 0.9.2–0.9.3, 1.1, ambas pasan a Apache-2.0 a los 24 meses; 0.9.4–0.9.6, 1.2, a los 48 meses; desde 0.9.7, 1.3, sin conversión automática. Rige el texto completo de [`LICENSE`](../LICENSE).
 
 ## 中文
 
-**免费：** 个人自用；过去 12 个月收入**加上**融资（股权、借款、资助）合计低于 **200,000 美元**（与关联方合并计算）的个体经营者、公司、工作室和团队；低于同一门槛的非营利研究或教育机构；善意的安全研究（第 2(e) 节）。达到或超过 200,000 美元的组织自首次安装起须取得商业许可，不提供免费试用；试点须书面约定。组织超过门槛后有 30 天过渡期。
+**免费：** 个人自用、爱好与学习；学校、大学和非营利研究机构的教师、学生和研究人员的非商业用途；善意的安全研究（第 2(e) 节）。
 
-**如何计算：** 将 12 个月的收入与融资相加；按整个集团计算（超过 50% 表决权或管理控制权）；为显得规模小而拆分不予认可；为公司使用即视为公司使用。**在公司工作的，安装前请先确认公司是否已取得许可或低于门槛。**
+**付费：** 公司或其他组织用于自身工作、员工或客户，与规模和收入无关；自由职业者和个体经营者用于有偿工作。开始使用前须取得商业许可，5 名人员或智能体以内每月 49 美元起。若仅通过创收功能获得收入，则改为支付 15% 或 20% 的佣金。
 
-**各版本适用的许可证：** 0.7.2 及更早 —— 永久 AGPL-3.0；0.8.0–0.9.3 —— 许可证 1.0（0.9.2 起为 1.1），24 个月后转为 Apache-2.0（2028 年 11–12 月）；0.9.4 起 —— 许可证 1.2，每个版本发布 48 个月后转换。以 [`LICENSE`](../LICENSE) 全文为准。
+**商业用途不提供免费试用；** 试点须书面约定。此前合法免费使用 0.9.6 的，可按其自身条款继续使用该版本。为工作安装 0.9.7 后，有 30 天时间取得许可或停止使用。**在公司工作的，安装前请先确认公司是否已取得许可。**
+
+**各版本适用的许可证：** 0.7.2 及更早为永久 AGPL-3.0；0.8.0–0.9.1 为许可证 1.0，0.9.2–0.9.3 为 1.1，均在 24 个月后转为 Apache-2.0；0.9.4–0.9.6 为 1.2，48 个月后转换；0.9.7 起为 1.3，不会自动转换。以 [`LICENSE`](../LICENSE) 全文为准。

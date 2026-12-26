@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """23.12.2026: Guard работает сразу после запуска. Проверяется то, что делает человек: запустил — защищено,
 одобрил — прошло, выключил — выключено у всех программ сразу."""
 from __future__ import annotations

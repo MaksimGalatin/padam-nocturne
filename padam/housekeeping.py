@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Ежедневное хозяйство, которое идёт само, пока открыта любая программа PADAM (23.12.2026).
 
 Прежде расписание резервных копий только хранилось: Студия показывала «каждые 24 часа», а запускать копию по часам
@@ -24,7 +24,6 @@ from . import settings_store
 
 FIRST_TICK_S = 60.0
 EVERY_S = 3600.0
-MAX_AUTO_DB_BYTES = 1024 ** 3                 # больше гигабайта копия собирается в памяти слишком дорого
 MAX_AUTO_TOTAL_BYTES = 5 * 1024 ** 3
 
 
@@ -64,8 +63,6 @@ def backup_plan(memory: Any) -> dict[str, Any]:
     while not parent.exists() and parent != parent.parent:
         parent = parent.parent
     free = shutil.disk_usage(parent).free
-    if size > MAX_AUTO_DB_BYTES:
-        return {**out, "enabled": False, "reason": "database_too_large"}
     if free < size * 5 + 1024 ** 3:
         return {**out, "enabled": False, "reason": "disk_almost_full"}
     out["keep_last"] = max(1, min(out["keep_last"], int(min(MAX_AUTO_TOTAL_BYTES, free * 0.1) // size) or 1))

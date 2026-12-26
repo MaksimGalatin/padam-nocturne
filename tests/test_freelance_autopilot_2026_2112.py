@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Тесты обновления автопилота фриланса 2026: блокировка устаревшего BHwXca..., Worqen/Superteam/LaborX и UI Студии."""
 from __future__ import annotations
 

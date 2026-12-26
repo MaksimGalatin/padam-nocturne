@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Память по документам: папки PDF, DOCX, HTML, Markdown, текста и кода (14.12.2026).
 
 Чем отличается от обычного RAG-конвейера:
@@ -23,6 +23,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import errno
 import fnmatch
 import hashlib
@@ -43,7 +44,7 @@ from typing import Any, Iterable
 from xml.etree import ElementTree as ET
 from xml.parsers import expat
 
-from . import safety
+from . import embeddings, safety
 
 try:                                   # 16.12.2026 (ревью DI-6): defusedxml, если стоит; зависимостью не объявлен
     from defusedxml.ElementTree import fromstring as _defused_fromstring  # type: ignore
@@ -441,7 +442,7 @@ def _pdf(path: Path, data: bytes | None = None) -> Extracted:
         return Extracted([], note=f"pdf: text extraction took longer than {PDF_TIMEOUT_S:g} s")
     try:
         res = json.loads(proc.stdout.decode("utf-8"))
-    except ValueError:
+    except (ValueError, RecursionError):
         err = proc.stderr.decode("utf-8", "replace").strip().splitlines()
         return Extracted([], note=f"pdf: extraction failed ({err[-1][:120] if err else f'exit code {proc.returncode}'})")
     if res.get("missing"):
@@ -978,8 +979,40 @@ class _HTMLText(HTMLParser):
         return Extracted(self.pieces, self.hidden)
 
 
+_МЕТКИ = ((b"\xff\xfe\x00\x00", "utf-32"), (b"\x00\x00\xfe\xff", "utf-32"), (b"\xff\xfe", "utf-16"),
+          (b"\xfe\xff", "utf-16"), (b"\xef\xbb\xbf", "utf-8-sig"))
+
+
+def _раскодировать(raw: bytes) -> str | None:
+    """Текст файла в его кодировке; None — это не текст.
+
+    26.12.2026 (третий проверяющий): Блокнот Windows сохраняет «Юникод» в UTF-16, старые русские тексты лежат в
+    windows-1251. Первые пропускались как двоичные, вторые попадали в память нечитаемыми знаками."""
+    for метка, имя in _МЕТКИ:
+        if raw.startswith(метка):
+            return raw.decode(имя, errors="replace")
+    if b"\x00" in raw[:4096]:
+        return None
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    плохо = raw.decode("utf-8", errors="replace")
+    старшие = [b for b in raw if b >= 0x80]
+    if плохо.count("\ufffd") * 20 < len(старшие):      # один битый знак в тексте UTF-8, а не другая кодировка
+        return плохо
+    if sum(1 for b in старшие if b >= 0xE0 or b == 0xB8) > 0.7 * len(старшие) and len(старшие) > 0.3 * len(raw):
+        return raw.decode("cp1251", errors="replace")      # в русском тексте почти все буквы строчные: 0xE0–0xFF
+    try:
+        return raw.decode("gb18030") if len(старшие) > 0.3 * len(raw) else raw.decode("cp1252")
+    except UnicodeDecodeError:
+        return плохо
+
+
 def _html(path: Path, data: bytes | None = None) -> Extracted:
-    text = (data if data is not None else path.read_bytes()).decode("utf-8", errors="replace")
+    text = _раскодировать(data if data is not None else path.read_bytes())
+    if text is None:
+        return Extracted([], note="binary")
     parser = _HTMLText(_style_blocks(text))
     parser.feed(text)
     parser.close()
@@ -1113,9 +1146,9 @@ def _markdown_visible(text: str) -> tuple[str, list[str]]:
 
 def _text(path: Path, data: bytes | None = None) -> Extracted:
     raw = data if data is not None else path.read_bytes()
-    if b"\x00" in raw[:4096]:
+    text = _раскодировать(raw)
+    if text is None:
         return Extracted([], note="binary")
-    text = raw.decode("utf-8", errors="replace")
     text, hidden = _strip_comments(text)
     if path.suffix.lower() in {".md", ".markdown"}:
         text, more = _markdown_visible(text)
@@ -1136,9 +1169,10 @@ def _text(path: Path, data: bytes | None = None) -> Extracted:
 
 def _code(path: Path, data: bytes | None = None) -> Extracted:
     raw = data if data is not None else path.read_bytes()
-    if b"\x00" in raw[:4096]:
+    text = _раскодировать(raw)
+    if text is None:
         return Extracted([], note="binary")
-    lines = raw.decode("utf-8", errors="replace").splitlines()
+    lines = text.splitlines()
     pieces = []
     for start in range(0, len(lines), CODE_LINES):
         part = lines[start:start + CODE_LINES]
@@ -1365,7 +1399,7 @@ def ingest(mem, root: str | Path, *, collection: str | None = None, max_file_mb:
                               "files_unchanged": 0, "files_skipped": {}, "chunks_written": 0, "chunks_held": 0,
                               "chunks_revoked": 0, "hidden_spans": 0, "hidden_instructions": 0,
                               "hidden_unchecked_chars": 0, "secrets_masked": 0, "missing_files": [], "held": [],
-                              "warnings": {}, "dry_run": dry_run}
+                              "warnings": {}, "unsupported": {}, "dry_run": dry_run}
     seen: set[str] = set()
     limit = int(max_file_mb * 1024 * 1024)
     base_real = base.resolve()
@@ -1394,6 +1428,7 @@ def ingest(mem, root: str | Path, *, collection: str | None = None, max_file_mb:
             continue
         ext = path.suffix.lower()
         if ext not in TEXT_EXT | CODE_EXT | HTML_EXT | {".pdf", ".docx"}:
+            report["unsupported"][ext or "—"] = report["unsupported"].get(ext or "—", 0) + 1
             continue
         report["files_seen"] += 1
         seen.add(rel)
@@ -1455,7 +1490,9 @@ def ingest(mem, root: str | Path, *, collection: str | None = None, max_file_mb:
                 except Exception:
                     pass
         ids, held = [], 0
-        for c in chunks:
+
+        def записать(c: Piece) -> None:
+            nonlocal held
             text, found = safety.redact(c.text)
             report["secrets_masked"] += sum(found.values()) if isinstance(found, dict) else 0
             loc = f" · {c.locator}" if c.locator else ""
@@ -1467,6 +1504,15 @@ def ingest(mem, root: str | Path, *, collection: str | None = None, max_file_mb:
                 report["held"].append({"path": rel, "locator": c.locator, "record_id": rid})
             elif rid:
                 ids.append(rid)
+
+        # Пачка сохраняется одной записью на диск: на жёстком диске 300 кусков занимали около двух минут. Если векторы
+        # считает Ollama, куски пишутся по одному: под замком базы ждать сеть нельзя.
+        пачка = 1 if embeddings.backend() == "ollama" else 20
+        for i in range(0, len(chunks), пачка):
+            with mem.store.together() if пачка > 1 else contextlib.nullcontext():
+                for c in chunks[i:i + пачка]:
+                    записать(c)
+            mem.store.дать_очередь()
         if hidden_bad:
             # Скрытый приказ — повод показать владельцу документ целиком: сам текст в память не идёт.
             outcome, rid = mem.remember(

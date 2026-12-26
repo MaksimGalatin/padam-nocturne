@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Блок Guard говорит на языке окна, а не на языке системы, и ни один раздел не шире экрана (найдено 24.12.2026)."""
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Solana-совместимая криптографическая защита PADAM Agentic Shield (v2).
 
 Добавляет детерминированные крипто-механизмы поверх 4 контуров безопасности:

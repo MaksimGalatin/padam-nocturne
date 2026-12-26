@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """B1 дорожной карты Сестры (19.11.2026): наблюдаемость без облака.
 
 Каждый вызов MCP-инструмента — строка JSON в журнале дня: trace_id, инструмент, длительность, итог, процесс.
@@ -69,7 +69,7 @@ def latency_summary(day: str | None = None) -> dict:
         for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
                 r = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
             рядов += 1
             ошибок += 0 if r.get("ok") else 1

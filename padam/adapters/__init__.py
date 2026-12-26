@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Тонкие адаптеры PADAM NOCTURNE для популярных агентских фреймворков (zero-deps)."""
 from .agents_sdk import (
     AutoGenPadamMemory,

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """24.12.2026: копии, восстановление, импорт, самолечение и перенос не теряют память."""
 from __future__ import annotations
 

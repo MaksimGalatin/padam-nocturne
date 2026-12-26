@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Хуки жизненного цикла (Lifecycle Hooks) для Claude Code, Codex и Gemini CLI.
 
 Позволяет без единого облачного вызова ($0) автоматически подмешивать
@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from . import atomic_file
 from . import config, safety
 from .memory import Memory
 
@@ -295,14 +296,15 @@ def install_hooks(
         gen = builders[cl](scope=scope, token_budget=token_budget, python_exe=python_exe)
         existing: dict[str, Any] = {}
         if cfg_path.exists():
+            from .setup_clients import _read_json_config
             try:
-                existing = json.loads(cfg_path.read_text(encoding="utf-8"))
-            except json.JSONDecodeError:
-                existing = {}
+                existing = _read_json_config(cfg_path)
+            except ValueError as exc:       # раньше такой файл считался пустым, и настройки человека пропадали
+                raise ValueError(f"{cfg_path}: {exc}. The file was left unchanged: fix it and try again.") from exc
         merged = _merge_hooks_json(existing, gen)
         if not dry_run:
             cfg_path.parent.mkdir(parents=True, exist_ok=True)
-            cfg_path.write_text(json.dumps(merged, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            atomic_file.write(cfg_path, json.dumps(merged, ensure_ascii=False, indent=2) + "\n")
         installed.append({"client": cl, "path": str(cfg_path), "events": list((gen.get("hooks") or {}).keys())})
     return {
         "status": "dry_run" if dry_run else "installed",

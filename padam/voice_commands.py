@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Голосовой движок команд и Wake Word «Айфа…» для PADAM Studio и Android (Фишка 19)."""
 from __future__ import annotations
 

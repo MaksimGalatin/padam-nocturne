@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Автономный Движок Сновидений (Active REM Sleep & Background Consolidation).
 
 Работает в фоне при простое локального демона (--auto-daemon) или по явному вызову
@@ -101,7 +101,7 @@ def query_local_ollama(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        with net_guard.urlopen(req, timeout=timeout_s) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
     except Exception:
         return None

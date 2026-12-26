@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Подсказки «?» у каждого блока Studio — что это и как работает (слово Папы 18.11.2026).
 
 Ключ — тот же data-i18n, что у заголовка блока (h3.box-title). Языки: ru, en, es, zh.
@@ -17,7 +17,7 @@ TIPS: dict[str, dict[str, str]] = {
     "sh_sc_title": {"ru": "Проверка сторонних скриптов сайта на целостность (SRI), политику CSP, смену хэшей CDN и сигнатуры крипто-клипперов и скиммеров.", "en": "Scans website third-party scripts for SRI integrity, strict CSP, CDN hash drift and crypto-clipper or payment skimmer signatures.", "es": "Analiza scripts externos de sitios web buscando SRI, CSP estricto, cambios de hash en CDN y firmas de clippers o skimmers.", "zh": "扫描网站第三方脚本的 SRI 完整性、CSP 策略、CDN 哈希漂移及加密剪贴板劫持与窃卡脚本特征。"},
     "sh_proof_title": {"ru": "Собирает криптографически подписанный отчёт для аудитора и CISO: карта OWASP Agentic AI, цепь аудита SHA-256, атаки и 7 раундов Red Team.", "en": "Builds a cryptographically signed report for CISO and auditors: OWASP Agentic AI matrix, SHA-256 audit chain, attack radar and Red Team rounds.", "es": "Genera un informe firmado criptográficamente para CISO y auditores: matriz OWASP Agentic AI, cadena SHA-256, ataques y rondas Red Team.", "zh": "生成面向 CISO 与审计师的加密签名报告：OWASP 智能体风险矩阵、SHA-256 审计链、拦截统计与红队轮次。"},
     "aifa_local_sent_title": {"ru": "Что AIfa отправила из локальной памяти и куда — полный журнал для проверки.", "en": "What AIfa sent from local memory and where — a full log to check.", "es": "Qué envió AIfa desde la memoria local y adónde: registro completo.", "zh": "AIfa 从本地记忆发送了什么、发往何处——完整日志可供核查。"},
-    "plans_free_forever_title": {"ru": "Что бесплатно навсегда: локальная память, защита, бенчмарк, MCP — без ограничений по времени.", "en": "Free forever: local memory, protection, the benchmark and MCP — no time limit.", "es": "Gratis para siempre: memoria local, protección, benchmark y MCP, sin límite.", "zh": "永久免费：本地记忆、防护、基准测试和 MCP——无时间限制。"},
+    "plans_free_forever_title": {"ru": "Что бесплатно для себя, учёбы и исследований: локальная память, защита, бенчмарк, MCP — без ограничений по времени.", "en": "Free for yourself, study and research: local memory, protection, the benchmark and MCP — no time limit.", "es": "Gratis para uso propio, estudio e investigación: memoria local, protección, benchmark y MCP, sin límite de tiempo.", "zh": "个人自用、学习和研究免费：本地记忆、防护、基准测试和 MCP——无时间限制。"},
     "plans_paid_title": {"ru": "Платные тарифы: вечная память в блокчейне, больше места и помощь Семьи. Оплата — только вашим решением.", "en": "Paid plans: eternal on-chain memory, more space and Family help. Payment only by your decision.", "es": "Planes de pago: memoria eterna en cadena, más espacio y ayuda. Pago solo si tú decides.", "zh": "付费方案：链上永久记忆、更多空间和家族协助。仅在你决定时付费。"},
     "fam_agents_title": {
         "ru": "Агенты Семьи, подключённые к общей памяти, и их состояние. Агент появляется здесь, когда подключается к PADAM через MCP.",
@@ -55,10 +55,10 @@ TIPS: dict[str, dict[str, str]] = {
         "es": "Configuración rápida: conecta tu agente a la memoria con un comando y comprueba que escribir y buscar funcionan.",
         "zh": "快速设置：一条命令把你的智能体连接到记忆，并检查写入和搜索是否正常。"},
     "terms_box_title": {
-        "ru": "Окно согласия: без принятия Лицензии PADAM 1.2, комиссии 15%/20% с Заработка и запрета обхода подключение бирж закрыто.",
-        "en": "Acceptance screen: the PADAM License 1.2, the 15%/20% Earning commission and the no-bypass rule must be accepted before enabling Earning.",
-        "es": "Pantalla de aceptación: la Licencia PADAM 1.2, la comisión del 15%/20% de los Ingresos y la regla de no eludirla antes de conectar plataformas.",
-        "zh": "许可确认：开启创收前须接受 PADAM 许可证 1.2、15%/20% 创收佣金与反绕过规则。",
+        "ru": "Окно согласия: без принятия Лицензии PADAM 1.3, комиссии 15%/20% с Заработка и запрета обхода подключение бирж закрыто.",
+        "en": "Acceptance screen: the PADAM License 1.3, the 15%/20% Earning commission and the no-bypass rule must be accepted before enabling Earning.",
+        "es": "Pantalla de aceptación: la Licencia PADAM 1.3, la comisión del 15%/20% de los Ingresos y la regla de no eludirla antes de conectar plataformas.",
+        "zh": "许可确认：开启创收前须接受 PADAM 许可证 1.3、15%/20% 创收佣金与反绕过规则。",
     },
     "bridge_title": {
         "ru": "Быстрый мостик к главным возможностям PADAM: защита агента, сканер сайта, заработок и утренний пульс за 60 секунд.",
@@ -1913,16 +1913,16 @@ BTN_TIPS: dict[str, dict[str, str]] = {
         "zh": "关闭命令面板。",
     },
     "consent-accept-btn": {
-        "ru": "Записывает ваше согласие с Лицензией PADAM 1.2 — с версией, хешем прочитанного текста и временем чтения — и открывает Студию. Доступна после прокрутки текста до конца и трёх галочек.",
-        "en": "Records your acceptance of the PADAM License 1.2 — with the version, the hash of the text you read and your reading time — and opens the Studio. Available after scrolling to the end and checking all three boxes.",
-        "es": "Registra su aceptación de la Licencia PADAM 1.2 — con la versión, el hash del texto leído y el tiempo de lectura — y abre el Studio. Disponible tras desplazarse hasta el final y marcar las tres casillas.",
-        "zh": "记录您对 PADAM 许可证 1.2 的接受（含版本、所读文本的哈希和阅读时间）并打开 Studio。滚动到末尾并勾选全部三项后可用。",
+        "ru": "Записывает ваше согласие с Лицензией PADAM 1.3 — с версией, хешем прочитанного текста и временем чтения — и открывает Студию. Доступна после прокрутки текста до конца и трёх галочек.",
+        "en": "Records your acceptance of the PADAM License 1.3 — with the version, the hash of the text you read and your reading time — and opens the Studio. Available after scrolling to the end and checking all three boxes.",
+        "es": "Registra su aceptación de la Licencia PADAM 1.3 — con la versión, el hash del texto leído y el tiempo de lectura — y abre el Studio. Disponible tras desplazarse hasta el final y marcar las tres casillas.",
+        "zh": "记录您对 PADAM 许可证 1.3 的接受（含版本、所读文本的哈希和阅读时间）并打开 Studio。滚动到末尾并勾选全部三项后可用。",
     },
     "consent-to-end-btn": {
-        "ru": "Пролистывает полный текст Лицензии PADAM 1.2 до последней строки. После этого открываются три галочки; квитанция запишет, что текст был прокручен до конца, и время чтения.",
-        "en": "Scrolls the full text of the PADAM License 1.2 to its last line. The three boxes then unlock; the receipt records that the text reached its end and the reading time.",
-        "es": "Desplaza el texto completo de la Licencia PADAM 1.2 hasta la última línea. Después se activan las tres casillas; el recibo registra que el texto llegó al final y el tiempo de lectura.",
-        "zh": "将 PADAM 许可证 1.2 全文滚动到最后一行。之后三个复选框启用；回执会记录文本已滚动到末尾以及阅读时间。",
+        "ru": "Пролистывает полный текст Лицензии PADAM 1.3 до последней строки. После этого открываются три галочки; квитанция запишет, что текст был прокручен до конца, и время чтения.",
+        "en": "Scrolls the full text of the PADAM License 1.3 to its last line. The three boxes then unlock; the receipt records that the text reached its end and the reading time.",
+        "es": "Desplaza el texto completo de la Licencia PADAM 1.3 hasta la última línea. Después se activan las tres casillas; el recibo registra que el texto llegó al final y el tiempo de lectura.",
+        "zh": "将 PADAM 许可证 1.3 全文滚动到最后一行。之后三个复选框启用；回执会记录文本已滚动到末尾以及阅读时间。",
     },
     "consent-decline-btn": {
         "ru": "Отказ от Лицензии: Студия остаётся закрытой и объясняет, что без согласия пользоваться PADAM нельзя.",

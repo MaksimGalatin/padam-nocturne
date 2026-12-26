@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Коннектор GitHub: загрузка issues и pull requests в очередь внешней проверки."""
 
 from __future__ import annotations

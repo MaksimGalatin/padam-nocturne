@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 # -*- coding: utf-8 -*-
 """Полный набор тестов усиления PADAM NOCTURNE (`padam.treasury_shield`) и границы Treasury Guard 0.7.1."""
 from __future__ import annotations

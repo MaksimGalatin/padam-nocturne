@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Волна 5 — 20 ТОП-улучшений суверенной защиты, консенсуса и надёжности PADAM NOCTURNE."""
 from __future__ import annotations
 
@@ -382,7 +382,7 @@ class LicenseSpdxHeaderValidator:
     """Проверяет наличие канонической строки SPDX-License-Identifier в файлах пакета."""
 
     @staticmethod
-    def check_source(source: str, *, expected: str = "LicenseRef-PADAM-1.2") -> bool:
+    def check_source(source: str, *, expected: str = "LicenseRef-PADAM-1.3") -> bool:
         head = "\n".join((source or "").splitlines()[:5])
         return f"SPDX-License-Identifier: {expected}" in head
 

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """16.12.2026: в PDF память берёт то, что видит человек; скрытое не пишется, а проверяется на приказ."""
 from __future__ import annotations
 

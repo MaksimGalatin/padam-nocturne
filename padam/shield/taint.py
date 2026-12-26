@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Контроль траекторий и Taint Tracking (Control Flow Integrity) для PADAM Agentic Shield.
 
 Решает проблему медленных многошаговых атак, которые обходят частотный rate-limiter:

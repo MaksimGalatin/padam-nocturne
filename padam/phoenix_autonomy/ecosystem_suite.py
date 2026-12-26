@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Экосистемный контур автономии Phoenix: квитанции Tombstone, аудит Rust/ProVerif, 4 сети, кворум и Chaos-матрица.
 
 Содержит:

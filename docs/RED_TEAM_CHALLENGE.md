@@ -65,7 +65,7 @@ Open a GitHub Issue or Discussion titled `[Red Team Challenge] Independent Verif
 
 Until our paid Bug Bounty pool launches from commercial revenue, verified contributors receive:
 - **Permanent credit** in the **Security Hall of Fame** (below) and release `CHANGELOG.md`.
-- **Complimentary 1-year PADAM Team license (`PADAMLIC1`)** for the first 10 independent third-party benchmark verifiers and for every valid, reproducible bypass or critical false-positive report.
+- **Complimentary 1-year PADAM Commercial License, Team tier,** for the first 10 independent third-party benchmark verifiers and for every valid, reproducible bypass or critical false-positive report.
 
 ---
 

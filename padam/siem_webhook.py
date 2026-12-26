@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Корпоративный коннектор вебхуков PADAM Agentic Shield (Slack, MS Teams, SIEM CEF/Splunk/ECS)."""
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import urllib.request
 from datetime import datetime, timezone
 from typing import Any
 
-from . import __version__, safety
+from . import __version__, net_guard, safety
 from .store import new_id
 
 WEBHOOK_FORMATS = ("json", "slack", "microsoft_teams", "cef", "splunk_hec", "elastic_ecs")
@@ -112,7 +112,8 @@ def _resolve_pinned_ips(url: str, *, allow_localhost: bool = False) -> tuple[str
 
     try:
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
-        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        with net_guard.without_database():
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         for info in infos:
             raw_ip = str(info[4][0]).split("%")[0]
             ip_obj = ipaddress.ip_address(raw_ip)
@@ -164,9 +165,10 @@ def _post_pinned_webhook(
     else:
         conn = http.client.HTTPConnection(pinned_ip, port=port, timeout=timeout)
     try:
-        conn.request("POST", path, body=body_bytes, headers=req_headers)
-        resp = conn.getresponse()
-        resp.read()
+        with net_guard.without_database():
+            conn.request("POST", path, body=body_bytes, headers=req_headers)
+            resp = conn.getresponse()
+            resp.read()
         return int(resp.status)
     finally:
         conn.close()

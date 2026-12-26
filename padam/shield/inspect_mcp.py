@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Статический AST-сканер исходного кода MCP-серверов до установки (`padam inspect`).
 
 Закрывает окно уязвимости ДО первого пиннинга схемы SHA-256: проверяет Python через нативный `ast`,
@@ -431,8 +431,10 @@ def inspect_mcp_package(
         names = ", ".join(skipped[:5])
         findings.append(_finding(
             rule_id="SCAN-INCOMPLETE", severity="high", file_path=skipped[0] if skipped else str(root), line=1,
-            detail=_msg(f"Просмотрено не всё: файлов не прочитано {len(skipped)} ({names}); предел {max_files} файлов " + ("достигнут" if truncated else "не достигнут"),
-                f"Not everything was checked: {len(skipped)} file(s) not read ({names}); the {max_files}-file limit was " + ("reached" if truncated else "not reached")),
+            detail=_msg(f"Просмотрено не всё: файлов не прочитано {len(skipped)} ({names}); предел {max_files} файлов достигнут",
+                f"Not everything was checked: {len(skipped)} file(s) not read ({names}); the {max_files}-file limit was reached") if truncated else
+            _msg(f"Просмотрено не всё: файлов не прочитано {len(skipped)} ({names}); предел {max_files} файлов не достигнут",
+                f"Not everything was checked: {len(skipped)} file(s) not read ({names}); the {max_files}-file limit was not reached"),
         ))
 
     product = [f for f in findings if not f.get("test_fixture")]

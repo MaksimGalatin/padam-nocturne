@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 # Сборка и развёртывание Anchor-контракта phoenix_registry в выбранный кластер Solana (localnet / devnet / mainnet-beta).
 set -euo pipefail
 

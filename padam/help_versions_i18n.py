@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Переводы кратких описаний версий для вкладки «Справка» PADAM Studio (ru / es / zh).
 
 Если для старой версии перевода нет, используется очищенный английский текст из help_versions.py.
@@ -8,9 +8,9 @@ from __future__ import annotations
 
 TRANSLATIONS: dict[str, dict[str, str]] = {
     "0.9.7": {
-        "ru": "Guard включён с первого запуска и сам себя проверяет; ключи кошельков держит отдельный подписант; обычные письма не задерживаются; денежные приказы в обход владельца задерживаются на восьми языках; команда web-checklist проверяет сайт по 23 пунктам; старый адрес комиссии заблокирован, а без нового счёт ждёт и никого не блокирует; платёж выполняется один раз; новые площадки Worqen и Superteam Earn; платежи можно передать отдельному стражу",
-        "es": "Guard está activo desde el primer inicio y se comprueba solo; un proceso firmante aparte guarda las claves; las cartas normales no se retienen; las órdenes de pago que evitan al dueño se retienen en ocho idiomas; el comando web-checklist revisa un sitio en 23 puntos; la antigua dirección de comisión está bloqueada y sin una nueva la factura espera sin bloquear a nadie; cada pago se intenta una sola vez; nuevas plataformas Worqen y Superteam Earn; los pagos se pueden delegar en un guardián aparte",
-        "zh": "Guard 从首次启动即开启并自检；独立签名进程保管钱包密钥；普通信件不再被拦下；以八种语言拦下绕过所有者的付款指令；web-checklist 命令按 23 个要点检查网站；旧佣金地址已封锁，未配置新地址时账单等待且不会限制任何人；每笔付款只尝试一次；新增 Worqen 和 Superteam Earn 平台；付款可交给独立的守卫",
+        "ru": "Новая Лицензия PADAM 1.3: бесплатно для себя, учёбы и некоммерческих исследований, любая коммерческая работа платная с первого дня (от 49 долларов в месяц), прежнего бесплатного порога в 200 000 долларов больше нет; Guard включён с первого запуска и сам себя проверяет; ключи кошельков держит отдельный подписант; обычные письма не задерживаются; денежные приказы в обход владельца задерживаются на восьми языках; команда web-checklist проверяет сайт по 23 пунктам; старый адрес комиссии заблокирован, а без нового счёт ждёт и никого не блокирует; платёж выполняется один раз; новые площадки Worqen и Superteam Earn; платежи можно передать отдельному стражу",
+        "es": "Nueva Licencia PADAM 1.3: gratis para uso propio, estudio e investigación no comercial; todo uso comercial es de pago desde el primer día (desde 49 dólares al mes) y ya no existe el límite gratuito de 200 000 dólares; Guard está activo desde el primer inicio y se comprueba solo; un proceso firmante aparte guarda las claves; las cartas normales no se retienen; las órdenes de pago que evitan al dueño se retienen en ocho idiomas; el comando web-checklist revisa un sitio en 23 puntos; la antigua dirección de comisión está bloqueada y sin una nueva la factura espera sin bloquear a nadie; cada pago se intenta una sola vez; nuevas plataformas Worqen y Superteam Earn; los pagos se pueden delegar en un guardián aparte",
+        "zh": "新的 PADAM 许可证 1.3：个人自用、学习和非商业研究免费；任何商业使用自第一天起均须付费（每月 49 美元起），原先 20 万美元以下免费的规定已取消；Guard 从首次启动即开启并自检；独立签名进程保管钱包密钥；普通信件不再被拦下；以八种语言拦下绕过所有者的付款指令；web-checklist 命令按 23 个要点检查网站；旧佣金地址已封锁，未配置新地址时账单等待且不会限制任何人；每笔付款只尝试一次；新增 Worqen 和 Superteam Earn 平台；付款可交给独立的守卫",
     },
     "0.9.6": {
         "ru": "Все пути, по которым агент может писать в память, идут через проверку владельца; приказы распознаются на четырёх языках; память документов и живая связь с Obsidian; платёжный шлюз для агентов с пробой перевода в сети; память называет споры о значении; SDK для Go, Rust, C# и Ruby; Studio не зависает, пока автопилот ждёт сеть",
@@ -23,9 +23,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "Studio 桌面应用中的许可证确认窗口恢复正常：新增「滚动到末尾」按钮，并按文本实际位置判断而非仅依赖滚动事件，确认的含义不变",
     },
     "0.9.4": {
-        "ru": "Лицензия PADAM 1.2 с версии 0.9.4: бесплатно для людей, исследований и организаций с оборотом до 200 000 долларов в год, крупным — лицензия с первой установки (от 49 долларов в месяц); переход на Apache-2.0 через 48 месяцев; окно согласия с полным текстом при первом запуске; Studio отвечает на каждое нажатие; 20 улучшений сна и постквантовые печати",
-        "es": "Licencia PADAM 1.2 desde la versión 0.9.4: gratis para personas, investigación y organizaciones con menos de 200 000 dólares al año, las grandes necesitan licencia desde la primera instalación (desde 49 dólares al mes); conversión a Apache-2.0 a los 48 meses; ventana de aceptación con el texto completo en el primer inicio; Studio responde a cada clic; 20 mejoras del sueño y sellos poscuánticos",
-        "zh": "自 0.9.4 起采用 PADAM 许可证 1.2：个人、研究以及年收入低于 20 万美元的组织免费使用，大型组织自首次安装起需购买许可（每月 49 美元起）；48 个月后转为 Apache-2.0；首次启动时展示完整许可文本供确认；Studio 对每次点击都有回应；20 项睡眠改进与后量子封印",
+        "ru": "Лицензия PADAM 1.2, действует только для выпусков 0.9.4–0.9.6: бесплатно для людей, исследований и организаций с оборотом до 200 000 долларов в год, крупным — лицензия с первой установки (от 49 долларов в месяц); переход на Apache-2.0 через 48 месяцев; окно согласия с полным текстом при первом запуске; Studio отвечает на каждое нажатие; 20 улучшений сна и постквантовые печати",
+        "es": "Licencia PADAM 1.2, válida solo para las versiones 0.9.4–0.9.6: gratis para personas, investigación y organizaciones con menos de 200 000 dólares al año, las grandes necesitan licencia desde la primera instalación (desde 49 dólares al mes); conversión a Apache-2.0 a los 48 meses; ventana de aceptación con el texto completo en el primer inicio; Studio responde a cada clic; 20 mejoras del sueño y sellos poscuánticos",
+        "zh": "PADAM 许可证 1.2，仅适用于 0.9.4–0.9.6 版本：个人、研究以及年收入低于 20 万美元的组织免费使用，大型组织自首次安装起需购买许可（每月 49 美元起）；48 个月后转为 Apache-2.0；首次启动时展示完整许可文本供确认；Studio 对每次点击都有回应；20 项睡眠改进与后量子封印",
     },
     "0.9.3": {
         "ru": "Ускоренный кэш конфликтов и ленивый декод векторов, защита от обхода подтверждения выплат и зацикливания агентов, гибридные zero-knowledge E2E-конверты без хранения переписки на сервере, дедупликация и фильтр упоминаний в Очаге Семьи, расширенный локальный мост браузера для Gemini, ChatGPT и Claude, единый отчёт здоровья БД health-report, экран восстановления Android и автозапуск APK на эмуляторе KVM в CI (паритет 240 из 240).",
@@ -38,9 +38,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "AI 智能体意识方舟：单次唤醒 padam_wake_up、目标账本、HMAC 签名家族接力、无损归档压缩、无秘密指纹泄露的 Shamir 分片、带 HMAC-SHA256 锚点的审计链以及零成本凤凰演练（全部默认关闭，按需开启）。",
     },
     "0.9.2": {
-        "ru": "Лицензия PADAM 1.1: бесплатно для людей и команд, комиссия только с необязательного Заработка, каждый выпуск через 24 месяца становится Apache-2.0; «тихая гавань» для исследований безопасности и ясные правила для форков. Плюс одноразовая подпись агента, меньше ложных блокировок Щита и поиск по перепискам.",
-        "es": "Licencia PADAM 1.1: gratis para personas y equipos, comisión solo en las funciones opcionales de Ganancias, cada versión pasa a Apache-2.0 a los 24 meses; puerto seguro para la investigación de seguridad y reglas claras para los forks. Además, firma de agente de un solo uso, menos bloqueos falsos del Escudo y búsqueda en las conversaciones.",
-        "zh": "PADAM 许可证 1.1：个人和团队免费使用，仅对可选的收益功能收取佣金，每个版本 24 个月后转为 Apache-2.0；为安全研究提供安全港，并明确分叉规则。另有一次性智能体签名、更少的护盾误拦截以及可搜索的对话记忆。",
+        "ru": "Лицензия PADAM 1.1, действует только для выпусков 0.9.2–0.9.3: бесплатно для людей и команд, комиссия только с необязательного Заработка, каждый выпуск через 24 месяца становится Apache-2.0; «тихая гавань» для исследований безопасности и ясные правила для форков. Плюс одноразовая подпись агента, меньше ложных блокировок Щита и поиск по перепискам.",
+        "es": "Licencia PADAM 1.1, válida solo para las versiones 0.9.2–0.9.3: gratis para personas y equipos, comisión solo en las funciones opcionales de Ganancias, cada versión pasa a Apache-2.0 a los 24 meses; puerto seguro para la investigación de seguridad y reglas claras para los forks. Además, firma de agente de un solo uso, menos bloqueos falsos del Escudo y búsqueda en las conversaciones.",
+        "zh": "PADAM 许可证 1.1，仅适用于 0.9.2–0.9.3 版本：个人和团队免费使用，仅对可选的收益功能收取佣金，每个版本 24 个月后转为 Apache-2.0；为安全研究提供安全港，并明确分叉规则。另有一次性智能体签名、更少的护盾误拦截以及可搜索的对话记忆。",
     },
     "0.9.1": {
         "ru": "Нет нарушений — нет письма: рассылка пишет сайту, только если замер нашёл нарушения, лид хранит свой замер, а текст письма совпадает с прайсом и простыми словами объясняет 39 частых правил доступности.",

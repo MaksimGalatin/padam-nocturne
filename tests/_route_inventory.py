@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Инвентарь маршрутов api.py разбором AST: маршрут, строка, проверки роли в теле ветки."""
 import ast
 import re
@@ -27,8 +27,8 @@ def inventory():
     res=[]
     cls=[n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=="Handler"][0]
     for fn in cls.body:
-        if not isinstance(fn,ast.FunctionDef) or fn.name not in("do_GET","_handle_post"): continue
-        meth="GET" if fn.name=="do_GET" else "POST"
+        if not isinstance(fn,ast.FunctionDef) or fn.name not in("_handle_get","_handle_post"): continue
+        meth="GET" if fn.name=="_handle_get" else "POST"
         auth=[n.lineno for n in ast.walk(fn) if isinstance(n,ast.If) and "_authorized" in ast.unparse(n.test)][0]
         def visit(stmts,top=True):
             for n in stmts:

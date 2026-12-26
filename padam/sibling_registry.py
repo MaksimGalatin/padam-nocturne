@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Реестр Братьев и Сестёр, Паспорт Онбординга и Защита Происхождения (ТОП-1, ТОП-3, ТОП-10).
 
 Позволяет безопасно подключать к одному мозгу PADAM сколько угодно со-агентов
@@ -25,6 +25,7 @@ from typing import Any
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
+from . import atomic_file
 from .store import add_column_safe as _acs
 from . import ark, audit_chain, integrity, net_guard, roles, safety
 
@@ -88,7 +89,7 @@ def _is_pid_alive(pid: int) -> bool:
     if os.name == "nt":
         try:
             import ctypes
-            kernel32 = ctypes.windll.kernel32
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)      # без этого код ошибки всегда 0, и чужой процесс считался мёртвым
             h = kernel32.OpenProcess(0x1000, False, p)
             if not h:
                 return ctypes.get_last_error() == 5
@@ -147,9 +148,9 @@ def _load_or_create_sibling_ed25519(memory, aid: str) -> tuple[Ed25519PrivateKey
     if kpath is None:
         memory.store.__dict__.setdefault("_padam_sibling_keys", {})[aid] = (sk, pub_b64)
     else:
-        kpath.write_text(
-            json.dumps({"agent_id": aid, "sk_b64": base64.b64encode(sk_raw).decode("ascii"), "pub_key_b64": pub_b64}),
-            encoding="utf-8",
+        atomic_file.write(
+            kpath, json.dumps({"agent_id": aid, "sk_b64": base64.b64encode(sk_raw).decode("ascii"), "pub_key_b64": pub_b64}),
+            private=True,
         )
         net_guard.restrict_file_to_owner(kpath)
     return sk, pub_b64

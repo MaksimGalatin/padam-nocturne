@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Защиты Феникса отказывают, а не молчат: доли ключа, мандат митоза, шлюз вызовов инструментов."""
 from __future__ import annotations
 

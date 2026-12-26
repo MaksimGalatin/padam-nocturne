@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Прозрачный локальный MCP STDIO JSON-RPC прокси (`padam shield proxy -- <cmd>`).
 
 Защищает ЛЮБОЙ сторонний MCP-сервер (npm / PyPI / Go / локальный бинарник) без изменения
@@ -260,9 +260,10 @@ class McpStdioShieldProxy:
             return []
         try:
             parsed = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             print(f"PADAM Shield: {self.server_name}: not a JSON-RPC line, dropped", file=sys.stderr)
-            return []
+            req_id = self._waiting_id(line)      # вызов не должен ждать вечно ответа, который мы отбросили
+            return [] if req_id is None else [self._unanswered(req_id, "the answer could not be read")]
         out = []
         for msg in parsed if isinstance(parsed, list) else [parsed]:
             if not isinstance(msg, dict):
@@ -272,6 +273,21 @@ class McpStdioShieldProxy:
             except Exception as error:
                 out.append(self._jsonrpc_error(msg.get("id"), -32005, f"PADAM Shield could not check this answer ({type(error).__name__}), so it was not passed on"))
         return out
+
+    def _waiting_id(self, line: str) -> Any:
+        """Номер ждущего запроса из строки, которая целиком не разобралась."""
+        for raw in re.findall(r'"id"\s*:\s*("(?:[^"\\]|\\.){0,200}"|-?\d{1,18})(?=\s*[,}])', line[:2000] + " " + line[-2000:]):
+            try:
+                req_id = json.loads(raw)
+            except ValueError:
+                continue
+            if req_id in self._pending_methods:
+                return req_id
+        return None
+
+    def _unanswered(self, req_id: Any, why: str) -> dict[str, Any]:
+        self._pending_methods.pop(req_id, None)
+        return self._jsonrpc_error(req_id, -32005, f"PADAM Shield: {why}, so nothing was passed on from `{self.server_name}`")
 
     @staticmethod
     def _jsonrpc_error(req_id: Any, code: int, message: str) -> dict[str, Any]:
@@ -305,9 +321,22 @@ class McpStdioShieldProxy:
         # Сервер вправе прислать уведомление или свой запрос между ответами, поэтому его строки читает отдельный
         # поток: раньше первая же такая строка сдвигала все следующие ответы.
         def pump() -> None:
-            for line in proc.stdout:
-                for message in self.relay_server_line(line):
-                    send(message)
+            try:
+                for line in proc.stdout:
+                    try:
+                        for message in self.relay_server_line(line):
+                            send(message)
+                    except OSError:
+                        raise
+                    except Exception as error:      # одна плохая строка не глушит остальные ответы
+                        print(f"PADAM Shield: {self.server_name}: line dropped ({type(error).__name__})", file=sys.stderr)
+                        req_id = self._waiting_id(line)
+                        if req_id is not None:
+                            send(self._unanswered(req_id, "the answer could not be checked"))
+                for req_id in list(self._pending_methods):
+                    send(self._unanswered(req_id, "the server stopped"))
+            except (OSError, ValueError):       # клиент закрыл свою сторону: отвечать некому
+                pass
 
         reader = threading.Thread(target=pump, daemon=True)
         reader.start()
@@ -317,20 +346,36 @@ class McpStdioShieldProxy:
                     continue
                 try:
                     parsed = json.loads(line)
-                except ValueError:
+                except (ValueError, RecursionError):
                     send(self._jsonrpc_error(None, -32700, "Parse error"))
                     continue
                 for req in parsed if isinstance(parsed, list) else [parsed]:
                     if not isinstance(req, dict):
                         send(self._jsonrpc_error(None, -32600, "Invalid Request"))
                         continue
-                    v = self.inspect_client_message(req)
-                    if v["allowed"]:
-                        proc.stdin.write(json.dumps(v["forward"]) + "\n")
-                        proc.stdin.flush()
-                    else:
+                    req_id = req.get("id") if isinstance(req.get("id"), (str, int, float)) else None
+                    try:
+                        v = self.inspect_client_message(req)
+                        forward = json.dumps(v["forward"]) + "\n" if v["allowed"] else ""
+                    except Exception as error:      # непроверенное не передаётся, и агент узнаёт об этом сразу
+                        self._pending_methods.pop(req_id, None)
+                        send(self._jsonrpc_error(req_id, -32005, f"PADAM Shield could not check this request ({type(error).__name__}), so it was not sent"))
+                        continue
+                    if not v["allowed"]:
+                        self._pending_methods.pop(req_id, None)
                         send(v["error_response"])
-            proc.stdin.close()
+                        continue
+                    try:
+                        proc.stdin.write(forward)
+                        proc.stdin.flush()
+                    except OSError:                 # на Windows закрытый канал — OSError, а не BrokenPipeError
+                        if req_id in self._pending_methods:
+                            send(self._unanswered(req_id, "the server stopped"))
+                        raise BrokenPipeError from None
+            try:
+                proc.stdin.close()
+            except OSError:                         # сервер закрылся раньше
+                pass
             reader.join(timeout=10)
         except BrokenPipeError:
             reader.join(timeout=3)      # сервер закрылся сам: отдаём то, что он успел ответить

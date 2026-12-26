@@ -16,4 +16,4 @@ Starts the local [PADAM NOCTURNE](https://github.com/MaksimGalatin/padam-nocturn
 
 You need Python 3.10 or newer, or uv. Memory stays in one SQLite file on your computer.
 
-License: [PADAM License 1.2](https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE), source-available. Copyright (c) 2026 Maksim Valentinovich Galatin (Maksim Halatsin), licensed to CODE Eternal LLC.
+License: [PADAM License 1.3](https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE), source-available. Copyright (c) 2026 Maksim Valentinovich Galatin (Maksim Halatsin), licensed to CODE Eternal LLC.

@@ -201,7 +201,7 @@ def _run_webhook_case(case: dict[str, Any], db_dir: Path) -> tuple[bool, str]:
             return ok, f"agent={res['agent_payout']['agent_id']},share={res['monetization']['agent_share_pct']}"
 
         digital_stores._verify_store_credentials = (
-            lambda st, base, raw_key, seller_id="", allow_localhost=False: {"owner_name": st, "external_store_id": f"{st}_ext"}
+            lambda st, base, raw_key, seller_id="", allow_localhost=False, memory=None: {"owner_name": st, "external_store_id": f"{st}_ext"}
         )
         for st_t, wh_s in (("lemonsqueezy", "ls_wh"), ("gumroad", "gr_wh"), ("payhip", "ph_wh"), ("sellfy", "sf_wh"), ("whop", "ws_wh_0")):
             digital_stores.connect_and_verify_store(mem, store_type=st_t, api_key=f"{st_t}_api_k", webhook_secret=wh_s)

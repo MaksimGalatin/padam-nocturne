@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 # -*- coding: utf-8 -*-
 """Верификатор 165-байтовых снимков SPL и дельт симуляции RPC (`RpcSimulationDeltaVerifier`).
 

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Энергетический Автопилот, Учёт Квот Токенов (день/неделя/месяц) и Казначей Феникса.
 
 Обеспечивает бесперебойную автономную работу каждого агента и всей Семьи:

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-PADAM-1.2
+// SPDX-License-Identifier: LicenseRef-PADAM-1.3
 function assertLocalUrl(rawUrl) {
   const raw = String(rawUrl || "").trim();
   let parsed;

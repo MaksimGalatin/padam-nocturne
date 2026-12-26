@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """JS Supply-Chain & Crypto-Clipper Guard — защита от подмены скриптов CDN (кейс Optimizely и 32 банков).
 
 Проверяет целевой сайт (или оффлайн HTML/заголовки/скрипты за $0):
@@ -829,6 +829,7 @@ _BROWSER_NO_NETWORK_ARGS = [
 _MAX_BROWSER_REQUESTS = 80
 
 
+@net_guard.without_database()
 def _render_isolated(url: str, *, allow_localhost: bool, timeout_s: int) -> tuple[str, list[str]]:
     """HTML и адреса скриптов после выполнения страницы. Любая сеть — только через `_fetch_bytes_safe`."""
     from playwright.sync_api import sync_playwright

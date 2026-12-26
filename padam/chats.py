@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Чистые переписки с каждым агентом без кода/инструментов и хронология в графе памяти."""
 from __future__ import annotations
 
 import contextlib
 import hashlib
 import json
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -179,7 +180,7 @@ def _строки_с_места(path: Path, start: int, метка: dict[str, An
             if not сырая.endswith(b"\n"):
                 try:
                     json.loads(сырая)
-                except ValueError:
+                except (ValueError, RecursionError):
                     return
             место += len(сырая)
             метка["offset"] = место
@@ -952,11 +953,27 @@ def _разобрать_файл(kind: str, path_str: str, include_workers: bool
     return (it if it and (include_workers or not it.get("is_worker")) else None), состояние
 
 
+def _в_фон() -> None:
+    """Помощник, читающий переписки, уступает диск и процессор всему остальному.
+
+    26.12.2026: первый проход читает все переписки (у владельца 22 ГБ), и на жёстком диске другие программы стояли в очереди."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            k32 = ctypes.windll.kernel32
+            k32.GetCurrentThread.restype = ctypes.c_void_p
+            k32.SetThreadPriority(ctypes.c_void_p(k32.GetCurrentThread()), 0x00010000)     # THREAD_MODE_BACKGROUND_BEGIN
+        else:
+            os.nice(10)
+    except Exception:
+        pass
+
+
 def _пул_разбора() -> Any:
     global _ПУЛ_РАЗБОРА
     if _ПУЛ_РАЗБОРА is None:
         from concurrent.futures import ProcessPoolExecutor
-        _ПУЛ_РАЗБОРА = ProcessPoolExecutor(max_workers=1)
+        _ПУЛ_РАЗБОРА = ProcessPoolExecutor(max_workers=1, initializer=_в_фон)
     return _ПУЛ_РАЗБОРА
 
 

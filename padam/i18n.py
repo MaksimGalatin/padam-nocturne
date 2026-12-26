@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Язык командной строки и REST-консоли: английский или русский.
 
 PADAM_LANG=en|ru задаёт язык явно. Без неё — язык системы: переменные LC_ALL / LC_MESSAGES / LANG / LANGUAGE,
@@ -44,7 +44,7 @@ def using_lang(code: str):
 
 def lang() -> str:
     """'ru', 'en', 'es' или 'zh'. Аудит фазы 3, SM-09: PADAM_LANG=es/zh раньше молча отбрасывался.
-    Сообщения командной строки пока двуязычные: t() для es/zh отдаёт английский текст."""
+    t() для es/zh берёт перевод из i18n_answers, а чего там нет — отдаёт по-английски."""
     once = _once.get()
     if once:
         return once
@@ -71,7 +71,11 @@ def report(text: str, пары: dict[str, str]) -> str:
 
 def t(ru: str, en: str) -> str:
     """Строка на языке пользователя."""
-    return ru if lang() == "ru" else en
+    язык = lang()
+    if язык in ("es", "zh"):
+        from .i18n_answers import translate
+        return translate(en, язык)
+    return ru if язык == "ru" else en
 
 
 def input_error(e: BaseException) -> str:
@@ -86,6 +90,21 @@ def input_error(e: BaseException) -> str:
 # Отказы, которые человек видит в окне Студии. В коде они английские, потому что их читают и модели; окно показывает
 # их на языке человека и сразу говорит, что сделать (24.12.2026). Ключ — начало английского текста, хвост сохраняется.
 _ERRORS: dict[str, tuple[str, str, str, str]] = {
+    "quarantined record not found": (
+        "Записи на проверке с таким номером нет: возможно, она уже разобрана. Обновите список.",
+        "There is no held record with this id: it may already be reviewed. Refresh the list.",
+        "No hay ningún registro retenido con ese id: quizá ya se revisó. Actualice la lista.",
+        "没有此编号的待审记录：可能已处理。请刷新列表。"),
+    "reason or valid quarantined id is required": (
+        "Выберите запись на проверке: отклоняются записи, задержанные по той же причине.",
+        "Choose a held record: records held for the same reason are rejected.",
+        "Elija un registro retenido: se rechazan los retenidos por el mismo motivo.",
+        "请选择一条待审记录：将拒绝因相同原因被拦下的记录。"),
+    "database is locked": (
+        "База занята другой программой PADAM. Подождите несколько секунд и повторите.",
+        "The database is busy with another PADAM program. Wait a few seconds and try again.",
+        "Otro programa de PADAM está usando la base. Espere unos segundos e inténtelo de nuevo.",
+        "数据库正被另一个 PADAM 程序使用。请等待几秒后重试。"),
     "Provide either snapshot_id or as_of": (
         "Укажите дату или номер снимка, с которым нужно сравнить память.",
         "Enter a date or a snapshot id to compare the memory with.",

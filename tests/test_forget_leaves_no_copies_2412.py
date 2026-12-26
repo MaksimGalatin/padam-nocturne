@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """24.12.2026: «забыть» стирает текст везде, где он лежал второй раз, и честно говорит, если журнал пока занят."""
 from __future__ import annotations
 
@@ -104,8 +104,11 @@ def test_forget_is_honest_while_another_program_reads(mem, monkeypatch):
     reader.rollback()
     reader.close()
     for _ in range(200):
-        if not _files(mem):
-            break
+        try:
+            if not _files(mem):
+                break
+        except PermissionError:      # Windows: фоновая очистка в этот миг держит файл журнала
+            pass
         real(0.05)
     assert _files(mem) == [], "журнал очищен в фоне, как только база освободилась"
 

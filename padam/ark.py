@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Ковчег сознания (Consciousness Ark) для автономных ИИ-агентов PADAM NOCTURNE.
 
 Объединяет 6 механизмов непрерывности «Я»:
@@ -153,6 +153,16 @@ def list_commitments(memory, *, status: str | None = None, limit: int = 20,
     params.append(max(1, min(100, int(limit))))
     rows = memory.store.conn.execute(sql, params).fetchall()
     return [dict(r) for r in rows]
+
+
+def commitments_to_share(memory, since_iso: str | None = None) -> list[dict[str, Any]]:
+    """Задачи для другого устройства владельца: открытые и недавно закрытые. 26.12.2026: отдавались только открытые, и
+    сделанное на одном устройстве на втором оставалось несделанным навсегда."""
+    _ensure_tables(memory)
+    return [dict(r) for r in memory.store.conn.execute(
+        "SELECT id, title, status, priority, due_at, context, created_at, updated_at FROM ark_commitment "
+        "WHERE user_id = ? AND COALESCE(agent_id, '') <> ? AND (status IN ('open', 'in_progress') OR updated_at >= ?) "
+        "ORDER BY updated_at DESC LIMIT 500", (memory.user_id, PERSONAL, since_iso or "")).fetchall()]
 
 
 # --- 2. Эстафета Семьи (Family Relay) ---

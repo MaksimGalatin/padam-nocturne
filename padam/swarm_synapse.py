@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Локальный Меж-Агентский Синдикат (P2P Swarm Synapse).
 
 Обеспечивает мгновенную синхронизацию контекста и синаптических импульсов

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Модуль автономного заработка на фриланс-биржах, HTTP/Webhook-коннектора и монетизации $AIFA.
 
 Ключевые принципы и инварианты:
@@ -375,6 +375,42 @@ def _без_блокировки_базы(memory=None):
         yield
     finally:
         lk._acquire_restore(state)
+
+
+_ИДЁТ: set[str] = set()
+_ИДЁТ_ЗАМОК = threading.Lock()
+
+
+@contextmanager
+def _только_одно(ключ: str, занято: str):
+    """Второе такое же действие не начинается, пока первое ждёт сеть: замок базы в это время отпущен."""
+    with _ИДЁТ_ЗАМОК:
+        if ключ in _ИДЁТ:
+            raise ValueError(занято)
+        _ИДЁТ.add(ключ)
+    try:
+        yield
+    finally:
+        with _ИДЁТ_ЗАМОК:
+            _ИДЁТ.discard(ключ)
+
+
+_ОЧЕРЕДИ: dict[str, threading.RLock] = {}
+
+
+@contextmanager
+def _по_очереди(ключ: str, секунд: float = 60.0):
+    """Такие же действия идут одно за другим. Ждём без замка базы, иначе две нитки остановили бы друг друга."""
+    with _ИДЁТ_ЗАМОК:
+        очередь = _ОЧЕРЕДИ.setdefault(ключ, threading.RLock())
+    with net_guard.without_database():
+        взяла = очередь.acquire(timeout=секунд)
+    if not взяла:
+        raise TimeoutError(ключ)
+    try:
+        yield
+    finally:
+        очередь.release()
 
 
 def _ensure(memory) -> None:
@@ -817,7 +853,7 @@ def connect_exchange_account(
     allow_localhost: bool = False,
 ) -> dict[str, Any]:
     """Подключает пользовательский профиль биржи (OAuth/API/Webhook или Desk) без хранения открытых секретов."""
-    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
+    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.3: Заработок — только после согласия
     _ensure(memory)
     plat = _clean_platform(platform)
     md = _clean_mode(mode)
@@ -1105,7 +1141,7 @@ class ExchangeHttpAdapter:
                     txt = resp.read().decode("utf-8", errors="replace")
                     try:
                         parsed = json.loads(txt) if txt.strip() else {}
-                    except json.JSONDecodeError:
+                    except (json.JSONDecodeError, RecursionError):
                         return int(resp.status), {"ok": False, "error": "invalid_json_response"}
                     return int(resp.status), parsed
             except urllib.error.HTTPError as exc:
@@ -1700,7 +1736,7 @@ def propose_or_place_bid(
     owner_approved: bool = False,
 ) -> dict[str, Any]:
     """Готовит или отправляет отклик на заказ; публикация возможна только по явному owner_approved=True (и PADAM_FREELANCE_AUTOBID=1)."""
-    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
+    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.3: Заработок — только после согласия
     order = _get_order(memory, order_id)
     if order["status"] == "rejected_security":
         return {"ok": False, "order_id": order_id, "error": _msg("Нельзя делать ставку на отклонённый по безопасности заказ.", "A bid cannot be placed on an order refused for security reasons.")}
@@ -1768,7 +1804,7 @@ def dispatch_bid_http(
     allow_localhost: bool = False,
 ) -> dict[str, Any]:
     """Отправляет ставку на реальный REST endpoint биржи (строго при снятом замке и одобрении владельца)."""
-    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
+    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.3: Заработок — только после согласия
     res = propose_or_place_bid(memory, order_id, owner_approved=owner_approved)
     if not res.get("ok") or res.get("status") != "ready_to_send" or res.get("dispatch_state") or not owner_approved or freelance_locks_status()["freelance_autobid_locked"]:
         return {**res, "http_dispatched": False}
@@ -1827,7 +1863,7 @@ def execute_order_with_swarm(
     agent_id: str = "aifa",
 ) -> dict[str, Any]:
     """Передаёт заказ в исполнение Рою: coop_broker + изолированная ветка + Совет Семьи + проверка сметы."""
-    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
+    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.3: Заработок — только после согласия
     order = _get_order(memory, order_id)
     if order["status"] == "rejected_security":
         return {"ok": False, "order_id": order_id, "error": _msg("Заказ заблокирован по безопасности.", "The order is blocked for security reasons.")}
@@ -3061,7 +3097,7 @@ def set_autopilot_state(memory, *, running: bool, interval_s: float = 300.0, not
     # GLM раунд 3, Паттерн 1 (18.11.2026): замок владельца внутри, а не только у вызывающего. API передаёт актёра;
     # агент с ролью не-владельца получит PermissionError, даже если найдёт обходной путь к функции.
     if running:  # включить — только после согласия; остановить можно всегда
-        from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
+        from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.3: Заработок — только после согласия
     from . import roles as _roles
     _roles.require_owner(actor, "autopilot_start" if running else "autopilot_stop")
     _ensure(memory)
@@ -3091,10 +3127,23 @@ _AUTOPILOT_WORKER_STOP = threading.Event()
 _AUTOPILOT_WORKER_THREAD: threading.Thread | None = None
 
 
-@_synchronized_memory
 def run_autopilot_cycle(memory, *, allow_localhost: bool = False) -> dict[str, Any]:
+    """Один цикл за раз. 26.12.2026: пока цикл ждал сеть, кнопка «Запустить» могла начать второй рядом с ним."""
+    ключ = f"autopilot {memory.user_id} {getattr(memory.store, 'path', '')}"
+    try:
+        with _только_одно(ключ, ключ):
+            return _run_autopilot_cycle(memory, allow_localhost=allow_localhost)
+    except ValueError as exc:
+        if str(exc) != ключ:
+            raise
+        return {"ok": True, "skipped": True, "reason": "cycle_already_running",
+                "note": _msg("Предыдущий цикл ещё работает.", "The previous cycle is still running.")}
+
+
+@_synchronized_memory
+def _run_autopilot_cycle(memory, *, allow_localhost: bool = False) -> dict[str, Any]:
     """Полный автономный цикл Роя: опрос бирж и магазинов -> отклики -> исполнение -> безопасная сдача -> выплаты."""
-    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
+    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.3: Заработок — только после согласия
     st = get_autopilot_state(memory)
     if not st["autopilot_running"]:
         return {"ok": True, "skipped": True, "reason": "autopilot_stopped_by_owner", "state": st}

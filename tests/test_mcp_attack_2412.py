@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """24.12.2026: находки проверки сервера MCP — обрывы, пакет «только чтение», тревога от знакомства, чужие адреса и пути."""
 from __future__ import annotations
 

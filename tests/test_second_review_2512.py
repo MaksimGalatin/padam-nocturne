@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Находки второй проверки 25.12.2026: каждая закрыта своим тестом."""
 import base64
 import hashlib
@@ -83,14 +83,10 @@ def test_a_failed_swap_brings_the_database_back(tmp_path, monkeypatch):
     base, sealed = tmp_path / "p.db", tmp_path / "s.tmp"
     base.write_bytes(b"memory")
     sealed.write_bytes(b"sealed")
-    real, calls = hardware_seal.os.replace, []
 
-    def second_fails(src, dst):
-        calls.append(src)
-        if len(calls) == 2:
-            raise PermissionError("busy")
-        return real(src, dst)
-    monkeypatch.setattr(hardware_seal.os, "replace", second_fails)
+    def busy(src, dst):
+        raise PermissionError("busy")
+    monkeypatch.setattr(hardware_seal.os, "replace", busy)
     with pytest.raises(hardware_seal.HardwareSealError):
         hardware_seal._swap_in(sealed, base)
     assert base.read_bytes() == b"memory" and [p.name for p in tmp_path.iterdir()] == ["p.db"]

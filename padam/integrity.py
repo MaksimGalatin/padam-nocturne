@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Подпись владельца на записях о личности и предпочтениях.
 
 Зачем: identity и preference не затухают, поэтому подменённая запись живёт вечно. PADAM уже
@@ -19,9 +19,12 @@ import hmac
 import json
 import os
 import secrets
+import sqlite3
 from pathlib import Path
 
+from . import atomic_file
 from . import config
+from .i18n import t
 
 # 18.11.2026: кэш живёт на самом объекте хранилища, а не в словаре по id(): Python выдаёт тот же id новому объекту
 # после сборки мусора, и новая база наследовала состояние умершей (Совет видел «цепь стёрта»).
@@ -42,15 +45,20 @@ def owner_key(store) -> tuple[bytes, bool]:
             return store.__dict__["_padam_owner_key_mem"], True
         return store.__dict__["_padam_owner_key_mem"], False
     if путь.exists():
-        текст = путь.read_text(encoding="ascii").strip()
-        ключ = _распечатать(текст)
+        текст = путь.read_bytes().decode("ascii", "replace").strip()
+        try:
+            ключ = _распечатать(текст)
+        except ValueError:                  # не шестнадцатеричная запись
+            ключ = b""
         if len(ключ) != 32:
-            raise ValueError(f"owner key file is damaged ({len(ключ)} of 32 bytes): {путь}; restore it from a backup")
+            raise ValueError(t(f"файл ключа владельца повреждён: {путь}. Верните его из резервной копии: `padam restore <файл.padambak>`",
+                               f"the owner key file is damaged: {путь}. Bring it back from a backup: `padam restore <file.padambak>`"))
         if _печать_включена() and not текст.startswith("dpapi:"):
             _записать_ключ(путь, ключ)                # открытый ключ запечатывается на месте по желанию владельца
         return ключ, False
     ключ = secrets.token_bytes(32)
-    _записать_ключ(путь, ключ)
+    if not _записать_ключ(путь, ключ, only_new=True):
+        return owner_key(store)             # в этот же миг ключ создала другая программа: берём её ключ
     return ключ, True
 
 
@@ -61,22 +69,60 @@ def replace_owner_key(memory, ключ: bytes) -> None:
     if путь is None:
         return
     from . import live_mesh, phoenix_beacon
-    свои = []
-    for файл, читать, писать in ((live_mesh._node_key_path(memory.store), live_mesh._load_node_secrets, live_mesh._save_node_secrets),
-                                 (phoenix_beacon._beacon_key_path(memory.store), phoenix_beacon._read_key, phoenix_beacon._write_key)):
-        if файл is not None and файл.exists():
-            свои.append((писать, читать(memory)))
-    _записать_ключ(путь, ключ)
-    for писать, секрет in свои:
-        if секрет:
-            писать(memory, секрет)
+    свои = ((live_mesh._node_key_path(memory.store), live_mesh._load_node_secrets, live_mesh._save_node_secrets),
+            (phoenix_beacon._beacon_key_path(memory.store), phoenix_beacon._read_key, phoenix_beacon._write_key))
+    # Новые файлы готовятся рядом до смены ключа: после обрыва повтор находит их готовыми и только ставит на место.
+    if not путь.exists() or owner_key(memory.store)[0] != ключ:
+        for файл, читать, писать in свои:
+            if файл.exists() and (секрет := читать(memory)):
+                писать(memory, секрет, owner=ключ, to=_новый(файл))
+        _записать_ключ(путь, ключ)
+    for файл, _читать, _писать in свои:
+        if _новый(файл).exists():
+            atomic_file.replace(_новый(файл), файл)
+
+
+def _новый(файл: Path) -> Path:
+    return файл.with_name(файл.name + ".next")
+
+
+PENDING_SQL = "CREATE TABLE IF NOT EXISTS owner_key_pending (id INTEGER PRIMARY KEY CHECK (id = 1), sha256 TEXT NOT NULL)"
+
+
+def plan_key_change(store, con, ключ: bytes) -> None:
+    """Смена ключа вместе с базой. База и ключ — два файла, одним шагом их не подменить: новый ключ ложится рядом, а в
+    новой базе остаётся пометка о нём. Обрыв между ними доделывает следующее открытие базы (finish_key_change)."""
+    con.execute(PENDING_SQL)
+    con.execute("INSERT INTO owner_key_pending (id, sha256) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET sha256 = excluded.sha256",
+                (hashlib.sha256(ключ).hexdigest(),))
+    _записать_ключ(_новый(key_path(store)), ключ)
+
+
+def finish_key_change(store, con) -> bool:
+    """Поставить ключ, который ждёт рядом с базой. Базу ещё не подменили — ключ не трогаем: он относится не к ней."""
+    путь = key_path(store)
+    if путь is None or not _новый(путь).exists():
+        return False
+    ключ = _распечатать(_новый(путь).read_text(encoding="ascii").strip())
+    try:
+        ждёт = con.execute("SELECT sha256 FROM owner_key_pending WHERE id = 1").fetchone()
+    except sqlite3.OperationalError:
+        ждёт = None
+    if ждёт is None or ждёт[0] != hashlib.sha256(ключ).hexdigest():
+        return False
+    from types import SimpleNamespace
+    replace_owner_key(SimpleNamespace(store=store), ключ)
+    con.execute("UPDATE owner_key_pending SET sha256 = '' WHERE id = 1")
+    con.commit()
+    atomic_file.remove(_новый(путь))
+    return True
 
 
 def set_aside(файл: Path) -> Path:
     """Файл не открывается нынешним ключом: он не стирается, а откладывается рядом."""
     from datetime import datetime, timezone
     новое = файл.with_name(f"{файл.name}.unreadable_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')}")
-    os.replace(файл, новое)
+    atomic_file.replace(файл, новое)
     return новое
 
 
@@ -97,23 +143,21 @@ def _распечатать(текст: str) -> bytes:
     return bytes.fromhex(текст)
 
 
-def _записать_ключ(путь: Path, ключ: bytes) -> None:
-    прежнее = путь.read_text(encoding="ascii") if путь.exists() else None
+def _записать_ключ(путь: Path, ключ: bytes, *, only_new: bool = False) -> bool:
+    текст = ключ.hex()
     if _печать_включена():
         import base64
         from . import hardware_seal
-        путь.write_text("dpapi:" + base64.b64encode(hardware_seal._dpapi_protect(ключ)).decode("ascii"), encoding="ascii")
-        if _распечатать(путь.read_text(encoding="ascii").strip()) != ключ:   # не читается обратно — вернуть прежнее
-            путь.write_text(прежнее if прежнее is not None else ключ.hex(), encoding="ascii")
-    else:
-        врем = путь.with_name(f"{путь.name}.{os.getpid()}.tmp")
-        врем.write_text(ключ.hex(), encoding="ascii")
-        os.replace(врем, путь)
+        запечатан = "dpapi:" + base64.b64encode(hardware_seal._dpapi_protect(ключ)).decode("ascii")
+        if _распечатать(запечатан) == ключ:          # не открывается обратно — ключ остаётся открытым, но не теряется
+            текст = запечатан
+    записан = atomic_file.write(путь, текст, encoding="ascii", only_new=only_new)
     if os.name == "posix":
         try:
             os.chmod(путь, 0o600)
         except OSError:
             pass
+    return записан
 
 
 def _размыта_граница(*поля) -> bool:

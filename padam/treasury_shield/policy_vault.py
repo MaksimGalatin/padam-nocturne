@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 # -*- coding: utf-8 -*-
 """Хранилище суверенной политики, анти-откат эпох, привязка к хосту и цепь аудита (SovereignPolicyVault).
 

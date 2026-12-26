@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Инструменты пресейла, B2B-аудита и коммерциализации кибербезопасности CODE / PADAM (доработки 1-10)."""
 from __future__ import annotations
 
@@ -880,6 +880,7 @@ _REQUIRED_SITE_HEADERS = (
 )
 
 
+@net_guard.without_database()
 def audit_site_headers(
     url: str,
     *,

@@ -15,24 +15,21 @@ def _lic():
 def test_license_11_key_clauses():
     t = _lic()
     for фраза in (
-        "PADAM LICENSE 1.2",
-        "LicenseRef-PADAM-1.2",
+        "PADAM LICENSE 1.3",
+        "LicenseRef-PADAM-1.3",
         '"Your Infrastructure"',             # облако разрешено
         "continuous-integration runners",
         "Security research and independent testing (safe harbor)",
         "ninety (90) days",
         "8. NOTICES",
         "two (2) business days",
-        "Release 0.8.0 also converts to the Apache License",
-        "An omitted or late manifest does not postpone conversion",
-        "unmodified official binary packages",
-        "copyright and patent grants",
         "whichever is lower",
         "These rates apply even if the Platform Terms do not restate them",
         "habitually resides",
         "Platform Terms disputes",
         "@padam/shield",
-        "you may choose to use it under this version 1.2 instead",
+        "Nothing in this version 1.3 delays, narrows or withdraws that conversion",
+        "using an earlier Release does not require accepting this version 1.3",
     ):
         assert фраза in t, фраза
 
@@ -53,7 +50,8 @@ def test_no_outdated_wording_left():
             s = p.read_text(encoding="utf-8")
         except Exception:
             continue
-        assert "LicenseRef-PADAM-1.0" not in s, f
+        # Прежние тексты законно названы только там, где перечислены прежние выпуски.
+        assert f in ("COMMERCIAL_LICENSE_TERMS.md", "docs/COMMERCIAL_ENTERPRISE_MSA_EN.md") or "LicenseRef-PADAM-1.0" not in s, f
         assert "172 countries" not in s, f
 
 
@@ -83,21 +81,21 @@ def test_license_12_protections_0712():
     метки, 3x за хостинг, исправление покупкой, агенты и шлюзы, удаление копий, 7 дней для форков."""
     t = _lic()
     for фраза in (
-        "forty-eight (48) months after its Release Date",
-        "continues to apply unchanged (Section 5(c))",
         "(j) Agents and Intermediaries",
-        '"Small Entity" means',
-        "(f) Free Use Threshold",
+        '"Noncommercial Use" means',
+        '"Commercial Use" means any other use',
+        "(f) Free Use and Paid Use",
+        "No Automatic Conversion",
+        "to serve your customers is also use on Your Infrastructure",
+        "is private study even if you work in a related profession",
         "(j) Liquidated Damages for Hosting and Redistribution",
         '"Reference Fee" is the annual fee of the Commercial License tier',
         "no less than USD 5,000",
         "as training, fine-tuning, distillation, evaluation or retrieval data",
-        "This Section 6(e) ends on that Change Date",
         "17 U.S.C. § 512(g)",
         "(b) Cure by Licensing",
         "seven (7) days after you receive notice",
         "(l) Canary Evidence",
-        "never changes that Release's own Change Date in either direction",
         "regardless of how the charge is labeled",
         "(c) Wind-down:",
         "at most once in any twenty-four (24) months",
@@ -107,13 +105,9 @@ def test_license_12_protections_0712():
         "a written statement of the claimed breach, period and basis",
         "including unpublished intermediate measurements",
         "(seven (7), fifteen (15) or thirty (30) days)",
-        "liquidated damages under Section 4(j) or intellectual-property infringement",
         "4(c), 4(h), 4(i), 4(j), 10(i) and 10(j)",
         "without running the Software for third parties, is not a hosted service",
-        "never exempts a Large Entity from the Commercial License fee",
-        "code from any Release whose Change Date has passed",
         "in any bundle, container image, installer, executable or other package",
-        "never licenses, ratifies or validates any copy, fork, package, hosted service, dataset or machine-learning model",
         "impoundment and destruction of infringing copies, container images, search indexes and trained model weights",
     ):
         assert фраза in t, фраза

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Гибридное извлечение.
 
 Одна стратегия поиска всегда что-то упускает. Векторная не находит точных
@@ -129,6 +129,62 @@ def _query_terms_and_stems(query: str) -> tuple[list[str], list[str]]:
     return list(terms), list(stems)
 
 
+_ДЕФИСЫ = "-\u2010\u2011"
+_СОСТАВНОЕ_RE = re.compile(rf"[^\W\d_]+(?:[{_ДЕФИСЫ}][^\W\d_]+)+")
+_ДЕФИС_В_СЛОВЕ_RE = re.compile(rf"(?<=[^\W\d_])[{_ДЕФИСЫ}](?=[^\W\d_])")
+
+
+def join_hyphens(text: str) -> str:
+    """«Wi-Fi» → «WiFi»: одно слово, записанное через дефис и слитно. Дефисы у цифр не трогаются: «10-2» — не «102»."""
+    return _ДЕФИС_В_СЛОВЕ_RE.sub("", text)
+
+
+@functools.lru_cache(maxsize=256)
+def _query_compounds(query: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """Слова запроса, написанные через дефис: (слитно, части)."""
+    q = embeddings.fold_diacritics((query or "").lower())
+    return tuple(dict.fromkeys((join_hyphens(w), tuple(re.findall(r"\w+", w))) for w in _СОСТАВНОЕ_RE.findall(q)))
+
+
+@functools.lru_cache(maxsize=256)
+def _other_spellings(query: str) -> tuple[str, ...]:
+    """Выражения FTS5 для другого написания слов запроса: «wifi» ищет и «Wi-Fi», «Wi-Fi» — и «wifi».
+
+    Индекс хранит «Wi-Fi» как два соседних слова, поэтому слитное слово ищется фразами из двух частей. Редкое слово
+    находит только своё написание через дефис или пробел: фразы, которой в памяти нет, поиск просто не встретит.
+    """
+    out = [f'"{joined[:80]}"*' for joined, _ in _query_compounds(query)]
+    terms, _ = _query_terms(query)
+    if len(terms) <= 4:                      # длинный вопрос и так находит записи по остальным словам
+        for t in terms:
+            if 4 <= len(t) <= 12 and t.isalpha():
+                out += [f'"{t[:i]} {t[i:]}"' for i in range(1, len(t) - 1)
+                        if not (t[:i] in _СЛУЖЕБНЫЕ and t[i:] in _СЛУЖЕБНЫЕ)]
+    return tuple(dict.fromkeys(out))
+
+
+def _same_spelling(query: str, terms: tuple[str, ...], text: str, words: list[str]) -> list[str]:
+    """Слова текста, приведённые к написанию запроса, чтобы охват считался одинаково для «wifi» и «Wi-Fi»."""
+    if any(d in text for d in _ДЕФИСЫ):
+        joined = {join_hyphens(w): tuple(re.findall(r"\w+", w)) for w in _СОСТАВНОЕ_RE.findall(text)}
+        for t in terms:
+            parts = joined.get(t)
+            if parts:
+                out, i = [], 0
+                while i < len(words):
+                    if tuple(words[i:i + len(parts)]) == parts:
+                        out.append(t)
+                        i += len(parts)
+                    else:
+                        out.append(words[i])
+                        i += 1
+                words = out
+    for whole, parts in _query_compounds(query):
+        if whole in words:
+            words = [p for w in words for p in (parts if w == whole else (w,))]
+    return words
+
+
 def _positions(terms: tuple[str, ...], doc_words: list[str]) -> list[list[int]]:
     """Где в тексте стоит каждый термин. Слово подходит, если совпадают первые 5 букв (короткий термин — целиком в начале).
 
@@ -164,9 +220,11 @@ def _proximity(places: list[list[int]], window: int) -> float:
 def query_match(query: str, content: str, window: int = 4) -> tuple[float, float, float]:
     """(охват терминов, доля точных слов, близость фразы) за один разбор текста."""
     terms, _ = _query_terms(query)
-    doc_words = re.findall(r"\w+", embeddings.fold_diacritics(content.lower())) if terms and content else []
+    text = embeddings.fold_diacritics(content.lower()) if terms and content else ""
+    doc_words = re.findall(r"\w+", text)
     if not doc_words:
         return 0.0, 0.0, 0.0
+    doc_words = _same_spelling(query, terms, text, doc_words)
     places = _positions(terms, doc_words)
     near = _proximity(places, window) if len(terms) >= 2 and len(doc_words) >= 2 else 0.0
     return (*_coverage(terms, doc_words, places), near)
@@ -448,7 +506,7 @@ def rank_lexical(store, user_id: str, scope: str | tuple[str, ...] | list[str], 
     # 15.12.2026: «слово» в 20 000 знаков FTS5 читает как фразу из тысяч токенов; начала в 80 знаков хватает (поиск по префиксу)
     terms = list(dict.fromkeys(s[:80] for s in stems))[:400]
     # OR по терминам: пусть BM25 сам взвесит редкие выше частых, а затем поднимем записи с полным охватом терминов
-    match = " OR ".join(f'"{t}"*' for t in terms)
+    match = " OR ".join([*(f'"{t}"*' for t in terms), *_other_spellings(query)])
     st_placeholders = ",".join("?" * len(statuses))
     if isinstance(scope, (tuple, list)):
         scopes_list = [s for s in dict.fromkeys(scope) if s]

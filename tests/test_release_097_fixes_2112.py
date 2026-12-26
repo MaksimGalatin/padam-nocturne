@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Дефекты, найденные при проверке коммитов перед выпуском 0.9.7."""
 from __future__ import annotations
 

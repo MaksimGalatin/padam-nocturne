@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 # -*- coding: utf-8 -*-
 # Copyright (c) 2026 Maksim Valentinovich Galatin · CODE Eternal LLC
 """Разбор срабатываний сканера: 28 фильтров ложных тревог и 2 новых правила.

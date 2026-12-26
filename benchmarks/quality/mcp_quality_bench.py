@@ -26,7 +26,7 @@ os.environ["OLLAMA_URL"] = "http://127.0.0.1:9"
 os.environ["PADAM_EMBEDDER"] = "builtin"
 
 def _padam_accept_license_for_temp_db() -> None:
-    """10.12.2026: сервер MCP без принятой Лицензии 1.2 не выполняет инструменты. Этот наш замер работает на
+    """10.12.2026: сервер MCP без принятой Лицензии 1.3 не выполняет инструменты. Этот наш замер работает на
     временной базе, поэтому принимает Лицензию тем же путём, что сервер без экрана: SHA-256 файла LICENSE."""
     import hashlib as _hl
     import os as _os
@@ -47,7 +47,7 @@ if str(ROOT) not in sys.path:
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
-from padam import anchor, config, embeddings, mcp_server  # noqa: E402
+from padam import anchor, config, embeddings, mcp_server, receipt_proof  # noqa: E402
 from padam.memory import Memory  # noqa: E402
 from padam.store import Store  # noqa: E402
 
@@ -324,7 +324,7 @@ def run_benchmark(dataset_path: Path) -> dict:
                 rcpt = m._last_receipt
                 if (
                     rcpt
-                    and rcpt.get("format") == "padam-forget-receipt/2"
+                    and receipt_proof.verify(rcpt)["ok"]
                     and rcpt.get("memory_id") == mid
                     and rcpt.get("key_destroyed") is True
                     and rcpt.get("leaf_forget_hex")

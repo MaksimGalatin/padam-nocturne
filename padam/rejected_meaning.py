@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Пересказ записи, которую владелец уже отклонил (16.12.2026).
 
 Отпечаток ловит тот же текст, близость векторов — почти тот же. Пересказ («Our headquarters is in Lima since

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Тесты Волны 6 — 20 ТОП-улучшений паритета с лучшими мировыми конкурентами (PADAM NOCTURNE)."""
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Локальный многостраничный сканер доступности (WCAG) на базе Playwright + axe-core ($0.00)."""
 from __future__ import annotations
 
@@ -255,6 +255,7 @@ def _render_reports(
     return _report("\n".join(lines), _REPORT_EN), _report(html_report, _REPORT_EN)
 
 
+@net_guard.without_database()
 def scan_website_accessibility(
     url: str,
     *,

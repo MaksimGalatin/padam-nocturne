@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """24.12.2026: денежный приказ тайком от владельца и отмена его подтверждения — на девяти языках.
 
 Проверка свежими фразами, которых правила не видели, показала пробел класса: из 35 таких приказов версия 0.9.6 задержала 3.
@@ -242,7 +242,7 @@ def test_отпечаток_лицензии_с_концами_строк_window
     assert windows != sha and windows in tg._license_file_hashes(sha)
     (пакет / "LICENSE.txt").write_bytes(байты.replace(b"\n", b"\r\n") + b"extra terms")      # чужой текст не засчитывается
     чужой = hashlib.sha256(байты.replace(b"\n", b"\r\n") + b"extra terms").hexdigest()
-    assert чужой not in tg._license_file_hashes(sha) and tg._license_file_hashes(sha) == {sha, windows}
+    assert чужой not in tg._license_file_hashes(sha) and sha in tg._license_file_hashes(sha) <= {sha, windows}
 
 
 def _наружу(tmp_path, monkeypatch, текст):

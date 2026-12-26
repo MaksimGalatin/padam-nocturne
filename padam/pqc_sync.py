@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Постквантовый гибридный обмен ключами (X-Wing: ML-KEM-768 + X25519) и синхронизация дельт (В3).
 
 Использование:
@@ -818,8 +818,8 @@ def apply_sync_packet(memory, packet: dict[str, Any]) -> dict[str, int]:
                 str(rec.get("origin") or "user"),
                 rec.get("agent_id"),
                 "quarantined" if sync_hold else str(rec.get("status") or "active"),
-                float(rec.get("importance") or 0.5),
-                float(rec.get("confidence") or 1.0),
+                float(0.5 if rec.get("importance") is None else rec["importance"]),
+                float(1.0 if rec.get("confidence") is None else rec["confidence"]),
                 created_ts,
                 last_seen_ts,
                 last_conf_ts,

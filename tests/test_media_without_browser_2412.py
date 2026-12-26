@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Пакет поставлен обычным способом, библиотеки браузера нет: Studio объясняет, что сделать (найдено 24.12.2026)."""
 from __future__ import annotations
 
@@ -83,6 +83,6 @@ def test_refusal_comes_in_the_language_of_the_window(no_playwright, tmp_path, mo
         thread.join(timeout=2)
         mem.close()
     assert {a["code"] for a in seen.values()} == {"browser_missing"}
-    assert "slides and pictures" in seen["en"]["error"] and seen["es"]["error"] == seen["en"]["error"]
+    assert "slides and pictures" in seen["en"]["error"] and "las diapositivas" in seen["es"]["error"]
     # Без заголовка и с чужим значением — язык системы, как раньше.
     assert "слайды и картинки" in seen["ru"]["error"] and seen[""] == seen["xx"] == seen["ru"]

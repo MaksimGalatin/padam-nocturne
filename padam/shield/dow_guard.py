@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Защита от экономических атак (Denial of Wallet / DoW) и детектор зацикливания агентов.
 
 Останавливает две самые дорогие операционные аварии автономных агентов:

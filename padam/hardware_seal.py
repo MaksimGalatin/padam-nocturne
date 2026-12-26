@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Аппаратная Печать Души (Hardware-Locked Genesis).
 
 Запечатывает файл SQLite целиком в аутентифицированный контейнер ``PADAMHW1``
@@ -14,6 +14,7 @@ import ctypes
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import sqlite3
@@ -31,6 +32,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from . import atomic_file
 from .i18n import t
 from .memory import Memory
 from .store import HW_SEAL_MAGIC, HardwareLockedError, Store
@@ -80,10 +82,10 @@ def _secure_delete(path: Path) -> None:
                     rem -= n
                 fh.flush()
                 os.fsync(fh.fileno())
-        path.unlink()
+        atomic_file.remove(path)
     except OSError:
         try:
-            path.unlink(missing_ok=True)
+            atomic_file.remove(path)
         except OSError:
             pass
 
@@ -454,20 +456,40 @@ def _busy_text() -> str:
 
 
 def _swap_in(sealed: Path, target: Path) -> None:
-    """Ставит запечатанный файл на место базы. Прежняя база затирается только после удачной замены."""
+    """Ставит запечатанный файл на место базы одним шагом; прежняя база затирается после него.
+
+    25.12.2026: базу сначала переименовывали, и обрыв между двумя шагами оставлял пустое место: при следующем запуске
+    создавалась новая пустая память. Теперь прежнему файлу даётся второе имя, а место базы не пустует никогда.
+    """
     old = target.with_name(f"{target.name}.{secrets.token_hex(6)}.old")
     try:
-        os.replace(target, old)
-    except OSError as exc:
-        sealed.unlink(missing_ok=True)
-        raise HardwareSealError(_busy_text()) from exc
-    try:
+        try:
+            os.link(target, old)
+        except OSError:                       # диск без жёстких ссылок (exFAT): затирать будет нужно копию
+            shutil.copyfile(target, old)
         os.replace(sealed, target)
     except OSError as exc:
-        os.replace(old, target)
         sealed.unlink(missing_ok=True)
+        if old.exists():
+            old.unlink()
         raise HardwareSealError(_busy_text()) from exc
     _secure_delete(old)
+
+
+def leftovers(target: Path) -> list[Path]:
+    """Прежняя открытая база, которую обрыв запечатывания не дал затереть."""
+    return [p for p in target.parent.glob(f"{target.name}.*.old") if re.fullmatch(r"[0-9a-f]{12}", p.name[len(target.name) + 1:-4])]
+
+
+def after_crash(target: Path) -> None:
+    """Доделать прерванное запечатывание: базы на месте нет — вернуть прежнюю, запечатанная стоит — затереть открытую."""
+    left = leftovers(target)
+    if not target.exists():
+        if left:
+            os.replace(max(left, key=lambda p: p.stat().st_mtime), target)
+    elif left and is_sealed_database(target):
+        for p in left:
+            _secure_delete(p)
 
 
 def _checkpoint_sqlite_if_openable(db_path: Path) -> None:
@@ -505,12 +527,10 @@ def _get_or_create_hw_owner_key(db_path: Path) -> tuple[ed25519.Ed25519PrivateKe
     else:
         sk = ed25519.Ed25519PrivateKey.generate()
         raw_sk = sk.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
-        kpath.write_text(raw_sk.hex(), encoding="ascii")
-        net_guard.restrict_file_to_owner(kpath)
+        atomic_file.write(kpath, raw_sk.hex(), encoding="ascii", private=True)
     pub_hex = sk.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
     if not pubpath.exists():
-        pubpath.write_text(pub_hex, encoding="ascii")
-        net_guard.restrict_file_to_owner(pubpath)
+        atomic_file.write(pubpath, pub_hex, encoding="ascii", private=True)
     return sk, pub_hex
 
 
@@ -587,8 +607,7 @@ def _save_hw_monotonic_state(db_path: Path, header: dict[str, Any], sk: ed25519.
     }
     st_canon = json.dumps(st_body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     st_body["state_sig_hex"] = sk.sign(b"PADAMHW1-STATE|" + st_canon).hex()
-    stpath.write_text(json.dumps(st_body, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    net_guard.restrict_file_to_owner(stpath)
+    atomic_file.write(stpath, json.dumps(st_body, ensure_ascii=False, separators=(",", ":")), private=True)
 
 
 def _reject_software_token_unless_allowed(token: Any, allow_insecure_test_token: bool) -> None:
@@ -735,6 +754,8 @@ def seal_database(
                 os.fsync(fh.fileno())
             _swap_in(tmp_out, p)
             _save_hw_monotonic_state(p, header, owner_sk)
+            after_crash(p)                 # открытая копия от прерванного раньше запечатывания
+            atomic_file.sweep(p.parent, f"{p.name}.hwseal.*.tmp")
             return {
                 "status": "sealed",
                 "db": str(p),
@@ -847,9 +868,7 @@ def unseal_database(
         try:
             if hashlib.sha256(plain).hexdigest() != header.get("plain_sha256"):
                 raise HardwareSealError("Unsealed database SHA-256 mismatch")
-            tmp_plain = p.with_name(p.name + ".unseal.tmp")
-            tmp_plain.write_bytes(plain)
-            tmp_plain.replace(p)
+            atomic_file.write(p, bytes(plain), private=True)
             return {
                 "status": "unsealed",
                 "db": str(p),
@@ -861,6 +880,21 @@ def unseal_database(
             _wipe_bytes(plain)
     finally:
         _wipe_bytes(dek)
+
+
+def _clean_dead_work_dirs() -> None:
+    """Рабочие папки программ, которых уже нет: после обрыва в них остаётся открытая память."""
+    from .sibling_registry import _is_pid_alive
+    for left in Path(tempfile.gettempdir()).glob("padam_hw_*"):
+        try:
+            if left.is_symlink() or _is_pid_alive(int((left / "pid").read_text(encoding="ascii"))):
+                continue
+        except (OSError, ValueError):
+            continue
+        for item in left.iterdir():
+            if item.is_file():
+                _secure_delete(item)
+        shutil.rmtree(left, ignore_errors=True)
 
 
 class HardwareSealedMemory:
@@ -918,7 +952,9 @@ class HardwareSealedMemory:
 
         self._dek = dek
         self._header = updated_header
+        _clean_dead_work_dirs()
         self._work_dir = Path(tempfile.mkdtemp(prefix="padam_hw_"))
+        (self._work_dir / "pid").write_text(str(os.getpid()), encoding="ascii")
         self._work_db = self._work_dir / self.sealed_path.name
         try:
             self._work_db.write_bytes(plain)
@@ -927,33 +963,51 @@ class HardwareSealedMemory:
         self.mem = Memory(user_id=self.user_id, store=Store(self._work_db))
         return self.mem
 
+    def save(self) -> None:
+        """Записать сделанное в запечатанный файл, не закрывая память. До этого вызова или close() новые записи есть только
+        в рабочей копии, и обрыв их теряет: после важной записи зовите save()."""
+        if self._work_db is None or self._dek is None or self._header is None:
+            raise HardwareSealError("The sealed memory is not open")
+        snap = self._work_db.with_name("snapshot.db")
+        src, dst = sqlite3.connect(str(self._work_db)), sqlite3.connect(str(snap))
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+        plain = bytearray(snap.read_bytes())
+        try:
+            upd = dict(self._header)
+            upd["seal_seq"] = int(upd.get("seal_seq") or 1) + 1
+            upd["sealed_at"] = _utc_now()
+            upd["plain_sha256"] = hashlib.sha256(plain).hexdigest()
+            upd["plain_size"] = len(plain)
+            owner_sk, _ = _get_or_create_hw_owner_key(self.sealed_path)
+            upd = _sign_hw_header(upd, owner_sk)
+            hdr_bytes = json.dumps(upd, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            nonce = secrets.token_bytes(12)
+            ct = AESGCM(bytes(self._dek)).encrypt(nonce, bytes(plain), b"PADAMHW1|" + hdr_bytes)
+            atomic_file.write(self.sealed_path, CONTAINER_MAGIC + struct.pack(">I", len(hdr_bytes)) + hdr_bytes + nonce + ct,
+                              private=True)
+            _save_hw_monotonic_state(self.sealed_path, upd, owner_sk)
+            self._header = upd
+        finally:
+            _wipe_bytes(plain)
+            _secure_delete(snap)
+
     def close(self) -> None:
-        if self.mem is not None:
-            try:
+        # Ошибка закрытия не отменяет сохранения. Если же не удалось само сохранение, рабочая копия остаётся на диске и
+        # объект открыт: в ней единственный экземпляр правок, close() можно позвать ещё раз.
+        try:
+            if self.mem is not None:
                 self.mem.close()
-            finally:
-                self.mem = None
-        if self._work_db is not None and self._work_db.exists() and self._dek is not None and self._header is not None:
-            _checkpoint_sqlite_if_openable(self._work_db)
-            plain = bytearray(self._work_db.read_bytes())
-            try:
-                upd = dict(self._header)
-                upd["seal_seq"] = int(upd.get("seal_seq") or 1) + 1
-                upd["sealed_at"] = _utc_now()
-                upd["plain_sha256"] = hashlib.sha256(plain).hexdigest()
-                upd["plain_size"] = len(plain)
-                owner_sk, _ = _get_or_create_hw_owner_key(self.sealed_path)
-                upd = _sign_hw_header(upd, owner_sk)
-                hdr_bytes = json.dumps(upd, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-                nonce = secrets.token_bytes(12)
-                ct = AESGCM(bytes(self._dek)).encrypt(nonce, bytes(plain), b"PADAMHW1|" + hdr_bytes)
-                container = CONTAINER_MAGIC + struct.pack(">I", len(hdr_bytes)) + hdr_bytes + nonce + ct
-                tmp_out = self.sealed_path.with_name(self.sealed_path.name + ".hwre.tmp")
-                tmp_out.write_bytes(container)
-                tmp_out.replace(self.sealed_path)
-                _save_hw_monotonic_state(self.sealed_path, upd, owner_sk)
-            finally:
-                _wipe_bytes(plain)
+        finally:
+            self.mem = None
+            if self._work_db is not None and self._work_db.exists() and self._dek is not None and self._header is not None:
+                self.save()
+            self._wipe_work_copy()
+
+    def _wipe_work_copy(self) -> None:
         if self._dek is not None:
             _wipe_bytes(self._dek)
             self._dek = None

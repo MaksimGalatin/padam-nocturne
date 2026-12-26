@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Продвинутый интеллект памяти PADAM: Корзина/Diff, IDE-правила, Контекстный Компас, Санитар дублей, Проводник /memories и Git Team Sync (пп. 5, 6, 7, 8, 10, 17)."""
 from __future__ import annotations
 
@@ -8,12 +8,14 @@ import hashlib
 import hmac
 import json
 import re
+import sqlite3
 import uuid
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from . import atomic_file
 from . import ark, audit_chain, integrity, obsidian_sync, safety
 from .i18n import t as _msg
 
@@ -291,6 +293,44 @@ def revert_record_version(memory: Any, record_id: str, target_version_id: str) -
 # ---------------------------------------------------------------------------
 # Пункт 6: Авто-генератор файлов инструкций IDE (CLAUDE.md, .cursorrules, AGENTS.md, GEMINI.md)
 # ---------------------------------------------------------------------------
+def _rule_line(content: str) -> str:
+    """Текст записи в том виде, в каком он ложится в файл правил IDE."""
+    return _PII_RE.sub("[REDACTED]", safety.redact(str(content))[0]).replace("\n", " ").strip()[:260]
+
+
+def forget_in_rule_files(memory: Any, contents: list[str]) -> int:
+    """Убрать забытое из нашего блока в CLAUDE.md, AGENTS.md и других файлах правил, которые PADAM писал сам.
+
+    26.12.2026: строка оставалась там до следующей синхронизации, и агент продолжал читать забытое. Правим только блок
+    между метками PADAM; файл, который сейчас недоступен, не мешает «Забыть».
+    """
+    lines = {_rule_line(c) for c in contents if c}
+    lines.discard("")
+    if not lines:
+        return 0
+    try:
+        seen = {str(json.loads(r["details"]).get("file") or "") for r in memory.store.query(
+            "SELECT DISTINCT details FROM ark_audit_chain WHERE user_id = ? AND action = 'ide_rules_synced'", (memory.user_id,))}
+    except (sqlite3.Error, ValueError, AttributeError, RecursionError):
+        return 0
+    cleaned = 0
+    for name in sorted(seen - {""}):
+        path = Path(name)
+        try:
+            raw = path.read_bytes().decode("utf-8")
+            head, begin, rest = raw.partition(_PADAM_BEGIN)
+            block, end, tail = rest.partition(_PADAM_END)
+            if not end:
+                continue
+            kept = [x for x in block.splitlines(keepends=True) if re.sub(r"^- \*\*\[[^\]]*\]\*\* ", "", x.strip()) not in lines]
+            if "".join(kept) != block:
+                atomic_file.write(path, (head + begin + "".join(kept) + end + tail).encode("utf-8"))
+                cleaned += 1
+        except (OSError, UnicodeDecodeError):
+            continue
+    return cleaned
+
+
 def sync_ide_rules_file(
     memory: Any,
     *,
@@ -336,11 +376,10 @@ def sync_ide_rules_file(
     ]
     included = 0
     for r in rows:
-        txt, _ = safety.redact(str(r["content"]))
-        txt = _PII_RE.sub("[REDACTED]", txt).replace("\n", " ").strip()
-        if not txt or safety.looks_like_instruction(txt):
+        txt = _rule_line(r["content"])
+        if not txt or safety.looks_like_instruction(str(r["content"])):
             continue
-        bullets.append(f"- **[{r['kind']}]** {txt[:260]}")
+        bullets.append(f"- **[{r['kind']}]** {txt}")
         included += 1
     bullets.append(_PADAM_END)
     block = "\n".join(bullets)
@@ -355,7 +394,7 @@ def sync_ide_rules_file(
 
     if not dry_run:
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(new_full, encoding="utf-8")
+        atomic_file.write(out_path, new_full)
         audit_chain.append_audit(memory, "ide_rules_synced", {"file": str(out_path), "items": included, "scope": scope}, agent_id="owner")
 
     return {

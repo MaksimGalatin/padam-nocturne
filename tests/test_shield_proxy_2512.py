@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Посредник MCP отдаёт модели только проверенное; сканеры не называют непросмотренное чистым (25.12.2026)."""
 import io
 import json

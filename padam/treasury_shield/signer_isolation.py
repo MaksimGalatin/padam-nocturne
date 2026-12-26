@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 # -*- coding: utf-8 -*-
 """Изолированный контур подписанта (SignerDaemon / IpcClient) и мост подключения Treasury Guard 0.7.1.
 

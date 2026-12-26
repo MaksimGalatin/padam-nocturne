@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Криптографическая хэш-цепочка аудита действий агента с якорем головы (HMAC-SHA256).
 
 Каждое событие сцепляется с предыдущим (`prev_hash -> entry_hash`), а голова цепочки
@@ -21,11 +21,13 @@ import hashlib
 import hmac
 import json
 import os
+import sqlite3
 from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import atomic_file
 from . import integrity, net_guard
 
 # 18.11.2026: кэш живёт на самом объекте хранилища, а не в словаре по id(): Python выдаёт тот же id новому объекту
@@ -176,46 +178,102 @@ def _watermark_path(store) -> Path | None:
     return Path(str(store.path) + ".audit.state.json")
 
 
-def _save_audit_watermark(memory, seq: int, head_hash: str, key: bytes) -> None:
-    store = memory.store
-    prev = _mem_wm(store).get(memory.user_id, 0)
-    if seq > prev:
-        _mem_wm(store)[memory.user_id] = seq
-    wpath = _watermark_path(store)
-    if wpath is None:
-        return
-    try:
-        data = json.loads(wpath.read_text(encoding="utf-8")) if wpath.exists() else {}
-    except Exception:
-        data = {}
-    users = dict(data.get("users") or {})
-    u_rec = {"head_seq": int(seq), "head_hash": head_hash}
-    u_rec["hmac"] = hmac.new(key, f"wm|{memory.user_id}|{seq}|{head_hash}".encode("utf-8"), hashlib.sha256).hexdigest()
-    users[memory.user_id] = u_rec
-    wpath.write_text(json.dumps({"users": users}, ensure_ascii=False, sort_keys=True), encoding="utf-8")
-    _owner_only_once(store, wpath)
+# Отметка — файл рядом с базой: до какого события журнал уже дошёл. По ней видно, что базу заменили более старым файлом.
+# раздел файла, приставка подписи, имя отметки в памяти программы
+_ARK, _LOG = ("users", "wm", "_padam_audit_watermarks"), ("audit_log_users", "alwm", "_padam_auditlog_watermarks")
+_ACCEPTED_DDL = """CREATE TABLE IF NOT EXISTS audit_mark_accepted (
+    user_id TEXT NOT NULL, section TEXT NOT NULL, head_seq INTEGER NOT NULL, head_hash TEXT NOT NULL, hmac TEXT NOT NULL,
+    PRIMARY KEY (user_id, section))"""
 
 
-def _load_audit_watermark_seq(memory) -> int:
-    store = memory.store
-    mem_wm = _mem_wm(store).get(memory.user_id, 0)
-    wpath = _watermark_path(store)
-    if wpath is None or not wpath.exists():
-        return mem_wm
+def _mark_hmac(key: bytes, prefix: str, user_id: str, seq: int, head_hash: str) -> str:
+    return hmac.new(key, f"{prefix}|{user_id}|{seq}|{head_hash}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _read_marks(store) -> dict:
     try:
-        data = json.loads(wpath.read_text(encoding="utf-8"))
-        u_rec = (data.get("users") or {}).get(memory.user_id)
-        if not isinstance(u_rec, dict):
-            return mem_wm
-        seq = int(u_rec.get("head_seq") or 0)
-        head_hash = str(u_rec.get("head_hash") or "")
-        key, _ = integrity.owner_key(store)
-        expected = hmac.new(key, f"wm|{memory.user_id}|{seq}|{head_hash}".encode("utf-8"), hashlib.sha256).hexdigest()
-        if hmac.compare_digest(expected, str(u_rec.get("hmac") or "")):
-            return max(mem_wm, seq)
-    except Exception:
+        data = json.loads(_watermark_path(store).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def _file_mark(memory, kind: tuple, key: bytes) -> tuple[int, str]:
+    """Отметка из файла, если она подписана ключом этой базы."""
+    section, prefix, _ = kind
+    rec = (_read_marks(memory.store).get(section) or {}).get(memory.user_id)
+    try:
+        seq, head = int(rec["head_seq"]), str(rec["head_hash"])
+        if hmac.compare_digest(_mark_hmac(key, prefix, memory.user_id, seq, head), str(rec["hmac"])):
+            return seq, head
+    except (KeyError, TypeError, ValueError):
         pass
-    return mem_wm
+    return 0, ""
+
+
+def accept_marks(store, con, new_key: bytes, users=None) -> None:
+    """Восстановление законно возвращает журнал назад. Будущая база запоминает нынешнюю отметку: только с этой пометкой
+    журнал короче отметки не считается подменой. Пометка встаёт вместе с базой, поэтому обрыв тревоги не вызывает."""
+    con.execute(_ACCEPTED_DDL)
+    marks = _read_marks(store)
+    for section, prefix, _ in (_ARK, _LOG):
+        for user, rec in (marks.get(section) or {}).items():
+            try:
+                seq, head = int(rec["head_seq"]), str(rec["head_hash"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            con.execute("INSERT INTO audit_mark_accepted (user_id, section, head_seq, head_hash, hmac) VALUES (?, ?, ?, ?, ?) "
+                        "ON CONFLICT(user_id, section) DO UPDATE SET head_seq = excluded.head_seq, "
+                        "head_hash = excluded.head_hash, hmac = excluded.hmac",
+                        (user, section, seq, head, _mark_hmac(new_key, "accepted-" + prefix, user, seq, head)))
+
+
+def _accepted(memory, kind: tuple, key: bytes, seq: int, head: str) -> bool:
+    section, prefix, _ = kind
+    try:
+        row = memory.store.conn.execute("SELECT head_seq, head_hash, hmac FROM audit_mark_accepted WHERE user_id = ? AND section = ?",
+                                        (memory.user_id, section)).fetchone()
+    except sqlite3.Error:
+        return False
+    return (row is not None and int(row["head_seq"]) == seq and str(row["head_hash"]) == head
+            and hmac.compare_digest(str(row["hmac"]), _mark_hmac(key, "accepted-" + prefix, memory.user_id, seq, head)))
+
+
+def _save_mark(memory, kind: tuple, seq: int, head_hash: str, key: bytes, *, force: bool = False) -> None:
+    store, (section, prefix, name) = memory.store, kind
+    if getattr(store.conn, "_вместе", False):
+        # Общая операция ещё может отмениться, а файл — нет: журнал оказался бы «короче отметки» и поднял ложную тревогу.
+        store._потом[section, memory.user_id] = lambda: _save_mark(memory, kind, seq, head_hash, key, force=force)
+        return
+    seen = store.__dict__.setdefault(name, {})
+    seen[memory.user_id] = int(seq) if force else max(int(seq), seen.get(memory.user_id, 0))
+    path = _watermark_path(store)
+    if path is None:
+        return
+    was, was_head = _file_mark(memory, kind, key)
+    if was > int(seq) and not force and not _accepted(memory, kind, key, was, was_head):
+        return              # журнал короче отметки: отметка остаётся, иначе следующая же запись скрыла бы подмену базы
+    data = _read_marks(store)
+    users = dict(data.get(section) or {})
+    users[memory.user_id] = {"head_seq": int(seq), "head_hash": head_hash,
+                             "hmac": _mark_hmac(key, prefix, memory.user_id, int(seq), head_hash)}
+    data[section] = users
+    atomic_file.overwrite(path, json.dumps(data, ensure_ascii=False, sort_keys=True))
+    _owner_only_once(store, path)
+
+
+def _mark_before(memory, kind: tuple) -> tuple[int, int]:
+    """(отметка для пустого журнала, отметка для непустого). Читать ДО журнала: иначе запись другой программы между
+    двумя чтениями выглядела бы как недостача."""
+    key, _ = integrity.owner_key(memory.store)
+    seq, head = _file_mark(memory, kind, key)
+    if seq and _accepted(memory, kind, key, seq, head):
+        return 0, 0
+    return max(seq, memory.store.__dict__.setdefault(kind[2], {}).get(memory.user_id, 0)), seq
+
+
+def _save_audit_watermark(memory, seq: int, head_hash: str, key: bytes) -> None:
+    _save_mark(memory, _ARK, seq, head_hash, key)
 
 
 # Аудит GLM фаза 2, MEM-02 (работа Antigravity из _wt_sister_live_1811, перенесено 19.11.2026): журнал audit_log
@@ -275,47 +333,8 @@ def sign_audit_log_head(key: bytes, user_id: str, head_seq: int, head_hash: str)
     ).hexdigest()
 
 
-def save_audit_log_watermark(memory, seq: int, head_hash: str, key: bytes) -> None:
-    store = memory.store
-    prev = store.__dict__.setdefault("_padam_auditlog_watermarks", {}).get(memory.user_id, 0)
-    if seq > prev:
-        store.__dict__.setdefault("_padam_auditlog_watermarks", {})[memory.user_id] = seq
-    wpath = _watermark_path(store)
-    if wpath is None:
-        return
-    try:
-        data = json.loads(wpath.read_text(encoding="utf-8")) if wpath.exists() else {}
-    except Exception:
-        data = {}
-    al_users = dict(data.get("audit_log_users") or {})
-    rec = {"head_seq": int(seq), "head_hash": head_hash}
-    rec["hmac"] = hmac.new(key, f"alwm|{memory.user_id}|{seq}|{head_hash}".encode("utf-8"), hashlib.sha256).hexdigest()
-    al_users[memory.user_id] = rec
-    data["audit_log_users"] = al_users
-    wpath.write_text(json.dumps(data, ensure_ascii=False, sort_keys=True), encoding="utf-8")
-    _owner_only_once(store, wpath)
-
-
-def _load_audit_log_watermark_seq(memory) -> int:
-    store = memory.store
-    mem_wm = store.__dict__.setdefault("_padam_auditlog_watermarks", {}).get(memory.user_id, 0)
-    wpath = _watermark_path(store)
-    if wpath is None or not wpath.exists():
-        return mem_wm
-    try:
-        data = json.loads(wpath.read_text(encoding="utf-8"))
-        u_rec = (data.get("audit_log_users") or {}).get(memory.user_id)
-        if not isinstance(u_rec, dict):
-            return mem_wm
-        seq = int(u_rec.get("head_seq") or 0)
-        head_hash = str(u_rec.get("head_hash") or "")
-        key, _ = integrity.owner_key(store)
-        expected = hmac.new(key, f"alwm|{memory.user_id}|{seq}|{head_hash}".encode("utf-8"), hashlib.sha256).hexdigest()
-        if hmac.compare_digest(expected, str(u_rec.get("hmac") or "")):
-            return max(mem_wm, seq)
-    except Exception:
-        pass
-    return mem_wm
+def save_audit_log_watermark(memory, seq: int, head_hash: str, key: bytes, *, force: bool = False) -> None:
+    _save_mark(memory, _LOG, seq, head_hash, key, force=force)
 
 
 def verify_audit_log_chain(memory) -> dict[str, Any]:
@@ -329,6 +348,7 @@ def verify_audit_log_chain(memory) -> dict[str, Any]:
     if not {"seq", "prev_hash", "entry_hash"} <= cols:
         return {"audit_log_ok": False, "audit_log_length": 0, "audit_log_reason": "audit_log_missing_chain_columns"}
 
+    для_пустого, отметка = _mark_before(memory, _LOG)
     rows = conn.execute(
         "SELECT id, user_id, created_at, action, memory_id, actor, agent_id, scope, kind, outcome, detail, "
         "seq, prev_hash, entry_hash FROM audit_log WHERE user_id = ? AND seq IS NOT NULL ORDER BY seq ASC, rowid ASC",
@@ -349,7 +369,7 @@ def verify_audit_log_chain(memory) -> dict[str, Any]:
     if not rows:
         if anchor and int(anchor["head_seq"]) > 0:
             return {"audit_log_ok": False, "audit_log_length": 0, "audit_log_reason": "audit_log_tail_truncated"}
-        wm_seq = _load_audit_log_watermark_seq(memory)
+        wm_seq = для_пустого
         if wm_seq > 0:
             return {
                 "audit_log_ok": False,
@@ -427,6 +447,9 @@ def verify_audit_log_chain(memory) -> dict[str, Any]:
             "audit_log_broken_seq": last_seq,
             "audit_log_reason": "audit_log_anchor_hmac_mismatch",
         }
+    if last_seq < отметка:
+        return {"audit_log_ok": False, "audit_log_length": len(rows), "audit_log_expected_min_seq": отметка,
+                "audit_log_reason": "audit_log_older_than_mark"}
     return {
         "audit_log_ok": True,
         "audit_log_length": len(rows),
@@ -438,6 +461,7 @@ def verify_audit_log_chain(memory) -> dict[str, Any]:
 def _verify_ark_chain_only(memory) -> dict[str, Any]:
     conn = memory.store.conn
     conn.executescript(_AUDIT_DDL)
+    для_пустого, отметка = _mark_before(memory, _ARK)
     rows = conn.execute(
         "SELECT seq, user_id, agent_id, action, details, prev_hash, entry_hash, created_at "
         "FROM ark_audit_chain WHERE user_id = ? ORDER BY seq ASC",
@@ -469,7 +493,7 @@ def _verify_ark_chain_only(memory) -> dict[str, Any]:
     if not rows:
         if anchor and int(anchor["head_seq"]) > 0:
             return {"ok": False, "length": 0, "broken_seq": int(anchor["head_seq"]), "reason": "tail_truncated"}
-        wm_seq = _load_audit_watermark_seq(memory)
+        wm_seq = для_пустого
         if wm_seq > 0:
             return {
                 "ok": False,
@@ -489,6 +513,9 @@ def _verify_ark_chain_only(memory) -> dict[str, Any]:
     expected_hmac = _sign_head(key, memory.user_id, last_seq, expected_prev)
     if not hmac.compare_digest(str(anchor["head_hmac"] or ""), expected_hmac):
         return {"ok": False, "length": len(rows), "broken_seq": last_seq, "reason": "anchor_hmac_mismatch"}
+
+    if last_seq < отметка:
+        return {"ok": False, "length": len(rows), "expected_min_seq": отметка, "reason": "chain_older_than_mark"}
 
     return {
         "ok": True,

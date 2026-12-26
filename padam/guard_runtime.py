@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Guard: защита, которая работает сразу после запуска PADAM (23.12.2026).
 
 До 0.9.7 щит, платёжный шлюз и служба подписи были написаны и проверены тестами, но обычный запуск шёл мимо них:
@@ -349,7 +349,7 @@ def last_test(memory: Any) -> dict[str, Any] | None:
     raw = settings_store.read(memory).get("guard_last_test")
     try:
         return json.loads(raw) if raw else None
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
 
 

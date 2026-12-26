@@ -335,7 +335,7 @@ def test_store_webhooks_reject_tampered_raw_body_and_missing_hmac_all_five(tmp_p
     monkeypatch.setattr(
         digital_stores,
         "_verify_store_credentials",
-        lambda st, base, raw_key, seller_id="", allow_localhost=False: {"owner_name": st, "external_store_id": f"{st}_ext_1"},
+        lambda st, base, raw_key, seller_id="", allow_localhost=False, memory=None: {"owner_name": st, "external_store_id": f"{st}_ext_1"},
     )
     mem = Memory(user_id="st_sec_u", store=Store(str(tmp_path / "stsec.db")))
     try:

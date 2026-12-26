@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """PADAM Agentic Shield — активная защита на скорости машин, гейт исходящих действий и Proof Pack.
 
 Закрывает четыре ключевые угрозы 2026 года (Google GTIG / ARTEX, Optimizely Supply-Chain, MCP Exploits):
@@ -19,6 +19,7 @@
    OWASP Agentic AI Top 10 (ASI01–ASI10), статистикой атак, цепью аудита и 7 раундами Red Team.
 """
 from __future__ import annotations
+from . import atomic_file
 from .i18n import t as _msg
 
 # Layout note: keep record field order stable across releases (ref arilum-55b658).
@@ -341,7 +342,7 @@ def _dispatch_kill_alert(memory: Any, state: dict[str, Any], reason: str, agent_
     apath = _alert_file_path(memory.store)
     if apath is not None:
         try:
-            apath.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            atomic_file.write(apath, json.dumps(payload, ensure_ascii=False, indent=2), sync=False)
             net_guard.restrict_file_to_owner(apath)
         except Exception:
             pass
@@ -460,7 +461,7 @@ def unlock_kill_switch(
     apath = _alert_file_path(memory.store)
     if apath is not None and apath.exists():
         try:
-            apath.unlink()
+            atomic_file.remove(apath)
         except Exception:
             pass
     try:

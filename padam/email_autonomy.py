@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Мульти-почтовый конвейер автономного аутрича: отправка с подключённых почт, автоответ на «Шлите список», стоп-лист STOP и эскалация человеку.
 
 Инварианты безопасности и законности:
@@ -303,16 +303,17 @@ def _verify_smtp_imap_live(
 
     try:
         ctx = ssl.create_default_context()
-        if int(smtp_port) == 465:
-            with smtplib.SMTP_SSL(smtp_host, int(smtp_port), timeout=12, context=ctx) as srv:
-                srv.login(email, secret)
-        else:
-            with smtplib.SMTP(smtp_host, int(smtp_port), timeout=12) as srv:
-                srv.starttls(context=ctx)
-                srv.login(email, secret)
-        if imap_host and int(imap_port) > 0:
-            with imaplib.IMAP4_SSL(imap_host, int(imap_port), timeout=12) as imap:
-                imap.login(email, secret)
+        with net_guard.without_database():
+            if int(smtp_port) == 465:
+                with smtplib.SMTP_SSL(smtp_host, int(smtp_port), timeout=12, context=ctx) as srv:
+                    srv.login(email, secret)
+            else:
+                with smtplib.SMTP(smtp_host, int(smtp_port), timeout=12) as srv:
+                    srv.starttls(context=ctx)
+                    srv.login(email, secret)
+            if imap_host and int(imap_port) > 0:
+                with imaplib.IMAP4_SSL(imap_host, int(imap_port), timeout=12) as imap:
+                    imap.login(email, secret)
         return {"ok": True}
     except Exception as exc:
         return {"ok": False, "error": _msg(f"Ошибка входа в почту ({smtp_host}): {exc}", f"Mail sign-in failed ({smtp_host}): {exc}")}
@@ -854,6 +855,35 @@ def send_outreach_email(
     direction: str = "outbound_first",
     stop_file_path: Path | None = None,
 ) -> dict[str, Any]:
+    """Отправляет письмо через подключённый ящик с проверкой стоп-листа, суточного лимита и 30-дневной брони домена.
+
+    26.12.2026: письма уходят по одному. Пока первое ждало почтовый сервер, второе на тот же адрес проходило проверку
+    брони, и человек получал его дважды; дневной счётчик ящика при этом терял одну отправку."""
+    try:
+        with freelance_autonomy._по_очереди(f"mail {memory.user_id} {getattr(memory.store, 'path', '')}"):
+            return _send_outreach_email(memory, to_email=to_email, domain=domain, subject=subject, body=body, html_body=html_body,
+                                        html_attachment_name=html_attachment_name, mail_id=mail_id, direction=direction,
+                                        stop_file_path=stop_file_path)
+    except TimeoutError as exc:
+        if not str(exc).startswith("mail "):
+            raise
+        return {"ok": False, "error": _msg("Почта занята отправкой другого письма, повторите через минуту.",
+                                           "The mailbox is still sending another message, try again in a minute.")}
+
+
+def _send_outreach_email(
+    memory,
+    *,
+    to_email: str,
+    domain: str,
+    subject: str,
+    body: str,
+    html_body: str = "",
+    html_attachment_name: str = "",
+    mail_id: str = "",
+    direction: str = "outbound_first",
+    stop_file_path: Path | None = None,
+) -> dict[str, Any]:
     """Отправляет письмо через подключённый ящик с проверкой стоп-листа, суточного лимита и 30-дневной брони домена."""
     _ensure_mail_schema(memory)
     clean_to = _clean_email(to_email)
@@ -917,14 +947,14 @@ def send_outreach_email(
         return {"ok": False, "error": str(res.get("error") or _msg("Сбой отправки письма.", "Sending the message failed."))}
 
     today = _today_utc()
-    prev_sent = int(acc.get("sent_today") or 0) if str(acc.get("last_sent_day") or "") == today else 0
     now = time.time()
     msg_id = f"msg-{secrets.token_hex(5)}"
     with freelance_autonomy._lock_of(memory):
         conn = memory.store.conn
         conn.execute(
-            "UPDATE ark_mail_account SET sent_today=?, last_sent_day=?, updated_at=? WHERE mail_id=? AND user_id=?",
-            (prev_sent + 1, today, now, acc["mail_id"], memory.user_id),
+            "UPDATE ark_mail_account SET sent_today = CASE WHEN last_sent_day=? THEN COALESCE(sent_today, 0) ELSE 0 END + 1, "
+            "last_sent_day=?, updated_at=? WHERE mail_id=? AND user_id=?",
+            (today, today, now, acc["mail_id"], memory.user_id),
         )
         conn.execute(
             """
@@ -1772,13 +1802,14 @@ def check_mail_dns_health(email_or_domain: str, *, allow_live_dns: bool = False)
     spf_ok = False
     dmarc_ok = False
     try:
-        if _sock.getaddrinfo(dom, None):
-            mx_ok = True
+        with net_guard.without_database():
+            mx_ok = bool(_sock.getaddrinfo(dom, None))
     except Exception:
         pass
     for kind, host, marker in (("spf", dom, "v=spf1"), ("dmarc", f"_dmarc.{dom}", "v=dmarc1")):
         try:
-            out = _sp.check_output(["nslookup", "-type=txt", host], stderr=_sp.STDOUT, timeout=5).decode("utf-8", errors="ignore").lower()
+            with net_guard.without_database():
+                out = _sp.check_output(["nslookup", "-type=txt", host], stderr=_sp.STDOUT, timeout=5).decode("utf-8", errors="ignore").lower()
             if marker in out:
                 if kind == "spf":
                     spf_ok = True

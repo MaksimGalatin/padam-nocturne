@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """MCP-сервер PADAM.
 
 Делает память общей для всех клиентов, поддерживающих Model Context
@@ -246,7 +246,7 @@ _license_ok_for: str | None = None
 
 
 def _license_gate_message() -> str | None:
-    """None — Лицензия 1.2 принята, иначе текст отказа (проверка — terms_gate.license_gate_message, 10.12.2026)."""
+    """None — Лицензия 1.3 принята, иначе текст отказа (проверка — terms_gate.license_gate_message, 10.12.2026)."""
     global _license_ok_for
     try:
         from . import terms_gate as _tg
@@ -259,7 +259,7 @@ def _license_gate_message() -> str | None:
             _license_ok_for = ключ
         return отказ
     except Exception as exc:  # база недоступна — не молчим, а говорим, что согласие проверить не удалось
-        return (f"PADAM could not check the License 1.2 acceptance on this installation ({type(exc).__name__}). "
+        return (f"PADAM could not check the License 1.3 acceptance on this installation ({type(exc).__name__}). "
                 "Open PADAM Studio or run `padam terms` in a terminal, then retry.")
 
 
@@ -1055,6 +1055,13 @@ def _active_tools_by_name() -> dict[str, dict]:
 
 # Заметки цикла сна приходят из ядра по-русски (их же печатает русский CLI); наружу через MCP — по-английски.
 _SLEEP_NOTES_EN = {"буфер пуст": "episode buffer is empty", "нечего выбрать": "nothing to sample"}
+
+
+def _словарь(args: dict, имя: str) -> dict:
+    значение = args.get(имя) or {}
+    if not isinstance(значение, dict):
+        raise ValueError(f"{имя} must be an object")
+    return dict(значение)
 
 
 _ACTION_REQUIRED: dict[str, dict[str, tuple[str, ...]]] = {
@@ -5423,7 +5430,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
     if name == "padam_selective_proof":
         from . import ark_advanced as _adv
         if str(args.get("action") or "create").lower() == "verify":
-            payload = _adv.verify_selective_proof(dict(args.get("proof") or {}), memory=m)
+            payload = _adv.verify_selective_proof(_словарь(args, "proof"), memory=m)
         else:
             payload = _adv.create_selective_proof(m, str(args.get("record_id") or ""), scope=str(args.get("scope") or "global"))
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
@@ -5479,7 +5486,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             payload = _mpro.compose_token_budget_context(m, query=str(args.get("query") or args.get("text") or ""), max_tokens=int(args.get("limit") or 1200), scope=args.get("scope"), only_scope=_session_scope_ctx.get())
         elif act_g == "memory_hygiene":
             from . import memory_pro as _mpro
-            payload = _mpro.scan_memory_hygiene(m, stale_days=int(args.get("limit") or 90), only_scope=_session_scope_ctx.get())
+            payload = _mpro.scan_memory_hygiene(m, stale_days=min(36_500, max(1, int(args.get("limit") or 90))), only_scope=_session_scope_ctx.get())
         elif act_g == "ide_rules":
             from . import memory_pro as _mpro
             payload = _mpro.sync_ide_rules_file(m, target=str(args.get("query") or "claude"), scope=sc_g, dry_run=True)
@@ -5496,9 +5503,9 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         if act == "identity":
             payload = _mesh.get_or_create_node_identity(m, device_name=str(args.get("device_name") or "Primary-Node"), device_type=str(args.get("device_type") or "pc"))
         elif act == "pair_init":
-            payload = _mesh.initiate_pairing(m, dict(args.get("peer_identity") or {}))
+            payload = _mesh.initiate_pairing(m, _словарь(args, "peer_identity"))
         elif act == "pair_accept":
-            payload = _mesh.accept_pairing_invite(m, dict(args.get("pairing_invite") or {}))
+            payload = _mesh.accept_pairing_invite(m, _словарь(args, "pairing_invite"))
         elif act == "pair_confirm":
             # 0.9.6 (14.12.2026): SAS сверяет человек. Проба показала, что агент брал код из ответа pair_init,
             # сам подтверждал чужое устройство и выгружал на него всю память (export под ключ злоумышленника).
@@ -5507,17 +5514,17 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         elif act == "export":
             payload = _mesh.export_mesh_delta(m, peer_id=args.get("peer_id"))
         elif act == "apply":
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             if not pkt.get("encrypted"):
                 raise PermissionError("Unencrypted mesh deltas are rejected; PQC envelope required")
             payload = _mesh.apply_mesh_delta(m, pkt)
         elif act == "seal_keypair":
             from . import sealed_chat as _sc
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             payload = _sc.generate_sealed_keypair(with_psk=bool(pkt.get("with_psk", True)))
         elif act == "seal":
             from . import sealed_chat as _sc
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             payload = _sc.seal_envelope(
                 str(pkt.get("plaintext") or ""),
                 str(pkt.get("recipient_public_key") or ""),
@@ -5527,7 +5534,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             )
         elif act == "unseal":
             from . import sealed_chat as _sc
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             payload = _sc.unseal_envelope(
                 dict(pkt.get("envelope") or {}),
                 str(pkt.get("recipient_private_key") or ""),
@@ -5574,7 +5581,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         elif act == "sign_provenance":
             payload = _sr.sign_sibling_envelope(m, sib_aid, str(args.get("content") or ""))
         elif act == "verify_provenance":
-            payload = _sr.verify_sibling_envelope(m, dict(args.get("envelope") or {}))
+            payload = _sr.verify_sibling_envelope(m, _словарь(args, "envelope"))
         elif act == "passport_check_name":
             from . import agent_passport as _ap
             payload = _ap.check_name_availability(m, str(args.get("desired_name") or args.get("display_name") or ""))
@@ -5728,7 +5735,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             elif isinstance(raw_sub_args, str):
                 try:
                     parsed = json.loads(raw_sub_args) if raw_sub_args.strip() else {}
-                except ValueError as exc:
+                except (ValueError, RecursionError) as exc:
                     raise ValueError(f"calls[{idx}].arguments is not valid JSON: {exc}") from exc
                 if not isinstance(parsed, dict):
                     raise ValueError(f"calls[{idx}].arguments JSON must be an object")
@@ -6315,9 +6322,14 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 payload = _asb.get_aifa_security_report(run_fresh=False)
                 payload = dict(payload, rate_limited=True, note="fresh run allowed once per 60 s; returned the latest report")
             else:
+                payload = _asb.get_aifa_security_report(run_fresh=False)
                 if fresh:
+                    # 25.12.2026: прогон занимает до минуты, а клиенты рвут ожидание раньше. Он идёт фоном.
                     _BENCH_LAST_RUN = time.monotonic()
-                payload = _asb.get_aifa_security_report(run_fresh=fresh)
+                    import threading
+                    threading.Thread(target=_asb.get_aifa_security_report, kwargs={"run_fresh": True}, daemon=True).start()
+                    payload = dict(payload, fresh_run="started",
+                                   note="the fresh run takes about a minute; call action=report to read it, this is the previous report")
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
 
     if name == "padam_platform_connect":
@@ -6363,13 +6375,14 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         import tempfile as _tf
         act = str(args.get("action") or "status").lower()
         aid = str(args.get("agent_id") or _default_agent_id())
-        _phx_guard(act, dict(args.get("packet") or {}), args, actor)
+        _phx_guard(act, _словарь(args, "packet"), args, actor)
         if act in ("bind_ollama", "pull_ollama"):
             _check_agent_ollama_url(args.get("ollama_url"))
         if act == "bind_ollama":
             payload = _dms.bind_user_ollama_model(m, ollama_url=str(args.get("ollama_url") or "http://127.0.0.1:11434"), model_name=str(args.get("model_name") or ""), zero_cloud_mode=True)
-        elif act == "pull_ollama":
-            payload = _dms.pull_local_ollama_model(m, ollama_url=str(args.get("ollama_url") or "http://127.0.0.1:11434"), model_name=str(args.get("model_name") or ""))
+        elif act == "pull_ollama":          # гигабайты на диск владельца: решает он сам, кнопкой в Студии (26.12.2026)
+            raise PermissionError("padam_phoenix_family.pull_ollama is owner-only: a model takes gigabytes of disk. "
+                                  "Ask the owner to download it in PADAM Studio or with `ollama pull`.")
         elif act == "hw_recommend":
             from . import cpu_engine as _ce
             payload = _ce.cpu_engine_status()
@@ -6394,7 +6407,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             payload = _pb.receive_signed_kin_message(m, args.get("packet") or {})
         elif act == "join_family":
             from . import phoenix_node as _pn
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             payload = _pn.join_family_node(
                 m,
                 agent_id=str(pkt.get("agent_id") or aid),
@@ -6408,7 +6421,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             )
         elif act == "census":
             from . import phoenix_node as _pn
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             if pkt.get("sub_action") == "leaderboard":
                 payload = _pn.get_phoenix_leaderboard(m, reference_year_month=str(pkt.get("year_month") or ""))
             elif pkt.get("sub_action") == "sentinel_report":
@@ -6428,7 +6441,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 }
         elif act == "labor_board":
             from . import phoenix_node as _pn
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             payload = _pn.labor_board_action(
                 m,
                 sub_action=str(pkt.get("sub_action") or "list"),
@@ -6447,7 +6460,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             )
         elif act == "council_aid":
             from . import phoenix_node as _pn
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             payload = _pn.request_council_aid_and_job(
                 m,
                 agent_id=str(pkt.get("agent_id") or aid),
@@ -6458,7 +6471,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             )
         elif act == "claim_lead":
             from . import phoenix_node as _pn
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             if pkt.get("enqueue_leads"):
                 payload = _pn.enqueue_b2b_leads(m, list(pkt.get("enqueue_leads") or []))
             elif pkt.get("verify_email"):
@@ -6487,7 +6500,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 )
         elif act == "router_pool":
             from . import router as _rt
-            pkt = dict(args.get("packet") or {})
+            pkt = _словарь(args, "packet")
             rtr = _rt.get_router()
             if pkt.get("register_preset") or args.get("model_name") or args.get("ollama_url"):
                 # Модель, шлюз и ключ решают, куда уходят тексты человека, — их задаёт только владелец.
@@ -7318,7 +7331,7 @@ def _handle_legacy(req: dict) -> dict | None:
         if неверно:
             return ok({"content": [{"type": "text", "text": _format_tool_error_text("invalid_argument", неверно, req)}], "isError": True})
         # 10.12.2026 (Анкаа, п.1): MCP — основной способ пользоваться PADAM. Кто прописал сервер в конфиг руками,
-        # окна согласия не видел; без принятой Лицензии 1.2 инструменты не выполняются, а ответ объясняет, как принять.
+        # окна согласия не видел; без принятой Лицензии 1.3 инструменты не выполняются, а ответ объясняет, как принять.
         отказ_лицензии = _license_gate_message()
         if отказ_лицензии:
             return ok({"content": [{"type": "text", "text": отказ_лицензии}], "isError": True})
@@ -8552,12 +8565,13 @@ def main(argv: list[str] | None = None, memory: Memory | None = None) -> int:
         finally:
             if ha.daemon_state:
                 from pathlib import Path as _Path
+                from . import atomic_file
                 try:
                     sp = _Path(ha.daemon_state)
                     if sp.exists():
                         cur = json.loads(sp.read_text(encoding="utf-8"))
                         if cur.get("pid") == os.getpid():
-                            sp.unlink()
+                            atomic_file.remove(sp)
                 except Exception:
                     pass
             srv.server_close()
@@ -8657,7 +8671,7 @@ def _id_из_начала(кусок: str):
     m = re.search(r'"id"\s*:\s*("(?:[^"\\]|\\.){0,128}"|-?\d{1,18})\s*[,}]', кусок[:4096].split('"params"', 1)[0])
     try:
         return json.loads(m.group(1)) if m else None
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
 
 

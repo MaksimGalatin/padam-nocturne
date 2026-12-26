@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """HTTP-сервер PADAM без обратного поиска имени в DNS при запуске.
 
 16.11.2026. Стандартный `http.server.HTTPServer.server_bind` вызывает `socket.getfqdn(host)` —
@@ -46,6 +46,12 @@ class ThreadingHTTPServer(_StdThreadingHTTPServer):
         finally:
             with _замок:
                 self._живых -= 1
+
+    def handle_error(self, request, client_address) -> None:
+        """Вкладка закрыта или связь пропала посреди ответа: это не ошибка программы, трассу в журнал не пишем."""
+        if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
 
     def server_bind(self) -> None:
         if sys.platform == "win32":

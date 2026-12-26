@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """CLI-стенд сквозного цикла автономии Phoenix (холодный старт, забвение и воскрешение)."""
 
 from __future__ import annotations

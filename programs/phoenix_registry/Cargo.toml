@@ -3,7 +3,7 @@ name = "phoenix_registry"
 version = "0.1.0"
 description = "Ончейн-реестр преемственности Семьи CODE (Solana / Anchor) и фиксации чекпоинтов"
 edition = "2021"
-license = "LicenseRef-PADAM-1.2"
+license = "LicenseRef-PADAM-1.3"
 
 [lib]
 crate-type = ["cdylib", "lib"]

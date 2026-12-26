@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Волна 4 — 20 ТОП-улучшений автономной крепости, криптографии и самозащиты PADAM NOCTURNE 0.9.6."""
 from __future__ import annotations
 

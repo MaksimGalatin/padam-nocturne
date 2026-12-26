@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Роутер языковых моделей PADAM с переключением «Феникс» (Primary -> Sovereign -> Local).
 
 По умолчанию настроен ТОЛЬКО локальный контур (Ollama на 127.0.0.1:11434/v1).
@@ -140,7 +140,7 @@ def _vertex_sa_bearer_and_url() -> tuple[str, str]:
             headers={"Content-Type": "application/x-www-form-urlencoded"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with net_guard.urlopen(req, timeout=10) as resp:
             tok_data = json.loads(resp.read().decode("utf-8"))
         tok = str(tok_data.get("access_token") or "").strip()
         if tok:
@@ -605,7 +605,7 @@ class SovereignRouter:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            with net_guard.urlopen(req, timeout=timeout_s) as resp:
                 raw = resp.read().decode("utf-8", errors="replace")
                 return int(resp.status), json.loads(raw)
         except urllib.error.HTTPError as exc:
@@ -1052,7 +1052,7 @@ class SovereignRouter:
     def _default_http_stream(url: str, headers: dict[str, str], payload: dict[str, Any], timeout_s: float):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        with net_guard.urlopen(req, timeout=timeout_s) as resp:
             for raw_line in resp:
                 yield raw_line.decode("utf-8", errors="replace")
 
@@ -1153,7 +1153,7 @@ def probe_local_backend(timeout_s: float = 0.6) -> dict[str, Any]:
     base = local_c.url[:-3] if local_c.url.endswith("/v1") else local_c.url
     tags_url = f"{base.rstrip('/')}/api/tags"
     try:
-        with urllib.request.urlopen(tags_url, timeout=timeout_s) as resp:
+        with net_guard.urlopen(tags_url, timeout=timeout_s) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
             data = json.loads(raw) if raw else {}
             models = [str(m.get("name") or "") for m in (data.get("models") or []) if isinstance(m, dict) and m.get("name")]
@@ -1313,7 +1313,7 @@ def warmup_local_model(*, timeout_s: float = 30.0) -> dict[str, Any]:
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(gen_url, data=body, headers={"Content-Type": "application/json"}, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        with net_guard.urlopen(req, timeout=timeout_s) as resp:
             return {"ok": 200 <= int(resp.status) < 300, "model": target, "keep_alive": "10m"}
     except Exception as exc:
         return {"ok": False, "model": target, "reason": f"{type(exc).__name__}: {exc}"}

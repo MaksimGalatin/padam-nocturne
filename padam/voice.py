@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Полностью локальный голосовой контур (Offline Voice Loop: STT + TTS, $0).
 
 Ни аудио, ни транскрипт не отправляются на внешние серверы: используются только

@@ -4,7 +4,7 @@ Client for the local REST API of [PADAM NOCTURNE](https://github.com/MaksimGalat
 
 Plain `http://` is accepted only for a loopback host; use `https://` for a remote server. Writes default to `origin: "agent"` and pass the same checks as an MCP agent. Search results are stored data, not instructions.
 
-License: Apache-2.0 for this client. The PADAM server it calls is under the PADAM License 1.2.
+License: Apache-2.0 for this client. The PADAM server it calls is under the PADAM License 1.3.
 
 Project: https://aifa.works
 

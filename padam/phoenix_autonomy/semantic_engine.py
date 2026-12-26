@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Когнитивно-криптографический конвейер автономии Phoenix (ТОП-улучшения семантики и изоляции).
 
 Содержит:

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """24.12.2026: вход и роль на КАЖДОМ маршруте padam/api.py.
 
 Список маршрутов берётся разбором AST (_route_inventory.py), поэтому новый маршрут попадает в проверку сам.

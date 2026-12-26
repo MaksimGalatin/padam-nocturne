@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """25.12.2026: после «забыть» не остаётся ни текста, ни вектора, ни отпечатка, по которому текст можно подобрать."""
 from __future__ import annotations
 

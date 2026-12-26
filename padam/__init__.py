@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """PADAM — постоянная память для ИИ-ассистентов.
 
 Три уровня: буфер эпизодов, семантическая память, неизменяемый якорь.

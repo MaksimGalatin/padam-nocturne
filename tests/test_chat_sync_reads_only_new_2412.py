@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """24.12.2026: растущая переписка читается с прошлого места, а не с первого байта каждые 30 секунд."""
 from __future__ import annotations
 

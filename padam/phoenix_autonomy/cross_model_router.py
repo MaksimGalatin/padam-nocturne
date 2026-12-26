@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Кросс-модельный маршрутизатор, криптографический якорь личности и эпистемический аудитор.
 
 Реализует:
@@ -517,7 +517,7 @@ class PhoenixCrossModelRouter:
         for chunk in candidates:
             try:
                 obj = json.loads(chunk)
-            except json.JSONDecodeError as exc:
+            except (json.JSONDecodeError, RecursionError) as exc:
                 raise ValueError(f"Invalid JSON in MCP tool call: {exc}") from exc
 
             items = obj if isinstance(obj, list) else [obj]

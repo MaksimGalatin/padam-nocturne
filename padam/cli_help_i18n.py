@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Описания команд CLI на испанском и китайском для справочника docs/site (B5, 19.11.2026).
 Русские и английские берутся из help самих команд; здесь — то, чего в коде нет."""
 
@@ -42,6 +42,8 @@ CLI_HELP_ES: dict[str, str] = {
  "wake-up": "informe de despertar del agente en una sola llamada",
  "pulse": "pulso matutino del Arca ($0): plazos, cuarentena, ingresos y commits",
  "verify-claim": "verificación determinista de archivos, SHA-256 y URLs en vivo con net_guard",
+ "wallet-key": "mostrar la clave de una billetera creada por PADAM",
+ "verify-receipt": "comprobar un recibo de olvido de un archivo .json",
  "wallet-generate": "generar billetera cripto sin conexión ($0) y vincularla a plataformas",
  "terms": "ver o aceptar la licencia obligatoria CODE y comisión del 15%-20%",
  "shamir": "reparto de secretos de Shamir para los Guardianes de la Familia",
@@ -107,6 +109,8 @@ CLI_HELP_ZH: dict[str, str] = {
  "wake-up": "一次调用完成的代理唤醒简报",
  "pulse": "方舟零成本晨间脉搏：截止日期、隔离区、收入与提交记录",
  "verify-claim": "通过 net_guard 对文件、SHA-256 与实时 URL 进行确定性核验",
+ "wallet-key": "显示由 PADAM 创建的钱包的私钥",
+ "verify-receipt": "验证 .json 文件中的遗忘凭证",
  "wallet-generate": "零成本离线生成加密钱包并自动绑定接单平台",
  "terms": "查看或签署 CODE 强制许可与 15%-20% 佣金协议",
  "shamir": "为家庭守护者进行 Shamir 秘密分享",

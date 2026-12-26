@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """24.12.2026, обход всех кнопок: отказ не выглядит успехом, кнопка не пишет за человека того, чего не было."""
 import re
 import shutil

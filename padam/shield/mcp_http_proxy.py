@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Прозрачный шлюз-перехватчик MCP Streamable HTTP / SSE (MCP HTTP Gateway).
 
 Дополняет STDIO-прокси (`mcp_proxy.py`) защитой удалённых и локальных HTTP/SSE
@@ -200,7 +200,7 @@ def inspect_http_mcp_response_payload(
             messages = obj if isinstance(obj, list) else [obj]
             if not all(isinstance(m, dict) for m in messages):
                 raise ValueError("not JSON-RPC")
-        except ValueError:
+        except (ValueError, RecursionError):
             # 25.12.2026: непрочитанный ответ раньше проходил непроверенным.
             return {
                 "allowed": False,

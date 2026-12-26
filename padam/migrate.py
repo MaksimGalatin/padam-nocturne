@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Локальный импортёр памяти из облачных чатов и других систем памяти (padam migrate).
 
 Поддерживает: chatgpt, claude, gemini, grok, deepseek, copilot, perplexity, mem0, zep, obsidian, notion,
@@ -120,7 +120,7 @@ def _collect(path: Path) -> list[_Member]:
 
 _TIME_FORMATS = ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S",
                  "%m/%d/%Y %I:%M:%S %p", "%m/%d/%Y %I:%M %p", "%m/%d/%Y %H:%M:%S", "%m/%d/%Y %H:%M",
-                 "%d/%m/%Y %H:%M:%S", "%d.%m.%Y %H:%M:%S")
+                 "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d.%m.%Y %H:%M:%S", "%d.%m.%Y %H:%M")
 
 
 def _ts(val: Any) -> str | None:
@@ -141,20 +141,25 @@ def _ts(val: Any) -> str | None:
     s = str(val).strip()
     if not s:
         return None
+    местное = False
     try:
         dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
     except ValueError:
         dt = None
+        местное = True                 # «10/25/2026 2:30 PM» пишут для человека: это время его компьютера, а не UTC
         for fmt in _TIME_FORMATS:
             try:
-                dt = datetime.strptime(s, fmt)
+                dt = datetime.strptime(s.replace(", ", " "), fmt)     # «31.12.2026, 23:59» из русских и европейских программ
                 break
             except ValueError:
                 continue
         if dt is None:
             return None
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        try:
+            dt = dt.astimezone() if местное else dt.replace(tzinfo=timezone.utc)
+        except (OSError, OverflowError, ValueError):       # Windows не знает местного времени до 1970 года
+            dt = dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc).isoformat()
 
 
@@ -696,7 +701,7 @@ def _parse_official_mcp_jsonl(p: Path) -> tuple[list[dict[str, Any]], list[str],
             continue
         try:
             obj = json.loads(s)
-        except ValueError:
+        except (ValueError, RecursionError):
             warnings.append(f"{target.name}:{idx}: malformed JSON line skipped")
             continue
         if not isinstance(obj, dict):

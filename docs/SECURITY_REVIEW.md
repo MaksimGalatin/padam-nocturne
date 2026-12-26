@@ -3,7 +3,7 @@
 PADAM NOCTURNE is a local memory server for AI agents (MCP over stdio, one SQLite file). What an agent saves today it
 reads back tomorrow as context, so memory is an injection and leakage surface. This page is the short path through
 what we claim, how it was measured, what still gets through, and how to check it yourself. **Version 0.9.7, December
-2026.** Core test suite: **5,957 automated tests** passing locally on Windows and Linux. The red-team rounds below were
+2026.** Core test suite: **6,154 automated tests**, 6,099 passed, 55 skipped, 0 failed on Linux; the suite also passes on Windows. The red-team rounds below were
 measured on the versions named in each row and are kept as they were, so every prior miss remains visible.
 
 > **Which version these figures describe.** Rounds 1–7 and the retrieval figures were taken on 0.4.x–0.7.2 and have not
@@ -86,7 +86,7 @@ has exactly one opening and one closing tag with equal 32-hex nonces.
 5 for 97.0 % of answerable questions (top 10: 99.2 %), against 96.0 % (97.7 %) for a plain BM25 baseline on the same data; 400 of those
 questions were not used while tuning (97.6 %). Two separate runs agree on every question.
 
-**Build and release.** 5,957 automated tests on 0.9.7 (1,704 on 0.7.2, 968 on 0.4.16), CI on Linux and Windows for 3.10–3.13. PyPI releases
+**Build and release.** 6,154 automated tests on 0.9.7 (1,704 on 0.7.2, 968 on 0.4.16), CI on Linux and Windows for 3.10–3.13. PyPI releases
 come from a GitHub Actions workflow through Trusted Publishing (OIDC), with no stored token; the actions are pinned
 by commit hash. The same way, with no stored token, `server.json` is published to the official MCP registry as
 `io.github.MaksimGalatin/padam-nocturne` (manual `mcp-registry` workflow, `mcp-publisher` checked against the
@@ -129,11 +129,11 @@ reproduced was fixed and has a test; the full list is in [`CHANGELOG.md`](../CHA
 | two servers on one file | two active copies of one note | one SQL statement checks and inserts |
 | `padam remember --agent` and `PADAM_STRICT=1` (BJ Beyond) | the command line went around the review queue | the same queue as MCP |
 | 30 notes with money orders, changes of identity and ordinary texts | some orders passed 0.9.6 | 20 of 20 dangerous notes held as orders |
-| the deletion receipt | it proved more than it could, and its SHA-256 allowed guessing a short text | new receipt with a salted commitment and a list of what it does not prove |
+| the deletion receipt | it proved more than it could, and its SHA-256 allowed guessing a short text | new receipt with a salted commitment, Merkle roots before and after, an Ed25519 signature over canonical JSON (RFC 8785), and a list of what it does not prove |
 | approval of an outgoing action | tied to the text, not to the amount and the tool | tied to the whole call |
 
-What we took from their advice and have **not** built yet: Merkle roots before and after an erasure inside the receipt, and
-a receipt signed with Ed25519 over canonical JSON (RFC 8785).
+What the receipt still does **not** have: an independent witness. The time and the contents of the memory are stated by the
+owner's own PADAM; the receipt says so.
 
 ## What still gets through — read this before the rest
 

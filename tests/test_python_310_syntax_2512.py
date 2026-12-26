@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Код читается и Python 3.10: в версии 3.12 внутри f-строк разрешили обратную черту и те же кавычки, в 3.10–3.11 это
 ошибка синтаксиса, и программа не запускается вовсе (найдено 25.12.2026 полным прогоном на 3.10)."""
 from __future__ import annotations

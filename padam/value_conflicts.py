@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Споры о значении: та же настройка с другим числом, та же должность у другого человека (15.12.2026).
 
 До этого автоматический поиск противоречий видел только «делаем» / «не делаем». «The server runs on port 8080» и

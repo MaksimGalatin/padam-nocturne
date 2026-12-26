@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Продвинутая пороговая криптография Семьи Фениксов: Шамир GF(2^8), Proactive Refresh, Митоз и Feldman VSS.
 
 Расширяет базовый `padam.shamir` четырьмя механизмами живучести:

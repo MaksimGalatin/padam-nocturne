@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 from __future__ import annotations
 from .i18n import is_russian, t as _msg
 
@@ -990,7 +990,7 @@ def connect_platform_step(
     password: str = "",
 ) -> dict[str, Any]:
     """Шаг 2 мастера («вошёл»): принимает только OAuth, ключ API или зашифрованную сессию браузера. Пароли отвергаются."""
-    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
+    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.3: Заработок — только после согласия
     _ensure_wizard_schema(memory)
     if str(password or "").strip():
         raise ValueError(_msg("ПАРОЛИ НЕ ХРАНИМ НИКОГДА: используйте только OAuth, ключ API или зашифрованную сессию браузера.",
@@ -1277,7 +1277,7 @@ def publish_profile_draft(
     owner_approved: bool = False,
 ) -> dict[str, Any]:
     """Публикует черновик профиля площадки СТРОГО по кнопке владельца (owner_approved=True)."""
-    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
+    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.3: Заработок — только после согласия
     _ensure_wizard_schema(memory)
     conn = memory.store.conn
     with freelance_autonomy._lock_of(memory):
@@ -1713,7 +1713,7 @@ def one_click_platform_auth(
     auto_start_autopilot: bool = False,
 ) -> dict[str, Any]:
     """Регистрация через Google ('signup') или Вход ('login') в отдельном окне профиля PADAM без хранения пароля."""
-    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
+    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.3: Заработок — только после согласия
     _ensure_stage3_schema(memory)
     if str(password or "").strip():
         raise ValueError(_msg("ПАРОЛИ НЕ ХРАНИМ НИКОГДА: ввод пароля происходит только на сайте площадки в окне браузера.",
@@ -1746,12 +1746,18 @@ def one_click_platform_auth(
         }) or {}
     elif cookies_payload is None:
         from . import browser_session as _bs
-        transport_res = _bs.run_interactive_browser_auth(
-            platform_id=pid,
-            action=flow,
-            target_url=target_url,
-            profile_dir=profile_dir,
-        )
+        # Человек вводит пароль до десяти минут. Базу в это время отпускаем: раньше замирала вся Студия.
+        with freelance_autonomy._только_одно("browser sign-in", _msg(
+                "Окно площадки уже открыто. Войдите в нём или закройте его.",
+                "The platform window is already open. Sign in there or close it.")), \
+                freelance_autonomy._без_блокировки_базы(memory):
+            transport_res = _bs.run_interactive_browser_auth(
+                platform_id=pid,
+                action=flow,
+                target_url=target_url,
+                profile_dir=profile_dir,
+            )
+        now = time.time()
 
     raw_cookies = cookies_payload if cookies_payload is not None else transport_res.get("cookies")
     if not raw_cookies:
@@ -1969,7 +1975,7 @@ def set_platform_autopilot(
     allow_forbids_bots: bool = True,
 ) -> dict[str, Any]:
     """Включает или выключает полный автопилот на площадке (вкл = 20% без кнопки, выкл = 15% черновик и кнопка)."""
-    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
+    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.3: Заработок — только после согласия
     _ensure_stage3_schema(memory)
     spec = get_platform_spec(platform_id)
     pid = spec["platform_id"]
@@ -2089,7 +2095,21 @@ def autopilot_simulation_report(memory, *, hours: float = 24.0) -> dict[str, Any
             "would_bid_usdt": round(sum(v["budget_usdt"] for v in by.values()), 2), "by_platform": by}
 
 
-def dispatch_platform_autopilot_action(
+def dispatch_platform_autopilot_action(memory, **kw) -> dict[str, Any]:
+    """Шаг автопилота площадки. Пока один отклик ждёт ответа площадки, второй на неё же не уходит: лимит и пауза общие."""
+    pid = get_platform_spec(str(kw.get("platform_id") or ""))["platform_id"]
+    try:
+        with freelance_autonomy._только_одно(f"dispatch {memory.user_id} {pid}", "busy"):
+            return _dispatch_platform_autopilot_action(memory, **kw)
+    except ValueError as exc:
+        if str(exc) != "busy":
+            raise
+        return {"ok": False, "sent": False, "status": "dispatch_in_progress", "platform_id": pid,
+                "order_id": str(kw.get("order_id") or ""),
+                "note": _msg("Предыдущий отклик на эту площадку ещё отправляется.", "The previous bid to this platform is still being sent.")}
+
+
+def _dispatch_platform_autopilot_action(
     memory,
     *,
     platform_id: str,
@@ -2106,7 +2126,7 @@ def dispatch_platform_autopilot_action(
     allow_localhost: bool = False,
 ) -> dict[str, Any]:
     """Выполняет шаг автопилота площадки с проверкой переключателя (15%/20%), суточного лимита, паузы, 429/капчи и платных действий."""
-    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
+    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.3: Заработок — только после согласия
     _ensure_stage3_schema(memory)
     spec = get_platform_spec(platform_id)
     pid = spec["platform_id"]
@@ -2711,19 +2731,20 @@ def official_platform_api_action(
                         tok = ""
                 if not resolved_base and ex_row["api_base_url"]:
                     resolved_base = str(ex_row["api_base_url"])
-    return _bs.call_official_platform_api(
-        platform_id=pid,
-        op=op,
-        token=tok,
-        api_base_url=resolved_base,
-        query=query,
-        project_id=project_id,
-        bid_amount_usdt=bid_amount_usdt,
-        bid_currency=bid_currency,
-        bid_amount_native=bid_amount_native,
-        pitch_text=pitch_text,
-        allow_localhost=allow_localhost,
-    )
+    with freelance_autonomy._без_блокировки_базы(memory):
+        return _bs.call_official_platform_api(
+            platform_id=pid,
+            op=op,
+            token=tok,
+            api_base_url=resolved_base,
+            query=query,
+            project_id=project_id,
+            bid_amount_usdt=bid_amount_usdt,
+            bid_currency=bid_currency,
+            bid_amount_native=bid_amount_native,
+            pitch_text=pitch_text,
+            allow_localhost=allow_localhost,
+        )
 
 
 def autopilot_readiness_summary(memory) -> dict[str, Any]:
@@ -2998,7 +3019,7 @@ def send_client_negotiation(
     owner_approved: bool = False,
 ) -> dict[str, Any]:
     """Отправляет утверждённый ответ клиенту через транспорт (или переводит в ready_to_send_manual, где боты запрещены)."""
-    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.2: Заработок — только после согласия
+    from . import terms_gate as _terms_gate; _terms_gate.earning_gate(memory)  # Лицензия PADAM 1.3: Заработок — только после согласия
     _ensure_stage3_schema(memory)
     mid = str(message_id or "").strip()
     with freelance_autonomy._lock_of(memory):

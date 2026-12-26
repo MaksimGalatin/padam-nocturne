@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Сетевой предохранитель (SSRF-защита) и ограничение прав доступа к файлам с токенами.
 
 Единый модуль для проверки всех исходящих URL (ollama_url, api_base_url,
@@ -10,6 +10,7 @@ HTTP-редиректы на запрещённые адреса.
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 from ctypes import wintypes
 import http.client
@@ -19,6 +20,7 @@ from pathlib import Path
 import re
 import socket
 import subprocess
+import sys
 
 from ._no_window import NO_WINDOW
 import urllib.error
@@ -313,7 +315,8 @@ def validate_outbound_url(
             if resolve_dns:
                 target_port = port or (443 if scheme == "https" else 80)
                 try:
-                    infos = socket.getaddrinfo(host_clean, target_port, type=socket.SOCK_STREAM)
+                    with without_database():
+                        infos = socket.getaddrinfo(host_clean, target_port, type=socket.SOCK_STREAM)
                 except socket.gaierror as exc:
                     if fail_on_dns_error:
                         raise ValueError(_msg(f"Не удалось разрешить DNS для {host_clean!r}: {exc}", f"Could not resolve DNS for {host_clean!r}: {exc}")) from exc
@@ -496,6 +499,54 @@ class _GuardedHTTPSHandler(urllib.request.HTTPSHandler):
         return self.do_open(self._conn_cls, req, context=self._context)
 
 
+@contextlib.contextmanager
+def without_database():
+    """Пока ждём сеть, база свободна для остальных. Работает само в любом вызове через этот модуль.
+
+    26.12.2026: замок базы отпускали по одному месту, и каждый раз находилось новое: вход в почту, проверка адреса,
+    опрос своей модели останавливали поиск и все окна Studio. Незаконченная запись остаётся под замком: чужой вызов не
+    должен сохранить её половину."""
+    store = sys.modules.get("padam.store")
+    live: list = []
+    while store is not None:
+        try:
+            live = list(store._ЖИВЫЕ)
+            break
+        except RuntimeError:            # в этот миг открылась ещё одна база
+            continue
+    freed = []
+    for one in live:
+        try:
+            if one._lock._is_owned() and not one.conn.in_transaction:
+                freed.append((one._lock, one._lock._release_save()))
+        except Exception:               # noqa: BLE001 — база уже закрывается
+            continue
+    try:
+        yield
+    finally:
+        for lock, depth in reversed(freed):
+            lock._acquire_restore(depth)
+
+
+def _reads_without_database(response):
+    """Ответ сервера тоже читается без замка: чужой сайт может отдавать его по байту."""
+    real = getattr(response, "read", None)
+
+    def read(*args, **kwargs):
+        with without_database():
+            return real(*args, **kwargs)
+    with contextlib.suppress(AttributeError):
+        response.read = read
+    return response
+
+
+def urlopen(request, timeout: float = 10.0):
+    """`urllib.request.urlopen` для адресов, которые задал владелец или сам код (своя модель, его webhook)."""
+    with without_database():
+        response = urllib.request.urlopen(request, timeout=timeout)     # noqa: S310
+    return _reads_without_database(response)
+
+
 def safe_urlopen(
     req_or_url: urllib.request.Request | str,
     *,
@@ -545,7 +596,9 @@ def safe_urlopen(
         _GuardedHTTPSHandler(_peer_guarded(http.client.HTTPSConnection, **policy)),
         redirect_handler,
     )
-    return opener.open(req, timeout=timeout)
+    with without_database():
+        response = opener.open(req, timeout=timeout)
+    return _reads_without_database(response)
 
 
 def _windows_current_user_sid() -> str:
@@ -701,9 +754,11 @@ def restrict_file_to_owner(path: Path | str) -> bool:
 
     try:
         sid = _windows_current_user_sid()
-        # Отключаем наследование и выдаём чтение+запись только текущему SID (без привязки к локали ОС)
+        # Отключаем наследование и выдаём права только текущему SID (без привязки к локали ОС). 26.12.2026: M, а не R,W —
+        # без права удаления Windows не давала ни заменить, ни стереть файл везде, кроме профиля пользователя, и на втором
+        # диске не писались копия с паролем, печать базы и ключи.
         res = subprocess.run(
-            ["icacls", str(target), "/inheritance:r", "/grant:r", f"*{sid}:(R,W)"],
+            ["icacls", str(target), "/inheritance:r", "/grant:r", f"*{sid}:(M)"],
             capture_output=True,
             text=True, encoding="utf-8", errors="replace",
             timeout=10,

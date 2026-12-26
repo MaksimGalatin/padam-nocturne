@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Экспорт датасета личности владельца для обучения LoRA (`padam distill`).
 
 Принципы безопасности:
@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import config, integrity, safety
+from . import atomic_file, config, integrity, safety
 from .i18n import t as _msg
 
 SCHEMA_VERSION = "padam-persona-distill-v1"
@@ -176,7 +176,7 @@ def distill_personality_dataset(
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
 
-    uri = f"file:{db_file.resolve().as_posix()}?mode=ro"
+    uri = atomic_file.ro_uri(db_file)
     conn = sqlite3.connect(uri, uri=True)
     conn.row_factory = sqlite3.Row
     try:

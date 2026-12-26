@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Находки третьей проверки 25.12.2026: каждая закрыта своим тестом."""
 import importlib.util
 import json

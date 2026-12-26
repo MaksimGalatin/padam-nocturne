@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """24.12.2026: личное не попадает в общий чат агентов, закреплённая сессия видит только свой проект,
 облако получает всю память, а не последние двадцать записей."""
 from __future__ import annotations

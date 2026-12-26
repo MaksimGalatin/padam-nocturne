@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Завещание памяти: разделение секрета по схеме Шамира.
 
 Парольную фразу, которой защищены ключи записей (`padam protect-keys`), можно разделить на n

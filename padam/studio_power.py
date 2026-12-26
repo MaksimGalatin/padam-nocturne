@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Продвинутый набор возможностей PADAM Studio и MCP (пп. 2, 11, 12, 13, 14, 15, 16, 18, 19, 20).
 
 Включает:
@@ -36,6 +36,7 @@ from . import (
     agentic_shield,
     aifa_sec_bridge,
     ark,
+    atomic_file,
     audit_chain,
     backup,
     exchange_automation,
@@ -379,14 +380,16 @@ def run_scheduled_backup_now(
     out_file = dest_dir / f"padam_321_{ts_tag}_{метка}{uuid.uuid4().hex[:4]}.padambak"
 
     bak_info = backup.create_backup_file(memory, out_file, passphrase=passphrase or None, encrypt=True, overwrite=True)
-    drill = restore_drill.run_drill(memory)
+    drill = restore_drill.run_drill(memory, bak_info, passphrase=passphrase or None)      # учение идёт на самой этой копии
     drill_ok = bool(drill.get("ok"))
 
     # Ротация: оставляем keep_last свежих файлов padam_321_*.padambak
     kl = max(1, int(keep_last or cfg.get("keep_last") or 7))
     all_baks = sorted(dest_dir.glob(f"padam_321_*_{метка}????.padambak"), key=lambda p: p.stat().st_mtime, reverse=True)
+    atomic_file.sweep(dest_dir, f".padam_321_*_{метка}*.tmp")
+    atomic_file.sweep(dest_dir, f"padam_321_*_{метка}*.part")
     removed = 0
-    for old_f in all_baks[kl:]:
+    for old_f in all_baks[kl:] if drill_ok else ():      # новая копия не прошла учение — прежние остаются все
         try:
             old_f.unlink()
             removed += 1
@@ -763,10 +766,11 @@ def build_morning_pulse_and_alerts(memory: Any, *, dispatch_webhook: bool = Fals
     except Exception:
         pass
 
-    now_iso = _utc_now()
+    from .ark_advanced import _parse_due_epoch as _due
+    now_iso, now_ts = _utc_now(), time.time()
     for cm in open_comms:
-        due = str(cm.get("due_at") or "")
-        if due and due < now_iso:
+        due = _due(cm.get("due_at"))      # срок бывает и словами («завтра в 15:00»): просроченным он не считается
+        if due is not None and due < now_ts:
             alerts.append({"severity": "high", "kind": "overdue_commitment", "title": _msg(f"Просрочено обещание: {cm['title']}", f"Overdue commitment: {cm['title']}")})
 
     sla = security_sales.audit_key_hygiene_sla(memory)

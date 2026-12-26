@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """P2P-обмен шардами (X25519 + ChaCha20Poly1305 + Ed25519), Watchdog воскрешения и «Передача огня».
 
 Включает:

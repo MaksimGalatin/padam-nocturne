@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Эмбеддинги.
 
 Порядок: пробуем Ollama (качественно, локально, бесплатно). Если её нет —

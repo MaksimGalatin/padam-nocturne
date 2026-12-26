@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """24.12.2026: согласие с Лицензией — прежняя квитанция не теряется, галочка говорит то же, что пункт 4(h)."""
 from pathlib import Path
 

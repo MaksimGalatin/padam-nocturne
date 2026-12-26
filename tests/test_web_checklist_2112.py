@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """padam web-checklist: 23 пункта защиты сайта, у каждого правила пара «находит» и «молчит» (21.12.2026)."""
 from __future__ import annotations
 

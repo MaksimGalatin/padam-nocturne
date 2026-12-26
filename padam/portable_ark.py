@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Переносимый «Суверенный Флеш-Ковчег» (Portable USB/SSD Ark, пункт 9).
 
 Правило безопасности (поправка приёмки 17.11):
@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import atomic_file
 from . import phoenix, pqc_mlkem
 
 
@@ -125,8 +126,8 @@ def export_portable_ark_with_new_keys(memory, target_dir: str | Path) -> dict[st
         x25519_public=bytes(kp["x25519_public"]),
     )
     key_out = out_dir.parent / (out_dir.name + ".owner_keys.json")
-    key_out.write_text(json.dumps({
+    atomic_file.write(key_out, json.dumps({
         "mlkem_seed64_b64": base64.b64encode(bytes(kp["mlkem_private"])).decode("ascii"),
         "x25519_priv_b64": base64.b64encode(bytes(kp["x25519_private"])).decode("ascii"),
-    }, indent=2) + "\n", encoding="utf-8")
+    }, indent=2) + "\n", private=True)
     return {**rep, "private_keys_saved_separately_to": str(key_out), "backend": kp.get("backend")}

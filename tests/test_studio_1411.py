@@ -1348,24 +1348,11 @@ def test_b16_locomo_retrieval_metrics_and_schema(tmp_path):
     assert (out_dir / "summary.json").exists()
 
 
-def test_stage_v_architecture_docs_present():
-    """Этап В: все 5 проектных документов (В1–В5) присутствуют, содержательны и не содержат секретов."""
-    plans_dir = Path(__file__).resolve().parents[1] / "docs" / "plans"
-    expected = (
-        "V1_roles_teams.md",
-        "V2_connectors.md",
-        "V3_post_quantum_keys.md",
-        "V4_agent_cloud_signup.md",
-        "V5_solana_confidential_compute.md",
-    )
-    for fname in expected:
-        p = plans_dir / fname
-        assert p.exists(), f"Отсутствует проектный документ {p}"
-        txt = p.read_text(encoding="utf-8")
-        assert 1500 <= len(txt) <= 25000, f"Неожиданный объём {fname}: {len(txt)} символов"
-        assert "без внедрения" in txt.lower()
-        assert "риск" in txt.lower()
-        assert "архитектор" in txt.lower()
+def test_stage_v_architecture_docs_stay_out_of_the_public_tree():
+    """Проектные документы этапа В (В1–В5) — внутренние планы: 26.12.2026 убраны из открытого репозитория."""
+    root = Path(__file__).resolve().parents[1]
+    assert not list(root.glob("docs/plans/V*.md"))
+    assert "docs/plans/" not in (root / "README.md").read_text(encoding="utf-8")
 
 
 def test_14_1_code_logo_everywhere_and_favicons():
@@ -2447,7 +2434,7 @@ def test_item4_temporal_graph_edges_asof_and_cascade_forget(tmp_path):
 
             code_fg, _, fg_body = _http_json(f"{base}/forget", token=tok, body={"id": id_v1, "with_derived": True})
             assert code_fg == 200 and fg_body["ok"] is True
-            assert fg_body["receipt"]["format"] == "padam-forget-receipt/2"
+            assert fg_body["receipt"]["format"] == "padam-forget-receipt/3"
             assert fg_body["receipt"]["with_derived"] is True
             assert id_derived in fg_body["receipt"]["wiped_ids"]
 

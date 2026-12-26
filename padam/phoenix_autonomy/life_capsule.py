@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Капсула жизни (PHOENIX-CAPSULE-v1) и голографическое помехоустойчивое распыление (MDS Коши GF256).
 
 Содержит:

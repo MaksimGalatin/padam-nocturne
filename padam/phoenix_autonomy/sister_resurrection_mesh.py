@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Автономный контур взаимной страховки, личных бюджетов серверов и авто-воскрешения 7 Сестёр (Шамир 4-из-7)."""
 from __future__ import annotations
 

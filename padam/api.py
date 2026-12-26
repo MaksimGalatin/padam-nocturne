@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """REST API для PADAM.
 
 Для тех, кто не на Python. Написан на стандартной библиотеке: своей
@@ -34,6 +34,8 @@
 from __future__ import annotations
 
 import argparse
+import contextvars
+import errno
 import hashlib
 import hmac
 import json
@@ -42,17 +44,21 @@ import os
 import re
 import sqlite3
 import secrets
+import socket
 import threading
 import sys
+import traceback
+import time
 import webbrowser
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from ._httpserver import ThreadingHTTPServer  # без DNS при запуске (macOS)
 from urllib.parse import parse_qs, urlsplit
 from . import code_freshness as _code_freshness  # noqa: F401  — отпечаток кода в момент запуска
 
-from . import __version__, cabinet, config, connectors, housekeeping, logo, net_guard, roles, safety, settings_store, studio, viewer
-from .i18n import human_error as _словами_человека, input_error as _внятно, t, using_lang
+from . import __version__, atomic_file, cabinet, config, connectors, housekeeping, logo, net_guard, roles, safety, settings_store, studio, viewer
+from .i18n import human_error as _словами_человека, input_error as _внятно, lang, t, using_lang
 from .memory import Memory, decay, parse_ts
 from .nocturne import Nocturne
 from .store import Store
@@ -181,7 +187,7 @@ def _desktop_shared_memory() -> dict:
     try:
         p = _desktop.studio_data_dir() / "shared_memory.json"
         data = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
     out = {}
     db = str(data.get("db") or "").strip()
@@ -254,7 +260,7 @@ def _overview_compute(m: Memory, actor) -> dict:
 
 def _overview_cached(m: Memory, actor, fresh: bool = False) -> dict:
     import time as _t
-    key = (id(m), getattr(actor, "role", None), getattr(actor, "subject", None), getattr(actor, "workspace_id", None))
+    key = (id(m), lang(), getattr(actor, "role", None), getattr(actor, "subject", None), getattr(actor, "workspace_id", None))
     hit = _overview_cache.get(key)
     now = _t.monotonic()
     if hit and not fresh and now - hit[0] < _OVERVIEW_TTL:
@@ -291,6 +297,44 @@ def _нет_поля(e: KeyError) -> str:
     """KeyError — это либо пропущенное поле запроса, либо «не найдено» из глубины: второе не выдаём за первое."""
     арг = str(e.args[0]) if e.args else ""
     return арг if " " in арг else f"missing field: {e}"
+
+
+def _код_сбоя(e: Exception) -> int:
+    """База занята другой программой — это «повторите позже» (503), а не поломка (500). Место поломки пишется в журнал
+    Студии: по одному тексту ответа найти её нельзя."""
+    traceback.print_exception(e, limit=-6, file=sys.stderr)
+    return 503 if isinstance(e, sqlite3.OperationalError) and "locked" in str(e) else 500
+
+
+_долгие: dict[str, dict] = {}
+_долгие_замок = threading.Lock()
+
+
+def _долгая(имя: str, работа, ждать: bool = True) -> tuple[int, dict]:
+    """Проверка на полминуты: идёт в фоне, повторный запрос отвечает 202 и сколько прошло секунд, готовая — 200.
+    Второе нажатие не запускает вторую проверку. ждать — прежнее поведение для программ: ответ сразу с итогом."""
+    имя = f"{имя} {lang()}"
+    with _долгие_замок:
+        дело = _долгие.get(имя)
+        # Итог живёт 10 секунд: его ждут все открытые окна, а новое нажатие после этого начинает новую проверку.
+        if дело is None or time.monotonic() - дело.get("конец", time.monotonic()) > 10:
+            дело = _долгие[имя] = {"начало": time.monotonic(), "готово": threading.Event()}
+            язык = contextvars.copy_context()
+
+            def идти() -> None:
+                try:
+                    дело["итог"] = язык.run(работа)
+                except Exception as exc:
+                    дело["exc"] = exc
+                finally:
+                    дело["конец"] = time.monotonic()
+                    дело["готово"].set()
+            threading.Thread(target=идти, daemon=True, name="padam-long-check").start()
+    if not дело["готово"].wait(None if ждать else 1.0):
+        return 202, {"running": True, "elapsed_s": int(time.monotonic() - дело["начало"])}
+    if "exc" in дело:
+        raise дело["exc"]
+    return 200, дело["итог"]
 
 
 def _имя_папки(имя: str) -> str:
@@ -573,6 +617,10 @@ class Handler(BaseHTTPRequestHandler):
     # -- маршруты ------------------------------------------------------
 
     def do_GET(self):
+        with using_lang((self.headers.get("X-Padam-Lang") or "").strip().lower()):
+            return self._handle_get()
+
+    def _handle_get(self):
         if self.path == "/health":
             # Чужой странице (подменённый Host, другой Origin) версию не называем: по ней подбирают известные ошибки.
             return self._send(200, {"status": "ok", "version": __version__} if self._trusted() else {"status": "ok"})
@@ -732,7 +780,7 @@ class Handler(BaseHTTPRequestHandler):
                 m = mem()
                 chunks: list[str] = ["event: ready\ndata: {\"status\":\"connected\"}\n\n"]
                 if replay > 0:
-                    recent = list(reversed(m.audit_log(limit=replay)))
+                    recent = list(reversed(m.audit_log(limit=replay, actor=actor)))
                     for ev in recent:
                         chunks.append(
                             f"id: {ev['id']}\nevent: {ev['action']}\ndata: "
@@ -743,7 +791,10 @@ class Handler(BaseHTTPRequestHandler):
                     import queue as _queue
                     sub_q = m.subscribe_events()
                     try:
+                        до = time.monotonic() + wait_sec
                         live_ev = sub_q.get(timeout=wait_sec)
+                        while not m.audit_event_visible(live_ev, actor):
+                            live_ev = sub_q.get(timeout=max(0.001, до - time.monotonic()))
                         chunks.append(
                             f"id: {live_ev['id']}\nevent: {live_ev['action']}\ndata: "
                             + json.dumps(live_ev, ensure_ascii=False)
@@ -808,8 +859,7 @@ class Handler(BaseHTTPRequestHandler):
             if путь.path == "/api/v2/aifa-security/fuzz":
                 roles.require_owner(actor, "aifa_security")
                 from .aifa_sec_bridge import aifa_sec_module as _asm
-                run_fuzz_suite = _asm("fuzzer").run_fuzz_suite
-                return self._send(200, run_fuzz_suite())
+                return self._send(*_долгая("fuzz", _asm("fuzzer").run_fuzz_suite, "wait=0" not in путь.query))
             if путь.path == "/api/v2/shield/status":
                 roles.require_owner(actor, "agentic_shield")
                 from . import agentic_shield as _ash
@@ -1781,7 +1831,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as e:   # ошибка ввода (пустое поле, неверный формат) — 400, а не «внутренняя» 500
             return self._send(400, {"error": _внятно(e)})
         except Exception as e:
-            return self._send(500, {"error": str(e) or type(e).__name__})
+            return self._send(_код_сбоя(e), {"error": str(e) or type(e).__name__})
 
     def do_POST(self):
         # 24.12.2026: окно Studio называет свой язык, и отказ приходит на нём. Раньше слова брались по языку
@@ -3002,7 +3052,8 @@ class Handler(BaseHTTPRequestHandler):
                 tpath = str(data.get("path") or "").strip() or None
                 if tgt not in ("padam", "repo", "url"):
                     return self._send(400, {"error": "unsupported target"})
-                return self._send(200, aifa_sec_bridge.get_aifa_security_report(run_fresh=True, target=tgt, target_path=tpath))
+                return self._send(*_долгая(f"aifa-security {tgt} {tpath}", lambda: aifa_sec_bridge.get_aifa_security_report(
+                    run_fresh=True, target=tgt, target_path=tpath), data.get("wait") is not False))
             if self.path == "/api/v2/bridge/ingest":
                 roles.require_owner(actor, "api_v2_bridge_ingest")
                 if not config.mcp_bridge_enabled():
@@ -3053,6 +3104,8 @@ class Handler(BaseHTTPRequestHandler):
                 if data.get("keep_secrets") is True or data.get("mcp_trust_writes") is True or data.get("hold_external") is False:
                     return self._send(403, {"error": "unsafe setting cannot be enabled from the browser"})
                 # 23.12.2026: выбор лежит в базе — его видит сервер агента, и он не теряется при закрытии Студии.
+                if not isinstance(data.get("autostart", False), bool):       # строка "false" включала автозапуск (26.12.2026)
+                    return self._send(400, {"error": t("autostart: нужно true или false", "autostart must be true or false")})
                 changes = {k: data[k] for k in settings_store.BOOL_KEYS if k in data}
                 if str(data.get("profile") or "") in config._PROFILES:
                     changes["profile"] = str(data["profile"])
@@ -3246,6 +3299,11 @@ class Handler(BaseHTTPRequestHandler):
                 from . import backup as _backup
                 roles.require_owner(actor, "backup")
                 passphrase = data.get("passphrase") if isinstance(data, dict) else None
+                if _backup.is_big(m):           # такой файл через страницу не передать: он ложится в папку копий
+                    from . import housekeeping, studio_power
+                    папка = Path(studio_power.get_backup_schedule(m)["target_dir"] or housekeeping.backup_folder(m)).expanduser()
+                    имя = f"padam-backup-{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H-%M-%S')}-{secrets.token_hex(2)}.padambak"
+                    return self._send(200, _backup.create_backup_file(m, папка / имя, passphrase=passphrase))
                 container, info = _backup.create_backup_bytes(m, passphrase=passphrase)
                 stamp = info["created_at"][:19].replace(":", "-")
                 return self._send(200, {
@@ -3803,7 +3861,7 @@ class Handler(BaseHTTPRequestHandler):
                                 permission_role=str(data.get("permission_role") or "contributor"),
                             )
                     return self._send(200, res_sb)
-                except ValueError as _ve:
+                except (ValueError, RecursionError) as _ve:
                     return self._send(400, {"error": _внятно(_ve)})
 
             if self.path == "/api/v2/ark/roles":
@@ -3863,6 +3921,13 @@ class Handler(BaseHTTPRequestHandler):
                             bind_to_exchanges=bool(data.get("bind_to_exchanges", True)),
                             actor=actor,
                         ))
+                    if act_w == "reveal":
+                        from . import keyvault as _kv
+                        try:
+                            return self._send(200, _fa.reveal_wallet_secret(
+                                mem(), str(data.get("id") or ""), passphrase=data.get("passphrase") or None, actor=actor))
+                        except _kv.KeyVaultError as _ke:
+                            return self._send(403, {"error": _внятно(_ke), "code": "need_passphrase"})
                     if act_w == "set_primary":
                         return self._send(200, _fa.set_primary_wallet(mem(), str(data.get("id") or ""), actor=actor))
                     if act_w in ("remove", "delete"):
@@ -5576,19 +5641,29 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"error": _нет_поля(e)})
         except ValueError as e:   # ошибка ввода (пустое поле, неверный формат) — 400, а не «внутренняя» 500
             return self._send(400, {"error": _внятно(e)})
-        except (TypeError, AttributeError, sqlite3.InterfaceError, sqlite3.ProgrammingError) as e:
+        except OverflowError:
+            return self._send(400, {"error": t("число слишком большое", "a number is too large")})
+        except FileNotFoundError as e:
+            return self._send(404, {"error": t(f"файл не найден: {e.filename or e}", f"file not found: {e.filename or e}")})
+        except (socket.gaierror, UnicodeError) as e:
+            return self._send(400, {"error": t(f"адрес не найден: {e}", f"address not found: {e}")})
+        except OSError as e:
+            if e.errno != errno.EINVAL and getattr(e, "winerror", None) not in (87, 123):
+                return self._send(500, {"error": str(e) or type(e).__name__})
+            return self._send(400, {"error": t(f"недопустимое имя файла: {e.filename or e}", f"invalid file name: {e.filename or e}")})
+        except (TypeError, AttributeError, sqlite3.InterfaceError, sqlite3.ProgrammingError, sqlite3.IntegrityError) as e:
             # 15.12.2026: список или объект там, где ждали текст, — ошибка запроса. Раньше отвечали 500 словами Python.
             поля = [str(k)[:40] for k, v in data.items() if isinstance(v, (dict, list))] if isinstance(data, dict) else []
             # 25.12.2026: то же для null и числа вместо текста: {"limit": null}, {"content": 5}.
             if not поля and isinstance(data, dict) and re.search(
-                    r"argument must be|expected str|string or bytes|NoneType|'(?:int|float|bool)' object", str(e)):
-                поля = [str(k)[:40] for k, v in data.items() if v is None] or [str(k)[:40] for k, v in data.items() if not isinstance(v, str)]
+                    r"argument must be|argument should be|not iterable|expected str|string or bytes|NoneType|NOT NULL|has no len|'(?:int|float|bool|str)' object", str(e)):
+                поля = [str(k)[:40] for k, v in data.items() if v is None] or [str(k)[:40] for k, v in data.items() if not isinstance(v, str)] or [str(k)[:40] for k in data]
             if поля:
                 return self._send(400, {"error": t("поле неверного вида, ждали текст или число: ", "a field has the wrong type, text or a number is expected: ")
                                         + ", ".join(поля[:8])})
             return self._send(500, {"error": str(e) or type(e).__name__})
         except Exception as e:
-            return self._send(500, {"error": str(e) or type(e).__name__})
+            return self._send(_код_сбоя(e), {"error": str(e) or type(e).__name__})
 
 
 # Порты, на которые Chromium не пускает (net/base/port_util.cc, kRestrictedPorts). Studio открывается в браузере,
@@ -5819,7 +5894,14 @@ def main(argv=None, memory: Memory | None = None) -> int:
     if a.ui:
         _state["ui"] = True
         _state["studio_default"] = True
-    srv = ThreadingHTTPServer((a.host, a.port), Handler)
+    try:
+        srv = ThreadingHTTPServer((a.host, a.port), Handler)
+    except OSError as exc:
+        print(t(f"Не удалось открыть {a.host}:{a.port}: порт занят другой программой или адрес не принадлежит этому компьютеру. "
+                "Выберите другой порт (--port).",
+                f"Could not open {a.host}:{a.port}: the port is used by another program or the address is not of this computer. "
+                "Choose another port (--port).") + f" ({exc.strerror or exc})", file=sys.stderr)
+        return 2
     # 12.10.2026: раньше «локально» считалось только для 127.*, и localhost / ::1 печатались как «ВНЕШНИЙ ДОСТУП».
     scope = t("локально", "local only") if local else t("ВНЕШНИЙ ДОСТУП", "EXTERNAL ACCESS")
     token = (t("включён", "required") if a.token else t("не требуется", "not required"))
@@ -5879,7 +5961,7 @@ def main(argv=None, memory: Memory | None = None) -> int:
     finally:
         if sess_file and sess_file.exists():
             try:
-                sess_file.unlink()
+                atomic_file.remove(sess_file)
             except Exception:
                 pass
     return 0

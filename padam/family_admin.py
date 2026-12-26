@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Управление ролями Совета Семьи, подключёнными агентами, кошельками владельца и ремонтом цепи.
 
 Содержит:
@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from . import audit_chain, integrity, roles, safety
+from .i18n import t
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS ark_role_assignments (
@@ -552,6 +553,8 @@ def list_wallets(memory) -> list[dict[str, Any]]:
         "FROM owner_wallets WHERE user_id = ? ORDER BY network ASC, is_primary DESC, created_at DESC",
         (memory.user_id,),
     ).fetchall()
+    свои = {str(x[0]) for x in memory.store.conn.execute(
+        "SELECT wallet_id FROM owner_wallet_secrets WHERE user_id = ?", (memory.user_id,)).fetchall()}
     out = []
     for r in rows:
         try:
@@ -575,6 +578,7 @@ def list_wallets(memory) -> list[dict[str, Any]]:
             "is_primary": bool(r["is_primary"]),
             "status": r["status"],
             "verified_format": bool(r["verified_format"]),
+            "key_held": str(r["id"]) in свои,
             "explorer_url": exp,
             "meta": meta,
             "created_at": r["created_at"],
@@ -661,6 +665,44 @@ def _wrap_wallet_secret(memory, wallet_id: str, secret_text: str) -> str:
     return "k1:" + (nonce + ct).hex()      # k1 — ключом базы, w1 — паролем: одна метка на оба вида путала смену пароля
 
 
+def reveal_wallet_secret(memory, wallet_id: str, *, passphrase: str | None = None, actor: Any = None) -> dict[str, Any]:
+    """Показать владельцу ключ кошелька, который создал PADAM. Только Studio и командная строка; в MCP этого нет.
+
+    25.12.2026: ключ лежал в базе зашифрованным, но показать его второй раз было нечем: кто не записал сразу, тот терял
+    доступ к деньгам. Если ключи памяти закрыты паролем, он нужен заново, даже когда хранилище уже открыто.
+    """
+    roles.require_owner(actor, "wallet_secret_reveal")
+    _ensure_tables(memory)
+    from . import keyvault, reseal
+    row = memory.store.one("SELECT s.network, s.secret_format, s.secret_enc, w.address FROM owner_wallet_secrets s "
+                           "LEFT JOIN owner_wallets w ON w.id = s.wallet_id AND w.user_id = s.user_id "
+                           "WHERE s.wallet_id = ? AND s.user_id = ?", (str(wallet_id or ""), memory.user_id))
+    if row is None:
+        raise ValueError(t("ключа этого кошелька у PADAM нет: адрес добавлен вручную",
+                           "PADAM does not hold the key of this wallet: the address was added by hand"))
+    if keyvault.is_enabled(memory):
+        if not passphrase:
+            raise keyvault.Locked(t("введите пароль ключей", "enter the key passphrase"))
+        keyvault.unlock(memory, passphrase)
+    sealed = str(row["secret_enc"])
+    owner = reseal._Key(integrity.owner_key(memory.store)[0])
+    try:
+        if sealed.startswith("k1:"):
+            secret = reseal._open_wallet(owner, str(wallet_id), sealed)
+        else:
+            try:
+                secret = keyvault.unwrap(memory, f"wallet:{wallet_id}", sealed).decode("utf-8")
+            except keyvault.KeyVaultError:      # до 0.9.7 ту же метку w1 носил секрет, закрытый ключом базы
+                secret = reseal._open_wallet(owner, str(wallet_id), sealed)
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError(t("ключ этого кошелька не открывается: он закрыт ключом или паролем другой базы",
+                           "this wallet key does not open: it is locked with the key or passphrase of another database")) from exc
+    audit_chain.append_audit(memory, "owner_wallet_secret_shown",
+                             {"network": row["network"], "address_tail": str(row["address"] or "")[-6:]}, agent_id="owner")
+    return {"ok": True, "wallet_id": str(wallet_id), "network": row["network"], "address": row["address"],
+            "secret_format": row["secret_format"], "one_time_secret": secret}
+
+
 def generate_offline_wallet(
     memory,
     *,
@@ -670,7 +712,7 @@ def generate_offline_wallet(
     bind_to_exchanges: bool = True,
     actor: Any = None,
 ) -> dict[str, Any]:
-    """Генерирует оффлайн-кошелёк ($0) локально: адрес сохраняется в owner_wallets/whitelist, секрет показывается 1 раз."""
+    """Генерирует оффлайн-кошелёк ($0) локально: адрес сохраняется в owner_wallets/whitelist, секрет — зашифрованным."""
     roles.require_owner(actor, "wallet_manage")
     _ensure_tables(memory)
     from . import wallet_keygen
@@ -952,7 +994,7 @@ def repair_audit_log_races(memory, *, actor: Any = None) -> dict[str, Any]:
             raise
 
     if new_seq > 0:
-        audit_chain.save_audit_log_watermark(memory, new_seq, prev_hash, key)
+        audit_chain.save_audit_log_watermark(memory, new_seq, prev_hash, key, force=True)
 
     audit_chain.append_audit(
         memory,

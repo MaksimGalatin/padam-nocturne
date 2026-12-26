@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Авто-установщик PADAM MCP в IDE и AI-клиенты в одну команду (padam setup).
 
 Поддерживает 13 клиентов: Claude Desktop, Claude Code, Antigravity, Cursor, VS Code,
@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from . import atomic_file
 from .i18n import t
 
 SUPPORTED_CLIENTS = (
@@ -103,9 +104,7 @@ def _read_json_config(path: Path) -> dict[str, Any]:
 
 
 def _write_config(path: Path, text: str) -> None:
-    врем = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    врем.write_text(text, encoding="utf-8")
-    os.replace(врем, path.resolve())
+    atomic_file.write(path, text)
 
 
 def _padam_entry(db_path: Path, user_id: str, command: str = "padam-mcp") -> dict[str, Any]:
@@ -313,7 +312,7 @@ def rollback_client(
         raw = cfg_path.read_text(encoding="utf-8")
         idx = raw.find("[mcp_servers.padam]")
         if idx >= 0:
-            cfg_path.write_text(raw[:idx].rstrip() + "\n", encoding="utf-8")
+            _write_config(cfg_path, raw[:idx].rstrip() + "\n")
             return {"ok": True, "client": client, "path": str(cfg_path), "removed": True}
         return {"ok": False, "client": client, "error": "padam_not_found"}
     try:

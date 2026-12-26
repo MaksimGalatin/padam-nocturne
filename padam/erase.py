@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Одно место, где стирается забытое (25.12.2026).
 
 Раньше забытое стирали пять мест: `revoke`, «паника», восстановление капсулы Phoenix, обмен PQC и сетка устройств. Полностью
@@ -86,6 +86,9 @@ def copies(have: set[str], user_id: str, rows: Iterable[Any] | None) -> Ops:
                 ops.append((f"UPDATE {table} SET {column} = 'gone:' || hex(randomblob(16)) WHERE user_id = ?", (user_id,)))
         if "ark_cloud_sync_map" in have:
             ops.append(("UPDATE ark_cloud_sync_map SET local_hash = '' WHERE user_id = ?", (user_id,)))
+        if "obsidian_sync_state" in have:
+            ops.append(("UPDATE obsidian_sync_state SET rel_path = '', last_sha256 = 'gone:' || hex(randomblob(16)) WHERE rec_id IN "
+                        "(SELECT id FROM memory WHERE user_id = ?)", (user_id,)))
         if "chat_message" in have:
             ops.append(("UPDATE chat_message SET content = '', content_hash = 'gone:' || hex(randomblob(16)) WHERE user_id = ?",
                         (user_id,)))
@@ -132,6 +135,11 @@ def _outside_marks(q: Q, have: set[str], user_id: str, r: Any) -> Ops:
                 continue
             new = f"same:{r['id']}:" if digest.startswith("same:") else tomb(digest, salt)
             ops.append(("UPDATE OR REPLACE ark_cloud_sync_map SET content_sha256 = ?, local_hash = '' WHERE id = ?", (new, row_id)))
+    if "obsidian_sync_state" in have:      # имя файла заметки собрано из первых слов записи, отпечаток — из всего текста
+        ops += [("UPDATE obsidian_sync_state SET rel_path = '', last_sha256 = ? WHERE rec_id = ?",
+                 (tomb(str(x[0]), secrets.token_hex(16)), r["id"]))
+                for x in q("SELECT last_sha256 FROM obsidian_sync_state WHERE rec_id = ?", (r["id"],))
+                if not str(x[0]).startswith((TOMB, "gone:"))]
     if "ark_cloud_sync_reject" in have:
         ops.append(("UPDATE OR REPLACE ark_cloud_sync_reject SET local_hash = '', last_error = '' "
                     "WHERE user_id = ? AND local_id = ?", (user_id, r["id"])))
@@ -243,9 +251,14 @@ def forgotten_ids(q: Q, user_id: str) -> set[str]:
 
 def clean_old_traces(conn: Any) -> bool:
     """Один раз на базу: убрать следы, которые оставили прежние версии у уже забытых записей. Живое не трогает."""
+    gone = "(SELECT id FROM memory WHERE content IS NULL AND status IN ('revoked', 'forgotten'))"
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'obsidian_sync_state'").fetchone():
+        for rec_id, digest in conn.execute("SELECT rec_id, last_sha256 FROM obsidian_sync_state WHERE rel_path <> '' "
+                                           "AND rec_id IN " + gone).fetchall():
+            conn.execute("UPDATE obsidian_sync_state SET rel_path = '', last_sha256 = ? WHERE rec_id = ?",
+                         (tomb(str(digest), secrets.token_hex(16)), rec_id))
     if conn.execute("SELECT 1 FROM _meta_rev WHERE k = 'forget_traces'").fetchone():
         return False
-    gone = "(SELECT id FROM memory WHERE content IS NULL AND status IN ('revoked', 'forgotten'))"
     now = "strftime('%Y-%m-%dT%H:%M:%f000+00:00', 'now')"
     conn.execute(f"UPDATE anchor_key SET key_ref = 'destroyed', destroyed_at = COALESCE(destroyed_at, {now}) "
                  f"WHERE (destroyed_at IS NULL OR key_ref <> 'destroyed') AND memory_id IN {gone}")
@@ -266,7 +279,8 @@ def clean_old_traces(conn: Any) -> bool:
 
 
 PROVES = ("PADAM wiped the listed records on this computer at this time: text, vector, content fingerprint and, if there was "
-          "one, the encryption key.")
+          "one, the encryption key. The signature and the two hash trees let anyone check that the receipt was not edited and that "
+          "no other record changed in the same step: padam verify-receipt file.json.")
 DOES_NOT_PROVE = ("It is a statement by the owner's own PADAM, not by an independent witness. It does not cover copies made "
                   "earlier: backups, exports, other devices that have not synced, longer chat messages that quote the text, "
                   ""
@@ -287,6 +301,10 @@ def receipt_dict(r: Any, *, salt: str | None = None, chat_quotes: int | None = N
     except Exception:
         wiped = [r["memory_id"]]
     mark = str(r["content_hash_sha256"] or "")
+    try:
+        proof = json.loads(r["proof_json"]) if r["proof_json"] else None
+    except (KeyError, IndexError, TypeError, ValueError):
+        proof = None
     out = {
         "format": "padam-forget-receipt/2",
         "statement": "owner_statement_of_erasure",
@@ -307,6 +325,12 @@ def receipt_dict(r: Any, *, salt: str | None = None, chat_quotes: int | None = N
         "proves": PROVES,
         "does_not_prove": DOES_NOT_PROVE,
     }
+    if proof:
+        out.update(proof["signed"])             # подписанное тело отдаётся ровно таким, каким его подписали
+        out["signature"] = proof["signature"]
+    else:
+        out["signature"] = None
+        out["signature_note"] = "Not signed: issued by an older version, or received from another device."
     if chat_quotes is not None:
         out["chat_messages_still_quoting"] = chat_quotes
     if salt:

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-PADAM-1.2
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Детерминированный Python-клиент и Borsh-декодер смарт-контракта Solana phoenix_registry.
 
 Работает напрямую без тяжёлых runtime-зависимостей:
