@@ -30,6 +30,10 @@ Nine tools: `padam_search`, `padam_write`, `padam_confirm`, `padam_refute`, `pad
 
 [Full release notes with downloads and known limits](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7)
 
+## Before you update
+
+Update every program that opens the same memory file, then restart them. If the file was created by PADAM 0.4–0.5.1 and an older server still uses it next to 0.9.7, search in that server can stop answering. Your records are safe.
+
 ## Known limits
 
 Recognising dangerous text is pattern matching, not a guarantee: in our tests on attacks it had not seen before, it held about half. For an agent you do not trust, set `PADAM_STRICT=1`, and every note it writes waits for you. There has been no independent audit.
