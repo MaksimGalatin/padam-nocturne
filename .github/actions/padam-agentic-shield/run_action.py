@@ -91,7 +91,9 @@ def main(argv: list[str] | None = None) -> int:
         }
         print(json.dumps(summary, ensure_ascii=False, indent=2))
 
-        if mcp_report and not mcp_report.get("clean"):
+        if mcp_report and mcp_report.get("note"):   # проверена только настройка: это пояснение, а не угроза
+            print(f"::notice title=MCP Security::{mcp_report['note']}")
+        if mcp_report and mcp_report.get("findings"):
             print("::error::MCP config or tool poisoning risks found.", file=sys.stderr)
             return 1
         req_grade = _GRADE_ORDER.get(str(args.min_grade or "B").upper(), 4)
