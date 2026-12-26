@@ -145,6 +145,7 @@
 - **A setting saved in one program always reaches the others.** If you changed it at the very moment another program was reading settings, that program could keep the old value.
 - **License texts agree on what an invoice means.** For the Small Team, Team and Business tiers the paid invoice is the license, under `LICENSE` and the commercial terms. The Master Agreement applies only when both sides sign it.
 - **On a Mac, passing the memory to a phone no longer hangs.** The temporary server for the phone and the Shield HTTP proxy waited for the system name service, sometimes longer than 30 seconds. Every PADAM server now starts without that lookup.
+- **A server that closes right after the start exits cleanly.** On Windows the MCP server could rarely end with an error code when the agent disconnected at the very moment the Guard self-test reported its result.
 - **The GitHub Action checks every server of an MCP config.** With several servers, or with the file `.mcp.json`, it used to stop with an error.
 - **A refund lowers the commission.** If you genuinely refund a client, the commission on that amount is credited to your next settlement (`LICENSE`, 4(c)). A breach without any commercial purpose brings no liquidated damages (4(j)); the cure periods still apply. The enterprise agreement forbids copying the code for 48 months, not working in the same field.
 - **Internal planning notes are no longer in the repository.** Old drafts of launch texts, plans and contracts were removed from the public tree; nothing in the program used them.

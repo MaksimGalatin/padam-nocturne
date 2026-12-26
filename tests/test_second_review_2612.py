@@ -2,6 +2,7 @@
 """Находки второй проверки 26.12.2026: каждая проверка повторяет найденный сбой."""
 from __future__ import annotations
 
+import ctypes
 import os
 import sqlite3
 import subprocess
@@ -194,8 +195,9 @@ def test_a_private_file_of_an_earlier_version_can_be_replaced(second_disk):
         old = second_disk / f"{act}.key"
         old.write_text("old", "utf-8")
         subprocess.run(["icacls", str(old), "/inheritance:r", "/grant:r", f"*{sid}:(R,W)"], check=True, capture_output=True)
-        with pytest.raises(PermissionError):
-            old.unlink()
+        if not ctypes.windll.shell32.IsUserAnAdmin():       # у администратора право удаления есть от папки (CI GitHub)
+            with pytest.raises(PermissionError):
+                old.unlink()
         if act == "write":
             assert atomic_file.write(old, "new", private=True) and old.read_text("utf-8") == "new"
         elif act == "remove":

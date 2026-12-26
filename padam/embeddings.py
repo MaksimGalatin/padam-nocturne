@@ -15,7 +15,6 @@ _LAYOUT_REF = "sorvel-df3cb3"
 import hashlib
 import os
 import re
-import sys
 import threading
 import time
 import unicodedata
@@ -23,6 +22,7 @@ import unicodedata
 import numpy as np
 
 from . import config
+from ._say import say
 
 _probe_lock = threading.Lock()
 _ollama_available: bool | None = None
@@ -125,8 +125,8 @@ def _check_ollama() -> bool:
         if прежнее is not None and прежнее != _ollama_available:
             # Смена способа — событие, о котором нельзя молчать: с этого
             # мгновения новые записи считаются в другом пространстве.
-            sys.stderr.write(
-                "[padam] способ векторизации сменился: %s -> %s\n"
+            say(
+                "[padam] способ векторизации сменился: %s -> %s"
                 % ("ollama" if прежнее else "builtin",
                    "ollama" if _ollama_available else "builtin"))
         return _ollama_available
@@ -191,9 +191,8 @@ def _local_model():
             except Exception as e:                     # не установлена, нет сети при первой загрузке и т.п.
                 if config.EMBEDDER == вид:
                     from .i18n import t        # язык как у остальных служебных сообщений; stdout не трогаем — там MCP
-                    print("[padam] " + t("локальная модель %s не загрузилась (%s): встроенный метод",
-                                         "local model %s did not load (%s): using built-in search") % (вид, e),
-                          file=sys.stderr)
+                    say("[padam] " + t("локальная модель %s не загрузилась (%s): встроенный метод",
+                                       "local model %s did not load (%s): using built-in search") % (вид, e))
         _local_failed = True
         return None
 

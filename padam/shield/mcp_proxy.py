@@ -21,6 +21,7 @@ import threading
 from typing import Any
 
 from .._no_window import NO_WINDOW
+from .._say import say
 from .exfil_guard import inspect_exfil_channels
 from .output_rag import inspect_output_guardrails, sanitize_rag_document, strip_poison_in_place
 from .policy_dsl import evaluate_rego_policy
@@ -261,7 +262,7 @@ class McpStdioShieldProxy:
         try:
             parsed = json.loads(line)
         except (ValueError, RecursionError):
-            print(f"PADAM Shield: {self.server_name}: not a JSON-RPC line, dropped", file=sys.stderr)
+            say(f"PADAM Shield: {self.server_name}: not a JSON-RPC line, dropped")
             req_id = self._waiting_id(line)      # вызов не должен ждать вечно ответа, который мы отбросили
             return [] if req_id is None else [self._unanswered(req_id, "the answer could not be read")]
         out = []
@@ -329,7 +330,7 @@ class McpStdioShieldProxy:
                     except OSError:
                         raise
                     except Exception as error:      # одна плохая строка не глушит остальные ответы
-                        print(f"PADAM Shield: {self.server_name}: line dropped ({type(error).__name__})", file=sys.stderr)
+                        say(f"PADAM Shield: {self.server_name}: line dropped ({type(error).__name__})")
                         req_id = self._waiting_id(line)
                         if req_id is not None:
                             send(self._unanswered(req_id, "the answer could not be checked"))

@@ -96,6 +96,15 @@ def test_start_runs_the_self_test_in_the_background_once(mem):
     ss.save(mem, {"guard": False})
     gr.start(mem, "t2", say=lines.append, wait=True)
     assert "padam guard on" in lines[-1]
+    # Поток, который пишет строку в миг выхода, не роняет программу: канал забит и его никто не читает (CI, Windows 3.11)
+    code = ("import threading,time; from padam._say import say; "
+            "threading.Thread(target=say, args=('x' * 3_000_000,), daemon=True).start(); time.sleep(1)")
+    with subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.PIPE, env={**os.environ, "PYTHONPATH": str(ROOT)}, **NO_WINDOW) as p:
+        try:
+            assert p.wait(timeout=60) == 0
+        finally:
+            p.kill()
 
 
 # --- действия наружу ------------------------------------------------------------------------------------------------

@@ -341,7 +341,8 @@ def cmd_viewer(m: Memory, a) -> int:
         import webbrowser
         webbrowser.open(ссылка)
     from . import guard_runtime
-    guard_runtime.start(m, "viewer", say=lambda line: print(line, flush=True))
+    from ._say import say
+    guard_runtime.start(m, "viewer", say=lambda line: say(line, to="stdout"))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
@@ -364,7 +365,8 @@ def cmd_studio(m: Memory, a) -> int:
         import webbrowser
         webbrowser.open(ссылка)
     from . import guard_runtime
-    guard_runtime.start(m, "studio", say=lambda line: print(line, flush=True))
+    from ._say import say
+    guard_runtime.start(m, "studio", say=lambda line: say(line, to="stdout"))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

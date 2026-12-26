@@ -8464,10 +8464,11 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
 def _start_guard(where: str) -> None:
     """Guard включается вместе с сервером; сообщение идёт в stderr — stdout занят протоколом."""
     from . import guard_runtime
+    from ._say import say
     try:
         m = mem()
         settings_store.apply(m)
-        guard_runtime.start(m, where, say=lambda line: print(line, file=sys.stderr, flush=True))
+        guard_runtime.start(m, where, say=say)
     except Exception as exc:
         print(f"[padam] Guard did not start: {type(exc).__name__}", file=sys.stderr, flush=True)
 
@@ -8692,9 +8693,13 @@ def _run_stdio_loop(stdin_stream, stdout_stream, *, async_mode: bool | None = No
     pending_lock = threading.Lock()
     pending_client_replies: dict = {}
 
+    _closed = threading.Event()
+
     def _write_json_line(payload) -> None:
         raw = _dump_rpc(payload) + "\n"
         with stdout_lock:
+            if _closed.is_set():        # опоздавший фоновый поток не пишет в канал, когда программа уже выходит
+                return
             stdout_stream.write(raw)
             stdout_stream.flush()
 
@@ -8910,6 +8915,8 @@ def _run_stdio_loop(stdin_stream, stdout_stream, *, async_mode: bool | None = No
         _ka_stop.set()
         if pool is not None:
             pool.shutdown(wait=True)
+        with stdout_lock:
+            _closed.set()
         set_live_notification_callback(None)
         set_elicitation_callback(None)
         set_sampling_callback(None)

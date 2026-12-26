@@ -54,6 +54,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from ._httpserver import ThreadingHTTPServer  # без DNS при запуске (macOS)
+from ._say import say
 from urllib.parse import parse_qs, urlsplit
 from . import code_freshness as _code_freshness  # noqa: F401  — отпечаток кода в момент запуска
 
@@ -349,7 +350,7 @@ class Handler(BaseHTTPRequestHandler):
     # -- служебное -----------------------------------------------------
 
     def log_message(self, fmt, *args):
-        sys.stderr.write(f"{self.address_string()} {fmt % args}\n")
+        say(f"{self.address_string()} {fmt % args}")
 
     def _local_origin_ok(self, low: str) -> bool:
         """16.12.2026 (аудит Анкаа, I-2): локальный Origin — только порт самого сервера (Студия и /ui открываются с него
@@ -5953,7 +5954,7 @@ def main(argv=None, memory: Memory | None = None) -> int:
             sess_file = None
     _start_chat_autosync_daemon()
     from . import guard_runtime
-    guard_runtime.start(mem(), "rest", say=lambda line: print(line, file=sys.stderr, flush=True))
+    guard_runtime.start(mem(), "rest", say=say)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
