@@ -569,8 +569,9 @@ def open_lan_door(get_memory, *, host: str | None = None, ttl_sec: int = 300) ->
     26.12.2026: у каждой памяти своя дверь, и код действует только у своей. Раньше дверь была одна на программу, и телефон
     с кодом второй открытой памяти получал записи первой.
     """
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from http.server import BaseHTTPRequestHandler
     from urllib.parse import parse_qs, urlsplit
+    from ._httpserver import ThreadingHTTPServer  # без DNS при запуске: на Mac предложение зависало дольше 30 с
 
     ip = host or detect_lan_ip()
     until = time.time() + max(30, min(int(ttl_sec), 1800))

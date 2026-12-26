@@ -196,7 +196,8 @@ def test_locked_database_answers_in_one_wait(mem, monkeypatch):
     for _ in range(3):
         with pytest.raises(sqlite3.OperationalError):
             mem.store.execute("INSERT INTO audit_log (id, user_id, action, created_at) VALUES ('a', 'u', 'x', 'y')")
-    assert time.monotonic() - t < 6
+    # SQLite на macOS ждёт целыми секундами: вместо 1,5 с выходит до 2,4 с на запись. С прежней ошибкой было бы 27 с.
+    assert time.monotonic() - t < 9
     holder.rollback()
     mem.store.execute("INSERT INTO audit_log (id, user_id, action, created_at) VALUES ('a', 'u', 'x', 'y')")
     assert mem.store.conn.execute("PRAGMA busy_timeout").fetchone()[0] == 1500

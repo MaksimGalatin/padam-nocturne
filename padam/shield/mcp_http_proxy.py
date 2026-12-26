@@ -13,7 +13,7 @@ MCP-серверов:
 """
 from __future__ import annotations
 
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 import json
 import os
 import re
@@ -24,6 +24,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlparse
 
 from .. import agentic_shield as _ash, net_guard
+from .._httpserver import ThreadingHTTPServer  # без DNS при запуске (macOS)
 from .exfil_guard import inspect_exfil_channels
 from .honeytoken import scan_for_honeytokens
 from .output_rag import inspect_output_guardrails, sanitize_rag_document
