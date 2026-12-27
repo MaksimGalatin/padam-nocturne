@@ -21,6 +21,6 @@
 - PADAM starts on Python 3.10 and 3.11 again.
 
 **License**
-- From 0.9.7: PADAM License 1.3. Free for yourself, study and non-commercial research; any commercial use is paid.
+- From 0.9.7: PADAM License 1.3. Free for yourself, study, non-commercial academic research and security research; any commercial use is paid.
 
 All changes of the program: https://github.com/MaksimGalatin/padam-nocturne/blob/main/CHANGELOG.md

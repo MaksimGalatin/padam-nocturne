@@ -40,7 +40,7 @@ Recognising dangerous text is pattern matching, not a guarantee: in our tests on
 
 ## License
 
-**PADAM License 1.3** ([full text](https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE)), source-available. Free for yourself, study and non-commercial research. Any commercial use is paid, [from $49 a month](https://github.com/MaksimGalatin/padam-nocturne/blob/main/COMMERCIAL_LICENSE_TERMS.md).
+**PADAM License 1.3** ([full text](https://github.com/MaksimGalatin/padam-nocturne/blob/main/LICENSE)), source-available. Free for yourself, study, non-commercial academic research and security research. Any commercial use is paid, [from $49 a month](https://github.com/MaksimGalatin/padam-nocturne/blob/main/COMMERCIAL_LICENSE_TERMS.md).
 
 Copyright © 2026 Maksim Valentinovich Galatin (Maksim Halatsin); exclusively licensed to CODE Eternal LLC (New Mexico, USA).
 

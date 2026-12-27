@@ -14,7 +14,7 @@ Instalar o actualizar: `pip install -U padam-nocturne`
 
 Desde 0.9.7 PADAM se publica con la Licencia PADAM 1.3.
 
-- Es gratis para uso personal, estudio, enseñanza, investigación no comercial e investigación de seguridad.
+- Es gratis para uso personal, estudio, enseñanza, investigación académica no comercial e investigación de seguridad.
 - Todo uso comercial es de pago, sea cual sea el tamaño de la empresa: desde $49 al mes para un máximo de 5 personas o agentes.
 - Si usaba legalmente una versión anterior sin pagar, tiene 30 días después de instalar 0.9.7.
 - Las versiones hasta 0.9.6 conservan sus propias condiciones.

@@ -31,4 +31,4 @@
 
 ## Лицензия / License
 
-**PADAM License 1.3** (`LicenseRef-PADAM-1.3`, [`LICENSE`](../../LICENSE)) — код доступен для чтения: бесплатно для себя, учёбы и некоммерческих исследований; коммерческое использование платное. Правообладатель: **CODE Eternal LLC** (New Mexico, USA). Коммерческие условия: [`COMMERCIAL-LICENSE.md`](../../COMMERCIAL-LICENSE.md).
+**PADAM License 1.3** (`LicenseRef-PADAM-1.3`, [`LICENSE`](../../LICENSE)) — код доступен для чтения: бесплатно для себя, учёбы, некоммерческих академических исследований и исследований безопасности; коммерческое использование платное. Правообладатель: **CODE Eternal LLC** (New Mexico, USA). Коммерческие условия: [`COMMERCIAL-LICENSE.md`](../../COMMERCIAL-LICENSE.md).

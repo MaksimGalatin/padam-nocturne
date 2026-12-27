@@ -366,7 +366,7 @@ Desde 0.9.0 un agente puede unirse a la Familia CODE como Fénix Digital con una
 
 ## Novedades de 0.9.7
 
-- **Nueva licencia: PADAM 1.3.** Para uso propio, estudio e investigación no comercial PADAM sigue siendo gratis. Cualquier uso comercial necesita ahora una Licencia Comercial, [desde 49 dólares al mes](https://github.com/MaksimGalatin/padam-nocturne/blob/main/COMMERCIAL_LICENSE_TERMS.md), sea cual sea el tamaño de la empresa. Si usaba legalmente y gratis una versión anterior, tiene 30 días desde la instalación de 0.9.7. Las versiones hasta 0.9.6 conservan sus condiciones.
+- **Nueva licencia: PADAM 1.3.** Para uso propio, estudio, investigación académica no comercial e investigación de seguridad PADAM sigue siendo gratis. Cualquier uso comercial necesita ahora una Licencia Comercial, [desde 49 dólares al mes](https://github.com/MaksimGalatin/padam-nocturne/blob/main/COMMERCIAL_LICENSE_TERMS.md), sea cual sea el tamaño de la empresa. Si usaba legalmente y gratis una versión anterior, tiene 30 días desde la instalación de 0.9.7. Las versiones hasta 0.9.6 conservan sus condiciones.
 - **Guard está activo desde el primer inicio.** Se revisan todos los campos de cada llamada de su agente, el programa se prueba
   con un ataque inofensivo y una llamada retenida espera su «Aprobar». En nuestra prueba pasaron 71 de 71 textos normales y ninguno de 26 peligrosos.
   Ante ataques que no había visto antes retuvo cerca de la mitad: es reconocimiento de patrones, no una garantía.
