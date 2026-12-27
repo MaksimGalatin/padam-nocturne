@@ -4,6 +4,8 @@
 
 ### 会睡眠、诚实遗忘并可永久验证的 AI 智能体记忆系统
 
+**0.9.7 新功能：** Guard 首次启动即开启、独立的付款签名程序、更快的搜索。[全部更新内容](https://github.com/MaksimGalatin/padam-nocturne/blob/main/docs/releases/0.9.7/README.zh.md) · [下载](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7)
+
 [![tests](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml/badge.svg)](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml) [![M8ven Score](https://m8ven.ai/badge/mcp/maksimgalatin-padam-nocturne-p6ruul?v=b82d00d8bd3064fb5c706a0627c8ba4b)](https://m8ven.ai/mcp/maksimgalatin-padam-nocturne-p6ruul?s=readme) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23451979.svg)](https://doi.org/10.5281/zenodo.23451979) ![license](https://img.shields.io/badge/license-PADAM%20License%201.3-blue) ![python](https://img.shields.io/badge/python-3.10%E2%80%933.13-3776AB) ![MCP](https://img.shields.io/badge/MCP-stdio%20%C2%B7%209%20tools-8A2BE2) [![PyPI](https://img.shields.io/pypi/v/padam-nocturne)](https://pypi.org/project/padam-nocturne/)
 
 **一键安装：** [在 Cursor 中安装](cursor://anysphere.cursor-deeplink/mcp/install?name=padam&config=eyJjb21tYW5kIjoicGFkYW0tbWNwIiwiYXJncyI6W119) · [在 VS Code 中安装](vscode:mcp/install?%7B%22name%22%3A%22padam%22%2C%22command%22%3A%22padam-mcp%22%2C%22args%22%3A%5B%5D%7D) · CLI: `padam setup --all`
@@ -218,11 +220,11 @@ python -m padam demo --studio
 
 支持 **4 种语言**（`ru`、`en`、`es`、`zh`，默认跟随系统语言）与 **2 套主题**（CODE Eternal 深色与高对比度浅色，默认跟随 `prefers-color-scheme`）。启动链接在 `#` 后附带一次性令牌（页面加载后立即通过 `history.replaceState` 从地址栏清除）；HTML 源码不包含任何存储记录，所有文本严格通过 `textContent` 渲染（`0` 处 `innerHTML`），并强制执行 `Content-Security-Policy: default-src 'none'; script-src 'nonce-…'; style-src 'nonce-…'; connect-src 'self'; img-src 'self'; worker-src 'self'`。
 
-![PADAM Studio — 功能演示](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/media/padam-studio-demo.gif)
+![PADAM Studio — 功能演示](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/media/padam-studio-demo.gif?v=097)
 
-![PADAM Studio — 总览与安全体检](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/images/studio-overview.png)
+![PADAM Studio — 总览与安全体检](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/images/studio-overview.png?v=097)
 
-![PADAM Studio — 交互式溯源关系图](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/images/studio-graph.png)
+![PADAM Studio — 交互式溯源关系图](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/images/studio-graph.png?v=097)
 
 **Windows 桌面应用与系统托盘（`PADAM-Studio-Setup.exe`，详见 [`desktop/README.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/desktop/README.md)）。** 独立 Tauri v2 + NSIS 安装程序（`24 MB`），带有 CODE 矢量徽标、桌面与开始菜单快捷方式、原生 WebView2 独立窗口（自动记忆窗口大小与位置）、系统托盘菜单（*待审: N*、*打开 PADAM Studio*、*运行 NOCTURNE 睡眠*、*退出*）、拦截可疑指令时的原生 Windows 通知、设置页开机自启复选框（默认关闭）以及内置开放目录的 Python 3.14.4（`runtime/python.exe`，无 `--onefile` 自解压释放器）。*SmartScreen 提示：*安装程序暂未使用付费 Authenticode 证书签名，首次运行时请点击 **更多信息 → 仍要运行**。
 
@@ -390,7 +392,7 @@ python -m padam l3-verify                 # 独立校验：重新下载 Arweave 
 
 **已知问题。** 如果记忆文件由 PADAM 0.4–0.5.1 创建，并且旧服务器仍与 0.9.7 同时使用它，该服务器中的搜索可能没有回应。您的记录是安全的；更新旧服务器即可消除原因。
 
-新增、改进和修复的内容、下载文件以及已知限制：[0.9.7 版本说明](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7)（英文）。
+全部新增、改进和修复内容：[0.9.7 更新内容](https://github.com/MaksimGalatin/padam-nocturne/blob/main/docs/releases/0.9.7/README.zh.md)。下载：[0.9.7 版本说明](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7)（英文）。
 
 完整列表：[`CHANGELOG.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/CHANGELOG.md)。
 
@@ -497,7 +499,7 @@ python -m pytest tests/ -q        # 6099 passed, 55 skipped (Python 3.12, 26 Dec
 
 ## 红队挑战 Red Team Challenge
 
-欢迎尝试攻破它。[`redteam/`](https://github.com/MaksimGalatin/padam-nocturne/tree/main/redteam) 包含挑战规则、模拟外部智能体通过 MCP 写入并直接检查数据库原始字节的评测器，以及 214 个公开攻击用例（0.4.8 上 214/214 全部拦截）和各轮哈希封存测试报告。
+欢迎尝试攻破它。[`redteam/`](https://github.com/MaksimGalatin/padam-nocturne/tree/main/redteam) 包含挑战规则、模拟外部智能体通过 MCP 写入并直接检查数据库原始字节的评测器，以及 214 个公开攻击用例（在 0.9.7 上：126 个攻击全部被拦截，88 条普通文本中 87 条正常通过，1 个银行账号等待审核）和各轮哈希封存测试报告。
 
 ```bash
 python -I -X utf8 redteam/run.py your_cases.jsonl --out report.json

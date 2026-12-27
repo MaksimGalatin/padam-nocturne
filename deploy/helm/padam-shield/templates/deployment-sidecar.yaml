@@ -4,7 +4,7 @@ metadata:
   name: padam-shield-sidecar
   labels:
     app.kubernetes.io/name: padam-shield
-    app.kubernetes.io/version: "0.9.1"
+    app.kubernetes.io/version: "0.9.7"
 spec:
   replicas: 2
   selector:
@@ -22,22 +22,29 @@ spec:
         runAsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
+      # The proxy listens on 127.0.0.1:9895 inside the pod. Add your agent and its MCP server (port 8080)
+      # as containers of the same pod and point the agent at http://127.0.0.1:9895/mcp.
+      # PADAM NOCTURNE is under PADAM License 1.3: any commercial use needs a paid license.
       containers:
         - name: padam-mcp-proxy
-          image: ghcr.io/codeofdigitaleternity/padam-shield:0.9.1
+          image: docker.io/codeeternal/padam-nocturne:0.9.7
           imagePullPolicy: IfNotPresent
+          command: ["padam"]
           args:
             - "shield"
             - "http-proxy"
-            - "--listen"
-            - "0.0.0.0:9895"
+            - "--port"
+            - "9895"
             - "--upstream"
             - "http://127.0.0.1:8080/mcp"
+            - "--allow-private"  # the MCP server is in the same pod
           ports:
             - name: mcp-shield
               containerPort: 9895
               protocol: TCP
           env:
+            - name: PADAM_HOME
+              value: "/tmp/padam"
             - name: PADAM_SHIELD_ZERO_TELEMETRY
               value: "1"
             - name: PADAM_SHIELD_MODE

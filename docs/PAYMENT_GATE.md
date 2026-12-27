@@ -13,7 +13,7 @@ policy at a strictly greater epoch. Existing databases are migrated when the pol
 
 The financial boundary is as follows.
 
-| Responsibility | NOCTURNE | Treasury Guard 0.7.1 |
+| Responsibility | NOCTURNE | Treasury Guard 2.3.0 |
 | --- | --- | --- |
 | Agent task, context and payment intent | Authoritative | Receives an independently approved request |
 | Owner policy, approved invoice and limits | Local mode only | Authoritative in treasury mode |
@@ -221,7 +221,7 @@ own node or two providers for large amounts).
 
 ## Extended Treasury Shield (`padam.treasury_shield`)
 
-The package `padam.treasury_shield` complements the core gate and the standalone `Treasury Guard 0.7.1` boundary with:
+The package `padam.treasury_shield` complements the core gate and the standalone `Treasury Guard 2.3.0` boundary with:
 
 - **`tx_inspector`**: canonical Legacy and `MessageV0` parser with byte-for-byte **Round-Trip reconstruction**, Token-2022 `TransferCheckedWithFee` (opcode `26`), `CreateIdempotent` ATA binding, compute-unit quantization (`cu_step`), strict `Memo` modes (`none`, `hash`, `padam`, `invoice`, `any`), and canonical Ed25519 scalar checks (`0 < S < L`).
 - **`policy_vault`**: `SovereignPolicyVault` with host hardware fingerprinting, monotonic anti-rollback `policy_epoch` + `payment_authority` persistence, `PRAGMA trusted_schema=OFF`, and HMAC/SHA-256 `tamper_evident_ledger` with verifiable checkpoints.

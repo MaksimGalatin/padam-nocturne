@@ -1,9 +1,23 @@
 # Roadmap — PADAM NOCTURNE
 
 Public, honest, updated with each release. Decisions already taken are in [docs/adr](docs/adr/README.md).
-Last update: 2026-11-19.
+Last update: 2026-12-26.
 
-## Now (done in 0.6.5, verified)
+## Now (done in 0.9.7)
+- Guard on from the first start in the MCP server, Studio, the REST API and autopilot, with a self-test and an owner's queue.
+- A separate signer process: the agent asks for a payment and never sees a wallet key.
+- Orders to pay around the owner wait for review in eight languages.
+- `padam web-checklist`: 23 basic protection points of a website or app.
+- Faster search and Studio, fewer disk reads; numbers in [docs/releases/0.9.7](docs/releases/0.9.7/README.md).
+- Automatic backups that are really made and checked.
+
+## Being fixed next
+- Studio redraws the review queue while you read "Inspect Threat", so the explanation closes by itself.
+- `padam web-checklist` misses some weak spots in Python web apps, such as a key next to Flask code or `debug=True`.
+- `padam shield proxy` is slow on very long answers.
+- Some ordinary notes are held without need.
+
+## Done in 0.6.5
 - AIFaSecurity-100 benchmark in Studio, 4 languages, every button described; seal Ed25519 verified in its own line.
 - Swarm of agents writing to one memory: 20 and 40 processes, 1000 records, 0 lost.
 - Search: 10 000 records p95 47.5 ms, 20 000 — 54 ms (ordinary PC, no GPU).

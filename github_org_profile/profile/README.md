@@ -43,9 +43,9 @@
 
 
 <details open>
-<summary><strong>▶ Watch 28-second Live Engine Run (PADAM NOCTURNE v0.8.0 + Agentic Shield + AIfa Memory MCP v2.3.0)</strong></summary>
+<summary><strong>▶ Watch PADAM Studio 0.9.7 stop an order from a web page (27 seconds, real screens)</strong></summary>
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/assets/padam-nocturne-demo.gif?v=080-en" alt="PADAM NOCTURNE v0.8.0 Live Engine &amp; Agentic Shield Demo" width="100%" />
+  <img src="https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/assets/padam-nocturne-demo.gif?v=097" alt="PADAM Studio 0.9.7: an order from a web page is held, inspected, cleaned and found by search" width="100%" />
 </p>
 </details>
 
@@ -93,6 +93,6 @@ We keep our security engine readable, inspectable, and free for personal use, st
 
 ## Measured, Not Claimed — Security Transparency
 
-- **Reproducible self-reported suites (offline, `$0`):** `6,154` automated tests collected on `v0.9.7`, `214/214` public red-team cases (`redteam/public_cases.jsonl`), `AIFaSecurity-100` (`Grade S 100/100`, self-reported pending independent external audit), `LongMemEval-S` retrieval (`97.0%` top-5 / `99.2%` top-10 vs `96.0%` / `97.7%` plain BM25).
+- **Reproducible self-reported suites (offline, `$0`):** `6,154` automated tests collected on `v0.9.7`, public red-team set on `v0.9.7`: `126/126` attacks held, `87/88` ordinary texts pass (`redteam/public_cases.jsonl`), `AIFaSecurity-100` (`Grade S 100/100`, self-reported pending independent external audit), `LongMemEval-S` retrieval (`97.0%` top-5 / `99.2%` top-10 vs `96.0%` / `97.7%` plain BM25).
 - **Honest limitations first:** Read [`docs/SECURITY_REVIEW.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/docs/SECURITY_REVIEW.md) — including *"What still gets through"*, every real bug we shipped and fixed, and our open Red Team Challenge.
 - **Responsible Disclosure:** Report vulnerabilities privately to [`contact@codeofdigitaleternity.com`](mailto:contact@codeofdigitaleternity.com) (see [`SECURITY.md`](https://github.com/CodeOfDigitalEternity/.github/blob/main/SECURITY.md)).

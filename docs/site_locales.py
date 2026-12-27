@@ -166,9 +166,9 @@ UI_STRINGS = {
         "menu": "Меню",
         "search_placeholder": "Фильтр по таблице…",
         "all_docs": "Выбор языка",
-        "footer_left": "PADAM · NOCTURNE 0.8.0 · Локальная память · Лицензия PADAM 1.3 · CODE Eternal",
+        "footer_left": "PADAM · NOCTURNE 0.9.7 · Локальная память · Лицензия PADAM 1.3 · CODE Eternal",
         "footer_right": "Автономная статическая документация · Без внешних скриптов, стилей и CDN",
-        "hero_badge": "Версия 0.8.0 · 1742 автотеста · Python >= 3.10 · Один локальный SQLite",
+        "hero_badge": "Версия 0.9.7 · 6154 автотеста · Python >= 3.10 · Один локальный SQLite",
         "not_stated": "Не указано в README",
         "yes": "Да",
         "overview": {
@@ -293,9 +293,9 @@ UI_STRINGS = {
         "menu": "Menu",
         "search_placeholder": "Filter table rows…",
         "all_docs": "Languages",
-        "footer_left": "PADAM · NOCTURNE 0.8.0 · Local-first memory · PADAM License 1.3 · CODE Eternal",
+        "footer_left": "PADAM · NOCTURNE 0.9.7 · Local-first memory · PADAM License 1.3 · CODE Eternal",
         "footer_right": "Self-contained static documentation · Zero external CSS, JS, fonts or CDNs",
-        "hero_badge": "Version 0.8.0 · 1742 tests · Python >= 3.10 · One local SQLite file",
+        "hero_badge": "Version 0.9.7 · 6154 tests · Python >= 3.10 · One local SQLite file",
         "not_stated": "Not stated in README",
         "yes": "Yes",
         "overview": {
@@ -420,9 +420,9 @@ UI_STRINGS = {
         "menu": "Menú",
         "search_placeholder": "Filtrar filas de la tabla…",
         "all_docs": "Idiomas",
-        "footer_left": "PADAM · NOCTURNE 0.8.0 · Memoria local · Licencia PADAM 1.3 · CODE Eternal",
+        "footer_left": "PADAM · NOCTURNE 0.9.7 · Memoria local · Licencia PADAM 1.3 · CODE Eternal",
         "footer_right": "Documentación estática autónoma · Cero scripts, fuentes o CDN externos",
-        "hero_badge": "Versión 0.8.0 · 1742 pruebas · Python >= 3.10 · Un archivo SQLite local",
+        "hero_badge": "Versión 0.9.7 · 6154 pruebas · Python >= 3.10 · Un archivo SQLite local",
         "not_stated": "No indicado en README",
         "yes": "Sí",
         "overview": {
@@ -547,9 +547,9 @@ UI_STRINGS = {
         "menu": "菜单",
         "search_placeholder": "筛选表格行…",
         "all_docs": "语言切换",
-        "footer_left": "PADAM · NOCTURNE 0.8.0 · 本地优先记忆库 · PADAM 许可证 1.3 · CODE Eternal",
+        "footer_left": "PADAM · NOCTURNE 0.9.7 · 本地优先记忆库 · PADAM 许可证 1.3 · CODE Eternal",
         "footer_right": "完全离线的静态文档站点 · 零外部脚本、字体或 CDN 依赖",
-        "hero_badge": "版本 0.8.0 · 1742 项测试 · Python >= 3.10 · 单个本地 SQLite 文件",
+        "hero_badge": "版本 0.9.7 · 6154 项测试 · Python >= 3.10 · 单个本地 SQLite 文件",
         "not_stated": "README 未提及",
         "yes": "支持",
         "overview": {
@@ -755,7 +755,7 @@ MCP_EXAMPLES = [
     (
         "initialize + tools/call (padam_write)",
         '--> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"cursor","version":"1.0"}}}\n'
-        '<-- {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{"listChanged":false},"resources":{"subscribe":true,"listChanged":false},"prompts":{"listChanged":false},"completions":{},"logging":{}},"serverInfo":{"name":"padam","version":"0.5.2"}}}\n\n'
+        '<-- {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{"listChanged":false},"resources":{"subscribe":true,"listChanged":false},"prompts":{"listChanged":false},"completions":{},"logging":{}},"serverInfo":{"name":"padam","version":"0.9.7"}}}\n\n'
         '--> {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"padam_write","arguments":{"content":"Architecture uses SQLite WAL and local embeddings.","kind":"decision","scope":"infra","origin":"user"}}}\n'
         '<-- {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"stored as a new record  id=7f3c..."}],"isError":false,"structuredContent":{"id":"7f3c...","outcome":"created","maskedSecrets":0,"holdReason":null}}}',
     ),
@@ -788,7 +788,7 @@ MCP_CLIENT_CONFIGS_DETAIL = [
 MCP_PAGE_TEXT = {
     "ru": {
         "title": "Справочник протокола MCP",
-        "lead": "Полная спецификация MCP-сервера PADAM · NOCTURNE 0.5.2: все 9 инструментов с outputSchema, resource_link, 11 ресурсов и шаблонов с аннотациями, completion, отмена и прогресс, логирование, коды ошибок на 4 языках и готовые конфиги для 8 клиентов.",
+        "lead": "Полная спецификация MCP-сервера PADAM · NOCTURNE 0.9.7: все 9 инструментов с outputSchema, resource_link, 12 ресурсов и шаблонов с аннотациями, completion, отмена и прогресс, логирование, коды ошибок на 4 языках и готовые конфиги для 8 клиентов.",
         "tools_h": "1. Девять инструментов MCP (inputSchema, outputSchema, подсказки)",
         "tools_cols": ["Инструмент", "Входные параметры (* обязателен)", "structuredContent (outputSchema)", "Подсказки"],
         "resources_h": "2. Ресурсы, шаблоны URI и аннотации (audience, priority, lastModified)",
@@ -804,7 +804,7 @@ MCP_PAGE_TEXT = {
     },
     "en": {
         "title": "MCP Protocol Reference",
-        "lead": "Complete specification of the PADAM · NOCTURNE 0.5.2 MCP server: all 9 tools with outputSchema, resource_link, 11 resources & templates with annotations, completion, cancellation & progress, RFC 5424 logging, 4-language error codes, and configs for 8 clients.",
+        "lead": "Complete specification of the PADAM · NOCTURNE 0.9.7 MCP server: all 9 tools with outputSchema, resource_link, 12 resources & templates with annotations, completion, cancellation & progress, RFC 5424 logging, 4-language error codes, and configs for 8 clients.",
         "tools_h": "1. Nine MCP Tools (inputSchema, outputSchema, hints)",
         "tools_cols": ["Tool", "Input arguments (* required)", "structuredContent (outputSchema)", "Hints"],
         "resources_h": "2. Resources, URI Templates & Annotations (audience, priority, lastModified)",
@@ -820,7 +820,7 @@ MCP_PAGE_TEXT = {
     },
     "es": {
         "title": "Referencia del protocolo MCP",
-        "lead": "Especificación completa del servidor MCP PADAM · NOCTURNE 0.5.2: las 9 herramientas con outputSchema, resource_link, 11 recursos y plantillas con anotaciones, completion, cancelación y progreso, registro RFC 5424, errores en 4 idiomas y configuraciones para 8 clientes.",
+        "lead": "Especificación completa del servidor MCP PADAM · NOCTURNE 0.9.7: las 9 herramientas con outputSchema, resource_link, 12 recursos y plantillas con anotaciones, completion, cancelación y progreso, registro RFC 5424, errores en 4 idiomas y configuraciones para 8 clientes.",
         "tools_h": "1. Nueve herramientas MCP (inputSchema, outputSchema, indicaciones)",
         "tools_cols": ["Herramienta", "Parámetros (* obligatorio)", "structuredContent (outputSchema)", "Indicaciones"],
         "resources_h": "2. Recursos, plantillas URI y anotaciones (audience, priority, lastModified)",
@@ -836,7 +836,7 @@ MCP_PAGE_TEXT = {
     },
     "zh": {
         "title": "MCP 协议开发手册",
-        "lead": "PADAM · NOCTURNE 0.5.2 MCP 服务器完整规范：全部 9 个工具与 outputSchema、resource_link、11 个带注解的资源与模板、completion 自动补全、取消与进度通知、RFC 5424 日志、4 语言错误码及 8 个客户端配置。",
+        "lead": "PADAM · NOCTURNE 0.9.7 MCP 服务器完整规范：全部 9 个工具与 outputSchema、resource_link、12 个带注解的资源与模板、completion 自动补全、取消与进度通知、RFC 5424 日志、4 语言错误码及 8 个客户端配置。",
         "tools_h": "1. 九个 MCP 工具（inputSchema、outputSchema、行为提示）",
         "tools_cols": ["工具", "输入参数（* 为必填）", "structuredContent（outputSchema）", "注解提示"],
         "resources_h": "2. 资源、URI 模板与注解（audience、priority、lastModified）",

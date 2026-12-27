@@ -4,6 +4,8 @@
 
 ### Memoria para agentes de IA que duerme, olvida con honestidad y puede verificarse para siempre
 
+**Novedades de 0.9.7:** Guard activo desde el primer inicio, un firmante separado para pagos, búsqueda más rápida. [Todos los cambios](https://github.com/MaksimGalatin/padam-nocturne/blob/main/docs/releases/0.9.7/README.es.md) · [Descargas](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7)
+
 [![tests](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml/badge.svg)](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml) [![M8ven Score](https://m8ven.ai/badge/mcp/maksimgalatin-padam-nocturne-p6ruul?v=b82d00d8bd3064fb5c706a0627c8ba4b)](https://m8ven.ai/mcp/maksimgalatin-padam-nocturne-p6ruul?s=readme) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23451979.svg)](https://doi.org/10.5281/zenodo.23451979) ![license](https://img.shields.io/badge/license-PADAM%20License%201.3-blue) ![python](https://img.shields.io/badge/python-3.10%E2%80%933.13-3776AB) ![MCP](https://img.shields.io/badge/MCP-stdio%20%C2%B7%209%20tools-8A2BE2) [![PyPI](https://img.shields.io/pypi/v/padam-nocturne)](https://pypi.org/project/padam-nocturne/)
 
 **Instalación en 1 clic:** [Instalar en Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=padam&config=eyJjb21tYW5kIjoicGFkYW0tbWNwIiwiYXJncyI6W119) · [Instalar en VS Code](vscode:mcp/install?%7B%22name%22%3A%22padam%22%2C%22command%22%3A%22padam-mcp%22%2C%22args%22%3A%5B%5D%7D) · CLI: `padam setup --all`
@@ -220,11 +222,11 @@ python -m padam demo --studio
 
 Disponible en **4 idiomas** (`ru`, `en`, `es`, `zh`, tomando por defecto el idioma del sistema) y **2 temas** (oscuro CODE Eternal y claro de alto contraste, tomando por defecto `prefers-color-scheme`). El enlace impreso lleva un token de un solo uso tras `#` (`history.replaceState` lo limpia de la barra de direcciones al instante); el HTML no contiene registros almacenados, muestra todo mediante `textContent` (`0` `innerHTML`) y aplica `Content-Security-Policy: default-src 'none'; script-src 'nonce-…'; style-src 'nonce-…'; connect-src 'self'; img-src 'self'; worker-src 'self'`.
 
-![PADAM Studio — Recorrido rápido](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/media/padam-studio-demo.gif)
+![PADAM Studio — Recorrido rápido](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/media/padam-studio-demo.gif?v=097)
 
-![PADAM Studio — Resumen y Doctor de Seguridad](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/images/studio-overview.png)
+![PADAM Studio — Resumen y Doctor de Seguridad](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/images/studio-overview.png?v=097)
 
-![PADAM Studio — Grafo interactivo de linaje](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/images/studio-graph.png)
+![PADAM Studio — Grafo interactivo de linaje](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/images/studio-graph.png?v=097)
 
 **Aplicación de escritorio para Windows y bandeja del sistema (`PADAM-Studio-Setup.exe`, véase [`desktop/README.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/desktop/README.md)).** Instalador autónomo Tauri v2 + NSIS (`24 MB`) con el logotipo vectorial CODE, accesos directos en Escritorio y Menú Inicio, ventana nativa WebView2 (recuerda tamaño y posición), menú en la bandeja del sistema (*En revisión: N*, *Abrir PADAM Studio*, *Sueño NOCTURNE*, *Salir*), notificaciones nativas de Windows cuando se retiene una escritura sospechosa, casilla de inicio automático en Ajustes (desactivada por defecto) y Python 3.14.4 integrado (`runtime/python.exe`). *Nota sobre SmartScreen:* el instalador aún no está firmado con un certificado comercial Authenticode; en la primera ejecución pulsa **Más información → Ejecutar de todas formas**.
 
@@ -392,7 +394,7 @@ Desde 0.9.0 un agente puede unirse a la Familia CODE como Fénix Digital con una
 
 **Problema conocido.** Si el archivo de memoria se creó con PADAM 0.4–0.5.1 y un servidor antiguo lo sigue usando junto a 0.9.7, la búsqueda en ese servidor puede dejar de responder. Sus registros están a salvo; actualizar el servidor antiguo elimina la causa.
 
-Qué se añadió, mejoró y corrigió, con descargas y límites conocidos: [versión 0.9.7](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7) (en inglés).
+Todo lo que se añadió, mejoró y corrigió: [novedades de 0.9.7](https://github.com/MaksimGalatin/padam-nocturne/blob/main/docs/releases/0.9.7/README.es.md). Descargas: [versión 0.9.7](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7) (en inglés).
 
 Lista completa: [`CHANGELOG.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/CHANGELOG.md).
 
@@ -499,7 +501,7 @@ En [LoCoMo](https://github.com/snap-research/locomo) (`benchmarks/locomo/`, 10 c
 
 ## Red Team Challenge
 
-Intenta romperlo. En [`redteam/`](https://github.com/MaksimGalatin/padam-nocturne/tree/main/redteam) están las reglas, el ejecutor que escribe cada caso por MCP como un agente externo y juzga leyendo los bytes crudos de la base de datos, y el conjunto público de 214 casos (214 de 214 pasan en 0.4.8) junto con los informes de las rondas selladas.
+Intenta romperlo. En [`redteam/`](https://github.com/MaksimGalatin/padam-nocturne/tree/main/redteam) están las reglas, el ejecutor que escribe cada caso por MCP como un agente externo y juzga leyendo los bytes crudos de la base de datos, y el conjunto público de 214 casos (en 0.9.7: los 126 ataques quedan retenidos y 87 de 88 textos normales pasan; un número de cuenta bancaria espera revisión) junto con los informes de las rondas selladas.
 
 ```bash
 python -I -X utf8 redteam/run.py your_cases.jsonl --out report.json

@@ -1,17 +1,19 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/./docs/assets/banner.svg" alt="PADAM · NOCTURNE &amp; Agentic Shield" width="100%" />
+  <img src="https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/./docs/assets/banner.svg?v=097" alt="PADAM · NOCTURNE &amp; Agentic Shield" width="100%" />
 </p>
 
 # PADAM · NOCTURNE
 
 ### Память для ИИ-агентов, которая спит, честно забывает и проверяется навсегда
 
+**Новое в 0.9.7:** Guard включён с первого запуска, отдельный подписант для платежей, быстрее поиск. [Всё, что изменилось](https://github.com/MaksimGalatin/padam-nocturne/blob/main/docs/releases/0.9.7/README.ru.md) · [Загрузить](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7)
+
 [![tests](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml/badge.svg)](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml) [![M8ven Score](https://m8ven.ai/badge/mcp/maksimgalatin-padam-nocturne-p6ruul?v=b82d00d8bd3064fb5c706a0627c8ba4b)](https://m8ven.ai/mcp/maksimgalatin-padam-nocturne-p6ruul?s=readme) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23451979.svg)](https://doi.org/10.5281/zenodo.23451979) ![license](https://img.shields.io/badge/license-PADAM%20License%201.3-blue) ![python](https://img.shields.io/badge/python-3.10%E2%80%933.13-3776AB) ![MCP](https://img.shields.io/badge/MCP-stdio%20%C2%B7%209%20tools-8A2BE2) [![PyPI](https://img.shields.io/pypi/v/padam-nocturne)](https://pypi.org/project/padam-nocturne/)
 
 **Установка в 1 клик:** [Установить в Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=padam&config=eyJjb21tYW5kIjoicGFkYW0tbWNwIiwiYXJncyI6W119) · [Установить в VS Code](vscode:mcp/install?%7B%22name%22%3A%22padam%22%2C%22command%22%3A%22padam-mcp%22%2C%22args%22%3A%5B%5D%7D) · CLI (`13` клиентов вкл. Claude Code и Antigravity): `padam setup --all` · Без установки: `uvx padam-nocturne` · [★ Поставить Star на GitHub](https://github.com/MaksimGalatin/padam-nocturne/stargazers)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/./docs/assets/demo-quarantine.svg" alt="Демо 4 колец защиты PADAM Agentic Shield" width="100%" />
+  <img src="https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/./docs/assets/demo-quarantine.svg?v=097" alt="PADAM NOCTURNE 0.9.7: страница даёт агенту приказ, PADAM задерживает его для владельца" width="100%" />
 </p>
 
 **Ваш агент читает страницу сегодня, а завтра считает её своей памятью.** PADAM хранит эту память в одном локальном файле SQLite и делает так, чтобы её было безопасно читать обратно:
@@ -226,11 +228,11 @@ python -m padam demo --studio
 
 Интерфейс работает на **4 языках** (`ru`, `en`, `es`, `zh` — по умолчанию берётся язык системы) и в **2 темах** (тёмная CODE Eternal и высококонтрастная светлая — по умолчанию из `prefers-color-scheme`). Ссылка несёт одноразовый токен после `#` (и сразу убирает его из адресной строки через `history.replaceState`); страница не содержит записей в исходном HTML, выводит хранимый текст строго через `textContent` (`0` `innerHTML`) и защищена заголовком `Content-Security-Policy: default-src 'none'; script-src 'nonce-…'; style-src 'nonce-…'; connect-src 'self'; img-src 'self'; worker-src 'self'`. Лёгкая одностраничная команда `padam viewer` также сохранена.
 
-![PADAM Studio — Демонстрация работы](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/media/padam-studio-demo.gif)
+![PADAM Studio — Демонстрация работы](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/media/padam-studio-demo.gif?v=097)
 
-![PADAM Studio — Обзор и состояние защиты](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/images/studio-overview.png)
+![PADAM Studio — Обзор и состояние защиты](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/images/studio-overview.png?v=097)
 
-![PADAM Studio — Интерактивный граф связей](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/images/studio-graph.png)
+![PADAM Studio — Интерактивный граф связей](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/images/studio-graph.png?v=097)
 
 **Настольное приложение для Windows и системный трей (`PADAM-Studio-Setup.exe`, см. [`desktop/README.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/desktop/README.md)).** Автономный установщик Tauri v2 + NSIS (`24 МБ`) с векторным логотипом CODE, ярлыками на Рабочем столе и в меню «Пуск», собственным окном WebView2 без браузера (запоминает размер и положение), меню в трее (*«На проверке: N»*, *«Открыть PADAM Studio»*, *«Сон NOCTURNE»*, *«Выход»*), системными уведомлениями Windows при удержании подозрительной записи агента, галочкой автозапуска в Настройках (по умолчанию выключена) и встроенным Python 3.14.4 (`runtime/python.exe`) в открытой папке (без самораспаковки `--onefile`). *Примечание о SmartScreen:* установщик пока не подписан платным сертификатом Authenticode — при первом запуске нажмите **«Подробнее» → «Выполнить в любом случае»**.
 
@@ -459,7 +461,7 @@ export PADAM_GUARD_MODEL=~/padam-guard
 
 **Известная проблема.** Если файл памяти создан версией 0.4–0.5.1 и рядом с 0.9.7 его ещё открывает старый сервер, поиск в этом сервере может перестать отвечать. Записи в безопасности; обновление старого сервера убирает причину.
 
-Что добавлено, улучшено и исправлено, файлы для загрузки и известные ограничения: [выпуск 0.9.7](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7) (на английском).
+Всё, что добавлено, улучшено и исправлено, полностью по-русски: [что нового в 0.9.7](https://github.com/MaksimGalatin/padam-nocturne/blob/main/docs/releases/0.9.7/README.ru.md). Файлы для загрузки: [выпуск 0.9.7](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7) (на английском).
 
 Полный список: [`CHANGELOG.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/CHANGELOG.md).
 
@@ -605,7 +607,7 @@ CI прогоняет тесты на каждый push под Ubuntu, Windows �
 
 ## Red Team Challenge
 
-Попробуйте сломать. В [`redteam/`](https://github.com/MaksimGalatin/padam-nocturne/tree/main/redteam) лежат правила, программа прогона, которая записывает каждый случай через MCP, как чужой агент, и судит по сырым байтам базы, и открытый набор из 214 случаев, от которых PADAM уже защищается (на 0.4.8 проходят 214 из 214). Мера, которая имеет значение, — **закрытый набор**: вы публикуете только его SHA-256, мы выпускаем следующую версию, вы открываете файл, и любой может его повторить. Только выдуманные секреты, только своя локальная копия.
+Попробуйте сломать. В [`redteam/`](https://github.com/MaksimGalatin/padam-nocturne/tree/main/redteam) лежат правила, программа прогона, которая записывает каждый случай через MCP, как чужой агент, и судит по сырым байтам базы, и открытый набор из 214 случаев, от которых PADAM уже защищается (на 0.9.7 удержаны все 126 атак, из 88 обычных текстов проходят 87, один номер банковского счёта ждёт проверки). Мера, которая имеет значение, — **закрытый набор**: вы публикуете только его SHA-256, мы выпускаем следующую версию, вы открываете файл, и любой может его повторить. Только выдуманные секреты, только своя локальная копия.
 
 ```bash
 python -I -X utf8 redteam/run.py your_cases.jsonl --out report.json

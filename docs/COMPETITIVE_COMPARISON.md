@@ -6,7 +6,7 @@
 
 ## Capability Matrix (4 Rings of Defense)
 
-| Defense Capability | PADAM Agentic Shield (`0.6.5`) | Lakera Guard | Palo Alto Prisma AIRS | Snyk / Invariant `agent-scan` | Cloudflare Page Shield / Feroot |
+| Defense Capability | PADAM Agentic Shield (`0.9.7`) | Lakera Guard | Palo Alto Prisma AIRS | Snyk / Invariant `agent-scan` | Cloudflare Page Shield / Feroot |
 |---|---|---|---|---|---|
 | **Zero-Cloud / Air-Gapped $0 Runtime** | Yes (SQLite + CPU + HMAC/SHA-256 local) | Cloud SaaS / Enterprise container | Enterprise cloud / hybrid | CLI / Cloud telemetry | SaaS Edge / Browser script |
 | **Persistent AI Memory Defense & 128-bit Nonce Fencing** | Yes (`memory.py`, `safety.py`, `guard.py`) | No memory engine (stateless prompt guard) | Limited to session inspection | No memory store | N/A |

@@ -111,7 +111,7 @@ We state storage boundaries explicitly so no reviewer confuses local privacy wit
 
 ## Benchmark Scope & Self-Reported Disclosure
 
-- **All published metrics (`214/214` public red-team cases, `AIFaSecurity-100 Grade S 100/100`, `LongMemEval-S 97.0% top-5 / 99.2% top-10`, bilingual MCP `recall@5 = 1.0`) are self-reported by the maintainer until an independent third-party audit is completed.**
+- **All published metrics (public red-team set on 0.9.7: `126/126` attacks held and `87/88` ordinary texts pass, `AIFaSecurity-100 Grade S 100/100`, `LongMemEval-S 97.0% top-5 / 99.2% top-10`, bilingual MCP `recall@5 = 1.0`) are self-reported by the maintainer until an independent third-party audit is completed.**
 - **`AIFaSecurity-100` breakdown:** The suite tests portable agent-memory threat classes (secret redaction, prompt-injection quarantine, data fencing, schema pinning, outbound payee-swap checks) alongside PADAM-specific API controls (owner quarantine workflow, `PADAM_STRICT=1`, per-record key destruction receipts). Treat it as an open, offline reproducible regression suite (`python -m benchmarks.aifa_security.run_aifa_sec --no-write`), not a neutral cross-vendor leaderboard.
 - **Independent challengers welcome:** See [`HALL_OF_FAME.md`](../HALL_OF_FAME.md) and [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 

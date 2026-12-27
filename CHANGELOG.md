@@ -2,6 +2,8 @@
 
 ## 0.9.7 — 26 December 2026 — Guard on from the first start, a separate signer, money orders in eight languages
 
+The same in plain words, in four languages: [docs/releases/0.9.7](docs/releases/0.9.7/README.md) · [русский](docs/releases/0.9.7/README.ru.md) · [español](docs/releases/0.9.7/README.es.md) · [中文](docs/releases/0.9.7/README.zh.md).
+
 - **PADAM License 1.3 from this release on: free for yourself, study and non-commercial research; any commercial use is paid.** Commercial use needs a license by the number of seats, whatever the size of the company; the USD 200,000 threshold and the automatic conversion to Apache-2.0 are gone for 0.9.7 and later. Releases up to 0.9.6 keep the text they came with. Whoever used an earlier release for free has 30 days after installing 0.9.7. Prices and payment terms are in `COMMERCIAL_LICENSE_TERMS.md`.
 - **PADAM Guard is on from the first start.** All protection layers start together with the program — MCP server, Studio, REST API and autopilot — and check themselves with a harmless training attack. The switch is in Studio settings and in `padam guard`; the choice is kept after a restart and is the same for every PADAM program on the computer.
 - **Every field of a tool call is checked, and "Approve" lets it through exactly once.** Earlier only the main text was read. A held call waits in the owner's queue: the button in the Studio header and `padam guard queue` in a terminal both open it.

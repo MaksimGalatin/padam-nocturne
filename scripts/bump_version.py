@@ -47,6 +47,22 @@ REGEX_FILES = (
     ("CITATION.cff", r'(license-url:\s*"https://github\.com/MaksimGalatin/padam-nocturne/blob/)[^/"]+(/LICENSE")'),
 )
 
+# 26.12.2026: места, которые скрипт пропускал. README показывал картинку «v0.6.5», сайт документации — 0.8.0, чарт
+# Helm — 0.9.1, iOS — 0.9.2, а номер в манифестах был верный. Здесь меняются ВСЕ совпадения шаблона в файле.
+# Анимации GIF, снимки Studio и слайды docs/assets/slides скрипт не рисует: их переснимают перед выпуском.
+EVERY_FILES = (
+    ("deploy/helm/padam-shield/Chart.yaml", r'(?m)(^(?:version:\s*|appVersion:\s*"))[0-9][^"\s]*("?)'),
+    ("deploy/helm/padam-shield/values.yaml", r'(?m)(^\s*tag:\s*")[^"]+(")'),
+    ("deploy/helm/padam-shield/templates/deployment-sidecar.yaml",
+     r'((?:app\.kubernetes\.io/version:\s*"|image:\s*docker\.io/codeeternal/padam-nocturne:))[0-9][0-9a-z.]*("?)'),
+    ("ios/PADAMStudio/project.yml", r'(MARKETING_VERSION:\s*")[^"]+(")'),
+    ("ios/PADAMStudio/Info.plist", r'(<key>CFBundleShortVersionString</key>\s*<string>)[^<]+(</string>)'),
+    ("docs/site_locales.py", r'(NOCTURNE |(?:Версия|Version|Versión|版本) |"name":"padam","version":")[0-9]+\.[0-9]+\.[0-9]+()'),
+    ("docs/assets/banner.svg", r'(>v)[0-9]+\.[0-9]+\.[0-9]+()'),
+    ("docs/assets/demo-quarantine.svg", r'((?:NOCTURNE|padam-nocturne|Measured on) )[0-9]+\.[0-9]+\.[0-9]+()'),
+    (".github/actions/padam-agentic-shield/action.yml", r'(padam-nocturne>=)[0-9]+\.[0-9]+\.[0-9]+()'),
+)
+
 
 # 11.12.2026: versionCode Android. Скрипт поднимал versionName, а versionCode остался 15 и у 0.9.3, и у 0.9.4 —
 # Android сравнивает именно versionCode, и при следующем выпуске с тем же числом обновление поверх могло бы не встать.
@@ -98,6 +114,12 @@ def plan(new: str, date: str, root: Path = ROOT) -> list[tuple[str, str, str, st
             было = t[m.end(1):m.start(2)]
             станет = f"v{new}" if "license-url" in pat else new
             out.append((rel, "license-url" if "license-url" in pat else "version", было, станет))
+    for rel, pat in EVERY_FILES:
+        p = root / rel
+        if p.exists():
+            t, _ = _read(p)
+            for m in re.finditer(pat, t):
+                out.append((rel, "version", t[m.end(1):m.start(2)], new))
     шаг = _version_code_step(new, root)
     if шаг:
         out.append((_GRADLE, "versionCode", str(шаг[0]), str(шаг[1])))
@@ -218,6 +240,15 @@ def apply(new: str, date: str, root: Path = ROOT) -> int:
         if k:
             _write(p, t2, crlf)
             n += 1
+    for rel, pat in EVERY_FILES:
+        p = root / rel
+        if not p.exists():
+            continue
+        t, crlf = _read(p)
+        t2, k = re.subn(pat, lambda m: m.group(1) + new + m.group(2), t)
+        if k:
+            _write(p, t2, crlf)
+            n += k
     for rel, keys in (("server.json", ("packages",)), (".claude-plugin/marketplace.json", ("plugins",))):
         p = root / rel
         if not p.exists():

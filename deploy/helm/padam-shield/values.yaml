@@ -1,13 +1,13 @@
 replicaCount: 2
 
 image:
-  repository: ghcr.io/codeofdigitaleternity/padam-shield
-  tag: "0.9.1"
+  repository: docker.io/codeeternal/padam-nocturne
+  tag: "0.9.7"
   pullPolicy: IfNotPresent
 
 shield:
   mode: enforce
-  listenHost: "0.0.0.0"
+  listenHost: "127.0.0.1"  # the proxy listens inside the pod only: put your agent container next to it
   listenPort: 9895
   upstreamMcpUrl: "http://127.0.0.1:8080/mcp"
   zeroTelemetry: true

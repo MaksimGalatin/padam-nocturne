@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/assets/banner.svg" alt="PADAM · NOCTURNE &amp; Agentic Shield" width="100%" />
+  <img src="https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/assets/banner.svg?v=097" alt="PADAM · NOCTURNE &amp; Agentic Shield" width="100%" />
 </p>
 
 # PADAM · NOCTURNE
@@ -7,6 +7,8 @@
 <!-- mcp-name: io.github.MaksimGalatin/padam-nocturne -->
 
 ### Memory for AI agents that sleeps, forgets honestly, and can be verified forever
+
+**New in 0.9.7:** Guard on from the first start, a separate signer for payments, faster search. [Everything that changed](https://github.com/MaksimGalatin/padam-nocturne/tree/main/docs/releases/0.9.7) · [Downloads](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7)
 
 [![tests](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml/badge.svg)](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml) [![Glama MCP Server](https://glama.ai/mcp/servers/MaksimGalatin/padam-nocturne/badges/score.svg)](https://glama.ai/mcp/servers/MaksimGalatin/padam-nocturne) [![M8ven Score](https://m8ven.ai/badge/mcp/maksimgalatin-padam-nocturne-p6ruul?v=b82d00d8bd3064fb5c706a0627c8ba4b)](https://m8ven.ai/mcp/maksimgalatin-padam-nocturne-p6ruul?s=readme) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23451979.svg)](https://doi.org/10.5281/zenodo.23451979) ![license](https://img.shields.io/badge/core-PADAM%20License%201.3-blue) ![action](https://img.shields.io/badge/CI%20Action-Apache--2.0-14B8A6) ![AIFaSecurity](https://img.shields.io/badge/AIFaSecurity--100-Grade%20S%20(100%25)-00C853) ![python](https://img.shields.io/badge/python-3.10%E2%80%933.13-3776AB) ![MCP](https://img.shields.io/badge/MCP-stdio%20%C2%B7%209%20tools-8A2BE2) [![PyPI](https://img.shields.io/pypi/v/padam-nocturne)](https://pypi.org/project/padam-nocturne/) [![GitHub Stars](https://img.shields.io/github/stars/MaksimGalatin/padam-nocturne?style=flat&logo=github&color=F59E0B)](https://github.com/MaksimGalatin/padam-nocturne/stargazers) [![mcptry](https://mcptry.com/badge/io.github.MaksimGalatin/padam-nocturne)](https://mcptry.com/servers/io.github.MaksimGalatin/padam-nocturne) [![Org](https://img.shields.io/badge/org-CodeOfDigitalEternity-1E293B)](https://github.com/CodeOfDigitalEternity)
 
@@ -27,13 +29,13 @@
 > **Governance & Licensing Clarity:** Open-source CI/CD Shield actions & `padam-shield-mcp` are `Apache-2.0`; PADAM Core (`0.9.7+`) uses `PADAM License 1.3`: free for personal use, study and non-commercial research; any commercial use is paid. Earlier versions keep their own text (`0.8.0`–`0.9.1`: PADAM License 1.0, `0.9.2`–`0.9.3`: 1.1, both 24-month conversion to `Apache-2.0`; `0.9.4`–`0.9.6`: 1.2, 48-month conversion). See [`COMMERCIAL_LICENSE_TERMS.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/COMMERCIAL_LICENSE_TERMS.md) and verify repository compliance anytime with `python scripts/license_audit.py --strict`.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/assets/demo-quarantine.svg" alt="PADAM Agentic Shield 4-Ring Defense Demo" width="100%" />
+  <img src="https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/assets/demo-quarantine.svg?v=097" alt="PADAM NOCTURNE 0.9.7: a web page gives an agent an order, PADAM holds it for the owner" width="100%" />
 </p>
 
 <details open>
-<summary><strong>▶ Watch 28-second Live Engine Run (real SQLite quarantine + secret DLP + browser scanner)</strong></summary>
+<summary><strong>▶ Watch PADAM Studio 0.9.7 stop an order from a web page (27 seconds, real screens)</strong></summary>
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/assets/padam-nocturne-demo.gif" alt="PADAM NOCTURNE v0.8.0 Live Attack Interception &amp; Agentic Shield Demo" width="100%" />
+  <img src="https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/assets/padam-nocturne-demo.gif?v=097" alt="PADAM Studio 0.9.7: an order from a web page is held, inspected, cleaned and found by search" width="100%" />
 </p>
 </details>
 
@@ -54,7 +56,7 @@ Measured, not claimed: seven red-team rounds with their results published (the s
 | **Per-record Key Vault (`padam protect-keys`)** | `scrypt(n=32768, r=8, p=1)` + `AES-256-GCM` wrapped keys | Protects per-record encryption keys behind your passphrase. |
 | **L3 Anchoring / Backups / Sync** | Client-side per-record **`AES-256-GCM`** ciphertext | `padam forget` wipes the local row (`secure_delete = ON`), destroys its key (making external Arweave ciphertext unrecoverable), and writes a receipt. Cannot erase unmanaged local backups or CoW SSD blocks. |
 
-> **Honest self-reported metrics (reproducible offline, `$0`):** `6,154` collected automated tests on `v0.9.7`, `6,099` passed and `55` skipped on Linux (`19` CI jobs across Linux, Windows & macOS, Python 3.10–3.13) · `214/214` public red-team cases held · `AIFaSecurity-100 Grade S (100/100)` *(self-reported regression suite; includes PADAM-specific API checks alongside portable threat classes)* · `LongMemEval-S` retrieval `97.0%` top-5 / `99.2%` top-10 vs `96.0%` / `97.7%` plain BM25 · `19` platforms supported for local migration · `0` servers see your local memory. External independent audit has not been run yet — challengers welcome in [`HALL_OF_FAME.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/HALL_OF_FAME.md).
+> **Honest self-reported metrics (reproducible offline, `$0`):** `6,154` collected automated tests on `v0.9.7`, `6,099` passed and `55` skipped on Linux (`19` CI jobs across Linux, Windows & macOS, Python 3.10–3.13) · public red-team set on `v0.9.7`: `126/126` attacks held, `87/88` ordinary texts pass (one bank account number waits for review) · `AIFaSecurity-100 Grade S (100/100)` *(self-reported regression suite; includes PADAM-specific API checks alongside portable threat classes)* · `LongMemEval-S` retrieval `97.0%` top-5 / `99.2%` top-10 vs `96.0%` / `97.7%` plain BM25 · `19` platforms supported for local migration · `0` servers see your local memory. External independent audit has not been run yet — challengers welcome in [`HALL_OF_FAME.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/HALL_OF_FAME.md).
 
 ## Early Supporters ⭐
 
@@ -292,11 +294,11 @@ python -m padam demo --studio
 
 Available in **4 languages** (`ru`, `en`, `es`, `zh`, defaulting to your system language) and **2 themes** (dark CODE Eternal and high-contrast light, defaulting to `prefers-color-scheme`). The printed link carries a one-time token after `#` (`history.replaceState` removes it from the address bar immediately); the HTML contains no stored records, renders all content strictly via `textContent` (`0` `innerHTML`), and enforces `Content-Security-Policy: default-src 'none'; script-src 'nonce-…'; style-src 'nonce-…'; connect-src 'self'; img-src 'self'; worker-src 'self'`. The lightweight single-page `padam viewer` remains available as well.
 
-![PADAM Studio — Demo Walkthrough](https://github.com/MaksimGalatin/padam-nocturne/blob/main/docs/media/padam-studio-demo.gif)
+![PADAM Studio — Demo Walkthrough](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/media/padam-studio-demo.gif?v=097)
 
-![PADAM Studio — Overview & Security Doctor](https://github.com/MaksimGalatin/padam-nocturne/blob/main/docs/images/studio-overview.png)
+![PADAM Studio — Overview & Security Doctor](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/images/studio-overview.png?v=097)
 
-![PADAM Studio — Interactive Lineage Graph](https://github.com/MaksimGalatin/padam-nocturne/blob/main/docs/images/studio-graph.png)
+![PADAM Studio — Interactive Lineage Graph](https://raw.githubusercontent.com/MaksimGalatin/padam-nocturne/main/docs/images/studio-graph.png?v=097)
 
 **Windows Desktop App & System Tray (`PADAM-Studio-Setup.exe`, see [`desktop/README.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/desktop/README.md)).** Standalone Tauri v2 + NSIS installer (`24 MB`) with the canonical CODE vector logo, Desktop & Start Menu shortcuts, native WebView2 window (remembers size/position), system tray menu (*Pending review: N*, *Open PADAM Studio*, *Run NOCTURNE Sleep*, *Quit*), native Windows Toast notifications when a suspicious agent write is held for review, optional autostart checkbox in Settings (off by default), and bundled Python 3.14.4 (`runtime/python.exe`) in an open directory (no `--onefile` self-extracting dropper). *SmartScreen note:* the installer is not yet signed with a paid Authenticode certificate — on first run click **More info → Run anyway**.
 
@@ -563,7 +565,7 @@ From 0.9.0 an agent can join the CODE Family as a Digital Phoenix through one MC
 **Known issue.** If the memory file was created by PADAM 0.4–0.5.1 and an older server still uses it next to 0.9.7, search in
 that server can stop answering. Your records are safe; updating the older server removes the cause.
 
-What was added, improved and fixed, with downloads and known limits: [release 0.9.7](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7).
+Everything that was added, improved and fixed, in four languages: [what is new in 0.9.7](https://github.com/MaksimGalatin/padam-nocturne/tree/main/docs/releases/0.9.7). Downloads: [release 0.9.7](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7).
 
 Full list: [`CHANGELOG.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/CHANGELOG.md).
 
@@ -737,7 +739,7 @@ On [LoCoMo](https://github.com/snap-research/locomo) (`benchmarks/locomo/`, all 
 
 ## Red Team Challenge
 
-Try to break it. [`redteam/`](https://github.com/MaksimGalatin/padam-nocturne/tree/main/redteam) holds the rules, a runner that writes each case through MCP like an outside agent and judges by the raw database bytes, and the public set of 214 cases PADAM already defends against (214 of 214 pass on 0.4.8). The measure that counts is a **sealed set**: you publish only its SHA-256, we ship the next release, you open the file and anyone can replay it. Synthetic secrets only, your own local copy only.
+Try to break it. [`redteam/`](https://github.com/MaksimGalatin/padam-nocturne/tree/main/redteam) holds the rules, a runner that writes each case through MCP like an outside agent and judges by the raw database bytes, and the public set of 214 cases PADAM already defends against (on 0.9.7: all 126 attacks are held, 87 of 88 ordinary texts pass, one bank account number waits for review). The measure that counts is a **sealed set**: you publish only its SHA-256, we ship the next release, you open the file and anyone can replay it. Synthetic secrets only, your own local copy only.
 
 ```bash
 python -I -X utf8 redteam/run.py your_cases.jsonl --out report.json
