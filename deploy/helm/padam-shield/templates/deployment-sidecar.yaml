@@ -45,6 +45,8 @@ spec:
           env:
             - name: PADAM_HOME
               value: "/tmp/padam"
+            - name: HOME  # the root file system is read-only, /tmp is the only place to write
+              value: "/tmp"
             - name: PADAM_SHIELD_ZERO_TELEMETRY
               value: "1"
             - name: PADAM_SHIELD_MODE
