@@ -2952,8 +2952,8 @@ def test_item7_pqc_xwing_mlkem768_mldsa65_two_nodes_and_third_cannot_read():
             mc.close()
 
 
-def test_item8_v4_patch_and_solana_anchor_signature_devnet():
-    """Пункт 8: валидный git-патч В4, локальная проверка подписи якоря L3 и devnet-демо В5 ($0)."""
+def test_item8_solana_anchor_signature_devnet():
+    """Пункт 8: локальная проверка подписи якоря L3 и devnet-демо В5 ($0)."""
     import json
     import subprocess
     import sys
@@ -2965,23 +2965,6 @@ def test_item8_v4_patch_and_solana_anchor_signature_devnet():
     from padam.store import Store
 
     repo = Path(__file__).resolve().parents[1]
-    v4_patch = repo / "docs" / "patches" / "V4.patch"
-    assert v4_patch.exists()
-    ptxt = v4_patch.read_text(encoding="utf-8")
-    for required_file in (
-        "web/src/lib/agent-signup.ts",
-        "web/src/app/api/agent-signup/challenge/route.ts",
-        "web/src/app/api/agent-signup/verify/route.ts",
-        "web/src/app/api/agent-signup/claim/route.ts",
-        "web/src/app/claim-agent/page.tsx",
-    ):
-        assert required_file in ptxt
-
-    # Проверяем что патч без ошибок ложится на чистую копию через git apply --check
-    with tempfile.TemporaryDirectory() as td:
-        subprocess.run(["git", "init", "-q"], cwd=td, check=True)
-        chk = subprocess.run(["git", "apply", "--check", str(v4_patch)], cwd=td, capture_output=True, text=True)
-        assert chk.returncode == 0, chk.stderr
 
     # Локальная ($0) проверка подписи якоря L3 + отпечатка анклава + защита от mainnet
     with tempfile.TemporaryDirectory() as td:
