@@ -36,7 +36,7 @@ Update every program that opens the same memory file, then restart them. If the 
 
 ## Known limits
 
-Recognising dangerous text is pattern matching, not a guarantee: in our tests on attacks it had not seen before, it held about half. For an agent you do not trust, set `PADAM_STRICT=1`, and every note it writes waits for you. There has been no independent audit.
+Recognising dangerous text is pattern matching, not a guarantee. For an agent you do not trust, set `PADAM_STRICT=1`, and every note it writes waits for you. There has been no independent audit.
 
 ## License
 

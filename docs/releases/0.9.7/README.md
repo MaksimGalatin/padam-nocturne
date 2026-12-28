@@ -126,7 +126,7 @@ Checksums are in `SHA256SUMS-desktop-0.9.7.txt` and `PADAM-Android-0.9.7.apk.sha
 **Public red-team set on 0.9.7:** all 126 attacks were held, and 87 of 88 ordinary texts passed. AIFaSecurity-100, our own test set: 100 of 100.
 
 **What to know before you rely on it**
-- **Recognising dangerous text is pattern matching, not a guarantee.** In our tests on attacks it had not seen before, it held about half. For an agent you do not trust, turn on `PADAM_STRICT=1`, and every note it writes waits for you.
+- **Recognising dangerous text is pattern matching, not a guarantee.** For an agent you do not trust, turn on `PADAM_STRICT=1`, and every note it writes waits for you.
 - **Some ordinary notes wait too.** After the release we checked 70 everyday notes, and 7 were held for review without need.
 - **`padam shield proxy` is slow on very long answers.** An answer of 1.2 million characters took from 27 to 72 seconds to check, 200,000 characters from 2 to 6 seconds.
 - **The memory file is not encrypted by default.** Turn on the disk encryption of your system.

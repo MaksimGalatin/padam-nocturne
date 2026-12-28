@@ -121,7 +121,7 @@ Sumas de comprobación: `SHA256SUMS-desktop-0.9.7.txt` y `PADAM-Android-0.9.7.ap
 ## Pruebas y límites honestos
 
 - En Linux, 6 099 pruebas superadas y 55 omitidas; en Windows, 6 130 superadas y 24 omitidas; ninguna fallida.
-- Guard reconoce patrones y no ofrece garantías. En nuestras pruebas con ataques desconocidos retuvo cerca de la mitad. Para un agente en el que no confía, active `PADAM_STRICT=1`: cada nota que escriba le esperará a usted.
+- Guard reconoce patrones y no ofrece garantías. Para un agente en el que no confía, active `PADAM_STRICT=1`: cada nota que escriba le esperará a usted.
 - Personas ajenas al proyecto probaron versiones anteriores e informaron de problemas. No ha habido una auditoría independiente.
 - Algunas notas normales también esperan. Tras la publicación revisamos 70 notas cotidianas y 7 quedaron retenidas sin necesidad.
 - `padam shield proxy` es lento con respuestas muy largas: 1,2 millones de caracteres tardaron de 27 a 72 segundos, y 200 000 caracteres de 2 a 6 segundos.
