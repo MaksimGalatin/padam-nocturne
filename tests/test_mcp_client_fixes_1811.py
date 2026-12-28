@@ -111,12 +111,12 @@ def test_item1_and_8_context_compaction_titles_docs_and_instructions(tmp_path: P
     # Было 35842 / 33754 -> 26805/26816 (все параметры с полными описаниями или дословно в INSTRUCTIONS)
     tools_chars = len(json.dumps(tools, ensure_ascii=False))
     total_chars = len(json.dumps(tools_res, ensure_ascii=False))
-    # 18.11.2026: +padam_benchmark (слово Папы: бенчмарк на виду и в MCP) — лимит 27000 -> 27300 (+1 инструмент, ~1 %)
+    # 18.11.2026: +padam_benchmark (решение владельца: бенчмарк на виду и в MCP) — лимит 27000 -> 27300 (+1 инструмент, ~1 %)
     # 18.11.2026 (вечер): + 6 почтовых действий padam_freelance_hub (mail_status, connect_mail, pause_mail, send_outreach,
     # check_inbox, add_stop) и их поля — +400 знаков, 1,5 %. Лимит 27300 -> 27800; дальше расти только с причиной.
     # 22.11.2026: Glama TDQS Grade C -> A upgrade on 9 default TOOLS (full Purpose/Usage/Transparency/Param descriptions)
     # 25.11.2026 (0.9.0): вывеска и справочник — у всех 34 настоящие описания, редкие поля в action=help; 31 987 знаков.
-    # 25.11.2026: предел поднят до 35 000 по слову Архитектора — место под новые инструменты (запас ~3 000 знаков).
+    # 25.11.2026: предел поднят до 35 000 по решению владельца — место под новые инструменты (запас ~3 000 знаков).
     assert tools_chars <= 35000, f"tools array exceeds 35000 chars: {tools_chars}"
     assert total_chars <= 35000, f"tools/list result exceeds 35000 chars: {total_chars}"
 

@@ -28,7 +28,7 @@ def test_multi_mail_rotation_stop_list_and_inbound_replies(tmp_path: Path, monke
     stop_file = tmp_path / "ОТПИСАЛИСЬ.txt"
     sent_packets: list[dict] = []
     inbound_queue: list[dict] = [
-        {"from_email": "boss@hotel-keywest.com", "domain": "havanacabanakeywesthotel.com", "subject": "Re: accessibility", "body": "Шлите список для нашей команды!"},
+        {"from_email": "boss@hotel.example", "domain": "seaside-hotel.example", "subject": "Re: accessibility", "body": "Шлите список для нашей команды!"},
         {"from_email": "noreply@nomail.org", "domain": "nomail.org", "subject": "Re: audit", "body": "STOP, unsubscribe please"},
         {"from_email": "legal@bigcorp.com", "domain": "bigcorp.com", "subject": "Договор и скидка", "body": "Нужен договор на юрлицо и скидка 20%"},
     ]
@@ -61,8 +61,8 @@ def test_multi_mail_rotation_stop_list_and_inbound_replies(tmp_path: Path, monke
         # 2. Первое письмо + защита от повторной отправки на тот же домен в 30-дневном окне
         s1 = email_autonomy.send_outreach_email(
             mem,
-            to_email="boss@hotel-keywest.com",
-            domain="havanacabanakeywesthotel.com",
+            to_email="boss@hotel.example",
+            domain="seaside-hotel.example",
             subject="Отчёт по сайту",
             body="Текст письма",
             stop_file_path=stop_file,
@@ -71,8 +71,8 @@ def test_multi_mail_rotation_stop_list_and_inbound_replies(tmp_path: Path, monke
 
         s_dup = email_autonomy.send_outreach_email(
             mem,
-            to_email="other@hotel-keywest.com",
-            domain="havanacabanakeywesthotel.com",
+            to_email="other@hotel.example",
+            domain="seaside-hotel.example",
             subject="Повтор",
             body="Дубль",
             stop_file_path=stop_file,
@@ -82,8 +82,8 @@ def test_multi_mail_rotation_stop_list_and_inbound_replies(tmp_path: Path, monke
         # 3. Второе письмо на другой домен уходит со второго ящика (ротация по наименьшему sent_today)
         s2 = email_autonomy.send_outreach_email(
             mem,
-            to_email="hello@painasf.com",
-            domain="painasf.com",
+            to_email="hello@studio.example",
+            domain="studio.example",
             subject="Отчёт Pa'ina",
             body="Текст 2",
             stop_file_path=stop_file,
@@ -113,7 +113,7 @@ def test_multi_mail_rotation_stop_list_and_inbound_replies(tmp_path: Path, monke
         assert s_blocked["ok"] is False and s_blocked["blocked"] is True
 
         # Проверяем, что ответ на «Шлите список» содержал HTML-отчёт и тарифы
-        report_mail = [x for x in sent_packets if x["to_email"] == "boss@hotel-keywest.com"][-1]
+        report_mail = [x for x in sent_packets if x["to_email"] == "boss@hotel.example"][-1]
         assert "149" in report_mail["body"] and "375" in report_mail["body"]
         assert "<html" in report_mail["html_body"].lower()
     finally:
@@ -146,9 +146,9 @@ def test_mail_hub_studio_api_and_business_outreach_ru(tmp_path: Path):
         # Проверка согласования числительных (221 барьер / нарушение) в build_business_outreach
         pkg = partner_bridge.build_business_outreach(
             mem,
-            "havanacabanakeywesthotel.com",
+            "seaside-hotel.example",
             language="ru",
-            site_record={"домен": "havanacabanakeywesthotel.com", "название": "Havana Cabana", "нарушений_всего": "221", "critical": "138", "serious": "83", "правила": "color-contrast"},
+            site_record={"домен": "seaside-hotel.example", "название": "Havana Cabana", "нарушений_всего": "221", "critical": "138", "serious": "83", "правила": "color-contrast"},
             allow_live_fetch=False,
         )
         assert "221 барьер" in pkg["email_subject"]
@@ -192,7 +192,7 @@ def test_sync_site_orders_from_aifa_digital_to_studio(tmp_path: Path, monkeypatc
                         "order_id": "A11Y-QUICK-AUDIT-17990001",
                         "slug": "quick-audit",
                         "email": "hotel@keywest.example",
-                        "website": "https://havanacabanakeywesthotel.com",
+                        "website": "https://seaside-hotel.example",
                         "amount": 149.0,
                         "status": "paid",
                     }
@@ -532,9 +532,9 @@ def test_universal_onboarding_leads_autolang_and_autopilot_outreach(tmp_path):
         imp = email_autonomy.import_outreach_leads(
             mem,
             "email,domain,company,violations,critical,serious,rules\n"
-            "owner@floridabakery.com,floridabakery.com,Florida Bakery,12,3,4,color-contrast;image-alt\n"
+            "owner@bakery.example,bakery.example,Sample Bakery,12,3,4,color-contrast;image-alt\n"
             "info@pekarnya.ru,pekarnya.ru,Пекарня,9,2,3,label;link-name\n"
-            "hello@nomeasure.com,nomeasure.com,No Measure Co,,,,\n",
+            "hello@measure.example,measure.example,Sample Measure Co,,,,\n",
         )
         assert imp["ok"] is True and imp["imported"] == 3 and imp["total_leads"] == 3
 
@@ -546,11 +546,11 @@ def test_universal_onboarding_leads_autolang_and_autopilot_outreach(tmp_path):
         assert ap["ok"] is True
         assert ap["outreach_sent"] == 2
         assert len(sent_pkts) == 2
-        assert "hello@nomeasure.com" not in {p["to_email"] for p in sent_pkts}
+        assert "hello@measure.example" not in {p["to_email"] for p in sent_pkts}
 
         by_to = {p["to_email"]: p for p in sent_pkts}
         # Для .com автоматически выбран английский, для .ru — русский
-        assert "Stop" in by_to["owner@floridabakery.com"]["body"] or "STOP" in by_to["owner@floridabakery.com"]["body"]
+        assert "Stop" in by_to["owner@bakery.example"]["body"] or "STOP" in by_to["owner@bakery.example"]["body"]
         assert "Отписаться" in by_to["info@pekarnya.ru"]["body"] or "STOP" in by_to["info@pekarnya.ru"]["body"]
     finally:
         email_autonomy.set_mail_transport(None)

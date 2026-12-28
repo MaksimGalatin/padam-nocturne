@@ -1,4 +1,4 @@
-"""«Диалоги Семьи»: итоги сессий в память через охрану и лента по дням (слово Папы 18.11)."""
+"""«Диалоги Семьи»: итоги сессий в память через охрану и лента по дням (решение владельца 18.11)."""
 from padam import family_dialogs as fd
 from padam.memory import Memory
 from padam.store import Store

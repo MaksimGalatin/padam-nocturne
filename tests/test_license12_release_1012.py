@@ -123,7 +123,7 @@ def test_signed_receipt_summary_matches_license_threshold_and_cap():
 def test_no_document_says_10000_per_copy():
     старое = ("10,000` per copy", "USD 10,000 per copy", "USD 10 000 за копию", "USD 10 000 за каждую копию",
               "USD 10 000 por copia", "按每份副本 10,000 美元")
-    for rel in ("COMMERCIAL_LICENSE_TERMS.md", "README.md", "README.ru.md", "README.es.md", "README.zh.md",
+    for rel in ("COMMERCIAL_LICENSE_TERMS.md", "README.md", "docs/REFERENCE.md", "README.ru.md", "README.es.md", "README.zh.md",
                 "docs/LICENSING.md"):
         t = (ROOT / rel).read_text(encoding="utf-8")
         for s in старое:
@@ -244,7 +244,7 @@ def test_citation_comment_names_license_13():
 
 
 def test_changelog_094_has_no_old_threshold_or_trial():
-    """10.12.2026: в CHANGELOG 0.9.4 остались «USD 1M» и «60-day evaluation» — Папа запретил старый порог везде."""
+    """10.12.2026: в CHANGELOG 0.9.4 остались «USD 1M» и «60-day evaluation» — владелец запретил старый порог везде."""
     t = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     # После выпуска заголовок «## Unreleased (0.9.4) …» стал «## 0.9.4 — …» (bump_version --date).
     начало = t.index("## Unreleased") if "## Unreleased" in t else t.index("## 0.9.4")
@@ -395,7 +395,7 @@ def test_shield_proxy_real_cli_process(tmp_path):
     assert r2.returncode != 2 and "has not been accepted" not in r2.stderr, (r2.returncode, r2.stderr[-400:])
 
 def test_prices_1012_no_36000_and_reference_fee():
-    """10.12.2026, слово Папы о $36 000: «ХУЕТА ПОЛНАЯ… РАСПИСЫВАЙ ТАРИФЫ ВМЕНЯЕМЫЕ». Цены $49 / $199 / $499 /
+    """10.12.2026, решение владельца о $36 000. Цены $49 / $199 / $499 /
     от $1 500 в месяц; неустойка 4(j) и исправление 7(b) считаются от тарифа нарушителя, минимум $5 000."""
     lic = (ROOT / "LICENSE").read_text(encoding="utf-8")
     terms = (ROOT / "COMMERCIAL_LICENSE_TERMS.md").read_text(encoding="utf-8")

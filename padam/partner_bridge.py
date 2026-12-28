@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: LicenseRef-PADAM-1.3
 """Мост к партнёрской программе AIfa Works (AIfaFocus): рой агентов находит клиентов, человек решает (17.11.2026).
 
-Слово Архитектора 17.11.2026: «добавляй его в этот наш МСР». Облачный MCP aifa.works уже умеет находить сайты с
+решение владельца 17.11.2026. Облачный MCP aifa.works уже умеет находить сайты с
 нарушениями из открытого исследования, давать ссылку с кодом партнёра и показывать сделки. Этот модуль делает те же
 возможности доступными агенту, подключённому к локальному PADAM.
 
@@ -601,7 +601,7 @@ def build_business_outreach(
             f"review which findings apply on live pages. We do not offer legal advice.\n\n"
             f"Verify yourself for free in under 60 seconds (no signup, no sales call):\n"
             f"Open https://aifa.works/accessibility?url={clean_dom}, confirm that you own or represent the website, and run the reproducible homepage check.\n\n"
-            # 26.11.2026, слово Папы: тарифы — от самых дешёвых, отдельно — что бесплатно (сверено с aifa.works:
+            # 26.11.2026, решение владельца: тарифы — от самых дешёвых, отдельно — что бесплатно (сверено с aifa.works:
             # i18n/translations.ts, tiers; превью Fix Pack — первые 2 карточки полностью, /api/scan/fixpack).
             f"Free for you, with no obligation:\n"
             f"• {{REPORT_BULLET}};\n"

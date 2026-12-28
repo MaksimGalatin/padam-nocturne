@@ -695,7 +695,7 @@ class SuccessionPolicy:
 
 
 class StewardshipSuccessionManager:
-    """Многоступенчатый таймер наследования опекунства Архитектора."""
+    """Многоступенчатый таймер наследования опекунства владельца."""
 
     def __init__(self, policy: SuccessionPolicy, last_architect_ping_ts: float):
         if policy.activation_period_days <= policy.grace_period_days:

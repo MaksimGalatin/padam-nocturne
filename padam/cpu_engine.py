@@ -140,7 +140,7 @@ def recommend_quantized_profile(
     real_ram = float(ram_gb if ram_gb is not None else _detect_system_ram_gb())
     cores = int(cpu_cores if cpu_cores is not None else (os.cpu_count() or 2))
     power = _lm.effective()["power"]
-    # 18.11.2026, слово Архитектора: «тяжёлые модели в пол мощности». По умолчанию half: половина ядер и модель
+    # 18.11.2026, решение владельца. По умолчанию half: половина ядер и модель
     # на ступень меньше — компьютер не уходит в 100 % и не перегревается.
     ram = real_ram
     _ступени = [

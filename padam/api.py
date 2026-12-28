@@ -214,7 +214,7 @@ def mem() -> Memory:
     return _state["memory"]
 
 
-# 26.11.2026, слово Папы: «Его можно так починить чтобы не ломалось раз в час?»
+# 26.11.2026, решение владельца
 # Причина замером: на базе ~24 500 записей один /overview (stats + doctor + подписи + противоречия)
 # считался дольше 60 с. Окно ПК опрашивает /overview каждые 1,5 с и бросает ответ через 4 с, а
 # ThreadingHTTPServer доводил до конца КАЖДЫЙ брошенный запрос в своём потоке. Потоки копились,
@@ -222,7 +222,7 @@ def mem() -> Memory:
 # Теперь обзор считает один поток, результат живёт _OVERVIEW_TTL секунд, а пока идёт пересчёт,
 # остальные запросы сразу получают прежний результат вместо нового тяжёлого подсчёта.
 #
-# 29.11.2026, слово Папы «Чини эту шляпу!!!»: при TTL 15 с один пересчёт шёл ~13 с (замер на копии базы 47 738
+# 29.11.2026, решение владельца: при TTL 15 с один пересчёт шёл ~13 с (замер на копии базы 47 738
 # записей: doctor 6,2 с — из-за PRAGMA quick_check по всему файлу, stats 5,2 с, conflicts 1,4 с), то есть сервер
 # почти без перерыва перечитывал базу на E: (~150 МБ/с, 30 697 ГБ за 38 ч). Теперь: TTL 120 с, и даже по его истечении
 # обзор НЕ пересчитывается, пока база не менялась (PRAGMA data_version — коммиты других соединений, total_changes —
@@ -1344,7 +1344,7 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as exc:
                     return self._send(404, {"error": _внятно(exc)})
             if путь.path == "/api/v2/family/dialogs":
-                # «Диалоги Семьи» (слово Папы 18.11, переработано 20.11): карточки, 24ч/по дате/все, 6 ролей.
+                # «Диалоги Семьи» (решение владельца 18.11, переработано 20.11): карточки, 24ч/по дате/все, 6 ролей.
                 roles.require_owner(actor, "family_dialogs")
                 from . import family_dialogs as _fd
                 qs_fd = parse_qs(путь.query)
@@ -3440,7 +3440,7 @@ class Handler(BaseHTTPRequestHandler):
                         fw = _ash.inspect_model_output(mem(), str(res["reply"]), agent_id="aifa_cabinet")
                         res["reply"] = fw["sanitized_text"]
                         res["output_firewall"] = {"action": fw["action"], "reasons": fw["reasons"]}
-                    # Зеркалим диалог Папы в Студии локально в chat_thread, память и Пульс — чтобы MCP-агенты его видели!
+                    # Зеркалим диалог владельца в Студии локально в chat_thread, память и Пульс — чтобы MCP-агенты его видели!
                     try:
                         from . import chats as _chats, pulse_stream as _ps
                         _touch_owner_session("studio_aifa_chat")
@@ -5759,7 +5759,7 @@ _OWNER_LAST_TOUCH = 0.0
 
 
 def _touch_owner_session(action: str = "studio") -> None:
-    """Отмечает живую сессию Папы (owner) при работе в PADAM Studio."""
+    """Отмечает живую сессию владельца (owner) при работе в PADAM Studio."""
     global _OWNER_LAST_TOUCH
     import time as _t
     now = _t.time()
@@ -5801,7 +5801,7 @@ def _start_chat_autosync_daemon() -> None:
             if m_init is not None:
                 m_init.canonicalize_all_agents()
                 _touch_owner_session("studio_start")
-                # 04.12.2026: первый заход в «Память» ждал холодный обзор 7,4 с (замер на базе Папы, 44 704 записи).
+                # 04.12.2026: первый заход в «Память» ждал холодный обзор 7,4 с (замер на базе владельца, 44 704 записи).
                 # Обзор и граф считаются заранее, в фоне, пока владелец ещё не открыл экран.
                 try:
                     _overview_cached(m_init, roles.OWNER_ACTOR)

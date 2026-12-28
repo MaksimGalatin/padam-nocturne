@@ -6320,7 +6320,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
 
     if name == "padam_benchmark":
-        # 18.11.2026, слово Папы: бенчмарк должен быть на виду и в Studio, и в MCP.
+        # 18.11.2026, решение владельца: бенчмарк должен быть на виду и в Studio, и в MCP.
         act_b = str(args.get("action") or "report").lower()
         if act_b == "qa":
             from pathlib import Path as _Path

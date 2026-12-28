@@ -43,8 +43,8 @@ from padam.store import Store  # noqa: E402
 config.OLLAMA_URL = "http://127.0.0.1:9"
 embeddings._check_ollama = lambda: False
 
-DEFAULT_LME = Path(r"E:\CODE\_данные_longmemeval\longmemeval_s_cleaned.json")
-DEFAULT_LOCOMO = Path(r"E:\CODE\_данные_locomo\locomo10.json")
+DEFAULT_LME = Path(os.environ.get("LONGMEMEVAL_DATA", "longmemeval_s_cleaned.json"))
+DEFAULT_LOCOMO = Path(os.environ.get("LOCOMO_DATA", "locomo10.json"))
 
 LOCOMO_CATEGORIES = {
     1: "multi-hop",

@@ -1,10 +1,11 @@
-# README обязан совпадать с кодом (18.11.2026, слово Папы: «какого хуя ВСЁ это сразу не пишется и не исправляется?!»).
+# README обязан совпадать с кодом (18.11.2026, решение владельца).
 # Падает, если документация отстала: ОС в CI, адреса прослушивания, устаревшие числа экранов, таблица сети на 4 языках.
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-READMES = {"en": "README.md", "ru": "README.ru.md", "es": "README.es.md", "zh": "README.zh.md"}
+# 28.12.2026: README.md — короткая первая страница; подробности, которые сверяются здесь, лежат в docs/REFERENCE.md
+READMES = {"en": "docs/REFERENCE.md", "ru": "README.ru.md", "es": "README.es.md", "zh": "README.zh.md"}
 NET_HEADING = {"en": "Where PADAM listens on the network", "ru": "Где PADAM слушает сеть",
                "es": "Dónde escucha PADAM en la red", "zh": "PADAM 在网络上监听哪里"}
 
@@ -17,9 +18,9 @@ def test_ci_os_в_readme_совпадают_с_workflow():
     wf = _read(".github/workflows/tests.yml")
     oses = set(re.findall(r"(ubuntu|windows|macos)-latest", wf))
     assert oses, "в tests.yml не найдены ОС"
-    en = _read("README.md")
+    en = _read("docs/REFERENCE.md")
     m = re.search(r"CI runs the suite on ([^.]+?) with Python", en)
-    assert m, "в README.md нет строки про CI"
+    assert m, "в docs/REFERENCE.md нет строки про CI"
     named = {w.lower() for w in re.findall(r"Ubuntu|Windows|macOS", m.group(1))}
     assert named == {"ubuntu" if o == "ubuntu" else o for o in oses}, (named, oses)
 

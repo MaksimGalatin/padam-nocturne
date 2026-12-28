@@ -305,7 +305,7 @@ def test_every_command_is_described_in_both_languages(разбор):
 
 def test_commands_and_files_named_in_readmes_exist(разбор):
     есть, плохо = {k.split()[0] for k in разбор["en"]}, []
-    for имя in ("README.md", "README.ru.md", "README.es.md", "README.zh.md"):
+    for имя in ("README.md", "docs/REFERENCE.md", "README.ru.md", "README.es.md", "README.zh.md"):
         t = (R / имя).read_text(encoding="utf-8")
         код = "\n".join(re.findall(r"```(?:bash|sh|powershell|console)?\n(.*?)```", t, re.S) + re.findall(r"`(padam [^`\n]+)`", t))
         плохо += [f"{имя}: padam {k}" for k in set(re.findall(r"(?:^|[\s$])padam ([a-z][a-z0-9-]+)(?=\s|$)", код, re.M)) - есть]
