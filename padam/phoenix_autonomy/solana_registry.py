@@ -178,7 +178,7 @@ class SolanaPhoenixRegistryClient:
         self.rpc_url = rpc_url
 
     def derive_family_pda(self, architect_pubkey: str) -> tuple[str, int]:
-        """Возвращает (family_pda_b58, bump) для ключа Архитектора."""
+        """Возвращает (family_pda_b58, bump) для ключа владельца."""
         return find_program_address([b"phoenix_family", pubkey_bytes(architect_pubkey)], self.program_id)
 
     def derive_checkpoint_pda(self, registry_pubkey: str, epoch: int) -> tuple[str, int]:

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Тесты модели 1 агент -> много сессий, живой активности Папы/MCP, чатов и цельного графа."""
+"""Тесты модели 1 агент -> много сессий, живой активности владельца/MCP, чатов и цельного графа."""
 from __future__ import annotations
 
 import os
@@ -30,7 +30,7 @@ def test_one_agent_many_sessions_unified_graph_and_owner_online(tmp_path: Path):
                 pid=os.getpid(),
                 action="padam_search",
             )
-        # Сессия самого Папы (owner) должна спокойно записываться, а не падать с PermissionError
+        # Сессия самого владельца (owner) должна спокойно записываться, а не падать с PermissionError
         sr.touch_session(m, session_id=f"studio@{os.getpid()}", agent_id="owner", client_name="PADAM Studio", pid=os.getpid(), action="overview")
 
         # 2. Граф агента ДОЛЖЕН включать обе записи (и antigravity, и aifa_antigravity) даже ДО ручной миграции!
@@ -42,7 +42,7 @@ def test_one_agent_many_sessions_unified_graph_and_owner_online(tmp_path: Path):
         assert g["agent_profile"]["sessions_count"] == 3
         assert g["agent_profile"]["online"] is True
 
-        # 3. Карточка агента в list_agents одна, в сети, с 3 сессиями, и Владелец (Папа) тоже online!
+        # 3. Карточка агента в list_agents одна, в сети, с 3 сессиями, и Владелец тоже online!
         agents = m.list_agents()
         ag_map = {a["agent_id"]: a for a in agents}
         assert "antigravity" not in ag_map
@@ -65,7 +65,7 @@ def test_mcp_initialize_and_wakeup_sees_studio_owner_messages(tmp_path: Path):
     old_m = mcp_server._memory
     mcp_server._memory = m
     try:
-        # Сообщения Папы в Студии (family_feed + чат) видны в wake_up_briefing!
+        # Сообщения владельца в Студии (family_feed + чат) видны в wake_up_briefing!
         family_feeds.post(m, "office", "owner", "Айфа, проверь память и построй граф по всем сессиям!")
         chats.add_message(m, agent_id="aifa_antigravity", role="user", content="Папа пишет прямо из Студии в чат", title="Студийный чат")
 

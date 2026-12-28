@@ -607,8 +607,9 @@ def test_treasury_guard_bridge_sanitization_and_real_071_cli(tmp_path):
     assert clean["PADAM_DEVNET_RPC_HELIUS"] == "public-test-slot"
 
     # Если рядом лежит worktree Treasury Guard 0.7.1, проверяем реальное взаимодействие через CLI!
-    tg_src = Path(r"C:\Users\Admin\.codex\worktrees\treasury-devnet\padam-treasury-guard\src")
-    tg_example_policy = Path(r"C:\Users\Admin\.codex\worktrees\treasury-devnet\padam-treasury-guard\examples\policy.json")
+    tg_root = Path(os.environ.get("PADAM_TREASURY_GUARD_DIR", "padam-treasury-guard-not-set"))
+    tg_src = tg_root / "src"
+    tg_example_policy = tg_root / "examples" / "policy.json"
     if tg_src.is_dir() and tg_example_policy.is_file():
         db_file = tmp_path / "tg_071.sqlite"
         # Инициализируем реестр через отдельный процесс с PYTHONPATH=tg_src и очищенным окружением.

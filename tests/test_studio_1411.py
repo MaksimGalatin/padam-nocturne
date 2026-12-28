@@ -1078,7 +1078,7 @@ def test_p12_vector_cache_survives_agent_derived_audit_and_duplicate(tmp_path):
 def test_b1_and_b23_readme_comparison_and_four_languages():
     """Б1 + Б23: README на 4 языках (EN, RU, ES, ZH), значок 9 инструментов, padam_profile и сравнение Б1."""
     root = Path(__file__).resolve().parents[1]
-    for name in ("README.md", "README.ru.md", "README.es.md", "README.zh.md"):
+    for name in ("docs/REFERENCE.md", "README.ru.md", "README.es.md", "README.zh.md"):
         txt = (root / name).read_text(encoding="utf-8")
         assert "9%20tools" in txt, f"{name} missing 9 tools badge"
         assert "8%20tools" not in txt, f"{name} still has 8 tools badge"
@@ -3994,7 +3994,7 @@ def test_step_2_8_scale_benchmark_script(tmp_path):
     for key in ("write_seconds", "cold_search_ms", "search_ms_median", "search_ms_p95", "db_mb", "rss_mb_before", "rss_mb_after", "peak_rss_mb"):
         assert key in row and row[key] > 0
 
-    for name in ("README.md", "README.ru.md", "README.es.md", "README.zh.md"):
+    for name in ("docs/REFERENCE.md", "README.ru.md", "README.es.md", "README.zh.md"):
         txt = (repo_root / name).read_text(encoding="utf-8")
         assert "results_100k_1511.json" in txt, f"Missing 100k benchmark link in {name}"
         assert ("987.54" in txt or "987,54" in txt) and ("1,322.98" in txt or "1 322,98" in txt), f"Missing measured RSS in {name}"

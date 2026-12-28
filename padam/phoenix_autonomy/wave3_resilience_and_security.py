@@ -490,7 +490,7 @@ class MemoryTaintLineageLedger:
 
 # 19. Ступенчатая эскалация Dead-Man-Switch
 class DeadManSwitchEscalator:
-    """Определяет уровень эскалации по длительности молчания узла (рестарт -> пинг -> Папа)."""
+    """Определяет уровень эскалации по длительности молчания узла (рестарт -> пинг -> владелец)."""
 
     @staticmethod
     def classify_silence(silence_seconds: int) -> dict[str, Any]:

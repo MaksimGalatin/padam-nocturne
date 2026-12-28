@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # SPDX-License-Identifier: LicenseRef-PADAM-1.3
-"""Подсказки «?» у каждого блока Studio — что это и как работает (слово Папы 18.11.2026).
+"""Подсказки «?» у каждого блока Studio — что это и как работает (решение владельца 18.11.2026).
 
 Ключ — тот же data-i18n, что у заголовка блока (h3.box-title). Языки: ru, en, es, zh.
 """
@@ -352,7 +352,7 @@ BTN_TIPS: dict[str, dict[str, str]] = {
         "en": "Checks the Ed25519 signature of the reference report: that nobody altered it after release.",
         "es": "Verifica la firma Ed25519 del informe de referencia: que nadie lo alteró tras publicarse.",
         "zh": "验证参考报告的 Ed25519 签名：确认发布后没有被篡改。"},
-    # 18.11.2026, слово Папы: «Каждая кнопка должна быть ПОНЯТНО РАСПИСАНА и работать». Сверено с обработчиками.
+    # 18.11.2026, решение владельца. Сверено с обработчиками.
     "btn-quick-add": {
         "ru": "Открывает окно, где можно быстро записать мысль или факт в память. Запись сохраняется сразу, AIfa найдёт её поиском.",
         "en": "Opens a small window to jot a thought or fact into memory. It is saved at once and search will find it.",

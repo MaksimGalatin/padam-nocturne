@@ -118,11 +118,11 @@ def test_diacritics_cedula_ranks_top_with_meaningful_score_and_no_global_noise(t
                 scope="project:code", kind="decision", importance=0.85, origin="agent",
             )
         _, cid1 = mem.remember(
-            "[2026-10-22 · Найдено] BanEcuador требует личного визита и cédula (документ иностранца).",
+            "[2026-10-22 · Найдено] Банк требует личного визита и cédula (удостоверение).",
             scope="project:code", kind="decision", importance=0.5, origin="agent",
         )
         _, cid2 = mem.remember(
-            "[2026-11-14 · Сводка] Банк просит удостоверение о законном проживании в Эквадоре, а ни визы, ни cédula у Папы нет.",
+            "[2026-11-14 · Сводка] Для пропуска на выставку нужны билет и cédula, а у гостя нет ни билета, ни cédula.",
             scope="project:code", kind="decision", importance=0.5, origin="agent",
         )
 
@@ -143,8 +143,8 @@ def test_diacritics_cedula_ranks_top_with_meaningful_score_and_no_global_noise(t
         assert {r.id for r in r_many[:2]} == {cid1, cid2}
         assert all("cedul" in embeddings.fold_diacritics(r.content.lower()) for r in r_many[:2])
 
-        # 4) Многословный запрос поднимает длинную запись со ВСЕМИ словами («виза», «cédula», «Папа») на #1
-        r_multi = mem.recall("нет визы и cédula у Папы", scope="project:code", limit=5)
+        # 4) Многословный запрос поднимает длинную запись со ВСЕМИ словами («билет», «cédula», «гость») на #1
+        r_multi = mem.recall("нет билета и cédula у гостя", scope="project:code", limit=5)
         assert r_multi and r_multi[0].id == cid2
         assert r_multi[0].score >= 0.45
     finally:

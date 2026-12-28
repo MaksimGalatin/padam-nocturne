@@ -239,7 +239,7 @@ def test_exchange_automation_11_to_20(tmp_path: Path):
     )
     assert dlv["ok"] and "C:\\Users" not in dlv["safe_deliverable_text"] and dlv["upsell_offer"]["monthly_price_usdt"] >= 49.0
 
-    # 20. Дайджест Папы
+    # 20. Дайджест владельца
     dg = exchange_automation.owner_daily_revenue_and_security_digest(m)
     assert dg["ok"] and dg["revenue"]["funnel_active_orders"] >= 1 and dg["agora"]["open_subcontracts"] >= 1
 

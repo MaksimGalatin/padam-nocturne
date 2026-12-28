@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Честный прогон НА 400 ОТЛОЖЕННЫХ ВОПРОСАХ LongMemEval-S (индексы i % 5 != 0): PADAM 0.8.0 против mem0 2.2.1.
 
-Совет Кота Лумо + Архитектора (24.11.2026): первые 100 вопросов (i % 5 == 0) участвовали при подборе
+Совет Кота Лумо + владельца (24.11.2026): первые 100 вопросов (i % 5 == 0) участвовали при подборе
 второго прохода в 0.4.13; остальные 400 вопросов НИКОГДА не использовались при настройке.
 Обе системы используют ОДИН компьютер, ОДНУ модель эмбеддингов `BAAI/bge-small-en-v1.5` через `fastembed`,
 ОДИНАКОВУЮ функцию разбиения раундов `rounds()`, без LLM и без телеметрии ($0.00).
@@ -20,7 +20,7 @@ os.environ["OLLAMA_URL"] = "http://127.0.0.1:9"
 os.environ["PADAM_EMBEDDER"] = "builtin"
 sys.stdout.reconfigure(encoding="utf-8")
 
-ROOT = Path(r"E:\CODE\_wt_top20_v2_2211\padam-nocturne")
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
 MAX_CONTENT_CHARS = 20000
@@ -205,7 +205,7 @@ def run_mem0(heldout: list[dict], out_dir: Path) -> dict:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data", default=r"E:\Aifa\_benchmarks_data\longmemeval_s.json")
+    parser.add_argument("--data", default="longmemeval_s.json", help="path to longmemeval_s.json")
     parser.add_argument("--out", default=str(ROOT / "benchmarks" / "longmemeval" / "vs_mem0" / "heldout_400"))
     parser.add_argument("--mode", choices=["padam", "mem0", "both"], default="both")
     parser.add_argument("--limit", type=int, default=0)

@@ -654,7 +654,7 @@ def package_client_delivery_bundle(
 # 20. Ежедневный дайджест доходов, воронки, Агоры и безопасности владельца
 # ---------------------------------------------------------------------------
 def owner_daily_revenue_and_security_digest(memory: Any) -> dict[str, Any]:
-    """Собирает единую суточную сводку Папы: заказы, воронка, паспорта, Агора и триаж защиты."""
+    """Собирает единую суточную сводку владельца: заказы, воронка, паспорта, Агора и триаж защиты."""
     snap = freelance_autonomy.freelance_dashboard_snapshot(memory) if (memory and getattr(memory, "store", None)) else {}
     pay = freelance_autonomy.payout_summary(memory) if (memory and getattr(memory, "store", None)) else {}
     passports = agent_passport.list_agent_passports(memory) if (memory and getattr(memory, "store", None)) else {"passports": []}

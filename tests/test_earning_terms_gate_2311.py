@@ -214,13 +214,13 @@ def test_лицензия_12_вычитка_миры_1012():
 
 
 def test_лицензия_12_без_бесплатной_пробы_для_крупных_1012():
-    """10.12.2026, слово Папы: «ЗАЧЕМ вообще бесплатный период? Плати и пользуйся». Крупным — лицензия сразу."""
+    """10.12.2026, решение владельца. Крупным — лицензия сразу."""
     import pathlib
     root = pathlib.Path(__file__).resolve().parents[1]
     t = (root / "LICENSE").read_text(encoding="utf-8")
     assert "There is no free evaluation for Commercial Use" in t
     assert "sixty (60) days" not in t
-    for f in ("README.md", "COMMERCIAL-LICENSE.md", "COMMERCIAL_LICENSE_TERMS.md", "docs/LICENSING.md", "padam/terms_gate.py", "padam/studio_help.py"):
+    for f in ("README.md", "docs/REFERENCE.md", "COMMERCIAL-LICENSE.md", "COMMERCIAL_LICENSE_TERMS.md", "docs/LICENSING.md", "padam/terms_gate.py", "padam/studio_help.py"):
         s = (root / f).read_text(encoding="utf-8")
         assert "60-day evaluation" not in s and "60 дней пробы" not in s, f
 
@@ -233,11 +233,11 @@ def test_лицензия_13_порога_200_тысяч_нет_ни_в_одно
     t = (root / "LICENSE").read_text(encoding="utf-8")
     assert "Commercial Use is paid, whatever the size or revenue of the user" in t
     assert "0.9.8" not in t and "version 0.9.7 and later" in t
-    for f in ("LICENSE", "README.md", "README.ru.md", "README.es.md", "README.zh.md", "COMMERCIAL-LICENSE.md",
+    for f in ("LICENSE", "README.md", "docs/REFERENCE.md", "README.ru.md", "README.es.md", "README.zh.md", "COMMERCIAL-LICENSE.md",
               "COMMERCIAL_LICENSE_TERMS.md", "docs/LICENSE_FAQ.md", "padam/terms_gate.py", "padam/studio_help.py",
               "extensions/chromium/README.md", "extensions/firefox/README.md", "extensions/vscode-padam/README.md"):
         s = (root / f).read_text(encoding="utf-8")
         assert not re.search(r"USD 200,000|\$200[,K]|200 000 (USD|долл|dólar)|20 万美元|Small Entit|Large Entit", s), f
-    for f in ("padam/studio.py", "padam/studio_tips.py", "padam/studio_help.py", "README.md"):
+    for f in ("padam/studio.py", "padam/studio_tips.py", "padam/studio_help.py", "README.md", "docs/REFERENCE.md"):
         s = (root / f).read_text(encoding="utf-8")
         assert not re.search(r"free forever|бесплатн\w* навсегда|gratis para siempre|永久免费", s, re.I), f

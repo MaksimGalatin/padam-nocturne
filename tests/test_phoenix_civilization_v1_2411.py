@@ -713,7 +713,7 @@ def test_inbound_client_question_queues_for_aifa_antigravity(tmp_path: Path, mon
             else {
                 "messages": [
                     {
-                        "from_email": "owner@elysiantheater.com",
+                        "from_email": "owner@theater.example",
                         "subject": "Re: Ticket checkout accessibility",
                         "body": "Can we pay via Visa card and finish the audit before Friday?",
                     }
@@ -733,7 +733,7 @@ def test_inbound_client_question_queues_for_aifa_antigravity(tmp_path: Path, mon
         assert res["details"][0]["action"] == "queued_for_aifa_antigravity"
         q_items = email_autonomy.list_aifa_antigravity_inbox(m)
         assert len(q_items) == 1
-        assert q_items[0]["from_email"] == "owner@elysiantheater.com"
+        assert q_items[0]["from_email"] == "owner@theater.example"
         assert q_items[0]["status"] == "waiting_aifa_antigravity"
     finally:
         email_autonomy.set_mail_transport(None)

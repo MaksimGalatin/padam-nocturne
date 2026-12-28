@@ -155,7 +155,7 @@ def _detect_worker_session(raw_first_user: str, messages: list[dict[str, str]]) 
     return False
 
 
-# 24.12.2026: Studio каждые 30 с читала растущие переписки с первого байта. Замер на ПК Папы: два живых файла по
+# 24.12.2026: Studio каждые 30 с читала растущие переписки с первого байта. Замер на ПК владельца: два живых файла по
 # 850 МБ, 1 440 МБ с диска за минуту, 1 324 ГБ с запуска Studio. Файл только дописывают, поэтому помним место, до которого
 # дочитали, и читаем дальше с него. Отпечаток начала файла и байтов перед этим местом ловит перезаписанный файл.
 _ОТПЕЧАТОК_БАЙТ = 256
@@ -396,7 +396,7 @@ def parse_markdown_or_text_chat(
     source_kind: str = "markdown_chat",
     source_ref: str = "",
 ) -> dict[str, Any] | None:
-    """Парсит сессии формата BRAIN/04_Chats/sessions/*.md или текстовый диалог Папа: ... / AIfa: ..."""
+    """Парсит сессии формата BRAIN/04_Chats/sessions/*.md или текстовый диалог Пользователь: ... / AIfa: ..."""
     lines = str(raw_text or "").splitlines()
     messages: list[dict[str, str]] = []
     cur_role: str | None = None
@@ -430,7 +430,7 @@ def parse_markdown_or_text_chat(
         buf.clear()
 
     user_lbl, ast_lbl = _default_labels(agent_id)
-    построчно = False          # разговор вида «Папа: …» / «AIfa: …»: каждая такая строка — новая реплика
+    построчно = False          # разговор вида «Пользователь: …» / «AIfa: …»: каждая такая строка — новая реплика
     for ln in lines:
         mh = _MD_SPEAKER_RE.match(ln.strip())
         if mh:

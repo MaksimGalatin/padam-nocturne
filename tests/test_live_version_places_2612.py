@@ -24,7 +24,7 @@ def test_every_live_place_shows_the_package_version():
 
 
 def test_readme_pictures_exist_and_name_the_version():
-    for name in ("README.md", "README.ru.md", "README.es.md", "README.zh.md"):
+    for name in ("README.md", "docs/REFERENCE.md", "README.ru.md", "README.es.md", "README.zh.md"):
         text = (ROOT / name).read_text(encoding="utf-8")
         pics = re.findall(r"padam-nocturne/main/(?:\./)?(docs/[\w./-]+\.(?:svg|gif|png))", text)
         assert pics, name

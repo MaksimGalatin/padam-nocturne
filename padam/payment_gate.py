@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LicenseRef-PADAM-1.3
-"""Детерминированный платёжный шлюз агента (14.12.2026, из документов Архитектора от 12–13.12).
+"""Детерминированный платёжный шлюз агента (14.12.2026, из документов владельца от 12–13.12).
 
 Агент может ПОПРОСИТЬ заплатить, но решение «можно ли подписать эту транзакцию» принимает не модель, а код:
 
@@ -870,7 +870,7 @@ def check(memory, raw_tx: bytes | str, invoice: dict[str, Any], *, policy: Polic
             raise GateError("amount", f"{t.amount} is more than the invoice {invoice['amount']}")
         if t.amount < policy.min_amount:
             raise GateError("dust", f"{t.amount} is below the dust floor {policy.min_amount}")
-        # 14.12.2026 (документы Папы, «Amount Quantization»): агент под чужим влиянием может кодировать данные в младших
+        # 14.12.2026 (документы владельца, «Amount Quantization»): агент под чужим влиянием может кодировать данные в младших
         # разрядах суммы — каждый перевод уносит несколько бит наружу, навсегда и публично.
         if policy.amount_step > 1 and t.amount % policy.amount_step:
             raise GateError("amount_step", f"{t.amount} is not a multiple of {policy.amount_step}")
@@ -1118,7 +1118,7 @@ def simulate_balances(rpc_url: str, raw_tx: str, accounts: list[str], *, expecte
                       fetch=_http_json) -> dict[str, dict[str, int | None]]:
     """Балансы до и после симуляции транзакции в сети (подпись не проверяется, blockhash подменяется сетью).
 
-    14.12.2026 (документы Папы): читается подтверждённое (finalized), снимок не старше max_age_s по времени блока, а
+    14.12.2026 (документы владельца): читается подтверждённое (finalized), снимок не старше max_age_s по времени блока, а
     симуляция идёт не дальше 300 слотов (~2 минуты) от снимка — иначе «до» и «после» описывают разное состояние."""
     for a in accounts:
         assert_pubkey(a)

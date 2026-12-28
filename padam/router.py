@@ -252,7 +252,7 @@ def load_contours() -> list[ContourConfig]:
                 enabled=True,
             )
         )
-    # Строгое правило Архитектора (24.11.2026): НОЛЬ платных моделей с карты ($0 расходов!).
+    # Строгое правило владельца (24.11.2026): НОЛЬ платных моделей с карты ($0 расходов!).
     # Подарочный грант Google Cloud Vertex AI ($2 941,94 кредитов) ВКЛЮЧЁН по умолчанию,
     # но стоит СТРОГО ПОСЛЕ домашней локальной Ollama (ступень: AI Studio -> Ollama -> Грант Vertex).
     vertex_allowed = os.environ.get("PADAM_ALLOW_VERTEX_AFTER_LOCAL", "1").strip() == "1"
@@ -454,7 +454,7 @@ class SovereignRouter:
         self.tokens_saved_local = 0
         self.cloud_tokens_used = 0
         self.estimated_cloud_cost_usd = 0.0
-        # Потолок Vertex (слово Архитектора 24.11.2026): расход Vertex за текущие сутки UTC.
+        # Потолок Vertex (решение владельца 24.11.2026): расход Vertex за текущие сутки UTC.
         self.vertex_cost_today_usd = 0.0
         self._vertex_day = ""
         self.history: list[dict[str, Any]] = []
@@ -700,7 +700,7 @@ class SovereignRouter:
                     pass
         return False
 
-    # --- Потолок расходов Vertex (слово Архитектора 24.11.2026) ---------------------------------------
+    # --- Потолок расходов Vertex (решение владельца 24.11.2026) ---------------------------------------
     # «Сделай. И там потолок расходов в сутки поставь 30$ с гранта» и «$0 сверх гранта»:
     # - не больше PADAM_VERTEX_DAILY_USD_CAP (по умолчанию 30) долларов в сутки UTC; 0 — Vertex выключен;
     # - после даты окончания гранта PADAM_VERTEX_GRANT_ENDS (по умолчанию 2027-09-23) Vertex выключается сам,
