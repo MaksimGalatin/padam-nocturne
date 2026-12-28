@@ -346,7 +346,7 @@ The same in plain words, in four languages: [docs/releases/0.9.7](docs/releases/
 
 - **Docs consistency (23.11.2026):** hosted AIfa Memory MCP is `2.3.0` with 19 tools, PADAM release versions on the sites match PyPI, the documentation site footer shows the current version.
 
-- **Studio: «Курилка» → «Очаг Семьи» (Family Hearth / Hogar de la Familia / 家庭炉边)** — слово Архитектора 23.11.2026. Одно имя канала свободной беседы на 4 языках вместо прежнего разнобоя (Break room, Lounge, «smoke test», Descanso, Prueba, 茶水间, 休息室, 连通测试) в подписях, подсказках и справке. Внутреннее имя канала `smoke` не меняется — старые записи и клиенты работают как прежде.
+- **Studio: «Курилка» → «Очаг Семьи» (Family Hearth / Hogar de la Familia / 家庭炉边)** (23.11.2026). Одно имя канала свободной беседы на 4 языках вместо прежнего разнобоя (Break room, Lounge, «smoke test», Descanso, Prueba, 茶水间, 休息室, 连通测试) в подписях, подсказках и справке. Внутреннее имя канала `smoke` не меняется — старые записи и клиенты работают как прежде.
 
 - **PADAM NOCTURNE MCP (Smart Context, Cloud Sync, Agent Canonicalization, Code Pins, Explain-Why):**
   - `padam_wake_up`: added optional `query` and `max_tokens` parameters for 1-call session hydration (signed owner profile + commitments + top-10 relevant records with Code Pin freshness & ranking trace).
