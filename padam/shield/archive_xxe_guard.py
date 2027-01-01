@@ -24,10 +24,12 @@ from typing import Any, Dict, List
 from ..i18n import t as _msg
 
 
-_XXE_DOCTYPE_RE = re.compile(r"(?is)<!\s*ENTITY\s+[^\n>]{1,200}(?:SYSTEM|PUBLIC)\s+['\"]")
-_ENTITY_DECL_RE = re.compile(r"(?i)<!\s*ENTITY\s+")
+_XXE_DOCTYPE_RE = re.compile(
+    r"(?is)(?:<!\s*ENTITY\b.*?(?:SYSTEM|PUBLIC)|<!\s*DOCTYPE\b[^\[]*(?:SYSTEM|PUBLIC|\[)|<\s*(?:[a-z0-9_-]+:)?include\b[^>]*href\s*=)"
+)
+_ENTITY_DECL_RE = re.compile(r"(?is)<!\s*ENTITY\s+")
 _YAML_DANGEROUS_TAG_RE = re.compile(
-    r"(?i)(?:!!python/(?:object(?:/apply|/new)?|name|module)|!!js/function|!ruby/object|!!javax\.script|!tag:yaml\.org,2002:python/)"
+    r"(?i)(?:!!python/(?:object(?:/apply|/new)?|name|module)|!!js/function|!ruby/object|!!javax\.script|!tag:yaml\.org,2002:python/|%TAG\s+!\S*\s+tag:yaml\.org,2002:python/)"
 )
 
 
@@ -62,6 +64,8 @@ def inspect_zip_bytes(
             findings.append({"rule_id": "ARCH-ZIP-TOO-MANY-ENTRIES", "severity": "HIGH", "detail": _msg(f"Слишком много записей в ZIP ({len(infos)} > {max_entries})", f"Too many entries in the ZIP ({len(infos)} > {max_entries})")})
         total_uncomp = 0
         total_comp = 0
+        actual_uncomp = 0
+        bomb_hit = False
         for info in infos[: max_entries + 1]:
             if _is_unsafe_member_path(info.filename):
                 findings.append({"rule_id": "ARCH-ZIP-SLIP", "severity": "CRITICAL", "detail": _msg(f"Атака Zip-Slip (выход за пределы директории): {info.filename[:120]}", f"Zip-Slip attack (path outside the folder): {info.filename[:120]}")})
@@ -71,14 +75,29 @@ def inspect_zip_bytes(
                 findings.append({"rule_id": "ARCH-ZIP-SYMLINK", "severity": "CRITICAL", "detail": _msg(f"Обнаружен опасный симлинк внутри ZIP: {info.filename[:100]}", f"A dangerous symlink inside the ZIP: {info.filename[:100]}")})
             total_uncomp += max(0, int(info.file_size))
             total_comp += max(1, int(info.compress_size))
-        ratio = total_uncomp / max(1, total_comp)
-        if total_uncomp > max_uncompressed_bytes or (total_uncomp >= 1024 * 1024 and ratio > max_ratio):
+            if not info.is_dir() and not bomb_hit:
+                try:
+                    with zf.open(info, "r") as zentry:
+                        while True:
+                            chunk = zentry.read(65536)
+                            if not chunk:
+                                break
+                            actual_uncomp += len(chunk)
+                            if actual_uncomp > max_uncompressed_bytes:
+                                bomb_hit = True
+                                break
+                except RuntimeError:
+                    # Encrypted entry without password: rely on header counters
+                    pass
+        eff_uncomp = max(total_uncomp, actual_uncomp)
+        ratio = eff_uncomp / max(1, total_comp)
+        if bomb_hit or eff_uncomp > max_uncompressed_bytes or (eff_uncomp >= 1024 * 1024 and ratio > max_ratio):
             findings.append(
                 {
                     "rule_id": "ARCH-ZIP-BOMB",
                     "severity": "CRITICAL",
-                    "detail": _msg(f"Обнаружена Zip-бомба (uncompressed={total_uncomp} байт, ratio={ratio:.1f}x)",
-                        f"Zip bomb found (uncompressed={total_uncomp} bytes, ratio={ratio:.1f}x)"),
+                    "detail": _msg(f"Обнаружена Zip-бомба (uncompressed={eff_uncomp} байт, ratio={ratio:.1f}x)",
+                        f"Zip bomb found (uncompressed={eff_uncomp} bytes, ratio={ratio:.1f}x)"),
                 }
             )
 
@@ -91,6 +110,7 @@ def inspect_tar_bytes(
     *,
     filename: str = "archive.tar.gz",
     max_uncompressed_bytes: int = 100 * 1024 * 1024,
+    max_entries: int = 5000,
 ) -> Dict[str, Any]:
     """Инспектирует TAR / TAR.GZ архив в памяти до распаковки (Zip-Slip, Symlinks, Devices)."""
     findings: List[Dict[str, Any]] = []
@@ -101,7 +121,12 @@ def inspect_tar_bytes(
 
     with tf:
         total_size = 0
-        for member in tf.getmembers():
+        entry_count = 0
+        for member in tf:
+            entry_count += 1
+            if entry_count > max_entries:
+                findings.append({"rule_id": "ARCH-TAR-TOO-MANY-ENTRIES", "severity": "HIGH", "detail": f"Too many entries in the TAR (>{max_entries})"})
+                break
             if _is_unsafe_member_path(member.name):
                 findings.append({"rule_id": "ARCH-TAR-SLIP", "severity": "CRITICAL", "detail": _msg(f"Атака Tar-Slip: {member.name[:120]}", f"Tar-Slip attack: {member.name[:120]}")})
             if member.issym() or member.islnk():
@@ -151,4 +176,11 @@ def inspect_archive_file(path: str | os.PathLike[str]) -> Dict[str, Any]:
         return inspect_zip_bytes(data, filename=p.name)
     if low.endswith((".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz")):
         return inspect_tar_bytes(data, filename=p.name)
-    return inspect_xml_or_yaml(data.decode("utf-8", errors="replace"), fmt="xml" if low.endswith(".xml") else ("yaml" if low.endswith((".yml", ".yaml")) else "auto"))
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")) or (b"\x00" in data[:512]):
+        try:
+            decoded_txt = data.decode("utf-16")
+        except UnicodeDecodeError:
+            decoded_txt = data.decode("utf-8", errors="replace").replace("\x00", "")
+    else:
+        decoded_txt = data.decode("utf-8", errors="replace")
+    return inspect_xml_or_yaml(decoded_txt, fmt="xml" if low.endswith(".xml") else ("yaml" if low.endswith((".yml", ".yaml")) else "auto"))

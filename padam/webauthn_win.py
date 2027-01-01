@@ -541,11 +541,14 @@ def _owner_hwnd() -> int:
 def build_client_data(kind: str, challenge: bytes, rp_id: str) -> bytes:
     """clientDataJSON собирается нами; Windows хеширует его SHA-256 и подписывает authData || hash."""
     import base64
+    clean_rp = str(rp_id or "").strip()
+    if not clean_rp or any(c in clean_rp for c in ("/", "\\", "?", "#", ":", "@")) or any(c.isspace() for c in clean_rp):
+        raise ValueError(f"Invalid WebAuthn rp_id: {rp_id!r}")
     return json.dumps(
         {
             "type": kind,
             "challenge": base64.urlsafe_b64encode(challenge).rstrip(b"=").decode("ascii"),
-            "origin": f"https://{rp_id}",
+            "origin": f"https://{clean_rp}",
             "crossOrigin": False,
         },
         separators=(",", ":"),

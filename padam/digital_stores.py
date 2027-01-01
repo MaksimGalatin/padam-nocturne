@@ -1778,6 +1778,8 @@ def verify_and_process_store_webhook(
 
     api_key = freelance_autonomy._unseal_secret(memory, acc.get("api_key_enc") or "")
     wh_secret = freelance_autonomy._unseal_secret(memory, acc.get("webhook_secret_enc") or "")
+    if len(raw_body) > 2_000_000:
+        raise ValueError("Webhook payload is too large (>2 MB).")
     body_text = raw_body.decode("utf-8", errors="replace")
     ctype = _header_ci(headers, "Content-Type").lower()
 

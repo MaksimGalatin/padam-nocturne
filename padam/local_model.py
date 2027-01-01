@@ -107,6 +107,23 @@ def ollama_models_dir() -> Path:
     return Path(env) if env else Path.home() / ".ollama" / "models"
 
 
+def _safe_blob_path(root: Path, digest: str) -> Path | None:
+    """Строго валидирует digest манифеста Ollama против path traversal (sha256:hex)."""
+    import re as _re
+
+    d = str(digest or "").strip().lower()
+    if not _re.fullmatch(r"sha256:[0-9a-f]{1,128}", d):
+        return None
+    blobs_dir = (root / "blobs").resolve()
+    cand = (blobs_dir / d.replace(":", "-")).resolve()
+    try:
+        if not cand.is_relative_to(blobs_dir):
+            return None
+    except AttributeError:
+        return None
+    return cand
+
+
 def check_ollama_model_health(models_dir: str | Path | None = None) -> list[dict[str, Any]]:
     """Проверяет целостность всех локальных моделей Ollama на диске (без сети)."""
     root = Path(models_dir) if models_dir else ollama_models_dir()
@@ -132,8 +149,8 @@ def check_ollama_model_health(models_dir: str | Path | None = None) -> list[dict
             digest = str(layer.get("digest") or "")
             if not digest:
                 continue
-            blob = root / "blobs" / digest.replace(":", "-")
-            if not blob.is_file():
+            blob = _safe_blob_path(root, digest)
+            if blob is None or not blob.is_file():
                 missing.append(digest)
                 continue
             if layer is model_layer:
@@ -172,8 +189,8 @@ def list_ollama_models(models_dir: str | Path | None = None) -> list[dict[str, A
         layer = next((x for x in data.get("layers", []) if str(x.get("mediaType", "")).endswith("image.model")), None)
         if not layer:
             continue  # облачные модели (например *-cloud) не хранят веса на диске
-        blob = root / "blobs" / str(layer.get("digest", "")).replace(":", "-")
-        if not blob.is_file():
+        blob = _safe_blob_path(root, str(layer.get("digest", "")))
+        if blob is None or not blob.is_file():
             continue
         try:
             with open(blob, "rb") as fh:
@@ -236,10 +253,55 @@ def overview(extra_dirs: list[str | Path] | None = None) -> dict[str, Any]:
         "ollama_health_ok": not broken_models,
         "last_error": status.get("last_error", ""),
         "install_command": _install_command(),
+        "offline_ready": bool(models) and (not broken_models),
         "next_step": (
             "install" if not status["llama_cpp_installed"]
             else "choose_model" if not eff["gguf_path"]
             else "ready"
         ),
+        "cost_usd": 0.0,
+    }
+
+
+def recommend_offline_model_profile(extra_dirs: list[str | Path] | None = None) -> dict[str, Any]:
+    """Подбирает оптимальный профиль локальной оффлайн-LLM ($0) под RAM и ядра CPU этого ПК."""
+    ov = overview(extra_dirs)
+    ram_gb = float(ov.get("system_ram_gb") or 4.0)
+    cores = int(ov.get("cpu_cores") or 2)
+    if ram_gb >= 24.0:
+        tier = "workstation"
+        rec_chat = "qwen2.5:14b"
+        quant = "Q4_K_M"
+        ctx_tokens = 16384
+    elif ram_gb >= 12.0:
+        tier = "standard"
+        rec_chat = "qwen2.5:7b"
+        quant = "Q4_K_M"
+        ctx_tokens = 8192
+    elif ram_gb >= 6.0:
+        tier = "compact"
+        rec_chat = "qwen2.5:3b"
+        quant = "Q4_K_M"
+        ctx_tokens = 4096
+    else:
+        tier = "micro"
+        rec_chat = "llama3.2:1b"
+        quant = "Q4_0"
+        ctx_tokens = 2048
+    found = ov.get("models_found") or []
+    return {
+        "ok": True,
+        "hardware_tier": tier,
+        "system_ram_gb": ram_gb,
+        "cpu_cores": cores,
+        "recommended_chat_model": rec_chat,
+        "recommended_embed_model": "nomic-embed-text",
+        "recommended_quant": quant,
+        "recommended_context_tokens": ctx_tokens,
+        "recommended_threads": threads_for(cores, str(ov.get("power") or "half")),
+        "ram_budget_gb": ram_budget(ram_gb, str(ov.get("power") or "half")),
+        "local_models_detected": len(found),
+        "offline_ready": bool(ov.get("offline_ready")),
+        "ollama_health_ok": bool(ov.get("ollama_health_ok")),
         "cost_usd": 0.0,
     }

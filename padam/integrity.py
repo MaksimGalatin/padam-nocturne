@@ -281,8 +281,9 @@ def valid(key: bytes, row, *, require_context: bool = False) -> bool:
         return hmac.compare_digest(full_sig, expected_full)
 
     if require_context:
-        # Запись со старой v1-подписью без привязки к scope/user_id/created_at/status
-        return hmac.compare_digest(подпись, _core_hmac(key, rid, rkind, rcontent))
+        # 0.9.8: при require_context=True старые v1-подписи (без привязки к scope/user_id/created_at/status) не принимаются,
+        # чтобы исключить даунгрейд v2 -> v1 с подменой контекстных полей в SQLite.
+        return False
     return hmac.compare_digest(подпись, _core_hmac(key, rid, rkind, rcontent))
 
 

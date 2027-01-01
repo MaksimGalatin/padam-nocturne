@@ -121,7 +121,21 @@ def _scan_python_ast(text: str, rel_path: str) -> list[dict[str, Any]]:
                 ))
             elif fn_name.startswith("subprocess.") or fn_name in ("Popen", "run", "call", "check_output"):
                 for kw in node.keywords:
-                    if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+                    is_const_shell = (
+                        kw.arg == "shell"
+                        and isinstance(kw.value, ast.Constant)
+                        and bool(kw.value.value)
+                    )
+                    is_dict_shell = (
+                        kw.arg is None
+                        and isinstance(kw.value, ast.Dict)
+                        and any(
+                            isinstance(k, ast.Constant) and k.value == "shell"
+                            and isinstance(v, ast.Constant) and bool(v.value)
+                            for k, v in zip(kw.value.keys, kw.value.values)
+                        )
+                    )
+                    if is_const_shell or is_dict_shell:
                         findings.append(_finding(
                             rule_id="MCP-PY-SUBPROCESS-SHELL",
                             severity="high",
@@ -343,11 +357,13 @@ _FIXTURE_PARTS = frozenset({"tests", "test", "fixtures", "fixture", "__tests__",
 
 
 def _is_fixture(rel: str) -> bool:
-    """Тестовая заготовка: файл в tests/, fixtures/ и т. п. или test_*.py / *_test.py / *.test.js."""
+    """Тестовая заготовка: файл в tests/, fixtures/ и т. п. или *.test.js / *.spec.ts."""
     p = Path(rel)
     low = p.name.lower()
-    return (any(part.lower() in _FIXTURE_PARTS for part in p.parts[:-1]) or low.startswith("test_")
-            or low.endswith(("_test.py", ".test.js", ".test.ts", ".spec.js", ".spec.ts")))
+    return (
+        any(part.lower() in _FIXTURE_PARTS for part in p.parts[:-1])
+        or low.endswith(("_test.py", ".test.js", ".test.ts", ".spec.js", ".spec.ts"))
+    )
 
 
 def inspect_mcp_package(

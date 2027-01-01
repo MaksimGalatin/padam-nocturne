@@ -13,7 +13,9 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import hashlib
+import hmac
 import json
+import math
 import time
 import uuid
 from typing import Any
@@ -67,8 +69,11 @@ def propose_timelock_operation(
     oid = f"tl-{uuid.uuid4().hex[:12]}"
     canon = json.dumps({"op_type": op_type, "payload": payload}, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     op_sha = hashlib.sha256(canon.encode("utf-8")).hexdigest()
+    tl_sec = float(timelock_seconds)
+    if not math.isfinite(tl_sec) or tl_sec < 0.0:
+        raise ValueError("timelock_seconds must be finite and non-negative")
     now_ts = time.time()
-    not_before = now_ts + max(0.0, float(timelock_seconds))
+    not_before = now_ts + tl_sec
     now_iso = _utc_iso()
     m_req = max(1, min(10, int(m_required)))
 
@@ -109,6 +114,8 @@ def approve_timelock_operation(memory: Any, op_id: str, *, approver_id: str) -> 
             return {"ok": False, "reason": "timelock_op_not_found"}
         if row["status"] in ("vetoed", "executed"):
             return {"ok": False, "reason": f"operation_already_{row['status']}"}
+        if aid == str(row["agent_id"] or "").strip():
+            return {"ok": False, "reason": "self_approval_rejected"}
         approvers = json.loads(row["approvers_json"] or "[]")
         if aid in approvers:
             return {"ok": False, "reason": "duplicate_approver_rejected"}
@@ -158,6 +165,8 @@ def execute_timelock_operation(memory: Any, op_id: str, *, now_ts: float | None 
     """Проверяет одновременно: отсутствие вето, кворум M-of-N и истечение Time-Lock задержки."""
     ensure_timelock_table(memory)
     cur_ts = float(now_ts if now_ts is not None else time.time())
+    if not math.isfinite(cur_ts):
+        return {"ok": False, "executed": False, "reason": "invalid_timestamp"}
     with memory.store._lock:
         row = memory.store.one(
             "SELECT * FROM shield_timelock_ops WHERE user_id = ? AND id = ?",
@@ -169,6 +178,9 @@ def execute_timelock_operation(memory: Any, op_id: str, *, now_ts: float | None 
             return {"ok": False, "executed": False, "reason": "operation_vetoed_by_owner"}
         if row["status"] == "executed":
             return {"ok": False, "executed": False, "reason": "already_executed"}
+        expected_sha = hashlib.sha256(str(row["payload_json"] or "").encode("utf-8")).hexdigest()
+        if not hmac.compare_digest(str(row["op_sha256"] or ""), expected_sha):
+            return {"ok": False, "executed": False, "reason": "op_sha256_integrity_mismatch"}
         approvers = json.loads(row["approvers_json"] or "[]")
         if len(approvers) < int(row["m_required"]):
             return {
@@ -204,4 +216,51 @@ def execute_timelock_operation(memory: Any, op_id: str, *, now_ts: float | None 
         "op_id": row["id"],
         "op_sha256": row["op_sha256"],
         "approvers": approvers,
+    }
+
+
+def list_timelock_operations(
+    memory: Any,
+    *,
+    status: str | None = None,
+    limit: int = 50,
+) -> dict[str, Any]:
+    """Безопасный аудит-список Time-Lock операций кворума со счётчиком голосов и остатком задержки."""
+    ensure_timelock_table(memory)
+    lim = max(1, min(200, int(limit)))
+    now_ts = time.time()
+    st_filter = str(status or "").strip().lower()
+    with memory.store._lock:
+        if st_filter in ("pending", "executed", "vetoed"):
+            rows = memory.store.conn.execute(
+                "SELECT id, agent_id, op_type, op_sha256, m_required, approvers_json, not_before_ts, status, created_at "
+                "FROM shield_timelock_ops WHERE user_id = ? AND status = ? ORDER BY created_at DESC LIMIT ?",
+                (memory.user_id, st_filter, lim),
+            ).fetchall()
+        else:
+            rows = memory.store.conn.execute(
+                "SELECT id, agent_id, op_type, op_sha256, m_required, approvers_json, not_before_ts, status, created_at "
+                "FROM shield_timelock_ops WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
+                (memory.user_id, lim),
+            ).fetchall()
+    items = []
+    for r in rows:
+        approvers = json.loads(r[5] or "[]")
+        rem = max(0.0, float(r[6] or 0.0) - now_ts) if str(r[7]) == "pending" else 0.0
+        items.append({
+            "op_id": r[0],
+            "agent_id": r[1],
+            "op_type": r[2],
+            "op_sha256": str(r[3])[:16],
+            "m_required": int(r[4]),
+            "approvals_count": len(approvers),
+            "remaining_seconds": round(rem, 1),
+            "status": r[7],
+            "created_at": r[8],
+        })
+    return {
+        "ok": True,
+        "count": len(items),
+        "pending_count": sum(1 for x in items if x["status"] == "pending"),
+        "operations": items,
     }

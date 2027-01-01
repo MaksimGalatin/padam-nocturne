@@ -242,7 +242,9 @@ def test_nothing_calls_the_program_free_for_everyone():
     readme = (root / "README.md").read_text("utf-8")
     assert "free to install and use" not in readme and "0.9.4 and later" not in readme
     first = help_versions.VERSIONS[0]
-    assert first["version"] == "0.9.7" and "License 1.3" in first["summary"] and "commercial use is paid" in first["summary"]
+    assert "License 1.3" in first["summary"] and "commercial use is paid" in first["summary"]
+    v097 = next(v for v in help_versions.VERSIONS if v["version"] == "0.9.7")
+    assert "License 1.3" in v097["summary"] and "commercial use is paid" in v097["summary"]
     assert all("1.3" in text and "49" in text for text in help_versions_i18n.TRANSLATIONS["0.9.7"].values())
     assert all(terms_gate.PRICES_URL in copy["summary"] for copy in terms_gate.TERMS_COPY.values())
     import sys

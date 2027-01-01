@@ -39,6 +39,7 @@ def export_team_vault(
         recipient_pub=recipient_pub,
         rights="team-read-only",
         force=True,
+        allow_public_signed=True,
     )
     out_file.write_text(json.dumps(cube, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     hdr = cube.get("header") or {}

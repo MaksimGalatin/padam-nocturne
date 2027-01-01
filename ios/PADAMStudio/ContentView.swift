@@ -105,6 +105,20 @@ private final class PadamWebCoordinator: NSObject, WKNavigationDelegate, WKUIDel
         return webView
     }
 
+    private func isTrustedInternalHost(_ host: String, scheme: String?) -> Bool {
+        let sch = (scheme ?? "").lowercased()
+        guard sch == "http" || sch == "https" else { return false }
+        if host == "127.0.0.1" || host == "localhost" { return true }
+        if sch == "https" && (host == "aifa.works" || host.hasSuffix(".aifa.works")) { return true }
+        if host.hasSuffix(".local") && !host.contains("..") { return true }
+        let octets = host.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
+        guard octets.count == 4 else { return false }
+        if octets[0] == 10 { return true }
+        if octets[0] == 192 && octets[1] == 168 { return true }
+        if octets[0] == 100 && octets[1] >= 64 && octets[1] <= 127 { return true }
+        return false
+    }
+
     func webView(
         _ webView: WKWebView,
         createWebViewWith configuration: WKWebViewConfiguration,
@@ -113,15 +127,7 @@ private final class PadamWebCoordinator: NSObject, WKNavigationDelegate, WKUIDel
     ) -> WKWebView? {
         guard let url = navigationAction.request.url else { return nil }
         let host = (url.host ?? "").lowercased()
-        let allowedInside = host == "127.0.0.1"
-            || host == "localhost"
-            || host == "aifa.works"
-            || host.hasSuffix(".aifa.works")
-            || host.hasSuffix(".local")
-            || host.hasPrefix("192.168.")
-            || host.hasPrefix("10.")
-            || host.hasPrefix("100.")
-        if allowedInside {
+        if isTrustedInternalHost(host, scheme: url.scheme) {
             webView.load(navigationAction.request)
         } else if url.scheme?.lowercased() == "https" {
             #if os(iOS)
@@ -150,15 +156,11 @@ private final class PadamWebCoordinator: NSObject, WKNavigationDelegate, WKUIDel
             return
         }
         let host = (url.host ?? "").lowercased()
-        let allowedInside = host == "127.0.0.1"
-            || host == "localhost"
-            || host == "aifa.works"
-            || host.hasSuffix(".aifa.works")
-            || host.hasSuffix(".local")
-            || host.hasPrefix("192.168.")
-            || host.hasPrefix("10.")
-            || host.hasPrefix("100.")
-        if allowedInside || navigationAction.navigationType == .other {
+        if isTrustedInternalHost(host, scheme: url.scheme) {
+            decisionHandler(.allow)
+            return
+        }
+        if navigationAction.navigationType == .other && url.scheme?.lowercased() == "https" {
             decisionHandler(.allow)
             return
         }
@@ -195,7 +197,9 @@ private final class PadamWebCoordinator: NSObject, WKNavigationDelegate, WKUIDel
             completionHandler(nil)
             return
         }
-        let safeName = suggestedFilename.replacingOccurrences(of: "/", with: "_").ifEmpty("padam_export.bin")
+        let rawName = (suggestedFilename as NSString).lastPathComponent
+        let cleanName = rawName.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_").replacingOccurrences(of: "..", with: "_")
+        let safeName = cleanName.trimmingCharacters(in: CharacterSet(charactersIn: ". ")).ifEmpty("padam_export.bin")
         var dest = docs.appendingPathComponent(safeName)
         if fm.fileExists(atPath: dest.path) {
             let stem = dest.deletingPathExtension().lastPathComponent

@@ -189,9 +189,35 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    private fun isCurrentWebViewTrusted(): Boolean {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            return isTrustedLocalStudioUri(runCatching { Uri.parse(webView.url) }.getOrNull())
+        }
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var trusted = false
+        runOnUiThread {
+            trusted = isTrustedLocalStudioUri(runCatching { Uri.parse(webView.url) }.getOrNull())
+            latch.countDown()
+        }
+        runCatching { latch.await(1500, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        return trusted
+    }
+
+    private fun syncLanInternal(uriOrJson: String): String {
+        return try {
+            val rt = Python.getInstance().getModule("android_runtime")
+            val res = rt.callAttr("sync_lan_with_pc", uriOrJson).toString()
+            refreshWidgetFromPython()
+            res
+        } catch (e: Exception) {
+            """{"ok":false,"error":${JSONObject.quote(e.message ?: "sync_error")}}"""
+        }
+    }
+
     inner class PadamAndroidBridge {
         @JavascriptInterface
         fun authenticateBiometric(reason: String) {
+            if (!isCurrentWebViewTrusted()) return
             biometricGate.requestOwnerUnlock("PADAM Studio", reason) { ok, msg ->
                 val safeMsg = JSONObject.quote(msg)
                 runOnUiThread {
@@ -202,6 +228,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun startVoice() {
+            if (!isCurrentWebViewTrusted()) return
             runOnUiThread {
                 if (hasMicPermission()) {
                     voiceManager.startOneShot()
@@ -214,6 +241,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setWakeWordEnabled(enabled: Boolean) {
+            if (!isCurrentWebViewTrusted()) return
             runOnUiThread {
                 if (enabled && !hasMicPermission()) {
                     pendingMicAction = "wake_word"
@@ -225,32 +253,36 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun isWakeWordEnabled(): Boolean = voiceManager.isWakeWordEnabled()
+        fun isWakeWordEnabled(): Boolean {
+            if (!isCurrentWebViewTrusted()) return false
+            return voiceManager.isWakeWordEnabled()
+        }
 
         @JavascriptInterface
         fun speakText(text: String) {
+            if (!isCurrentWebViewTrusted()) return
             voiceManager.speak(text)
         }
 
         @JavascriptInterface
         fun syncLanFromUri(uriOrJson: String): String {
-            return try {
-                val rt = Python.getInstance().getModule("android_runtime")
-                val res = rt.callAttr("sync_lan_with_pc", uriOrJson).toString()
-                refreshWidgetFromPython()
-                res
-            } catch (e: Exception) {
-                """{"ok":false,"error":${JSONObject.quote(e.message ?: "sync_error")}}"""
+            if (!isCurrentWebViewTrusted()) {
+                return """{"ok":false,"error":"untrusted_origin"}"""
             }
+            return syncLanInternal(uriOrJson)
         }
 
         @JavascriptInterface
         fun updateWidgetStats(activeCount: Int, quarantinedCount: Int) {
+            if (!isCurrentWebViewTrusted()) return
             PadamWidgetProvider.updateStats(applicationContext, activeCount, quarantinedCount)
         }
 
         @JavascriptInterface
         fun runtimeHealth(): String {
+            if (!isCurrentWebViewTrusted()) {
+                return """{"ok":false,"error":"untrusted_origin"}"""
+            }
             return try {
                 Python.getInstance().getModule("android_runtime").callAttr("runtime_health").toString()
             } catch (e: Exception) {
@@ -350,7 +382,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun dispatchLanPairUri(pairUri: String) {
         Thread {
-            val res = PadamAndroidBridge().syncLanFromUri(pairUri)
+            val res = syncLanInternal(pairUri)
             val safeUri = JSONObject.quote(pairUri)
             val safeRes = JSONObject.quote(res)
             val answer = runCatching { JSONObject(res) }.getOrDefault(JSONObject())

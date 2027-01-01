@@ -123,21 +123,36 @@ def open_l3_pqc_bundle(
     envelope_bundle: dict[str, Any],
     mlkem_private: bytes,
     x25519_private: bytes,
+    *,
+    require_signature: bool = False,
 ) -> dict[str, Any]:
     """Расшифровывает (v1/v2/v3) и проверяет целостность корня Меркла + опциональной подписи ML-DSA L3 PQC-конверта."""
     root_sig = envelope_bundle.get("root_signature")
-    if isinstance(root_sig, dict) and root_sig.get("ed25519_sig_b64"):
+    if require_signature and not (isinstance(root_sig, dict) and root_sig.get("ed25519_sig_b64")):
+        raise ValueError("L3 PQC bundle requires root_signature")
+    sig_verified = False
+    if isinstance(root_sig, dict) and root_sig:
+        if not (root_sig.get("ed25519_sig_b64") and root_sig.get("ed25519_pub_b64")):
+            raise ValueError("L3 PQC bundle root_signature missing Ed25519 signature or public key")
         import base64
         from cryptography.hazmat.primitives.asymmetric import ed25519
         msg = f"padam-l3-root-v3|{envelope_bundle.get('merkle_root')}|{envelope_bundle.get('records_count')}".encode("utf-8")
         ed25519.Ed25519PublicKey.from_public_bytes(base64.b64decode(root_sig["ed25519_pub_b64"])).verify(
             base64.b64decode(root_sig["ed25519_sig_b64"]), msg
         )
-        if root_sig.get("mldsa65_sig_b64") and root_sig.get("mldsa65_pub_b64"):
+        scheme_sig = str(root_sig.get("scheme") or "")
+        has_dsa_sig = bool(root_sig.get("mldsa65_sig_b64"))
+        has_dsa_pub = bool(root_sig.get("mldsa65_pub_b64"))
+        if has_dsa_sig != has_dsa_pub:
+            raise ValueError("L3 PQC bundle root_signature has incomplete ML-DSA-65 fields")
+        if ("mldsa65" in scheme_sig or (require_signature and not scheme_sig)) and not (has_dsa_sig and has_dsa_pub):
+            raise ValueError("L3 PQC bundle missing required ML-DSA-65 signature fields")
+        if has_dsa_sig and has_dsa_pub:
             from cryptography.hazmat.primitives.asymmetric import mldsa
             mldsa.MLDSA65PublicKey.from_public_bytes(base64.b64decode(root_sig["mldsa65_pub_b64"])).verify(
                 base64.b64decode(root_sig["mldsa65_sig_b64"]), msg
             )
+        sig_verified = True
 
     pqc_env = envelope_bundle["pqc_envelope"]
     scheme = str(pqc_env.get("scheme") or "")
@@ -178,7 +193,7 @@ def open_l3_pqc_bundle(
     return {
         "ok": True,
         "verified": True,
-        "sig_verified": bool(root_sig),
+        "sig_verified": sig_verified,
         "merkle_root": calc_root,
         "records_count": len(bundle.get("records") or []),
         "records": bundle.get("records") or [],

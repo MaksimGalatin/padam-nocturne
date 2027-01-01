@@ -24,6 +24,7 @@ from typing import Any
 
 from . import atomic_file, net_guard
 from .hardware_seal import _dpapi_protect, _dpapi_unprotect
+from .paths import in_home
 
 DEFAULT_CABINET_URL = "https://aifa.works"
 _CABINET_DPAPI_ENTROPY = b"padam-cabinet-session-v1"
@@ -101,8 +102,7 @@ def _session_path() -> Path:
     override = (os.environ.get("PADAM_CABINET_SESSION_FILE") or "").strip()
     if override:
         return Path(override)
-    base = Path.home() / ".padam"
-    return base / "cabinet_session.json"
+    return in_home("cabinet_session.json")
 
 
 def _protect_secret(raw_text: str) -> tuple[str, bool]:
@@ -247,21 +247,26 @@ def _http_json(
     if cookie_token:
         headers["Cookie"] = "user_session=" + urllib.parse.quote(cookie_token, safe="")
     req = urllib.request.Request(url, data=raw_body, headers=headers, method=method)
+    parsed_u = urllib.parse.urlsplit(url)
+    is_local_cab = (parsed_u.hostname or "").strip("[]").lower() in ("127.0.0.1", "localhost")
     try:
         with net_guard.safe_urlopen(
             req,
             timeout=timeout,
-            allow_localhost=True,
+            allow_localhost=is_local_cab,
             allow_ipv6_loopback=False,
-            allow_http_localhost=True,
-            require_https=True,
+            allow_http_localhost=is_local_cab,
+            require_https=not is_local_cab,
         ) as resp:
-            txt = resp.read().decode("utf-8", errors="replace")
+            raw_b = resp.read(4 * 1024 * 1024 + 1)
+            if len(raw_b) > 4 * 1024 * 1024:
+                raise ValueError("Cabinet response exceeded 4 MiB limit")
+            txt = raw_b.decode("utf-8", errors="replace")
             parsed = json.loads(txt) if txt.strip() else {}
             new_cookie = _extract_user_session_cookie(resp.headers)
             return int(resp.status), parsed if isinstance(parsed, dict) else {"data": parsed}, new_cookie
     except urllib.error.HTTPError as err:
-        txt = err.read().decode("utf-8", errors="replace")
+        txt = err.read(1_048_576).decode("utf-8", errors="replace")
         try:
             parsed = json.loads(txt) if txt.strip() else {}
         except Exception:

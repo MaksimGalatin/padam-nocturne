@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sqlite3
@@ -1133,6 +1134,22 @@ def cmd_setup(m, a) -> int:
                 pass
 
 
+def _хук_инструмента(a, hooks) -> int:
+    """Хук перед вызовом инструмента отвечает всегда: база занята или испорчена — решает человек, а не тишина."""
+    from .store import Store
+    mem = None
+    try:
+        mem = Memory(user_id=a.user, store=Store(a.db) if a.db else None)
+        return cmd_hooks(mem, a)
+    except Exception as e:      # noqa: BLE001 — упавший хук клиент считает разрешением
+        print(json.dumps(hooks.check_failed_output(a.client, a.event, e), ensure_ascii=False))
+        return 0
+    finally:
+        if mem is not None:
+            with contextlib.suppress(Exception):
+                mem.close()
+
+
 def cmd_hooks(m, a) -> int:
     """ТОП-10 v2 Пункт 1: управление хуками жизненного цикла (install/run/status)."""
     from pathlib import Path
@@ -1155,17 +1172,24 @@ def cmd_hooks(m, a) -> int:
     if sub_cmd == "run":
         query = a.query or ""
         tool_name = a.tool_name or ""
+        tool_input = None
         if not query and not _человек_рядом():
             try:
-                raw_in = sys.stdin.read().strip()
+                # Клиенты пишут в UTF-8, а sys.stdin на Windows читает в кодировке системы.
+                raw = getattr(sys.stdin, "buffer", None)
+                raw_in = (raw.read().decode("utf-8", "replace") if raw is not None else sys.stdin.read()).lstrip("\ufeff").strip()
                 if raw_in.startswith("{"):
                     payload = json.loads(raw_in)
                     query = str(payload.get("prompt") or payload.get("query") or "")
                     tool_name = tool_name or str(payload.get("tool_name") or "")
+                    tool_input = payload.get("tool_input")
                 elif raw_in:
                     query = raw_in
-            except Exception:
-                pass
+            except (ValueError, RecursionError, OSError) as e:
+                # Человек сам назвал инструмент в --tool-name, а входных данных нет: проверять нечего.
+                if a.event in hooks.TOOL_EVENTS and not (a.tool_name and isinstance(e, OSError)):
+                    print(json.dumps(hooks.check_failed_output(a.client, a.event, "unreadable hook input"), ensure_ascii=False))
+                    return 0
         res = hooks.render_hook_context(
             m,
             event=a.event,
@@ -1174,8 +1198,11 @@ def cmd_hooks(m, a) -> int:
             token_budget=a.budget,
             tool_name=tool_name,
             briefing=bool(getattr(a, "briefing", False)),
+            force=bool(getattr(a, "on", False)),
+            tool_input=tool_input,
+            client=a.client,
         )
-        print(json.dumps({"hookSpecificOutput": res["hookSpecificOutput"]}, ensure_ascii=False))
+        print(json.dumps({"hookSpecificOutput": res["hookSpecificOutput"], **res.get("top_level", {})}, ensure_ascii=False))
         return 0
     return 1
 
@@ -1380,7 +1407,7 @@ def cmd_verify_receipt(m: Memory, a) -> int:
         except (OSError, ValueError) as e:
             print(t(f"Не могу прочитать текст: {type(e).__name__}", f"Cannot read the text: {type(e).__name__}"), file=sys.stderr)
             return 2
-    r = receipt_proof.verify(data, text=text, salt_hex=a.salt, public_key_b64=a.key)
+    r = receipt_proof.verify(data, text=text, salt_hex=a.salt, public_key_b64=a.key, strict=bool(getattr(a, "strict", False)))
     if a.json:
         print(json.dumps(r, ensure_ascii=False, indent=2))
         return 0 if r["ok"] else 1
@@ -1389,6 +1416,11 @@ def cmd_verify_receipt(m: Memory, a) -> int:
     for c in r["checks"]:
         mark = {True: t("верно", "ok"), False: t("НЕ СХОДИТСЯ", "FAILED"), None: t("нет данных", "not available")}[c["ok"]]
         print(f"{names.get(c['check'], c['check'])}: {mark}. {c['detail']}")
+    if r.get("partial") and r.get("signature_valid"):
+        print(t(
+            f"Охват доказательства: частичный ({r.get('coverage')}); переход не проверен полностью.",
+            f"Proof coverage: partial ({r.get('coverage')}); full transition was not verified.",
+        ))
     if r["ok"] and data.get("issued_by") == receipt_proof.public_key(integrity.owner_key(m.store)[0]):
         print(t("Квитанцию подписала эта память.", "This memory signed the receipt."))
     print(t("Квитанция верна." if r["ok"] else "Квитанции верить нельзя.", "The receipt is valid." if r["ok"] else "Do not trust this receipt."))
@@ -2071,9 +2103,9 @@ def main(argv=None) -> int:
     from .terms_gate import PRICES_URL
     p = _Разбор(prog="padam", description=t(__doc__, DOC_EN),
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
-                                epilog=t("Для себя, учёбы и некоммерческой науки — бесплатно. Компании, клиенты и оплачиваемая работа — "
+                                epilog=t("Для себя, учёбы, некоммерческих академических исследований и исследований безопасности — бесплатно. Компании, клиенты и оплачиваемая работа — "
                                          f"по коммерческой лицензии, от $49 в месяц:\n{PRICES_URL}",
-                                         "Free for yourself, study and non-commercial research. Companies, clients and paid work need a "
+                                         "Free for yourself, study, non-commercial academic research and security research. Companies, clients and paid work need a "
                                          f"Commercial License, from $49 a month:\n{PRICES_URL}"))
     p.add_argument("--version", action="version", version=f"padam-nocturne {_ver} · local agent memory · github.com/MaksimGalatin/padam-nocturne")
     # Тот же пользователь, что у MCP-сервера и API: иначе `padam review` не видит записей агента.
@@ -2263,6 +2295,7 @@ def main(argv=None) -> int:
     s.add_argument("--text-file", default=None, help=t("файл с текстом, который был стёрт: сверить с квитанцией", "file with the text that was erased: compare it with the receipt"))
     s.add_argument("--salt", default=None, help=t("соль, если её нет в файле квитанции", "the salt, if the receipt file does not hold it"))
     s.add_argument("--key", default=None, help=t("открытый ключ, которому вы доверяете", "the public key you trust"))
+    s.add_argument("--strict", action="store_true", help=t("отклонять частичные доказательства без полного пошагового перехода", "reject partial proofs without full step-by-step transition verification"))
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_verify_receipt)
 
@@ -2576,6 +2609,8 @@ def main(argv=None) -> int:
     hr.add_argument("--tool-name", default="")
     hr.add_argument("--budget", type=int, default=800)
     hr.add_argument("--briefing", action="store_true")
+    hr.add_argument("--on", action="store_true",
+                    help=t("работать без PADAM_HOOKS=1 (так пишет install)", "work without PADAM_HOOKS=1 (install writes this)"))
     hr.set_defaults(fn=cmd_hooks)
 
     scmp = sub.add_parser("compact", help=t("иерархическая компакция старых событий",
@@ -2827,6 +2862,51 @@ def main(argv=None) -> int:
             from .phoenix_autonomy.wave6_competitor_parity import PhoenixWave6CompetitorParityGate
             gate = PhoenixWave6CompetitorParityGate.evaluate()
             rep = {"ok": gate["overall_ok"], **gate}
+        elif args.phoenix_cmd == "family-os":
+            from . import roles as _roles
+            from .phoenix_autonomy.autonomous_family_os import (
+                AutonomyBlueprintInspector,
+                dispatch_family_os_action,
+            )
+            raw_p = str(getattr(args, "params", "") or "{}").strip()
+            if raw_p.startswith("@"):
+                raw_p = Path(raw_p[1:]).read_text(encoding="utf-8")
+            pkt = json.loads(raw_p) if raw_p else {}
+            if not isinstance(pkt, dict):
+                raise ValueError("--params must decode to a JSON object")
+            if getattr(args, "sub_action", None):
+                pkt["sub_action"] = str(args.sub_action)
+            act = str(args.action or "blueprint").strip().lower()
+            if act == "blueprint":
+                rep = AutonomyBlueprintInspector.evaluate_blueprint(m)
+            else:
+                res = dispatch_family_os_action(act, pkt, memory=m, actor=_roles.OWNER_ACTOR)
+                if res is None:
+                    raise ValueError(f"Unsupported family-os action: {act!r}")
+                rep = res
+            out_dir = getattr(args, "write_bundle_dir", None)
+            if out_dir and isinstance(rep.get("deployment_bundle"), dict):
+                import re as _re
+                bdir = Path(out_dir)
+                bdir.mkdir(parents=True, exist_ok=True)
+                written: list[str] = []
+                for idx, item in enumerate(rep["deployment_bundle"].get("bundles") or ()):
+                    sid = _re.sub(r"[^a-zA-Z0-9_-]+", "_", str(item.get("sister_id") or f"node_{idx}"))
+                    fp = bdir / f"{sid}.json"
+                    fp.write_text(json.dumps(item, ensure_ascii=False, indent=2), encoding="utf-8")
+                    written.append(str(fp))
+                rep["written_bundle_files"] = written
+        elif args.phoenix_cmd == "live-readiness":
+            from .phoenix_autonomy.autonomous_family_os import LiveMitosisDeploymentSuite
+            rep = LiveMitosisDeploymentSuite.evaluate_live_network_readiness(
+                m,
+                peer_urls=list(getattr(args, "peer_url", None) or ()),
+                nostr_relays=list(getattr(args, "nostr_relay", None) or ()),
+                ollama_url=str(getattr(args, "ollama_url", None) or "http://127.0.0.1:11434"),
+                arweave_wallets=list(getattr(args, "arweave_wallet", None) or ()),
+                solana_pubkeys=list(getattr(args, "solana_pubkey", None) or ()),
+            )
+            rep = {"ok": bool(rep.get("ready")), **rep}
         else:
             target = args.target_db or str(m.store.path)
             rep = _phx.unpack_phoenix_capsule(args.capsule, target,
@@ -2898,6 +2978,19 @@ def main(argv=None) -> int:
     psg.set_defaults(fn=cmd_phoenix)
     ppg = psub.add_parser("parity-gate", help=t("11 проверок памяти и учёта", "run 11 memory and audit checks"))
     ppg.set_defaults(fn=cmd_phoenix)
+    pfos = psub.add_parser("family-os", help=t("единый пульт автономной Семьи 22/22 и Митоза", "unified 22/22 Autonomous Family OS and Mitosis CLI"))
+    pfos.add_argument("--action", default="blueprint", help="Action: blueprint, peer_inbox, mandate_collect, birth_outbox, delta_seal, circuit_breaker, guardian_scheduler, live_network_checklist, etc.")
+    pfos.add_argument("--sub-action", default=None, help="Optional sub_action for stateful actions")
+    pfos.add_argument("--params", default="{}", help="JSON object string or @path/to/params.json")
+    pfos.add_argument("--write-bundle-dir", default=None, help="Optional directory to save generated node bundles")
+    pfos.set_defaults(fn=cmd_phoenix)
+    pliv = psub.add_parser("live-readiness", help=t("проверить готовность живой сети 1–2+ VPS", "check live multi-VPS Mitosis deployment readiness"))
+    pliv.add_argument("--peer-url", action="append", default=[])
+    pliv.add_argument("--nostr-relay", action="append", default=[])
+    pliv.add_argument("--ollama-url", default="http://127.0.0.1:11434")
+    pliv.add_argument("--arweave-wallet", action="append", default=[])
+    pliv.add_argument("--solana-pubkey", action="append", default=[])
+    pliv.set_defaults(fn=cmd_phoenix)
 
     def cmd_brain_probe(m: Memory, args) -> int:
         from . import router as _router, sovereign_ops as _sops
@@ -3923,6 +4016,10 @@ def main(argv=None) -> int:
             return a.fn(None, a)
         except ОШИБКИ_ЧЕЛОВЕКА as e:
             return _понятная_ошибка(e)
+    if a.fn is cmd_hooks:
+        from . import hooks as _hooks
+        if a.event in _hooks.TOOL_EVENTS and (a.on or config.mcp_hooks_enabled()):
+            return _хук_инструмента(a, _hooks)
     from .store import Store
     try:
         mem = Memory(user_id=a.user, store=Store(a.db) if a.db else None)

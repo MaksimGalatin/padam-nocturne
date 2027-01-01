@@ -58,6 +58,9 @@ def stamp(digest: bytes, calendars: Iterable[str] = CALENDARS, timeout: int = 15
     принято, ошибки = 0, []
     for url in calendars:
         try:
+            if submit is None:
+                from . import net_guard as _ng
+                _ng.validate_outbound_url(str(url), require_https=True)
             вершина.merge(отправить(url, вершина.msg, timeout))
             принято += 1
         except Exception as e:                                  # календарь недоступен — пробуем следующий
@@ -112,8 +115,11 @@ def verify(ots_bytes: bytes, payload: bytes, *, block_header_fn=None) -> dict:
     btc_claims: list[tuple[int, bytes, object]] = []
     tree_valid = True
 
-    def _walk(ts, cur_msg: bytes) -> None:
+    def _walk(ts, cur_msg: bytes, depth: int = 0) -> None:
         nonlocal tree_valid
+        if depth > 128:
+            tree_valid = False
+            return
         if ts.msg != cur_msg:
             tree_valid = False
             return
@@ -122,7 +128,7 @@ def verify(ots_bytes: bytes, payload: bytes, *, block_header_fn=None) -> dict:
                 btc_claims.append((int(att.height), cur_msg, att))
         for op_edge, sub in ts.ops.items():
             nxt_msg = op_edge(cur_msg)
-            _walk(sub, nxt_msg)
+            _walk(sub, nxt_msg, depth + 1)
 
     _walk(d.timestamp, expected_digest)
     claim_heights = sorted({h for h, _, _ in btc_claims})
@@ -180,17 +186,22 @@ def upgrade(ots_bytes: bytes, timeout: int = 20, get=None) -> tuple[bytes, list[
     спросить = get or (lambda url, msg, t: calendar.RemoteCalendar(url).get_timestamp(msg, timeout=t))
     изменено = False
 
-    def обход(ts):
+    def обход(ts, depth: int = 0):
         nonlocal изменено
+        if depth > 128:
+            return
         for att in list(ts.attestations):
             if isinstance(att, notary.PendingAttestation):
                 try:
+                    if get is None:
+                        from . import net_guard as _ng
+                        _ng.validate_outbound_url(str(att.uri), require_https=True)
                     ts.merge(спросить(att.uri, ts.msg, timeout))
                     изменено = True
                 except Exception:                                # ещё не готово — не ошибка
                     pass
         for _, sub in ts.ops.items():
-            обход(sub)
+            обход(sub, depth + 1)
 
     обход(d.timestamp)
     блоки = sorted({a.height for _, a in d.timestamp.all_attestations()

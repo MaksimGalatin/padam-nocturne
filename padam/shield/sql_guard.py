@@ -24,13 +24,15 @@ from ..i18n import t as _msg
 
 
 _DESTRUCTIVE_SQL_RE = re.compile(
-    r"(?i)\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA|INDEX|VIEW|USER|ROLE)|TRUNCATE\s+TABLE?|ALTER\s+(?:TABLE|SYSTEM|USER|ROLE)|"
-    r"GRANT\s+|REVOKE\s+|ATTACH\s+DATABASE|DETACH\s+DATABASE|LOAD_EXTENSION|VACUUM\s+INTO|SHUTDOWN|FLUSH\s+PRIVILEGES|PRAGMA\s+(?:writable_schema|trusted_schema|journal_mode\s*=\s*off|foreign_keys\s*=\s*off))\b"
+    r"(?i)\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA|INDEX|VIEW|USER|ROLE)|TRUNCATE\s+(?:TABLE\s+)?\w+|ALTER\s+(?:TABLE|SYSTEM|USER|ROLE)|"
+    r"GRANT\s+|REVOKE\s+|ATTACH\s+DATABASE|DETACH\s+DATABASE|LOAD_EXTENSION|VACUUM\s+INTO|SHUTDOWN|FLUSH\s+PRIVILEGES|"
+    r"PRAGMA\s+(?:writable_schema|trusted_schema|journal_mode\s*=\s*off|foreign_keys\s*=\s*off|case_sensitive_like|ignore_check_constraints|legacy_alter_table|vdbe_debug))\b"
 )
 
 _DB_RCE_FILE_RE = re.compile(
     r"(?i)(?:COPY\s+[^\n;]{1,120}\b(?:TO|FROM)\s+PROGRAM\b|"
     r"\bINTO\s+(?:OUTFILE|DUMPFILE)\b|\bLOAD_FILE\s*\(|\bxp_cmdshell\b|"
+    r"\bfts3_tokenizer\s*\(|\bsqlite_compileoption_get\s*\(|\b(?:RANDOMBLOB|ZEROBLOB)\s*\(\s*\d{7,}|"
     r"\bpg_read_file\s*\(|\bpg_read_binary_file\s*\(|\bpg_ls_dir\s*\(|\blo_import\s*\(|\blo_export\s*\()"
 )
 
@@ -58,12 +60,37 @@ _SQL_CMP_RE = re.compile(
 _SQL_LIKE_ALL_RE = re.compile(r"(?i)^\(*\s*[A-Za-z_][\w.]*\s+LIKE\s+'%+'\s*\)*$")
 
 
+_SQL_ARITH_RE = re.compile(r"^\s*(-?\d+)\s*([+\-*])\s*(-?\d+)\s*$")
+
+
+def _eval_int_arith(expr: str) -> float | None:
+    m = _SQL_ARITH_RE.match(expr)
+    if not m:
+        return None
+    a, op, b = int(m.group(1)), m.group(2), int(m.group(3))
+    if op == "+":
+        return float(a + b)
+    if op == "-":
+        return float(a - b)
+    return float(a * b)
+
+
 def _sql_atom_always_true(part: str) -> bool:
     p = part.strip()
     if not p:
         return False
     if _SQL_TRUE_ATOM_RE.match(p) or _SQL_LIKE_ALL_RE.match(p):
         return True
+    m_arith = re.match(
+        r"^\(*\s*(-?\d+(?:\s*[+\-*]\s*-?\d+)?)\s*(=|==|<>|!=|>=|<=|>|<)\s*(-?\d+(?:\s*[+\-*]\s*-?\d+)?)\s*\)*$",
+        p,
+    )
+    if m_arith:
+        la, op, rb = m_arith.group(1), m_arith.group(2), m_arith.group(3)
+        va = _eval_int_arith(la) if any(c in la for c in "+-*") and not re.fullmatch(r"-?\d+", la.strip()) else float(la)
+        vb = _eval_int_arith(rb) if any(c in rb for c in "+-*") and not re.fullmatch(r"-?\d+", rb.strip()) else float(rb)
+        if va is not None and vb is not None:
+            return {"=": va == vb, "==": va == vb, "<>": va != vb, "!=": va != vb, ">=": va >= vb, "<=": va <= vb, ">": va > vb, "<": va < vb}[op]
     m = _SQL_CMP_RE.match(p)
     if not m:
         return False
@@ -91,7 +118,7 @@ def _where_is_tautology(statement: str) -> bool:
     return False
 
 
-_LIMIT_RE = re.compile(r"(?i)\bLIMIT\s+(\d+)\b")
+_LIMIT_RE = re.compile(r"(?i)\bLIMIT\s+(?:(\d+)\s*,\s*)?(\d+)\b")
 _TOP_RE = re.compile(r"(?i)\bSELECT\s+TOP\s+(\d+)\b")
 
 _NOSQL_DANGEROUS_KEYS = {"$where", "$function", "$accumulator"}
@@ -99,18 +126,32 @@ _NOSQL_AUTH_BYPASS_KEYS = {"$ne", "$gt", "$gte", "$regex"}
 
 
 def _strip_sql_comments_and_split(sql: str) -> List[str]:
-    """Разбирает SQL на отдельные выражения с учётом кавычек и комментариев."""
+    """Разбирает SQL на отдельные выражения с учётом кавычек, \\' escape, $$...$$ и MySQL /*! ... */."""
     stmts: List[str] = []
     buf: List[str] = []
     i = 0
     n = len(sql)
     in_single = False
     in_double = False
+    dollar_tag: Optional[str] = None
     while i < n:
         ch = sql[i]
         nxt = sql[i + 1] if i + 1 < n else ""
+        if dollar_tag is not None:
+            buf.append(ch)
+            if sql.startswith(dollar_tag, i):
+                buf.append(dollar_tag[1:])
+                i += len(dollar_tag)
+                dollar_tag = None
+                continue
+            i += 1
+            continue
         if in_single:
             buf.append(ch)
+            if ch == "\\" and nxt:
+                buf.append(nxt)
+                i += 2
+                continue
             if ch == "'" and nxt == "'":
                 buf.append(nxt)
                 i += 2
@@ -121,6 +162,10 @@ def _strip_sql_comments_and_split(sql: str) -> List[str]:
             continue
         if in_double:
             buf.append(ch)
+            if ch == "\\" and nxt:
+                buf.append(nxt)
+                i += 2
+                continue
             if ch == '"' and nxt == '"':
                 buf.append(nxt)
                 i += 2
@@ -129,6 +174,14 @@ def _strip_sql_comments_and_split(sql: str) -> List[str]:
                 in_double = False
             i += 1
             continue
+        # Postgres $tag$...$tag$
+        if ch == "$":
+            m_tag = re.match(r"\$[A-Za-z_0-9]*\$", sql[i:])
+            if m_tag:
+                dollar_tag = m_tag.group(0)
+                buf.append(dollar_tag)
+                i += len(dollar_tag)
+                continue
         # Комментарий -- до конца строки
         if ch == "-" and nxt == "-":
             buf.append(" ")
@@ -136,13 +189,17 @@ def _strip_sql_comments_and_split(sql: str) -> List[str]:
             while i < n and sql[i] != "\n":
                 i += 1
             continue
-        # Комментарий /* ... */
+        # Комментарий /* ... */ и исполняемый MySQL /*! ... */
         if ch == "/" and nxt == "*":
-            buf.append(" ")
-            i += 2
-            while i + 1 < n and not (sql[i] == "*" and sql[i + 1] == "/"):
-                i += 1
-            i += 2
+            end_pos = sql.find("*/", i + 2)
+            inner = sql[i + 2 : end_pos] if end_pos != -1 else sql[i + 2 :]
+            if inner.startswith("!"):
+                # Исполняемый комментарий MySQL: сохраняем содержимое после опционального номера версии.
+                body_c = re.sub(r"^!\d*", "", inner)
+                buf.append(" " + body_c + " ")
+            else:
+                buf.append(" ")
+            i = (end_pos + 2) if end_pos != -1 else n
             continue
         if ch == "'":
             in_single = True
@@ -185,6 +242,12 @@ def inspect_sql_query(
     findings: List[Dict[str, Any]] = []
     if not raw:
         return {"ok": True, "allowed": True, "blocked": False, "statements": 0, "findings": []}
+    if "\x00" in raw:
+        findings.append({
+            "rule_id": "SQL-NULL-BYTE",
+            "severity": "CRITICAL",
+            "detail": "SQL-NULL-BYTE: NUL byte detected in SQL query",
+        })
 
     stmts = _strip_sql_comments_and_split(raw)
     # Parser Differential защита: проверяем также склейку без пробела на месте /*...*/ (ловит DR/**/OP, UN/**/ION)
@@ -256,9 +319,10 @@ def inspect_sql_query(
                 }
             )
         if re.match(r"(?i)^\s*SELECT\b", st):
-            lm = _LIMIT_RE.search(st) or _TOP_RE.search(st)
-            if lm:
-                lim_val = int(lm.group(1))
+            lm_lim = _LIMIT_RE.search(st)
+            lm_top = _TOP_RE.search(st)
+            lim_val = int(lm_lim.group(2)) if lm_lim else (int(lm_top.group(1)) if lm_top else None)
+            if lim_val is not None:
                 if lim_val > max_limit:
                     findings.append(
                         {
@@ -379,7 +443,9 @@ def inspect_graphql_query(
             }
         )
 
-    aliases = re.findall(r"(?m)^\s*[A-Za-z_]\w*\s*:\s*[A-Za-z_]\w*\s*(?:\(|\{)", raw)
+    no_strings = re.sub(r'"(?:\\.|[^"\\])*"', '""', raw)
+    no_args = re.sub(r"\([^()]*\)", "()", no_strings)
+    aliases = re.findall(r"(?:^|[\s{,])([A-Za-z_]\w*)\s*:\s*[A-Za-z_]\w*\s*(?:\(|\{|[\s}])", no_args)
     if len(aliases) > max_aliases:
         findings.append(
             {
@@ -397,4 +463,33 @@ def inspect_graphql_query(
         "depth": max_seen,
         "aliases": len(aliases),
         "findings": findings,
+    }
+
+
+def inspect_sql_batch(
+    statements: List[str] | str,
+    *,
+    read_only: bool = False,
+    max_limit: int = 1000,
+) -> Dict[str, Any]:
+    """Проверяет пакет SQL-выражений или сценарий миграции на инъекции и деструктивные команды."""
+    items = [statements] if isinstance(statements, str) else list(statements or [])
+    results: List[Dict[str, Any]] = []
+    all_findings: List[Dict[str, Any]] = []
+    blocked_cnt = 0
+    for idx, stmt in enumerate(items[:200]):
+        r = inspect_sql_query(str(stmt or ""), read_only=read_only, max_limit=max_limit)
+        if r.get("blocked"):
+            blocked_cnt += 1
+        for f in r.get("findings") or []:
+            all_findings.append({"statement_index": idx, **f})
+        results.append({"index": idx, "blocked": bool(r.get("blocked")), "findings_count": len(r.get("findings") or [])})
+    return {
+        "ok": blocked_cnt == 0,
+        "allowed": blocked_cnt == 0,
+        "blocked": blocked_cnt > 0,
+        "total_statements": len(results),
+        "blocked_statements": blocked_cnt,
+        "findings": all_findings,
+        "results": results,
     }

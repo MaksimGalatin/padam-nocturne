@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
+# Автоматический TLS (HTTPS + WSS) для внешнего узла Сестры PADAM 0.9.8 и релея Nostr (strfry).
+{$PADAM_DOMAIN} {
+    encode gzip
+
+    @nostr {
+        path /nostr*
+    }
+    handle @nostr {
+        uri strip_prefix /nostr
+        reverse_proxy nostr-strfry:7777
+    }
+
+    handle {
+        reverse_proxy padam-sister:8077
+    }
+}

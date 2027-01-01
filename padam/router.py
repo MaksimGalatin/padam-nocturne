@@ -19,6 +19,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 from dataclasses import dataclass
 from typing import Any
 
@@ -782,7 +783,14 @@ class SovereignRouter:
         raw_msgs = list(payload.get("messages") or [])
         budget_chars = 1200 if (local_only or budget_blocked or (contours and contours[0].name == "local")) else 4000
         sys_prof = self._build_fenced_profile_system(memory, scope=scope, max_chars=budget_chars)
-        safe_msgs = self._redact_messages(raw_msgs, sys_prof)
+        safe_msgs_local = self._redact_messages(raw_msgs, sys_prof)
+        safe_msgs_cloud = self._redact_messages(raw_msgs, None)
+        def _is_trusted_private_contour(c: ContourConfig) -> bool:
+            host = (urlsplit(c.url).hostname or "").strip().lower()
+            return bool(c.name in ("local", "sovereign") or net_guard.is_loopback_host(host) or host.endswith(".local"))
+
+        first_is_local = bool(contours and _is_trusted_private_contour(contours[0]))
+        safe_msgs = safe_msgs_local if first_is_local else safe_msgs_cloud
 
         # Loop & Runaway Guard: отлавливает зацикливание одинаковых запросов за 30с
         loop_limit = int(os.environ.get("PADAM_ROUTER_LOOP_LIMIT", "5") or "5")
@@ -803,7 +811,13 @@ class SovereignRouter:
         sem_prompt = ""
         sem_grams: set[str] = set()
         if local_only and float(payload.get("temperature") or 0.0) == 0.0:
-            raw_key = json.dumps({"msgs": safe_msgs, "task_type": task_type}, ensure_ascii=False, sort_keys=True)
+            cache_uid = str(getattr(memory, "user_id", "") or "")
+            cache_model = str(payload.get("model") or (contours[0].model if contours else "") or "")
+            raw_key = json.dumps(
+                {"uid": cache_uid, "scope": scope, "model": cache_model, "msgs": safe_msgs, "task_type": task_type},
+                ensure_ascii=False,
+                sort_keys=True,
+            )
             cache_key = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
             sem_prompt = "\n".join(f"{m.get('role')}:{m.get('content')}" for m in safe_msgs)
             sem_grams = self._trigrams(sem_prompt)
@@ -820,8 +834,9 @@ class SovereignRouter:
                         "latency_ms": round((time.monotonic() - t0) * 1000.0, 2),
                     }
                     return 200, hit_data
+                sem_tag = f"{cache_uid}|{scope}|{cache_model}|{task_type}"
                 for ts_c, c_task, c_grams, c_resp in reversed(self._semantic_cache):
-                    if (now_m - ts_c) < 300.0 and c_task == task_type and self._dice_similarity(sem_grams, c_grams) >= 0.85:
+                    if (now_m - ts_c) < 300.0 and c_task == sem_tag and self._dice_similarity(sem_grams, c_grams) >= 0.85:
                         self.total_requests += 1
                         self.cache_hits += 1
                         self.semantic_cache_hits += 1
@@ -860,10 +875,12 @@ class SovereignRouter:
                 k: v for k, v in payload.items()
                 if k not in ("agent_id", "phoenix_id", "allow_cpu_fallback", "task_type", "scope")
             }
+            c_is_local = _is_trusted_private_contour(c)
+            contour_msgs = safe_msgs_local if c_is_local else safe_msgs_cloud
             req_payload = {
                 **_clean_payload,
                 "model": chosen_model,
-                "messages": safe_msgs,
+                "messages": contour_msgs,
                 "stream": False,
             }
             if any(str(req_payload.get("model") or "").startswith(p) for p in ("gemini-3", "gemma-4")):
@@ -1020,7 +1037,7 @@ class SovereignRouter:
                         if sem_grams:
                             if len(self._semantic_cache) >= 128:
                                 self._semantic_cache.pop(0)
-                            self._semantic_cache.append((time.monotonic(), task_type, sem_grams, enriched))
+                            self._semantic_cache.append((time.monotonic(), sem_tag, sem_grams, enriched))
                 return status, enriched
 
             last_status = status

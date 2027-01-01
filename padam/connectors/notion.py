@@ -70,7 +70,7 @@ class NotionConnector(BaseConnector):
             "User-Agent": "padam-nocturne-connector/1",
         }
         if database_id:
-            url = f"{api_base}/databases/{quote(database_id)}/query"
+            url = f"{api_base}/databases/{quote(database_id, safe='')}/query"
             body: dict[str, Any] = {
                 "page_size": 30,
                 "sorts": [{"timestamp": "last_edited_time", "direction": "descending"}],

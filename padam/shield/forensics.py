@@ -194,6 +194,16 @@ def build_forensic_timeline(
 
     events.sort(key=lambda e: str(e.get("ts", "")))
 
+    from .. import safety as _safety
+    kind_counts: Dict[str, int] = {}
+    for ev in events:
+        k = str(ev.get("kind") or "unknown")
+        kind_counts[k] = kind_counts.get(k, 0) + 1
+        if ev.get("detail"):
+            ev["detail"] = _safety.redact(str(ev["detail"]))[0]
+        if ev.get("target"):
+            ev["target"] = _safety.redact(str(ev["target"]))[0]
+
     # Поиск первопричины (Root Cause)
     root_cause: Optional[Dict[str, Any]] = None
     for ev in events:
@@ -251,6 +261,7 @@ def build_forensic_timeline(
         "user_id": uid,
         "session_id": session_id or "all",
         "events_count": len(events),
+        "kind_counts": kind_counts,
         "blocked_events": sum(1 for e in events if "block" in str(e.get("verdict", "")).lower() or e.get("verdict") == "pending"),
         "root_cause": root_cause,
         "mitre_owasp_mapping": tactics,
@@ -307,3 +318,27 @@ def render_forensic_markdown(report: Dict[str, Any]) -> str:
             f"tool=`{ev.get('tool')}` verdict=`{ev.get('verdict')}` — {ev.get('detail')}"
         )
     return "\n".join(lines) + "\n"
+
+
+def build_and_export_incident_pack(
+    memory: Any,
+    *,
+    session_id: Optional[str] = None,
+    limit: int = 100,
+) -> Dict[str, Any]:
+    """Собирает подписанный криминалистический пакет расследования инцидента с Markdown-сводкой."""
+    timeline = build_forensic_timeline(memory, session_id=session_id, limit=limit)
+    markdown = render_forensic_markdown(timeline)
+    pack_sha = hashlib.sha256(markdown.encode("utf-8")).hexdigest()
+    return {
+        "ok": True,
+        "session_id": timeline.get("session_id", "all"),
+        "events_count": timeline.get("events_count", 0),
+        "blocked_events": timeline.get("blocked_events", 0),
+        "kind_counts": timeline.get("kind_counts", {}),
+        "integrity": timeline.get("integrity", {}),
+        "report_hmac_sha256": timeline.get("report_hmac_sha256", ""),
+        "markdown_sha256": pack_sha,
+        "markdown": markdown,
+        "timeline": timeline,
+    }

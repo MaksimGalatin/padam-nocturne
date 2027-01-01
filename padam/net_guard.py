@@ -129,11 +129,49 @@ def record_egress_event(
         })
 
 
-def get_egress_log(limit: int = 50) -> list[dict[str, Any]]:
+def get_egress_log(limit: int = 50, *, blocked_only: bool = False, allowed_only: bool = False) -> list[dict[str, Any]]:
     """Возвращает последние исходящие сетевые обращения (свежие сверху)."""
     lim = max(1, min(200, int(limit)))
     with _EGRESS_LOCK:
-        return list(_EGRESS_LOG)[-lim:][::-1]
+        items = list(_EGRESS_LOG)
+    if blocked_only:
+        items = [e for e in items if not e.get("allowed")]
+    elif allowed_only:
+        items = [e for e in items if e.get("allowed")]
+    return items[-lim:][::-1]
+
+
+def explain_url_policy(
+    raw_url: str,
+    *,
+    allow_localhost: bool = False,
+    require_https: bool = True,
+    resolve_dns: bool = False,
+) -> dict[str, Any]:
+    """Безопасно объясняет, разрешён ли URL по SSRF/Air-Gap политике без совершения сетевого запроса."""
+    airgap = is_airgap_enabled()
+    try:
+        validated = validate_outbound_url(
+            raw_url,
+            allow_localhost=allow_localhost,
+            require_https=require_https,
+            resolve_dns=resolve_dns,
+        )
+        return {
+            "ok": True,
+            "allowed": True,
+            "normalized_url": validated,
+            "airgap_enabled": airgap,
+            "reason": "allowed_by_ssrf_and_egress_policy",
+        }
+    except ValueError as exc:
+        return {
+            "ok": False,
+            "allowed": False,
+            "normalized_url": "",
+            "airgap_enabled": airgap,
+            "reason": str(exc),
+        }
 
 def is_loopback_host(host: str) -> bool:
     """Имя — это сам этот компьютер: localhost, 127.0.0.0/8 или ::1. Имя вида 127.evil.example сюда не подходит."""
@@ -393,7 +431,21 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
             resolve_dns=True,
             fail_on_dns_error=False,
         )
-        return super().redirect_request(req, fp, code, msg, headers, resolved_target)
+        new_req = super().redirect_request(req, fp, code, msg, headers, resolved_target)
+        if new_req is not None:
+            old_p = urllib.parse.urlsplit(req.full_url)
+            new_p = urllib.parse.urlsplit(resolved_target)
+            if (old_p.scheme.lower(), (old_p.hostname or "").lower(), old_p.port) != (
+                new_p.scheme.lower(), (new_p.hostname or "").lower(), new_p.port
+            ):
+                for hdr_k in ("Authorization", "Proxy-Authorization", "Cookie", "X-Api-Key"):
+                    new_req.headers.pop(hdr_k, None)
+                    new_req.unredirected_hdrs.pop(hdr_k, None)
+                    # Сброс без учёта регистра
+                    for hd in (new_req.headers, new_req.unredirected_hdrs):
+                        for existing_k in [k for k in hd if k.lower() == hdr_k.lower()]:
+                            hd.pop(existing_k, None)
+        return new_req
 
     def http_error_302(self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any) -> Any:
         loc = None
@@ -435,7 +487,7 @@ def _is_proxy_host(host: str) -> bool:
     return False
 
 
-def _peer_guarded(base: type, *, allow_localhost: bool, allow_ipv6_loopback: bool) -> type:
+def _peer_guarded(base: type, *, allow_localhost: bool, allow_ipv6_loopback: bool, allow_proxy: bool = True) -> type:
     """Фаза 2 аудита GLM, NETGUARD-01: проверка адреса В МОМЕНТ СОЕДИНЕНИЯ, а не только при валидации.
 
     validate_outbound_url резолвит имя один раз, а соединение резолвило его заново: подменный DNS
@@ -456,7 +508,7 @@ def _peer_guarded(base: type, *, allow_localhost: bool, allow_ipv6_loopback: boo
                 # 16.12.2026 (аудит Анкаа): раньше проверка пропускалась при ЛЮБОЙ переменной *_proxy, даже NO_PROXY
                 # или npm_config_https_proxy, и подмена DNS доходила до 127.0.0.1. Теперь пропускаем только
                 # соединение, которое действительно идёт к прокси: CONNECT-туннель или хост самого прокси.
-                if getattr(self, "_tunnel_host", None) or _is_proxy_host(str(self.host or "")):
+                if allow_proxy and (getattr(self, "_tunnel_host", None) or _is_proxy_host(str(self.host or ""))):
                     return sock
                 try:
                     peer = ipaddress.ip_address(str(sock.getpeername()[0]).split("%", 1)[0])
@@ -590,8 +642,9 @@ def safe_urlopen(
         require_https=require_https,
         max_redirects=max_redirects,
     )
-    policy = dict(allow_localhost=allow_localhost, allow_ipv6_loopback=allow_ipv6_loopback)
+    policy = dict(allow_localhost=allow_localhost, allow_ipv6_loopback=allow_ipv6_loopback, allow_proxy=False)
     opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
         _GuardedHTTPHandler(_peer_guarded(http.client.HTTPConnection, **policy)),
         _GuardedHTTPSHandler(_peer_guarded(http.client.HTTPSConnection, **policy)),
         redirect_handler,

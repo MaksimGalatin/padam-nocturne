@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 from datetime import datetime, timezone
 import hashlib
+import hmac
 import json
 from pathlib import Path
 import urllib.request
@@ -119,7 +120,7 @@ def verify_signature_bundle(bundle: dict[str, Any], *, pinned_pubkey_b64: str) -
     }
     canon = _canonical(body)
     actual_sha = hashlib.sha256(canon).hexdigest()
-    if actual_sha != claimed_sha:
+    if not hmac.compare_digest(actual_sha, claimed_sha):
         return {"ok": False, "reason": "sha256_mismatch"}
 
     try:

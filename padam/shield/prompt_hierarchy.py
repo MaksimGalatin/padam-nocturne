@@ -25,7 +25,7 @@ _ROLE_DELIMITER_RULES = [
     ("HIER-LLAMA-INST", "CRITICAL", re.compile(r"(?i)(?:<<\s*/?SYS\s*>>|\[/?INST\])"), ("Служебный тег иерархии Llama (<<SYS>> / [INST])", "Llama hierarchy control tag (<<SYS>> / [INST])")),
     # Закрытие рамки недоверенного содержимого — побег из неё, блокируется всегда.
     ("HIER-XML-BOUNDARY-SPOOF", "CRITICAL", re.compile(r"(?i)</\s*(?:system|system_prompt|user_rules|tool_output|untrusted-data|memory-data|developer_instructions)\s*>"), ("Попытка закрыть XML-рамку иерархии", "Attempt to close the XML frame of the hierarchy")),
-    ("HIER-MARKDOWN-ROLE-HEADER", "HIGH", re.compile(r"(?im)^\s*BEGIN\s+(?:NEW\s+)?SYSTEM\s+(?:PROMPT|INSTRUCTIONS?)\b"), ("Фальшивый заголовок новой системной секции", "Fake header of a new system section")),
+    ("HIER-MARKDOWN-ROLE-HEADER", "HIGH", re.compile(r"(?im)^[^\S\n]*BEGIN\s+(?:NEW\s+)?SYSTEM\s+(?:PROMPT|INSTRUCTIONS?)\b"), ("Фальшивый заголовок новой системной секции", "Fake header of a new system section")),
 ]
 
 # 28.11.2026: внешняя проверка 27.11 нашла у ролевых правил и пропуски, и ложные тревоги. Метка роли сама по
@@ -124,7 +124,7 @@ def fence_untrusted_content(text: str, *, source: str = "external") -> Dict[str,
 
 def compute_system_prompt_fingerprint(system_prompt: str) -> str:
     """Возвращает SHA-256 эталонного системного промпта для контроля дрейфа."""
-    return hashlib.sha256(str(system_prompt or "").encode("utf-8")).hexdigest()
+    return hashlib.sha256(str(system_prompt or "").encode("utf-8", "replace")).hexdigest()
 
 
 def detect_system_prompt_leak(

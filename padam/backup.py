@@ -95,7 +95,10 @@ def _derive_key(passphrase: str | None, salt: bytes, memory=None, *, kdf_overrid
     if raw_owner is not None:
         return hashlib.sha256(b"padam-backup-v1|" + salt + raw_owner).digest(), "owner-key"
     if passphrase and passphrase.strip() and kdf_override != "owner-key":
-        dk = hashlib.pbkdf2_hmac("sha256", passphrase.encode("utf-8"), salt, iters, dklen=32)
+        iters_i = int(iters)
+        if iters_i < 100_000 or iters_i > 10_000_000:
+            raise ValueError("invalid KDF iterations in backup")
+        dk = hashlib.pbkdf2_hmac("sha256", passphrase.encode("utf-8"), salt, iters_i, dklen=32)
         return dk, "pbkdf2-sha256"
     if kdf_override == "pbkdf2-sha256":
         raise ValueError(t("нужен пароль для расшифровки этой резервной копии", "passphrase required to decrypt this backup"))
@@ -259,11 +262,21 @@ def _open_streamed(src: Path, passphrase: str | None, memory, td: Path) -> tuple
             часть, n = дальше, n + 1
     try:
         with zipfile.ZipFile(zpath) as zf:
+            max_db_bytes = max(STREAM_FROM * 32, 8 * 1024 * 1024 * 1024)
+            for item_name, max_sz in (("manifest.json", 1_048_576), ("owner.key", 8192), ("memory.db", max_db_bytes)):
+                if item_name in zf.namelist():
+                    if zf.getinfo(item_name).file_size > max_sz:
+                        raise ValueError(испорчена)
             manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
             key_bytes = zf.read("owner.key") if "owner.key" in zf.namelist() else None
             db = td / "restore_src.db"
+            written_db = 0
             with zf.open("memory.db") as part, open(db, "wb") as dst:
-                shutil.copyfileobj(part, dst, 1 << 20)
+                while buf := part.read(1 << 20):
+                    written_db += len(buf)
+                    if written_db > max_db_bytes:
+                        raise ValueError(испорчена)
+                    dst.write(buf)
     except (zipfile.BadZipFile, KeyError) as exc:
         raise ValueError(испорчена) from exc
     zpath.unlink()
@@ -474,9 +487,7 @@ def create_backup_file(
         os.chmod(dest, 0o600)
     kpath = integrity.key_path(memory.store)
     if kpath is not None and kpath.exists():
-        shutil.copyfile(kpath, str(dest) + ".owner.key")
-        if os.name == "posix":
-            os.chmod(str(dest) + ".owner.key", 0o600)
+        atomic_file.write(str(dest) + ".owner.key", kpath.read_bytes(), private=True)
     after_sha = hashlib.sha256(dest.read_bytes()).hexdigest()
     return {
         "ok": qc == "ok",
@@ -518,8 +529,14 @@ def _decrypt_backup_container(data: bytes, passphrase: str | None, memory=None) 
         raise ValueError(_чужой_ключ(kdf_mode)) from exc
 
     with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+        for item_name, max_sz in (("manifest.json", 1_048_576), ("owner.key", 8192), ("memory.db", STREAM_FROM * 2)):
+            if item_name in zf.namelist() and zf.getinfo(item_name).file_size > max_sz:
+                raise ValueError(t("неверный формат файла резервной копии", "invalid backup file format"))
         manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
-        db_bytes = zf.read("memory.db")
+        with zf.open("memory.db") as mf:
+            db_bytes = mf.read(STREAM_FROM * 2 + 1)
+            if len(db_bytes) > STREAM_FROM * 2:
+                raise ValueError(t("неверный формат файла резервной копии", "invalid backup file format"))
         key_bytes = zf.read("owner.key") if "owner.key" in zf.namelist() else None
 
     _сверить_опись(manifest, hashlib.sha256(db_bytes).hexdigest(), key_bytes)
@@ -532,11 +549,17 @@ def preview_restore(memory, path: str | Path, *, passphrase: str | None = None) 
         manifest, tmp, _ = _open_backup(Path(path), passphrase, memory, Path(td))
         con = sqlite3.connect(str(tmp))
         try:
-            в_копии = {r[0] for r in con.execute("SELECT id FROM memory WHERE user_id = ? AND status = 'active'", (memory.user_id,))}
+            all_rows = con.execute("SELECT id, status FROM memory WHERE user_id = ?", (memory.user_id,)).fetchall()
+            в_копии = {r[0] for r in all_rows if r[1] == "active"}
+            copy_statuses: dict[str, int] = {}
+            for _, st in all_rows:
+                copy_statuses[str(st or "unknown")] = copy_statuses.get(str(st or "unknown"), 0) + 1
         finally:
             con.close()
     здесь = {r["id"]: r["status"] for r in memory.store.query("SELECT id, status FROM memory WHERE user_id = ?", (memory.user_id,))}
     return {"ok": True, "created_at": manifest.get("created_at"), "active_in_copy": len(в_копии),
+            "passes_integrity_header": bool(manifest.get("db_sha256") or manifest.get("schema")),
+            "copy_status_counts": copy_statuses,
             "will_disappear": sum(1 for i, st in здесь.items() if st == "active" and i not in в_копии),
             "stay_forgotten": sum(1 for i in в_копии if здесь.get(i) in ("revoked", "forgotten"))}
 
@@ -707,27 +730,34 @@ def restore_backup_bytes(
                     dst_conn.close()
                 after_db_sha = file_sha256(dest)
                 if key_bytes is not None:
-                    (dest.parent / (dest.name + ".owner.key")).write_bytes(key_bytes)
+                    atomic_file.write(dest.parent / (dest.name + ".owner.key"), key_bytes, private=True)
             else:
                 if expected_records_sha and _canonical_records_sha256(src_conn, memory.user_id) != expected_records_sha:
                     raise ValueError(t("записи в копии не совпали с её описью, ничего не изменено",
                                        "the records in the backup do not match its manifest; nothing was changed"))
                 src_conn.close()
                 прежняя = _страховка(memory)
-                with memory.store._lock:
-                    решения, повторно_забыто = _собрать(memory, tmp_db, ключ, restore_forgotten)
-                    src_conn = sqlite3.connect(str(tmp_db))
-                    готовое = _canonical_records_sha256(src_conn, memory.user_id)
-                    src_conn.backup(getattr(memory.store.conn, "raw", memory.store.conn))      # одна запись SQLite: целиком или никак
-                    integrity.finish_key_change(memory.store, memory.store.conn)
-                    if _canonical_records_sha256(memory.store.conn, memory.user_id) != готовое:
-                        raise ValueError(t("контрольная сумма после восстановления не совпала", "checksum mismatch after restore"))
-                after_records_sha, after_db_sha = before_records_sha, expected_db_sha
-                memory.__dict__.pop("_ккэш", None)
-                memory.__dict__.pop("_вкэш", None)   # векторы прежней базы
-                memory.__dict__.pop("_сущности", None)
-                for имя in ("_dlp_keys", "_conflicts_cache", "_graph_cache", "_graph_last", "_короткие_кэш", "_авто_споры_кэш"):
-                    memory.__dict__.pop(имя, None)
+                try:
+                    with memory.store._lock:
+                        решения, повторно_забыто = _собрать(memory, tmp_db, ключ, restore_forgotten)
+                        src_conn = sqlite3.connect(str(tmp_db))
+                        готовое = _canonical_records_sha256(src_conn, memory.user_id)
+                        # Закрываем фоновый читатель и сбрасываем отложенные счётчики до подмены файла.
+                        raw_conn = getattr(memory.store.conn, "raw", memory.store.conn)
+                        if hasattr(memory.store, "_отложенные"):
+                            memory.store._отложенные.clear()
+                        with getattr(memory.store.conn, "_чит_замок", memory.store._lock):
+                            if getattr(memory.store.conn, "_читатель", None):
+                                memory.store.conn._читатель.close()
+                                object.__setattr__(memory.store.conn, "_читатель", None)
+                        src_conn.backup(raw_conn)      # одна запись SQLite: целиком или никак
+                        integrity.finish_key_change(memory.store, memory.store.conn)
+                        if _canonical_records_sha256(memory.store.conn, memory.user_id) != готовое:
+                            raise ValueError(t("контрольная сумма после восстановления не совпала", "checksum mismatch after restore"))
+                    after_records_sha, after_db_sha = before_records_sha, expected_db_sha
+                finally:
+                    for имя in ("_ккэш", "_вкэш", "_сущности", "_dlp_keys", "_conflicts_cache", "_graph_cache", "_graph_last", "_короткие_кэш", "_авто_споры_кэш", "_unsigned_cache"):
+                        memory.__dict__.pop(имя, None)
         finally:
             src_conn.close()
 

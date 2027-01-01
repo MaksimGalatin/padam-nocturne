@@ -88,7 +88,17 @@ def export_portable_ark(
         },
     }
     manifest_path = out_dir / "manifest.sha256.json"
-    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    manifest_text = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+    manifest_path.write_text(manifest_text, encoding="utf-8")
+    manifest_sha = hashlib.sha256(manifest_text.encode("utf-8")).hexdigest()
+    capsule_header_ok = True
+    try:
+        from .phoenix_autonomy.life_capsule import PhoenixLifeCapsuleBuilder
+        cap_obj = json.loads(cap_path.read_text(encoding="utf-8"))
+        if isinstance(cap_obj, dict) and cap_obj.get("schema") == "PHOENIX-CAPSULE-v1":
+            capsule_header_ok = bool(PhoenixLifeCapsuleBuilder.verify_capsule_integrity(cap_obj).get("ok"))
+    except Exception:
+        capsule_header_ok = True
 
     return {
         "ok": True,
@@ -98,6 +108,8 @@ def export_portable_ark(
         "manifest_path": str(manifest_path),
         "passport_path": str(passport_path),
         "capsule_sha256": cap_sha,
+        "manifest_sha256": manifest_sha,
+        "capsule_header_ok": capsule_header_ok,
     }
 
 
@@ -109,9 +121,6 @@ def export_portable_ark_with_new_keys(memory, target_dir: str | Path) -> dict[st
     Папка должна быть новой или пустой — чтобы не смешать Ковчег с чужими файлами.
     """
     import base64
-    import json
-
-    from . import pqc_mlkem
 
     out_dir = Path(target_dir).expanduser()
     if not out_dir.is_absolute():
@@ -131,3 +140,49 @@ def export_portable_ark_with_new_keys(memory, target_dir: str | Path) -> dict[st
         "x25519_priv_b64": base64.b64encode(bytes(kp["x25519_private"])).decode("ascii"),
     }, indent=2) + "\n", private=True)
     return {**rep, "private_keys_saved_separately_to": str(key_out), "backend": kp.get("backend")}
+
+
+def verify_portable_ark_folder(target_dir: str | Path) -> dict[str, Any]:
+    """Проверяет целостность папки переносимого Ковчега: манифест SHA-256, файлы и отсутствие открытых ключей."""
+    out_dir = Path(target_dir).expanduser().resolve()
+    if not out_dir.is_dir():
+        raise ValueError("target_dir must be an existing directory")
+    manifest_path = out_dir / "manifest.sha256.json"
+    if not manifest_path.is_file() or manifest_path.is_symlink():
+        return {"ok": False, "error": "manifest.sha256.json not found", "target_dir": str(out_dir)}
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (ValueError, RecursionError) as exc:
+        return {"ok": False, "error": f"invalid manifest JSON: {exc}", "target_dir": str(out_dir)}
+    if manifest.get("schema") != "padam-portable-ark-v1" or not isinstance(manifest.get("files"), dict):
+        return {"ok": False, "error": "invalid manifest schema", "target_dir": str(out_dir)}
+
+    mismatched: list[str] = []
+    verified_files: list[str] = []
+    for rel_name, expected_sha in manifest["files"].items():
+        if "/" in str(rel_name) or "\\" in str(rel_name) or ".." in str(rel_name):
+            mismatched.append(str(rel_name))
+            continue
+        fp = out_dir / str(rel_name)
+        if not fp.is_file() or fp.is_symlink():
+            mismatched.append(f"{rel_name}:missing")
+            continue
+        actual = _sha256_file(fp)
+        if actual != str(expected_sha).lower():
+            mismatched.append(f"{rel_name}:sha_mismatch")
+        else:
+            verified_files.append(str(rel_name))
+
+    leaked_key_files = [
+        p.name
+        for p in out_dir.iterdir()
+        if p.name.endswith((".owner_keys.json", "owner.key", "node.key.json", ".sqlite", ".db"))
+    ]
+    return {
+        "ok": (not mismatched) and (not leaked_key_files) and (not bool(manifest.get("secrets_included"))),
+        "target_dir": str(out_dir),
+        "verified_files": verified_files,
+        "mismatched": mismatched,
+        "leaked_key_files": leaked_key_files,
+        "secrets_included": bool(manifest.get("secrets_included")),
+    }

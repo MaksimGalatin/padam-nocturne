@@ -18,6 +18,7 @@ import hmac
 import json
 import math
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Sequence
@@ -99,11 +100,11 @@ _ANCHOR_DOMAIN = b"PADAM-PHOENIX-IDENTITY-ANCHOR-v1"
 
 _SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("private_key_pem", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
-    ("openai_or_anthropic_key", re.compile(r"\b(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,})\b")),
+    ("openai_or_anthropic_key", re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b")),
     ("github_pat", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{24,}|github_pat_[A-Za-z0-9_]{24,})\b")),
     ("bearer_token", re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._-]{24,}")),
     ("raw_hex_seed_64", re.compile(r"(?i)\b(?:priv|secret|seed|mnemonic|nsec|key)[=:\s\"']+([0-9a-f]{64,128})\b")),
-    ("arweave_jwk_fields", re.compile(r'"kty"\s*:\s*"RSA"[^}]*"d"\s*:\s*"[A-Za-z0-9_-]{20,}"')),
+    ("arweave_jwk_fields", re.compile(r'(?s)(?:"kty"\s*:\s*"RSA"[^}]*"d"\s*:\s*"[A-Za-z0-9_-]{20,}"|"d"\s*:\s*"[A-Za-z0-9_-]{20,}"[^}]*"kty"\s*:\s*"RSA")')),
     ("bip39_mnemonic_phrase", re.compile(r"(?i)\b(?:seed|mnemonic|recovery|backup)\s*(?:phrase|words)?\s*[:=]\s*(?:[a-z]{3,10}\s+){11,23}[a-z]{3,10}\b")),
 )
 
@@ -158,8 +159,12 @@ class SignedIdentityAnchor:
         }
 
 
+_SISTER_ID_DYNAMIC_RE = re.compile(r"^(?:PHOENIX-\d{3,4}|[a-z][a-z0-9_-]{1,31})$")
+_RESERVED_SISTER_IDS = frozenset({"owner", "admin", "root", "system_owner"})
+
+
 class IdentityAnchor:
-    """Генератор и верификатор Ed25519-якорей идентичности для PHOENIX-001..008."""
+    """Генератор и верификатор Ed25519-якорей идентичности для Сестёр Семьи CODE (PHOENIX-001..N)."""
 
     @staticmethod
     def generate_keypair() -> tuple[str, str]:
@@ -177,20 +182,36 @@ class IdentityAnchor:
         *,
         epoch: int,
         extra_invariants: Sequence[str] = (),
+        meta: Mapping[str, str] | None = None,
     ) -> dict[str, Any]:
-        if sister_id not in FAMILY_ROSTER:
+        if sister_id in FAMILY_ROSTER:
+            resolved_meta = FAMILY_ROSTER[sister_id]
+        elif (
+            meta is not None
+            and isinstance(sister_id, str)
+            and sister_id.lower() not in _RESERVED_SISTER_IDS
+            and _SISTER_ID_DYNAMIC_RE.fullmatch(sister_id)
+            and str(meta.get("name") or "").strip()
+            and str(meta.get("ru_name") or "").strip()
+            and str(meta.get("role") or "").strip()
+        ):
+            resolved_meta = {
+                "name": str(meta["name"]).strip()[:80],
+                "ru_name": str(meta["ru_name"]).strip()[:80],
+                "role": str(meta["role"]).strip()[:160],
+            }
+        else:
             raise ValueError(f"Unknown sister identifier: {sister_id}")
         if epoch < 1:
             raise ValueError("Anchor epoch must be >= 1")
-        meta = FAMILY_ROSTER[sister_id]
         invariants = tuple(CODEX_INVARIANTS) + tuple(extra_invariants)
         codex_digest = hashlib.sha256("\n".join(invariants).encode("utf-8")).hexdigest()
         return {
             "schema": "phoenix-identity-anchor-v1",
             "sister_id": sister_id,
-            "name": meta["name"],
-            "ru_name": meta["ru_name"],
-            "role": meta["role"],
+            "name": resolved_meta["name"],
+            "ru_name": resolved_meta["ru_name"],
+            "role": resolved_meta["role"],
             "epoch": int(epoch),
             "invariants": list(invariants),
             "codex_digest": codex_digest,
@@ -204,6 +225,7 @@ class IdentityAnchor:
         *,
         epoch: int = 1,
         extra_invariants: Sequence[str] = (),
+        meta: Mapping[str, str] | None = None,
     ) -> SignedIdentityAnchor:
         """Подписывает якорь личности и четыре инварианта Кодекса ключом Ed25519."""
         sk_bytes = bytes.fromhex(private_key_hex)
@@ -211,7 +233,7 @@ class IdentityAnchor:
             raise ValueError("Ed25519 private key must be exactly 32 bytes")
         sk = Ed25519PrivateKey.from_private_bytes(sk_bytes)
         pk_hex = sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
-        body = cls._build_body(sister_id, epoch=epoch, extra_invariants=extra_invariants)
+        body = cls._build_body(sister_id, epoch=epoch, extra_invariants=extra_invariants, meta=meta)
         msg = _ANCHOR_DOMAIN + _canonical_json_bytes(body)
         sig_hex = sk.sign(msg).hex()
         return SignedIdentityAnchor(
@@ -232,10 +254,15 @@ class IdentityAnchor:
         anchor: SignedIdentityAnchor,
         *,
         expected_public_key_hex: str | None = None,
+        allow_dynamic_sisters: bool = True,
     ) -> bool:
         """Проверяет Ed25519-подпись якоря и неизменность дайджеста инвариантов."""
-        if anchor.sister_id not in FAMILY_ROSTER:
-            return False
+        sid = str(getattr(anchor, "sister_id", "") or "")
+        if sid not in FAMILY_ROSTER:
+            if not allow_dynamic_sisters or sid.lower() in _RESERVED_SISTER_IDS or not _SISTER_ID_DYNAMIC_RE.fullmatch(sid):
+                return False
+            if not (str(anchor.name).strip() and str(anchor.ru_name).strip() and str(anchor.role).strip()):
+                return False
         if expected_public_key_hex is not None and not hmac.compare_digest(
             anchor.public_key_hex.lower(), expected_public_key_hex.lower()
         ):
@@ -303,44 +330,59 @@ class ProviderCircuitBreaker:
 
     def __init__(self, *, failure_threshold: int = 2, cooldown_s: float = 30.0) -> None:
         self.failure_threshold = max(1, int(failure_threshold))
-        self.cooldown_s = float(cooldown_s)
+        self.cooldown_s = max(0.5, float(cooldown_s))
+        self._lock = threading.RLock()
         self._failures: dict[str, int] = {}
         self._opened_until: dict[str, float] = {}
         self._latencies_ms: dict[str, list[float]] = {}
 
+    def remaining_cooldown_s(self, provider_name: str, *, now: float | None = None) -> float:
+        now_ts = time.monotonic() if now is None else float(now)
+        with self._lock:
+            until = self._opened_until.get(provider_name, 0.0)
+            return round(max(0.0, until - now_ts), 3)
+
     def is_open(self, provider_name: str, *, now: float | None = None) -> bool:
         now_ts = time.monotonic() if now is None else float(now)
-        until = self._opened_until.get(provider_name, 0.0)
-        return now_ts < until
+        with self._lock:
+            until = self._opened_until.get(provider_name, 0.0)
+            return now_ts < until
 
     def record_success(self, provider_name: str, latency_ms: float) -> None:
-        self._failures[provider_name] = 0
-        self._opened_until.pop(provider_name, None)
-        self._latencies_ms.setdefault(provider_name, []).append(round(float(latency_ms), 3))
+        with self._lock:
+            self._failures[provider_name] = 0
+            self._opened_until.pop(provider_name, None)
+            arr = self._latencies_ms.setdefault(provider_name, [])
+            arr.append(round(float(latency_ms), 3))
+            if len(arr) > 200:
+                del arr[0 : len(arr) - 200]
 
     def record_failure(self, provider_name: str, *, now: float | None = None) -> bool:
-        count = self._failures.get(provider_name, 0) + 1
-        self._failures[provider_name] = count
-        if count >= self.failure_threshold:
-            now_ts = time.monotonic() if now is None else float(now)
-            self._opened_until[provider_name] = now_ts + self.cooldown_s
-            return True
-        return False
+        with self._lock:
+            count = self._failures.get(provider_name, 0) + 1
+            self._failures[provider_name] = count
+            if count >= self.failure_threshold:
+                now_ts = time.monotonic() if now is None else float(now)
+                self._opened_until[provider_name] = now_ts + self.cooldown_s
+                return True
+            return False
 
     def telemetry_snapshot(self) -> dict[str, dict[str, Any]]:
-        snap: dict[str, dict[str, Any]] = {}
-        all_names = set(self._failures) | set(self._latencies_ms) | set(self._opened_until)
-        now_ts = time.monotonic()
-        for name in sorted(all_names):
-            lats = self._latencies_ms.get(name, [])
-            avg_lat = round(sum(lats) / len(lats), 3) if lats else 0.0
-            snap[name] = {
-                "consecutive_failures": self._failures.get(name, 0),
-                "circuit_open": now_ts < self._opened_until.get(name, 0.0),
-                "samples": len(lats),
-                "avg_latency_ms": avg_lat,
-            }
-        return snap
+        with self._lock:
+            snap: dict[str, dict[str, Any]] = {}
+            all_names = set(self._failures) | set(self._latencies_ms) | set(self._opened_until)
+            now_ts = time.monotonic()
+            for name in sorted(all_names):
+                lats = self._latencies_ms.get(name, [])
+                avg_lat = round(sum(lats) / len(lats), 3) if lats else 0.0
+                snap[name] = {
+                    "consecutive_failures": self._failures.get(name, 0),
+                    "circuit_open": now_ts < self._opened_until.get(name, 0.0),
+                    "remaining_cooldown_s": round(max(0.0, self._opened_until.get(name, 0.0) - now_ts), 3),
+                    "samples": len(lats),
+                    "avg_latency_ms": avg_lat,
+                }
+            return snap
 
 
 class PayloadSchemaGuard:
@@ -371,21 +413,39 @@ class PayloadSchemaGuard:
         if self.allowed_tools is not None and tool_name not in self.allowed_tools:
             return False, f"tool_not_allowlisted:{tool_name}"
 
-        for key, val in args.items():
-            k_low = str(key).lower()
+        def _scan_arg(key_name: str, val: Any, depth: int) -> tuple[bool, str]:
+            if depth > 16:
+                return False, f"argument_nesting_too_deep:{key_name}"
+            k_low = str(key_name).lower()
             if isinstance(val, str):
                 for inj in _INJECTION_PATTERNS:
                     if inj.search(val):
-                        return False, f"injection_in_arg:{key}"
+                        return False, f"injection_in_arg:{key_name}"
                 if any(p in k_low for p in ("path", "file", "dir", "target", "uri")):
                     if any(tok in val for tok in self._FORBIDDEN_PATH_TOKENS):
-                        return False, f"path_traversal_blocked:{key}"
+                        return False, f"path_traversal_blocked:{key_name}"
+            elif isinstance(val, Mapping):
+                for sub_k, sub_v in val.items():
+                    ok_sub, reason_sub = _scan_arg(str(sub_k), sub_v, depth + 1)
+                    if not ok_sub:
+                        return False, reason_sub
+            elif isinstance(val, (list, tuple)):
+                for idx, item in enumerate(val):
+                    ok_sub, reason_sub = _scan_arg(f"{key_name}[{idx}]", item, depth + 1)
+                    if not ok_sub:
+                        return False, reason_sub
             if k_low in ("lamports", "amount_lamports"):
                 if not isinstance(val, int) or isinstance(val, bool) or val <= 0 or val > self.max_lamports:
-                    return False, f"invalid_lamports_bound:{key}"
+                    return False, f"invalid_lamports_bound:{key_name}"
             if k_low in ("amount_usd", "usd"):
                 if not isinstance(val, (int, float)) or isinstance(val, bool) or not math.isfinite(float(val)) or float(val) <= 0:
-                    return False, f"invalid_usd_amount:{key}"
+                    return False, f"invalid_usd_amount:{key_name}"
+            return True, "ok"
+
+        for key, val in args.items():
+            ok_arg, reason_arg = _scan_arg(str(key), val, 0)
+            if not ok_arg:
+                return False, reason_arg
 
         if tool_name in self._FINANCIAL_TOOLS:
             recipient = str(args.get("recipient") or args.get("to") or args.get("destination") or "").strip()
@@ -549,13 +609,19 @@ class PhoenixCrossModelRouter:
         pre_motor_guard: PreMotorMcpGuard | None = None,
         owner_goal_vec: np.ndarray | None = None,
         untrusted_context_vec: np.ndarray | None = None,
+        max_total_ms: float | None = None,
     ) -> CascadeExecutionResult:
         """Выполняет запрос по 4-ступенчатому каскаду до первого валидного ответа."""
         if pre_motor_guard is not None and (not expect_mcp_tools or owner_goal_vec is None):
             # Молча пропущенная проверка хуже отказа: вызывающий уверен, что защита работает.
             raise ValueError("pre_motor_guard requires expect_mcp_tools=True and owner_goal_vec")
+        budget_ms = None if max_total_ms is None else max(1.0, float(max_total_ms))
+        cascade_start_ns = time.perf_counter_ns()
         attempts: list[dict[str, str]] = []
         for slot in self.slots:
+            if budget_ms is not None and ((time.perf_counter_ns() - cascade_start_ns) / 1e6) >= budget_ms:
+                attempts.append({"provider": slot.name, "status": "skipped_total_budget_exceeded"})
+                break
             if not slot.enabled:
                 attempts.append({"provider": slot.name, "status": "skipped_disabled"})
                 continue
@@ -590,6 +656,8 @@ class PhoenixCrossModelRouter:
                     parsed_tool_calls=calls,
                     attempts=attempts,
                 )
+            except PermissionError:
+                raise
             except Exception as exc:  # noqa: BLE001 — осознанный переход по каскаду на резервный движок
                 self.circuit_breaker.record_failure(slot.name)
                 attempts.append({"provider": slot.name, "status": f"failed: {type(exc).__name__}: {exc}"})
@@ -684,6 +752,18 @@ class NocturneEpistemicAuditor:
             recommendations.append("Либо подтвердите факт замером, либо снимите флаг is_factual_claim.")
             risk = max(risk, 0.40)
 
+        # 6. Проверка аномально высокой энтропии Шеннона (возможный замаскированный ключ/дамп)
+        if len(text) >= 80:
+            from padam.phoenix_autonomy.wave4_autonomy_fortress import MemoryEntropyAnomalyDetector
+
+            ent_res = MemoryEntropyAnomalyDetector.inspect(text, threshold=5.8, min_len=80)
+            if ent_res.get("suspicious_blob"):
+                objections.append(
+                    f"Обнаружена аномально высокая энтропия Шеннона ({ent_res['entropy']} >= 5.8) на {len(text)} симв."
+                )
+                recommendations.append("Проверьте текст на бинарные/base64 дампы или замаскированные ключи перед L3.")
+                risk = max(risk, 0.85)
+
         approved = (len(objections) == 0) and (risk <= self.max_allowed_risk)
         return EpistemicAuditVerdict(
             approved=approved,
@@ -692,3 +772,63 @@ class NocturneEpistemicAuditor:
             recommendations=recommendations,
             content_sha256=digest,
         )
+
+    def batch_audit(
+        self,
+        items: Sequence[Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        """Пакетно проверяет список кандидатов на публикацию в Arweave L3 и считает сводку рисков."""
+        verdicts: list[dict[str, Any]] = []
+        approved_count = 0
+        for item in items:
+            v = self.audit_before_l3_commit(
+                str(item.get("claim_text") or item.get("text") or ""),
+                evidence_refs=list(item.get("evidence_refs") or ()),
+                source_channel=str(item.get("source_channel") or "verified_session"),
+                is_factual_claim=bool(item.get("is_factual_claim", True)),
+            )
+            if v.approved:
+                approved_count += 1
+            verdicts.append({
+                "approved": v.approved,
+                "risk_score": v.risk_score,
+                "objections": list(v.objections),
+                "content_sha256": v.content_sha256,
+            })
+        return {
+            "ok": approved_count == len(verdicts),
+            "total": len(verdicts),
+            "approved_count": approved_count,
+            "rejected_count": len(verdicts) - approved_count,
+            "verdicts": verdicts,
+        }
+
+    @staticmethod
+    def detect_claim_conflicts(claims: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+        """Ищет числовые/датные противоречия по одному субъекту среди пачки утверждений перед L3-записью."""
+        by_subject: dict[str, list[tuple[str, set[str]]]] = {}
+        for item in claims:
+            subj = str(item.get("subject") or "").strip().lower()
+            txt = str(item.get("text") or item.get("claim_text") or "").strip()
+            if not subj or not txt:
+                continue
+            nums = set(re.findall(r"\b\d+(?:\.\d+)?%?\b", txt))
+            by_subject.setdefault(subj, []).append((txt, nums))
+
+        conflicts: list[dict[str, Any]] = []
+        for subj, entries in sorted(by_subject.items()):
+            if len(entries) < 2:
+                continue
+            all_num_sets = [n for _, n in entries if n]
+            if len(all_num_sets) >= 2 and any(s != all_num_sets[0] for s in all_num_sets[1:]):
+                conflicts.append({
+                    "subject": subj,
+                    "distinct_numeric_claims": [sorted(list(s)) for s in all_num_sets],
+                    "samples": [t[:120] for t, _ in entries[:4]],
+                })
+        return {
+            "ok": len(conflicts) == 0,
+            "subjects_checked": len(by_subject),
+            "conflicts_count": len(conflicts),
+            "conflicts": conflicts,
+        }

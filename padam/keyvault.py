@@ -64,6 +64,19 @@ class WrongPassphrase(KeyVaultError):
     """Пароль не подходит к этой базе."""
 
 
+def _parse_scrypt(spec: str) -> tuple[int, int, int]:
+    parts = str(spec or "").split(":")
+    if len(parts) != 4 or parts[0] != "scrypt":
+        raise KeyVaultError("invalid KDF specification")
+    try:
+        n, r, p = int(parts[1]), int(parts[2]), int(parts[3])
+    except ValueError:
+        raise KeyVaultError("invalid KDF specification") from None
+    if n < 16384 or n > 2 ** 20 or (n & (n - 1)) != 0 or not (1 <= r <= 32) or not (1 <= p <= 8):
+        raise KeyVaultError("unsafe KDF parameters in key_vault")
+    return n, r, p
+
+
 def _derive(passphrase: str, salt: bytes, n: int = SCRYPT_N, r: int = SCRYPT_R, p: int = SCRYPT_P) -> bytes:
     if not passphrase:
         raise KeyVaultError(t("пустой пароль недопустим", "an empty passphrase is not allowed"))
@@ -102,7 +115,7 @@ def enable(memory, passphrase: str) -> None:
     memory.store.execute(
         "INSERT INTO key_vault (id, salt_hex, kdf, check_hex, created_at) VALUES (1, ?, ?, ?, ?)",
         (salt.hex(), f"scrypt:{SCRYPT_N}:{SCRYPT_R}:{SCRYPT_P}", check.hex(), now_iso()))
-    memory._kek, memory._kek_salt = kek, salt.hex()
+    memory._kek, memory._kek_salt = bytearray(kek), salt.hex()
 
 
 def unlock(memory, passphrase: Optional[str] = None) -> bool:
@@ -120,15 +133,21 @@ def unlock(memory, passphrase: Optional[str] = None) -> bool:
     if not passphrase:
         raise Locked(t(f"ключи записей защищены паролем: задайте {ENV} или запустите с --ask-passphrase",
                          f"record keys are protected by a passphrase: set {ENV} or run with --ask-passphrase"))
-    _, n, r, p = row["kdf"].split(":")
-    kek = _derive(passphrase, bytes.fromhex(row["salt_hex"]), int(n), int(r), int(p))
-    check = bytes.fromhex(row["check_hex"])
+    n, r, p = _parse_scrypt(row["kdf"])
+    try:
+        salt = bytes.fromhex(str(row["salt_hex"] or ""))
+        check = bytes.fromhex(str(row["check_hex"] or ""))
+    except ValueError:
+        raise KeyVaultError("corrupted key_vault hex material") from None
+    if len(salt) < 16 or len(check) <= 12:
+        raise KeyVaultError("corrupted key_vault record length")
+    kek = _derive(passphrase, salt, int(n), int(r), int(p))
     try:
         AESGCM(kek).decrypt(check[:12], check[12:], _CHECK_AAD)
     except InvalidTag:
         raise WrongPassphrase(t("пароль не подходит к этой базе",
                                  "the passphrase does not match this database")) from None
-    memory._kek, memory._kek_salt = kek, row["salt_hex"]
+    memory._kek, memory._kek_salt = bytearray(kek), row["salt_hex"]
     return True
 
 
@@ -272,7 +291,7 @@ def adopt_old(memory, old_passphrase: str) -> int:
     """Перенести ключи, закрытые прежним паролем, под нынешний. Возвращает, сколько перенесено."""
     new_kek = _kek(memory)
     for row in old_vaults(memory):
-        _, n, r, p = row["kdf"].split(":")
+        n, r, p = _parse_scrypt(row["kdf"])
         kek = _derive(old_passphrase, bytes.fromhex(row["salt_hex"]), int(n), int(r), int(p))
         check = bytes.fromhex(row["check_hex"])
         try:
@@ -287,7 +306,8 @@ def adopt_old(memory, old_passphrase: str) -> int:
                     continue
                 for rec in conn.execute(f"SELECT * FROM {table} WHERE substr({column}, 1, 3) IN ('w1:', 'w2:')").fetchall():
                     mark, blob = str(rec[column])[:3], bytes.fromhex(str(rec[column])[3:])
-                    uid = str(getattr(memory, "user_id", "") or "default")
+                    rec_keys = rec.keys() if hasattr(rec, "keys") else ()
+                    uid = str(rec["user_id"]) if ("user_id" in rec_keys and rec["user_id"]) else str(getattr(memory, "user_id", "") or "default")
                     aad = f"padam-key-v2|{uid}|{label(rec)}".encode("utf-8") if mark == "w2:" else _aad(label(rec))
                     try:
                         raw = AESGCM(kek).decrypt(blob[:12], blob[12:], aad)
@@ -310,6 +330,8 @@ _WRAPPED = (
     ("connector_state", "token_enc", ("provider", "user_id"), lambda r: f"connector:{r['provider']}"),
     ("owner_wallet_secrets", "secret_enc", ("wallet_id",), lambda r: f"wallet:{r['wallet_id']}"),
     ("sync_identity", "sk_enc", ("user_id",), lambda r: f"sync_identity:{r['device_id']}"),
+    ("sync_ratchet_state", "send_chain_hex", ("user_id", "peer_device_id"), lambda r: f"ratchet:{r['peer_device_id']}:send"),
+    ("sync_ratchet_state", "recv_chain_hex", ("user_id", "peer_device_id"), lambda r: f"ratchet:{r['peer_device_id']}:recv"),
 )
 
 
@@ -338,6 +360,8 @@ def rekey(memory, old_passphrase: str, new_passphrase: str) -> int:
     """
     if not str(new_passphrase or "").strip():
         raise KeyVaultError(t("пустой пароль не защищает ключи", "an empty passphrase protects nothing"))
+    if old_passphrase is None or not str(old_passphrase):
+        raise WrongPassphrase(t("пароль не подходит к этой базе", "the passphrase does not match this database"))
     было = getattr(memory, "_kek", None), getattr(memory, "_kek_salt", None)
     memory._kek = None      # уже открытое хранилище не повод принять любой «прежний» пароль
     try:
@@ -349,9 +373,10 @@ def rekey(memory, old_passphrase: str, new_passphrase: str) -> int:
         raise KeyVaultError(t("защита паролем не включена", "passphrase protection is not on"))
     old_salt = memory._kek_salt
     salt = secrets.token_bytes(16)
-    new_kek = _derive(new_passphrase, salt)
+    new_kek = bytearray(_derive(new_passphrase, salt))
+    new_kek_bytes = bytes(new_kek)
     нонс = secrets.token_bytes(12)
-    check = нонс + AESGCM(new_kek).encrypt(нонс, _CHECK_PLAIN, _CHECK_AAD)
+    check = нонс + AESGCM(new_kek_bytes).encrypt(нонс, _CHECK_PLAIN, _CHECK_AAD)
     conn = memory.store.conn
     ключей = 0
     with memory.store._lock:  # 16.10.2026: то же соединение делят потоки REST-сервера
@@ -379,12 +404,13 @@ def rekey(memory, old_passphrase: str, new_passphrase: str) -> int:
                             raise
                         continue      # до 0.9.7 секрет, завёрнутый ключом базы, носил ту же метку w1: пароль к нему не относится
                     if прежний.startswith("w2:"):
-                        uid = str(getattr(memory, "user_id", "") or "default")
+                        r_keys = r.keys() if hasattr(r, "keys") else ()
+                        uid = str(r["user_id"]) if ("user_id" in r_keys and r["user_id"]) else str(getattr(memory, "user_id", "") or "default")
                         метка, aad = "w2:", f"padam-key-v2|{uid}|{подпись}".encode("utf-8")
                     else:
                         метка, aad = PREFIX, _aad(подпись)
                     nonce = secrets.token_bytes(12)
-                    новый = метка + (nonce + AESGCM(new_kek).encrypt(nonce, сырой, aad)).hex()
+                    новый = метка + (nonce + AESGCM(new_kek_bytes).encrypt(nonce, сырой, aad)).hex()
                     conn.execute(f"UPDATE {table} SET {column} = ? WHERE " + " AND ".join(f"{c} = ?" for c in keys),
                                  (новый, *(r[c] for c in keys)))
                     ключей += table == "anchor_key"
@@ -393,9 +419,33 @@ def rekey(memory, old_passphrase: str, new_passphrase: str) -> int:
             conn.commit()
         except BaseException:
             conn.rollback()
+            for i in range(len(new_kek)):
+                new_kek[i] = 0
             raise
         memory._kek, memory._kek_salt = new_kek, salt.hex()
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         conn.execute("VACUUM")
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     return ключей
+
+
+def audit_vault_posture(memory) -> dict:
+    """Безопасная диагностика состояния хранилища ключей без раскрытия паролей и секретов."""
+    row = _vault_row(memory)
+    enabled = row is not None
+    unlocked = bool(enabled and _current(memory, row))
+    plain_keys = plain_count(memory)
+    w1_row = memory.store.one("SELECT COUNT(*) AS n FROM anchor_key WHERE substr(key_ref, 1, 3) = 'w1:'")
+    w2_row = memory.store.one("SELECT COUNT(*) AS n FROM anchor_key WHERE substr(key_ref, 1, 3) = 'w2:'")
+    unknown = _unknown_wrapped(memory.store.conn)
+    return {
+        "ok": True,
+        "enabled": enabled,
+        "unlocked": unlocked,
+        "kdf": str(row["kdf"]) if row is not None else "none",
+        "plain_keys_count": int(plain_keys),
+        "w1_keys_count": int(w1_row["n"]) if w1_row else 0,
+        "w2_keys_count": int(w2_row["n"]) if w2_row else 0,
+        "unknown_wrapped_tables": list(unknown),
+        "posture": "hardened" if (enabled and plain_keys == 0 and not unknown) else ("needs_wrap" if plain_keys > 0 else "unencrypted"),
+    }

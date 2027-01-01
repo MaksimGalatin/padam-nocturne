@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 import hashlib
 import hmac
 import json
+import math
 import time
 import uuid
 from typing import Any
@@ -58,6 +59,8 @@ CREATE TABLE IF NOT EXISTS shield_dual_unlock_requests (
     completed_at TEXT
 );
 """
+
+DUAL_UNLOCK_TTL_SECONDS = 24 * 3600          # первый ключ, повёрнутый и забытый, через сутки уже не действует
 
 DEFAULT_RBAC_MATRIX: dict[str, dict[str, list[str]]] = {
     "SecurityAdmin": {"allow": ["*"], "deny": []},
@@ -109,6 +112,9 @@ def register_oidc_provider(
     aud = str(audience or "").strip()
     if not iss or not aud or not str(public_key_pem or "").strip():
         raise ValueError("issuer, audience and public_key_pem are required")
+    if alg == "HS256" and "-----BEGIN" in str(public_key_pem):
+        # Открытый ключ знают все: с ним как с секретом HS256 токен подпишет кто угодно.
+        raise ValueError("HS256 needs a shared secret, not a PEM key: use RS256 or ES256 for a public key")
     now = _utc_iso()
     with memory.store._lock:
         memory.store.conn.execute(
@@ -184,6 +190,8 @@ def verify_oidc_jwt(memory: Any, token: str) -> dict[str, Any]:
     except Exception:
         return {"ok": False, "reason": "invalid_jwt_encoding"}
 
+    if not isinstance(hdr, dict) or not isinstance(claims, dict):
+        return {"ok": False, "reason": "malformed_jwt"}
     alg = str(hdr.get("alg") or "").upper()
     if alg in ("", "NONE"):
         return {"ok": False, "reason": "alg_none_rejected"}
@@ -220,14 +228,20 @@ def verify_oidc_jwt(memory: Any, token: str) -> dict[str, Any]:
     aud_ok = (aud == expected_aud) if isinstance(aud, str) else (isinstance(aud, list) and expected_aud in aud)
     if not aud_ok:
         return {"ok": False, "reason": "audience_mismatch"}
-    if float(claims.get("exp") or 0) <= now:
+    try:
+        exp, nbf = float(claims.get("exp") or 0), float(claims.get("nbf") or 0)
+    except (TypeError, ValueError, OverflowError):
+        return {"ok": False, "reason": "invalid_time_claim"}
+    if not math.isfinite(exp) or not math.isfinite(nbf):          # NaN не меньше и не больше ничего: срок не наступил бы никогда
+        return {"ok": False, "reason": "invalid_time_claim"}
+    if exp <= now:
         return {"ok": False, "reason": "token_expired"}
-    if claims.get("nbf") is not None and float(claims["nbf"]) > now + 30:
+    if nbf > now + 30:
         return {"ok": False, "reason": "token_not_yet_valid"}
 
     role_claim = str(prov["role_claim"] or "roles")
     raw_roles = claims.get(role_claim) or []
-    user_roles = [raw_roles] if isinstance(raw_roles, str) else [str(r) for r in raw_roles]
+    user_roles = [raw_roles] if isinstance(raw_roles, str) else [str(r) for r in raw_roles] if isinstance(raw_roles, list) else []
     return {
         "ok": True,
         "sub": str(claims.get("sub") or ""),
@@ -300,6 +314,8 @@ def request_or_approve_dual_unlock(
 
     sub = v["sub"]
     email = v["email"]
+    if not sub.strip():
+        return {"ok": False, "unlocked": False, "reason": "token_without_subject"}
     now = _utc_iso()
 
     if not request_id:
@@ -315,7 +331,7 @@ def request_or_approve_dual_unlock(
         audit_chain.append_audit(
             memory,
             "kill_switch_dual_unlock_initiated",
-            {"request_id": rid, "approver_1_sub": sub, "approver_1_email": email, "reason": reason[:160]},
+            {"request_id": rid, "approver_1_sub": sub, "approver_1_email": email, "reason": str(reason or "")[:160]},
             agent_id=f"oidc:{sub}",
         )
         return {
@@ -335,7 +351,15 @@ def request_or_approve_dual_unlock(
             return {"ok": False, "unlocked": False, "reason": "dual_unlock_request_not_found"}
         if row["status"] != "pending_second_key":
             return {"ok": False, "unlocked": False, "reason": f"request_already_{row['status']}"}
-        if str(row["approver_1_sub"]) == sub:
+        try:
+            age = (datetime.now(timezone.utc) - datetime.fromisoformat(str(row["created_at"]))).total_seconds()
+        except (TypeError, ValueError):
+            age = float("inf")
+        if age > DUAL_UNLOCK_TTL_SECONDS:
+            return {"ok": False, "unlocked": False, "reason": "dual_unlock_request_expired"}
+        # Второй ключ — у другого человека: один сотрудник с двумя входами (разные sub, одна почта) его не заменит.
+        same_mail = bool(email.strip()) and str(row["approver_1_email"] or "").strip().casefold() == email.strip().casefold()
+        if str(row["approver_1_sub"]) == sub or same_mail:
             return {"ok": False, "unlocked": False, "reason": "second_approver_must_be_different_SecurityAdmin"}
 
         memory.store.conn.execute(

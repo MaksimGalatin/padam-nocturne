@@ -512,11 +512,26 @@ def export_encrypted_delta(
 
 def store_incoming(memory, items: list, *, agent_id: str) -> dict[str, int]:
     """Принимает записи с другого устройства: каждая проходит проверку как чужая. Один путь для телефона и компьютера."""
-    from . import config
-    got = {"imported": 0, "quarantined": 0, "too_long": 0}
+    from . import config, erase
+    import hashlib as _hl
+    forgotten = erase.forgotten_ids(memory._спросить, memory.user_id)
+    tombs = [r[0] for r in memory.store.query(
+        "SELECT DISTINCT content_hash_sha256 FROM forget_receipt WHERE user_id = ?", (memory.user_id,)
+    ) if r[0]]
+    got = {"imported": 0, "quarantined": 0, "too_long": 0, "forgotten_skipped": 0}
     for it in items:
-        txt = str(it.get("content") or "").strip() if isinstance(it, dict) else ""
+        if not isinstance(it, dict):
+            continue
+        rid = str(it.get("id") or "")
+        if rid and rid in forgotten:
+            got["forgotten_skipped"] += 1
+            continue
+        txt = str(it.get("content") or "").strip()
         if not txt:
+            continue
+        digest = _hl.sha256(txt.encode("utf-8")).hexdigest()
+        if any(erase.tomb_matches(t, digest) for t in tombs):
+            got["forgotten_skipped"] += 1
             continue
         if len(txt) > config.MAX_CONTENT_CHARS:      # обрезать молча нельзя: человек решит, что запись дошла целиком
             got["too_long"] += 1
@@ -536,13 +551,19 @@ def import_encrypted_delta(memory, token: str, payload: dict[str, Any]) -> dict[
     if not offer:
         return {"ok": False, "error": "invalid_or_expired_token"}
     nonce_str = str(payload.get("nonce_b64") or "").strip()
+    try:
+        nonce_raw = base64.b64decode(nonce_str, validate=True)
+    except Exception:
+        return {"ok": False, "error": "invalid_nonce"}
+    if len(nonce_raw) != 12:
+        return {"ok": False, "error": "invalid_nonce"}
     # 14.12.2026: одноразовое число занимается ДО расшифровки и записи — два одинаковых конверта, пришедшие
-    # одновременно, раньше оба проходили проверку и записывались дважды.
+    # одновременно, раньше оба проходили проверку и записывались дважды. Канонический ключ bytes исключает обход через base64-паддинг.
     with _PAIR_LOCK:
         seen = _CONSUMED_NONCES.setdefault(token, set())
-        if nonce_str in seen:
+        if nonce_raw in seen:
             return {"ok": False, "error": "replay_nonce_rejected"}
-        seen.add(nonce_str)
+        seen.add(nonce_raw)
     try:
         items = decrypt_sync_delta(
             nonce_str,
@@ -574,6 +595,8 @@ def open_lan_door(get_memory, *, host: str | None = None, ttl_sec: int = 300) ->
     from ._httpserver import ThreadingHTTPServer  # без DNS при запуске: на Mac предложение зависало дольше 30 с
 
     ip = host or detect_lan_ip()
+    if ip in ("0.0.0.0", "::", ""):
+        raise ValueError("LAN door cannot bind to unspecified wildcard address")
     until = time.time() + max(30, min(int(ttl_sec), 1800))
     memory = get_memory()
     path = str(memory.store.path)
@@ -620,8 +643,11 @@ def open_lan_door(get_memory, *, host: str | None = None, ttl_sec: int = 300) ->
                 size = int(self.headers.get("Content-Length") or 0)
                 if self.path != "/api/v2/lan-sync/push" or not 0 < size <= 8_000_000:
                     return self._answer(400, {"ok": False, "error": "bad_request"})
+                hdr_tok = (self.headers.get("X-Padam-Lan-Token") or "").strip()
+                if hdr_tok and not self._mine(hdr_tok):
+                    return self._answer(401, {"ok": False, "error": "invalid_or_expired_token"})
                 data = json.loads(self.rfile.read(size))
-                token = str(data.get("token") or "")
+                token = str(data.get("token") or hdr_tok)
                 if not self._mine(token):
                     return self._answer(401, {"ok": False, "error": "invalid_or_expired_token"})
                 self._answer(200, import_encrypted_delta(get_memory(), token, data))

@@ -19,6 +19,7 @@ import fnmatch
 import hashlib
 import hmac
 import json
+import math
 import posixpath
 import secrets
 import time
@@ -98,6 +99,10 @@ def _norm_list(items: Optional[Iterable[str]], *, lower: bool = True) -> List[st
     return out
 
 
+def _has_glob_wildcards(pat: str) -> bool:
+    return any(ch in pat for ch in ("*", "?", "["))
+
+
 def _pattern_covered_by(child_pat: str, parent_pats: Sequence[str]) -> bool:
     if not parent_pats:
         return False
@@ -106,11 +111,11 @@ def _pattern_covered_by(child_pat: str, parent_pats: Sequence[str]) -> bool:
         pp = p.strip().lower()
         if pp == "*" or pp == c:
             return True
-        if fnmatch.fnmatchcase(c, pp):
+        if pp.endswith("/**") and c.startswith(pp[:-2]):
             return True
         if pp.endswith("/*") and c.startswith(pp[:-1]):
             return True
-        if pp.endswith("/**") and c.startswith(pp[:-2]):
+        if not _has_glob_wildcards(c) and fnmatch.fnmatchcase(c, pp):
             return True
     return False
 
@@ -153,9 +158,13 @@ def _decode_token(token: str) -> Tuple[Optional[Dict[str, Any]], Optional[bytes]
 def _collect_chain_locked(conn: Any, uid: str, token_id: str) -> Tuple[Optional[List[Dict[str, Any]]], str]:
     """Читает цепочку мандатов от текущего до корневого под уже взятым `_lock`."""
     chain: List[Dict[str, Any]] = []
+    seen_ids: set[str] = set()
     cur = token_id
     depth = 0
     while cur and depth < 32:
+        if cur in seen_ids:
+            return None, "CAP-CHAIN-CYCLE"
+        seen_ids.add(cur)
         row = conn.execute(
             "SELECT token_id, parent_id, root_id, agent_id, scope_json, calls_used, spent_cents, "
             "revoked, expires_at, hmac_sig FROM shield_capabilities WHERE token_id = ? AND user_id = ?",
@@ -179,6 +188,8 @@ def _collect_chain_locked(conn: Any, uid: str, token_id: str) -> Tuple[Optional[
         )
         cur = row[1]
         depth += 1
+    if cur:
+        return None, "CAP-CHAIN-TOO-DEEP"
     return chain, ""
 
 
@@ -196,16 +207,22 @@ def issue_capability_token(
 ) -> Dict[str, Any]:
     """Выпускает корневой подписанный Capability Token для агента."""
     _ensure_tables(memory)
+    if not math.isfinite(float(max_spend_cents)) or float(max_spend_cents) < 0:
+        raise ValueError("max_spend_cents must be finite and >= 0")
+    if int(ttl_sec) <= 0 or int(max_calls) <= 0:
+        raise ValueError("ttl_sec and max_calls must be > 0")
     now = time.time()
     uid = str(getattr(memory, "user_id", "") or "")
     token_id = "cap_" + secrets.token_hex(8)
-    expires_at = now + max(1, int(ttl_sec))
+    expires_at = now + int(ttl_sec)
+    clean_agent = "".join(ch for ch in str(agent_id or "default") if ord(ch) >= 32)[:96] or "default"
+    clean_label = "".join(ch for ch in str(label or "") if ord(ch) >= 32)[:128]
     scope = {
         "allowed_tools": _norm_list(allowed_tools, lower=True),
         "allowed_paths": [_norm_path(p) for p in _norm_list(allowed_paths, lower=False)],
         "allowed_domains": _norm_list(allowed_domains, lower=True),
-        "max_calls": max(1, int(max_calls)),
-        "max_spend_cents": max(0.0, float(max_spend_cents)),
+        "max_calls": int(max_calls),
+        "max_spend_cents": round(float(max_spend_cents), 4),
     }
     payload = {
         "v": 1,
@@ -213,12 +230,12 @@ def issue_capability_token(
         "token_id": token_id,
         "parent_id": None,
         "root_id": token_id,
-        "agent_id": str(agent_id or "default"),
+        "agent_id": clean_agent,
         "scope": scope,
         "iat": round(now, 3),
         "exp": round(expires_at, 3),
     }
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
     sig = _sign_payload(memory, raw)
     token_str = _encode_token(payload, sig)
 
@@ -236,7 +253,7 @@ def issue_capability_token(
                 uid,
                 token_id,
                 payload["agent_id"],
-                str(label or ""),
+                clean_label,
                 json.dumps(scope, ensure_ascii=False),
                 expires_at,
                 now,
@@ -357,13 +374,15 @@ def attenuate_capability_token(
 
         rem_spend = min(max(0.0, float(n["scope"].get("max_spend_cents", 0.0)) - n["spent_cents"]) for n in chain)
         c_max_spend = float(max_spend_cents) if max_spend_cents is not None else rem_spend
-        if c_max_spend > rem_spend + 1e-6 or c_max_spend < 0:
+        if (not math.isfinite(c_max_spend)) or c_max_spend > rem_spend + 1e-6 or c_max_spend < 0:
             violations.append(_msg(f"Бюджет {c_max_spend:.2f}¢ превышает остаток цепочки ({rem_spend:.2f}¢)",
                 f"The budget {c_max_spend:.2f}¢ exceeds the rest of the chain ({rem_spend:.2f}¢)"))
 
         min_exp = min(n["expires_at"] for n in chain)
+        if ttl_sec is not None and int(ttl_sec) <= 0:
+            violations.append("Child capability TTL must be > 0 seconds")
         c_exp = (now + int(ttl_sec)) if ttl_sec is not None else min_exp
-        if c_exp > min_exp + 1.0:
+        if (not math.isfinite(c_exp)) or c_exp > min_exp + 1.0:
             violations.append(_msg("Нельзя продлить TTL дочернего мандата дольше родительского", "A child capability cannot have a longer TTL than its parent"))
 
         if violations:
@@ -389,12 +408,12 @@ def attenuate_capability_token(
             "token_id": token_id,
             "parent_id": parent_id,
             "root_id": parent["root_id"],
-            "agent_id": str(delegate_agent_id or "subagent"),
+            "agent_id": "".join(ch for ch in str(delegate_agent_id or "subagent") if ord(ch) >= 32)[:96] or "subagent",
             "scope": c_scope,
             "iat": round(now, 3),
             "exp": round(c_exp, 3),
         }
-        child_raw = json.dumps(child_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        child_raw = json.dumps(child_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
         child_sig = _sign_payload(memory, child_raw)
         child_token = _encode_token(child_payload, child_sig)
 
@@ -411,7 +430,7 @@ def attenuate_capability_token(
                 parent_id,
                 parent["root_id"],
                 child_payload["agent_id"],
-                str(label or ""),
+                "".join(ch for ch in str(label or "") if ord(ch) >= 32)[:128],
                 json.dumps(c_scope, ensure_ascii=False),
                 c_exp,
                 now,
@@ -460,7 +479,10 @@ def verify_and_consume_capability(
         }
 
     token_id = str(payload.get("token_id") or "")
-    spend = max(0.0, float(spend_cents))
+    spend_raw = float(spend_cents)
+    if not math.isfinite(spend_raw) or spend_raw < 0:
+        return {"ok": False, "allowed": False, "blocked": True, "rule_id": "CAP-INVALID-SPEND", "reason": "spend_cents must be finite and non-negative"}
+    spend = spend_raw
     now = time.time()
 
     with memory.store._lock:
@@ -656,3 +678,34 @@ def list_capability_tokens(memory: Any, *, include_revoked: bool = False) -> Dic
             }
         )
     return {"ok": True, "count": len(items), "items": items}
+
+
+def audit_active_token_surface(memory: Any) -> Dict[str, Any]:
+    """Оценивает поверхность активных мандатов: wildcard-права, истекшие токены и остаточный бюджет."""
+    all_toks = list_capability_tokens(memory, include_revoked=True)["items"]
+    active = [t for t in all_toks if not t["revoked"] and not t["expired"]]
+    revoked_cnt = sum(1 for t in all_toks if t["revoked"])
+    expired_cnt = sum(1 for t in all_toks if not t["revoked"] and t["expired"])
+    wildcard_ids: list[str] = []
+    remaining_spend = 0.0
+    remaining_calls = 0
+
+    for t in active:
+        sc = t.get("scope") or {}
+        tools = [str(x) for x in (sc.get("allowed_tools") or [])]
+        if any(x == "*" or x.endswith(":*") for x in tools):
+            wildcard_ids.append(str(t["token_id"]))
+        remaining_spend += max(0.0, float(sc.get("max_spend_cents") or 0.0) - float(t.get("spent_cents") or 0.0))
+        remaining_calls += max(0, int(sc.get("max_calls") or 0) - int(t.get("calls_used") or 0))
+
+    return {
+        "ok": True,
+        "total_tokens": len(all_toks),
+        "active_count": len(active),
+        "revoked_count": revoked_cnt,
+        "expired_count": expired_cnt,
+        "wildcard_active_tokens": wildcard_ids,
+        "wildcard_active_count": len(wildcard_ids),
+        "remaining_spend_cents": round(remaining_spend, 2),
+        "remaining_calls": remaining_calls,
+    }

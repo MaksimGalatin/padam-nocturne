@@ -29,6 +29,7 @@ from typing import Any
 
 from . import __version__, net_guard, safety
 from .i18n import t as _msg
+from .paths import in_home
 
 АДРЕС_ПО_УМОЛЧАНИЮ = "https://aifa.works/api/mcp"
 ТАЙМАУТ = 30
@@ -428,7 +429,7 @@ def _lookup_map_record(domain: str, *, allow_live_fetch: bool = True) -> dict[st
     clean_dom = str(domain or "").strip().lower()
     if not clean_dom:
         return {}
-    leads_dir = _pl.Path(os.environ.get("PADAM_OUTREACH_LEADS_DIR") or (_pl.Path.home() / ".padam" / "outreach"))
+    leads_dir = _pl.Path(os.environ.get("PADAM_OUTREACH_LEADS_DIR") or in_home("outreach"))
     explicit_csv = os.environ.get("PADAM_OUTREACH_LEADS_CSV", "").strip()
     csv_candidates = tuple(
         p for p in (

@@ -14,13 +14,15 @@
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import hmac
 import json
 import os
 import secrets
+import threading
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Any, Sequence
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
@@ -44,6 +46,12 @@ _MODP_P = int(
 )
 _MODP_Q = (_MODP_P - 1) // 2
 _MODP_G = 2
+
+
+@functools.lru_cache(maxsize=4096)
+def _is_valid_modp_subgroup_point(c: int) -> bool:
+    """Кэшированная проверка принадлежности подгруппе порядка Q (исключает элементы порядка 2)."""
+    return isinstance(c, int) and not isinstance(c, bool) and 1 <= c < _MODP_P and pow(c, _MODP_Q, _MODP_P) == 1
 
 
 class GF256:
@@ -120,6 +128,8 @@ class PhoenixShard:
         index, threshold = body[4], body[5]
         if epoch != int(parts[1]) or index != int(parts[2]) or threshold != int(parts[3]):
             raise ValueError("Shard header metadata tampering detected")
+        if not (1 <= index <= 255) or not (2 <= threshold <= 255):
+            raise ValueError("Invalid Phoenix shard index or threshold")
         return cls(index=index, threshold=threshold, payload=body[6:], epoch=epoch)
 
 
@@ -150,14 +160,24 @@ class ShamirSecretSharing:
         if not shards:
             raise ValueError("No shards provided")
         epoch = shards[0].epoch
-        threshold = shards[0].threshold
+        threshold = int(shards[0].threshold)
         secret_len = len(shards[0].payload)
+        if not (2 <= threshold <= 255):
+            raise ValueError(f"Invalid shard threshold: {threshold}")
+        if secret_len <= 0:
+            raise ValueError("Shard payload must not be empty")
         unique: dict[int, PhoenixShard] = {}
         for s in shards:
+            if s.index < 1 or s.index > 255:
+                raise ValueError(f"Invalid shard index (must be 1..255): {s.index}")
             if s.epoch != epoch:
                 raise ValueError(f"Mixed shard epochs detected: {s.epoch} != {epoch}")
             if s.threshold != threshold or len(s.payload) != secret_len:
                 raise ValueError("Inconsistent shard metadata or payload length")
+            if s.index in unique:
+                if not hmac.compare_digest(unique[s.index].payload, s.payload):
+                    raise ValueError(f"Conflicting duplicate shard index: {s.index}")
+                continue
             unique[s.index] = s
         if len(unique) < threshold:
             raise ValueError(f"Quorum not reached: need {threshold} shards, got {len(unique)}")
@@ -172,12 +192,16 @@ class ShamirSecretSharing:
                     den = GF256.mul(den, x_i ^ x_j)
             lagrange.append(GF256.div(num, den))
         recovered = bytearray(secret_len)
-        for b_idx in range(secret_len):
-            val = 0
-            for i, shard in enumerate(selected):
-                val ^= GF256.mul(shard.payload[b_idx], lagrange[i])
-            recovered[b_idx] = val
-        return bytes(recovered)
+        try:
+            for b_idx in range(secret_len):
+                val = 0
+                for i, shard in enumerate(selected):
+                    val ^= GF256.mul(shard.payload[b_idx], lagrange[i])
+                recovered[b_idx] = val
+            return bytes(recovered)
+        finally:
+            for z_i in range(len(recovered)):
+                recovered[z_i] = 0
 
 
 class ProactiveSecretRefresh:
@@ -206,18 +230,28 @@ class ProactiveSecretRefresh:
         *,
         new_epoch: int | None = None,
     ) -> PhoenixShard:
+        if not incoming_deltas:
+            raise ValueError("incoming_deltas must not be empty")
+        target_ep = old_shard.epoch + 1 if new_epoch is None else int(new_epoch)
+        if target_ep <= old_shard.epoch:
+            raise ValueError("new_epoch must exceed old_shard.epoch")
         secret_len = len(old_shard.payload)
         updated = bytearray(old_shard.payload)
-        for delta in incoming_deltas:
-            if len(delta) != secret_len:
-                raise ValueError("Delta length mismatch")
-            for i in range(secret_len):
-                updated[i] ^= delta[i]
+        try:
+            for delta in incoming_deltas:
+                if len(delta) != secret_len:
+                    raise ValueError("Delta length mismatch")
+                for i in range(secret_len):
+                    updated[i] ^= delta[i]
+            payload_out = bytes(updated)
+        finally:
+            for i in range(len(updated)):
+                updated[i] = 0
         return PhoenixShard(
             index=old_shard.index,
             threshold=old_shard.threshold,
-            payload=bytes(updated),
-            epoch=old_shard.epoch + 1 if new_epoch is None else int(new_epoch),
+            payload=payload_out,
+            epoch=target_ep,
         )
 
 
@@ -243,15 +277,29 @@ class PhoenixMitosisProtocol:
         *,
         new_sister_index: int,
     ) -> bytes:
-        k = quorum_shards[0].threshold
+        if not quorum_shards:
+            raise ValueError("quorum_shards must not be empty")
         if not 1 <= int(new_sister_index) <= 255:
             # Точка 0 — это сам секрет: вычислить её здесь значило бы раскрыть мастер-ключ.
             raise ValueError("new_sister_index must be between 1 and 255")
-        if len(quorum_shards) < k:
-            raise ValueError(f"Need >= {k} shards to derive point for sister #{new_sister_index}")
-        selected = quorum_shards[:k]
+        ref_epoch = quorum_shards[0].epoch
+        k = int(quorum_shards[0].threshold)
+        secret_len = len(quorum_shards[0].payload)
+        if not (2 <= k <= 255) or secret_len <= 0:
+            raise ValueError("Invalid shard metadata in quorum_shards")
+        unique: dict[int, PhoenixShard] = {}
+        for s in quorum_shards:
+            if not (1 <= s.index <= 255):
+                raise ValueError(f"Invalid shard index: {s.index}")
+            if s.epoch != ref_epoch or s.threshold != k or len(s.payload) != secret_len:
+                raise ValueError("Mismatched shard epoch, threshold, or payload length in mitosis quorum")
+            if s.index in unique:
+                raise ValueError(f"Duplicate shard index in prepare_seed_for_new_sister: {s.index}")
+            unique[s.index] = s
+        if len(unique) < k:
+            raise ValueError(f"Need >= {k} unique shards to derive point for sister #{new_sister_index}")
+        selected = list(unique.values())[:k]
         xs = [s.index for s in selected]
-        secret_len = len(selected[0].payload)
         l_target = cls.compute_lagrange_at_target(xs, new_sister_index)
         base_y = bytearray(secret_len)
         for b_idx in range(secret_len):
@@ -279,18 +327,100 @@ class PhoenixMitosisProtocol:
         new_threshold: int,
         new_epoch: int,
     ) -> PhoenixShard:
+        idx = int(sister_index)
+        thresh = int(new_threshold)
+        ep = int(new_epoch)
+        if not (1 <= idx <= 255):
+            raise ValueError("sister_index must be between 1 and 255")
+        if not (2 <= thresh <= 255):
+            raise ValueError("new_threshold must be between 2 and 255")
+        if ep < 1:
+            raise ValueError("new_epoch must be >= 1")
+        if not base_payload:
+            raise ValueError("base_payload must not be empty")
+        if not incoming_deltas:
+            raise ValueError("incoming_deltas must not be empty")
         updated = bytearray(base_payload)
-        for delta in incoming_deltas:
-            if len(delta) != len(updated):
-                raise ValueError("Mitosis delta length mismatch")
+        seen_deltas: set[bytes] = set()
+        try:
+            for delta in incoming_deltas:
+                if len(delta) != len(updated):
+                    raise ValueError("Mitosis delta length mismatch")
+                d_bytes = bytes(delta)
+                if d_bytes in seen_deltas and any(b != 0 for b in d_bytes):
+                    raise ValueError("Duplicate non-zero mitosis delta detected")
+                seen_deltas.add(d_bytes)
+                for i in range(len(updated)):
+                    updated[i] ^= d_bytes[i]
+            payload_out = bytes(updated)
+        finally:
             for i in range(len(updated)):
-                updated[i] ^= delta[i]
+                updated[i] = 0
         return PhoenixShard(
-            index=sister_index,
-            threshold=new_threshold,
-            payload=bytes(updated),
-            epoch=new_epoch,
+            index=idx,
+            threshold=thresh,
+            payload=payload_out,
+            epoch=ep,
         )
+
+    @classmethod
+    def verify_gf256_quorum_consistency(
+        cls,
+        shards: Sequence[PhoenixShard],
+    ) -> dict[str, Any]:
+        """Проверяет математическую согласованность GF(2^8)-долей без сборки секрета в x=0."""
+        if not shards:
+            raise ValueError("shards must not be empty")
+        ref_epoch = int(shards[0].epoch)
+        k = int(shards[0].threshold)
+        secret_len = len(shards[0].payload)
+        if not (2 <= k <= 255) or secret_len <= 0:
+            raise ValueError("Invalid shard metadata")
+        unique: dict[int, PhoenixShard] = {}
+        conflicts: list[int] = []
+        for s in shards:
+            if not (1 <= s.index <= 255) or int(s.epoch) != ref_epoch or int(s.threshold) != k or len(s.payload) != secret_len:
+                raise ValueError("Mismatched shard metadata in GF(2^8) consistency check")
+            if s.index in unique:
+                if not hmac.compare_digest(unique[s.index].payload, s.payload):
+                    conflicts.append(int(s.index))
+                continue
+            unique[s.index] = s
+        if conflicts:
+            return {
+                "ok": False,
+                "reason": "conflicting_duplicate_index",
+                "conflicting_indexes": sorted(set(conflicts)),
+                "checked_extra_shards": 0,
+            }
+        ordered = list(unique.values())
+        if len(ordered) < k:
+            return {
+                "ok": False,
+                "reason": "insufficient_unique_shards",
+                "unique_shards": len(ordered),
+                "required_threshold": k,
+                "checked_extra_shards": 0,
+            }
+        basis = ordered[:k]
+        mismatched: list[int] = []
+        for extra in ordered[k:]:
+            derived = bytearray(cls.prepare_seed_for_new_sister(basis, new_sister_index=extra.index))
+            try:
+                if not hmac.compare_digest(derived, extra.payload):
+                    mismatched.append(int(extra.index))
+            finally:
+                for i in range(len(derived)):
+                    derived[i] = 0
+        return {
+            "ok": len(mismatched) == 0,
+            "reason": "ok" if not mismatched else "inconsistent_extra_shards",
+            "epoch": ref_epoch,
+            "threshold": k,
+            "unique_shards": len(ordered),
+            "checked_extra_shards": len(ordered) - k,
+            "mismatched_indexes": mismatched,
+        }
 
 
 @dataclass(frozen=True)
@@ -325,20 +455,35 @@ class VerifiableShard:
     @classmethod
     def from_passport_string(cls, passport: str) -> "VerifiableShard":
         """Восстанавливает проверяемый шард и валидирует контрольную сумму."""
-        parts = passport.strip().split(":")
+        raw_passport = str(passport or "").strip()
+        if len(raw_passport) > 16384:
+            raise ValueError("Feldman VSS passport exceeds maximum allowed length")
+        parts = raw_passport.split(":")
         if len(parts) != 6 or parts[0] != "PHOENIX-VSS-v1":
             raise ValueError("Invalid Feldman VSS passport format")
-        _, _ep, _idx, _thr, checksum, b64 = parts
+        _, ep_s, idx_s, thr_s, checksum, b64 = parts
         raw = base64.urlsafe_b64decode(b64.encode("ascii"))
         if not hmac.compare_digest(hashlib.sha256(raw).hexdigest()[:8], checksum):
             raise ValueError("Feldman VSS passport checksum mismatch")
         obj = json.loads(raw.decode("utf-8"))
+        idx = int(obj["index"])
+        ep = int(obj["epoch"])
+        thr = int(obj["threshold"])
+        sec_len = int(obj["secret_len"])
+        commitments = tuple(int(c, 16) for c in obj["commitments_hex"])
+        if ep != int(ep_s) or idx != int(idx_s) or thr != int(thr_s):
+            raise ValueError("Feldman VSS passport header tampering detected")
+        if not (1 <= idx <= 255) or not (2 <= len(commitments) <= 255) or thr != len(commitments) or not (1 <= sec_len <= 240):
+            raise ValueError("Invalid Feldman VSS shard metadata")
+        share_val = int(obj["share_hex"], 16)
+        if not (0 <= share_val < _MODP_Q):
+            raise ValueError("Feldman VSS share_value out of subgroup range")
         return cls(
-            index=int(obj["index"]),
-            share_value=int(obj["share_hex"], 16),
-            commitments=tuple(int(c, 16) for c in obj["commitments_hex"]),
-            secret_len=int(obj["secret_len"]),
-            epoch=int(obj["epoch"]),
+            index=idx,
+            share_value=share_val,
+            commitments=commitments,
+            secret_len=sec_len,
+            epoch=ep,
         )
 
 
@@ -364,6 +509,8 @@ class MitosisMandate:
     root_commitment_hex: str
     signer_pubkey_hex: str
     signature_hex: str
+    quorum_signatures: tuple[tuple[str, str], ...] = ()
+    target_sister_id: str = ""
 
 
 class FeldmanVSS:
@@ -403,11 +550,24 @@ class FeldmanVSS:
         return shards
 
     @staticmethod
-    def verify_shard(shard: VerifiableShard) -> bool:
-        """Математически проверяет g^{y_i} == prod(C_m^{i^m}) mod P без раскрытия секрета."""
+    def _valid_subgroup_commitment(c: int) -> bool:
+        """Проверяет, что обязательство принадлежит безопасной подгруппе порядка Q (исключает элементы порядка 2)."""
+        return _is_valid_modp_subgroup_point(c)
+
+    @classmethod
+    def verify_shard(cls, shard: VerifiableShard) -> bool:
+        """Математически проверяет g^{y_i} == prod(C_m^{i^m}) mod P и подгруппу порядка Q без раскрытия секрета."""
+        x = shard.index
+        if isinstance(x, bool) or not isinstance(x, int) or not (1 <= x <= 255):
+            return False
+        if not shard.commitments or len(shard.commitments) < 2 or len(shard.commitments) > 255:
+            return False
+        if isinstance(shard.share_value, bool) or not isinstance(shard.share_value, int) or not (0 <= shard.share_value < _MODP_Q):
+            return False
+        if not all(cls._valid_subgroup_commitment(c_m) for c_m in shard.commitments):
+            return False
         lhs = pow(_MODP_G, shard.share_value, _MODP_P)
         rhs = 1
-        x = shard.index
         for m, c_m in enumerate(shard.commitments):
             exp = pow(x, m, _MODP_Q)
             rhs = (rhs * pow(c_m, exp, _MODP_P)) % _MODP_P
@@ -440,12 +600,19 @@ class FeldmanVSS:
             delta_commitments=delta_commitments,
         )
 
-    @staticmethod
-    def verify_refresh_delta(pkg: VerifiableRefreshPackage, holder_index: int) -> bool:
-        """Проверяет g^{delta_i} == prod_{m=1..t-1} D_m^{i^m} mod P без раскрытия полинома."""
-        if holder_index not in pkg.deltas_by_index:
+    @classmethod
+    def verify_refresh_delta(cls, pkg: VerifiableRefreshPackage, holder_index: int) -> bool:
+        """Проверяет g^{delta_i} == prod_{m=1..t-1} D_m^{i^m} mod P и подгруппу порядка Q без раскрытия полинома."""
+        if isinstance(holder_index, bool) or not isinstance(holder_index, int) or not (1 <= holder_index <= 255):
             return False
-        lhs = pow(_MODP_G, pkg.deltas_by_index[holder_index], _MODP_P)
+        if not pkg.delta_commitments or holder_index not in pkg.deltas_by_index:
+            return False
+        delta_val = pkg.deltas_by_index[holder_index]
+        if isinstance(delta_val, bool) or not isinstance(delta_val, int) or not (0 <= delta_val < _MODP_Q):
+            return False
+        if not all(cls._valid_subgroup_commitment(d_m) for d_m in pkg.delta_commitments):
+            return False
+        lhs = pow(_MODP_G, delta_val, _MODP_P)
         rhs = 1
         for m, d_m in enumerate(pkg.delta_commitments, start=1):
             exp = pow(holder_index, m, _MODP_Q)
@@ -464,13 +631,25 @@ class FeldmanVSS:
             raise ValueError("Shards sequence must not be empty")
         base = shards[0]
         threshold = len(base.commitments)
-        total = len(shards)
+        if threshold < 2 or int(base.secret_len) <= 0:
+            raise PermissionError("Invalid base commitments or secret_len in proactive refresh")
         target_epoch = base.epoch + 1 if new_epoch is None else int(new_epoch)
         if target_epoch <= base.epoch:
             raise ValueError("new_epoch must strictly exceed current epoch")
+        seen_idx: set[int] = set()
+        max_idx = 0
         for s in shards:
+            if not (1 <= int(s.index) <= 255):
+                raise PermissionError(f"Out-of-range shard index {s.index} in proactive refresh")
+            if s.index in seen_idx:
+                raise PermissionError(f"Duplicate shard index {s.index} in proactive refresh")
+            seen_idx.add(s.index)
+            max_idx = max(max_idx, int(s.index))
             if s.epoch != base.epoch or s.commitments != base.commitments or not cls.verify_shard(s):
                 raise PermissionError("All input shards must share the same valid commitments and epoch")
+        total = max(len(shards), max_idx)
+        if total < threshold:
+            raise PermissionError("Insufficient shards for proactive refresh threshold")
 
         packages = [
             cls.generate_zero_hole_package(
@@ -508,99 +687,160 @@ class FeldmanVSS:
         return refreshed, packages
 
     @classmethod
-    def mitosis_verifiable(
+    def _build_rekey_shards_and_mandate(
         cls,
         quorum_shards: Sequence[VerifiableShard],
         *,
         new_total_shares: int,
-        new_threshold: int | None = None,
+        target_threshold: int,
         mandate_signer_sk_hex: str | None = None,
+        quorum_signer_sks_hex: Sequence[str] | None = None,
+        external_refresh_packages: Sequence[VerifiableRefreshPackage] | None = None,
+        expected_commitments: Sequence[int] | None = None,
         new_epoch: int | None = None,
+        target_sister_id: str = "",
+        allow_shrink: bool = False,
     ) -> tuple[list[VerifiableShard], MitosisMandate | None]:
-        """Выполняет распределённый митоз Feldman VSS (k-из-N -> (k+1)-из-(N+1)) без сборки секрета."""
         if not quorum_shards:
             raise ValueError("quorum_shards must not be empty")
-        base = quorum_shards[0]
+        expected = None if expected_commitments is None else tuple(int(c) for c in expected_commitments)
+        valid_pool: list[VerifiableShard] = []
+        seen_idx: dict[int, VerifiableShard] = {}
+        for s in quorum_shards:
+            if not (1 <= s.index <= 255) or not (expected is None or s.commitments == expected) or not cls.verify_shard(s):
+                continue
+            if s.index in seen_idx:
+                if seen_idx[s.index].share_value != s.share_value:
+                    raise PermissionError(f"Conflicting shard values for index {s.index}")
+                continue
+            seen_idx[s.index] = s
+            valid_pool.append(s)
+        if not valid_pool:
+            raise PermissionError("Invalid or mismatched shard in verifiable mitosis quorum")
+        base = valid_pool[0]
         old_threshold = len(base.commitments)
-        if len(quorum_shards) < old_threshold:
-            raise PermissionError("Insufficient shards for verifiable mitosis")
-        for s in quorum_shards[:old_threshold]:
-            if s.epoch != base.epoch or s.commitments != base.commitments or not cls.verify_shard(s):
+        if old_threshold < 2 or not (1 <= int(base.secret_len) <= 240):
+            raise PermissionError("Invalid commitments threshold or secret_len in verifiable mitosis quorum")
+        for s in valid_pool:
+            if s.epoch != base.epoch or s.commitments != base.commitments:
                 raise PermissionError("Invalid or mismatched shard in verifiable mitosis quorum")
+        if len(valid_pool) < old_threshold:
+            raise PermissionError("Insufficient shards for verifiable mitosis")
 
-        target_threshold = old_threshold + 1 if new_threshold is None else int(new_threshold)
-        if target_threshold < old_threshold or not (2 <= target_threshold <= new_total_shares <= 255):
+        if (not allow_shrink and target_threshold < old_threshold) or not (2 <= target_threshold <= new_total_shares <= 255):
             raise ValueError("Invalid target_threshold or new_total_shares for mitosis")
 
-        selected = list(quorum_shards[:old_threshold])
+        selected = valid_pool[:old_threshold]
         target_epoch = base.epoch + 1 if new_epoch is None else int(new_epoch)
         if target_epoch <= base.epoch:
             raise ValueError("Mitosis target epoch must exceed current epoch")
 
-        # Детерминированные/случайные нулевые поправки степени target_threshold-1 повышают степень полинома без раскрытия S.
-        packages = [
-            cls.generate_zero_hole_package(
-                sender_index=s.index,
-                target_threshold=target_threshold,
-                target_total_shares=new_total_shares,
-            )
-            for s in selected
-        ]
+        if allow_shrink and target_threshold < old_threshold:
+            if external_refresh_packages is not None:
+                raise ValueError("external_refresh_packages cannot lower threshold below old_threshold")
+            raw_secret, _ = cls.audit_and_reconstruct(selected, expected_commitments=base.commitments)
+            sec_buf = bytearray(raw_secret)
+            try:
+                new_shards = cls.split_verifiable(
+                    bytes(sec_buf),
+                    threshold=target_threshold,
+                    total_shares=new_total_shares,
+                    epoch=target_epoch,
+                )
+            finally:
+                for z_i in range(len(sec_buf)):
+                    sec_buf[z_i] = 0
+            new_comm_tuple = new_shards[0].commitments
+            if new_comm_tuple[0] != base.commitments[0]:
+                raise PermissionError("Root commitment invariance violated during threshold shrink")
+        else:
+            if external_refresh_packages is not None:
+                packages = list(external_refresh_packages)
+                if not packages:
+                    raise ValueError("external_refresh_packages must not be empty when provided")
+                seen_senders: set[int] = set()
+                for pkg in packages:
+                    if pkg.sender_index in seen_senders:
+                        raise PermissionError(f"Duplicate sender_index {pkg.sender_index} in external_refresh_packages")
+                    seen_senders.add(pkg.sender_index)
+                    if int(pkg.target_threshold) != target_threshold or len(pkg.delta_commitments) != target_threshold - 1:
+                        raise PermissionError("Invalid external mitosis refresh package parameters")
+                    for target_x in range(1, new_total_shares + 1):
+                        if not cls.verify_refresh_delta(pkg, target_x):
+                            raise PermissionError(f"Zero-hole delta verification failed for x={target_x}")
+            else:
+                packages = [
+                    cls.generate_zero_hole_package(
+                        sender_index=s.index,
+                        target_threshold=target_threshold,
+                        target_total_shares=new_total_shares,
+                    )
+                    for s in selected
+                ]
 
-        # Обязательства C'_0 = C_0, для 1..target_threshold-1 добавляем D_{j,m} (расширяя длину с old_threshold до target_threshold).
-        new_commitments: list[int] = [base.commitments[0]]
-        for m in range(1, target_threshold):
-            val = base.commitments[m] if m < old_threshold else 1
-            for pkg in packages:
-                val = (val * pkg.delta_commitments[m - 1]) % _MODP_P
-            new_commitments.append(val)
-        new_comm_tuple = tuple(new_commitments)
+            new_commitments: list[int] = [base.commitments[0]]
+            for m in range(1, target_threshold):
+                val = base.commitments[m] if m < old_threshold else 1
+                for pkg in packages:
+                    val = (val * pkg.delta_commitments[m - 1]) % _MODP_P
+                new_commitments.append(val)
+            new_comm_tuple = tuple(new_commitments)
 
-        # Каждая новая доля x in 1..new_total_shares вычисляется из поддолей y_i * L_i(x) mod Q + поправки h_j(x).
-        new_shards: list[VerifiableShard] = []
-        for target_x in range(1, new_total_shares + 1):
-            y_new = 0
-            for i, s_i in enumerate(selected):
-                num, den = 1, 1
-                for j, s_j in enumerate(selected):
-                    if i != j:
-                        num = (num * (target_x - s_j.index)) % _MODP_Q
-                        den = (den * (s_i.index - s_j.index)) % _MODP_Q
-                l_ix = (num * pow(den, -1, _MODP_Q)) % _MODP_Q
-                y_new = (y_new + s_i.share_value * l_ix) % _MODP_Q
-            for pkg in packages:
-                y_new = (y_new + pkg.deltas_by_index[target_x]) % _MODP_Q
-            cand = VerifiableShard(
-                index=target_x,
-                share_value=y_new,
-                commitments=new_comm_tuple,
-                secret_len=base.secret_len,
-                epoch=target_epoch,
-            )
-            if not cls.verify_shard(cand):
-                raise PermissionError(f"Constructed mitosis shard #{target_x} failed Feldman verification")
-            new_shards.append(cand)
+            new_shards = []
+            for target_x in range(1, new_total_shares + 1):
+                y_new = 0
+                for i, s_i in enumerate(selected):
+                    num, den = 1, 1
+                    for j, s_j in enumerate(selected):
+                        if i != j:
+                            num = (num * (target_x - s_j.index)) % _MODP_Q
+                            den = (den * (s_i.index - s_j.index)) % _MODP_Q
+                    l_ix = (num * pow(den, -1, _MODP_Q)) % _MODP_Q
+                    y_new = (y_new + s_i.share_value * l_ix) % _MODP_Q
+                for pkg in packages:
+                    y_new = (y_new + pkg.deltas_by_index[target_x]) % _MODP_Q
+                cand = VerifiableShard(
+                    index=target_x,
+                    share_value=y_new,
+                    commitments=new_comm_tuple,
+                    secret_len=base.secret_len,
+                    epoch=target_epoch,
+                )
+                if not cls.verify_shard(cand):
+                    raise PermissionError(f"Constructed mitosis shard #{target_x} failed Feldman verification")
+                new_shards.append(cand)
 
+        clean_target = str(target_sister_id or "").strip().lower()
         mandate: MitosisMandate | None = None
+        signer_sks: list[str] = []
         if mandate_signer_sk_hex:
+            signer_sks.append(mandate_signer_sk_hex)
+        if quorum_signer_sks_hex:
+            for item in quorum_signer_sks_hex:
+                if item and item not in signer_sks:
+                    signer_sks.append(item)
+        if signer_sks:
             from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-            sk = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(mandate_signer_sk_hex))
-            pk_hex = sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
             root_hex = hex(new_comm_tuple[0])[2:]
-            body = json.dumps(
-                {
-                    "schema": "phoenix-mitosis-mandate-v1",
-                    "from_epoch": int(base.epoch),
-                    "to_epoch": target_epoch,
-                    "old_threshold": old_threshold,
-                    "new_threshold": target_threshold,
-                    "new_total_shares": int(new_total_shares),
-                    "root_commitment_hex": root_hex,
-                },
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode("utf-8")
+            body_obj: dict[str, Any] = {
+                "schema": "phoenix-mitosis-mandate-v1",
+                "from_epoch": int(base.epoch),
+                "to_epoch": target_epoch,
+                "old_threshold": old_threshold,
+                "new_threshold": target_threshold,
+                "new_total_shares": int(new_total_shares),
+                "root_commitment_hex": root_hex,
+            }
+            if clean_target:
+                body_obj["target_sister_id"] = clean_target
+            body = json.dumps(body_obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            sigs: list[tuple[str, str]] = []
+            for sk_h in signer_sks:
+                sk = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(sk_h))
+                pk_h = sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
+                sigs.append((pk_h, sk.sign(body).hex()))
+            primary_pk_hex, primary_sig_hex = sigs[0]
             mandate = MitosisMandate(
                 from_epoch=int(base.epoch),
                 to_epoch=target_epoch,
@@ -608,10 +848,83 @@ class FeldmanVSS:
                 new_threshold=target_threshold,
                 new_total_shares=int(new_total_shares),
                 root_commitment_hex=root_hex,
-                signer_pubkey_hex=pk_hex,
-                signature_hex=sk.sign(body).hex(),
+                signer_pubkey_hex=primary_pk_hex,
+                signature_hex=primary_sig_hex,
+                quorum_signatures=tuple(sigs),
+                target_sister_id=clean_target,
             )
         return new_shards, mandate
+
+    @classmethod
+    def mitosis_verifiable(
+        cls,
+        quorum_shards: Sequence[VerifiableShard],
+        *,
+        new_total_shares: int,
+        new_threshold: int | None = None,
+        mandate_signer_sk_hex: str | None = None,
+        quorum_signer_sks_hex: Sequence[str] | None = None,
+        external_refresh_packages: Sequence[VerifiableRefreshPackage] | None = None,
+        expected_commitments: Sequence[int] | None = None,
+        new_epoch: int | None = None,
+        target_sister_id: str = "",
+    ) -> tuple[list[VerifiableShard], MitosisMandate | None]:
+        """Выполняет распределённый митоз Feldman VSS (k-из-N -> (k+1)-из-(N+1)) без сборки секрета.
+
+        Отсеивает дубликаты индексов и византийские доли при достаточном кворуме, поддерживает
+        внешние проверяемые поправки `external_refresh_packages`, target_sister_id и мультиподпись кворума.
+        """
+        if not quorum_shards:
+            raise ValueError("quorum_shards must not be empty")
+        old_threshold = len(quorum_shards[0].commitments)
+        target_threshold = old_threshold + 1 if new_threshold is None else int(new_threshold)
+        return cls._build_rekey_shards_and_mandate(
+            quorum_shards,
+            new_total_shares=int(new_total_shares),
+            target_threshold=target_threshold,
+            mandate_signer_sk_hex=mandate_signer_sk_hex,
+            quorum_signer_sks_hex=quorum_signer_sks_hex,
+            external_refresh_packages=external_refresh_packages,
+            expected_commitments=expected_commitments,
+            new_epoch=new_epoch,
+            target_sister_id=target_sister_id,
+            allow_shrink=False,
+        )
+
+    @classmethod
+    def exclude_and_rekey_verifiable(
+        cls,
+        quorum_shards: Sequence[VerifiableShard],
+        *,
+        new_total_shares: int,
+        new_threshold: int | None = None,
+        excluded_sister_id: str = "",
+        mandate_signer_sk_hex: str | None = None,
+        quorum_signer_sks_hex: Sequence[str] | None = None,
+        expected_commitments: Sequence[int] | None = None,
+        new_epoch: int | None = None,
+    ) -> tuple[list[VerifiableShard], MitosisMandate | None]:
+        """Переиздаёт доли выживших Сестёр на новую эпоху при выводе узла.
+
+        Пока порог не снижается, ключ не собирается. Если порог ниже прежнего, ключ на короткое время собирается
+        в памяти этого процесса: полином меньшей степени иначе не построить. Такой шаг делать только на доверенном компьютере.
+        """
+        if not quorum_shards:
+            raise ValueError("quorum_shards must not be empty")
+        old_threshold = len(quorum_shards[0].commitments)
+        n_shares = int(new_total_shares)
+        target_threshold = min(old_threshold, n_shares) if new_threshold is None else int(new_threshold)
+        return cls._build_rekey_shards_and_mandate(
+            quorum_shards,
+            new_total_shares=n_shares,
+            target_threshold=target_threshold,
+            mandate_signer_sk_hex=mandate_signer_sk_hex,
+            quorum_signer_sks_hex=quorum_signer_sks_hex,
+            expected_commitments=expected_commitments,
+            new_epoch=new_epoch,
+            target_sister_id=excluded_sister_id,
+            allow_shrink=True,
+        )
 
     @classmethod
     def verify_mitosis_transition(
@@ -621,8 +934,9 @@ class FeldmanVSS:
         new_shards: Sequence[VerifiableShard],
         mandate: MitosisMandate,
         trusted_signer_pubkeys_hex: Sequence[str] | None = None,
+        min_quorum_signers: int = 1,
     ) -> bool:
-        """Проверяет Ed25519-мандат митоза, инвариант C_0 и валидность всех новых долей Фельдмана.
+        """Проверяет Ed25519-мандат митоза, кворум подписей, инвариант C_0 и валидность всех новых долей Фельдмана.
 
         Без списка доверенных подписантов ответ — False: иначе мандат мог бы подписать себе любой.
         """
@@ -631,30 +945,54 @@ class FeldmanVSS:
         allowed = {pk.lower() for pk in trusted_signer_pubkeys_hex}
         if mandate.signer_pubkey_hex.lower() not in allowed:
             return False
-        body = json.dumps(
-            {
-                "schema": "phoenix-mitosis-mandate-v1",
-                "from_epoch": int(mandate.from_epoch),
-                "to_epoch": int(mandate.to_epoch),
-                "old_threshold": int(mandate.old_threshold),
-                "new_threshold": int(mandate.new_threshold),
-                "new_total_shares": int(mandate.new_total_shares),
-                "root_commitment_hex": mandate.root_commitment_hex.lower(),
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
+        body_obj: dict[str, Any] = {
+            "schema": "phoenix-mitosis-mandate-v1",
+            "from_epoch": int(mandate.from_epoch),
+            "to_epoch": int(mandate.to_epoch),
+            "old_threshold": int(mandate.old_threshold),
+            "new_threshold": int(mandate.new_threshold),
+            "new_total_shares": int(mandate.new_total_shares),
+            "root_commitment_hex": mandate.root_commitment_hex.lower(),
+        }
+        clean_target = str(getattr(mandate, "target_sister_id", "") or "").strip().lower()
+        if clean_target:
+            body_obj["target_sister_id"] = clean_target
+        body = json.dumps(body_obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
         try:
             pk = Ed25519PublicKey.from_public_bytes(bytes.fromhex(mandate.signer_pubkey_hex))
             pk.verify(bytes.fromhex(mandate.signature_hex), body)
         except (ValueError, InvalidSignature):
             return False
 
+        req_signers = max(1, int(min_quorum_signers))
+        verified_signers: set[str] = {mandate.signer_pubkey_hex.lower()}
+        for pk_h, sig_h in getattr(mandate, "quorum_signatures", ()) or ():
+            pk_norm = str(pk_h).lower()
+            if pk_norm not in allowed or pk_norm in verified_signers:
+                continue
+            try:
+                q_pk = Ed25519PublicKey.from_public_bytes(bytes.fromhex(pk_norm))
+                q_pk.verify(bytes.fromhex(sig_h), body)
+                verified_signers.add(pk_norm)
+            except (ValueError, InvalidSignature):
+                return False
+        if len(verified_signers) < req_signers:
+            return False
+
+        if not (2 <= int(mandate.new_threshold) <= int(mandate.new_total_shares) <= 255):
+            return False
+        if int(mandate.to_epoch) <= int(mandate.from_epoch):
+            return False
         expected_root = hex(old_commitments[0])[2:].lower()
         if not hmac.compare_digest(expected_root, mandate.root_commitment_hex.lower()):
             return False
         if len(new_shards) != mandate.new_total_shares:
             return False
+        seen_new_idx: set[int] = set()
+        for s in new_shards:
+            if not (1 <= int(s.index) <= 255) or int(s.index) in seen_new_idx:
+                return False
+            seen_new_idx.add(int(s.index))
         first_comm = new_shards[0].commitments
         if len(first_comm) != mandate.new_threshold or first_comm[0] != old_commitments[0]:
             return False
@@ -679,9 +1017,11 @@ class FeldmanVSS:
         expected = None if expected_commitments is None else tuple(int(c) for c in expected_commitments)
         valid: list[VerifiableShard] = []
         bad_indexes: list[int] = []
-        seen_idx: set[int] = set()
+        seen_valid: dict[int, VerifiableShard] = {}
         for s in shards:
-            if s.index in seen_idx:
+            if s.index in seen_valid:
+                if s.share_value != seen_valid[s.index].share_value and cls.verify_shard(s):
+                    raise PermissionError(f"Conflicting valid shards submitted for index {s.index}")
                 continue
             # Номер занимает только прошедшая проверку доля: подделка с чужим номером,
             # присланная раньше настоящей, не должна её вытеснить.
@@ -690,7 +1030,7 @@ class FeldmanVSS:
                 and (expected is None or s.commitments == expected)
                 and cls.verify_shard(s)
             ):
-                seen_idx.add(s.index)
+                seen_valid[s.index] = s
                 valid.append(s)
             else:
                 bad_indexes.append(s.index)
@@ -698,6 +1038,8 @@ class FeldmanVSS:
             raise PermissionError("All submitted shards failed Feldman cryptographic verification")
         ref_epoch = valid[0].epoch
         ref_commitments = valid[0].commitments
+        if len(ref_commitments) < 2:
+            raise PermissionError("Feldman VSS threshold k must be >= 2")
         if any(s.epoch != ref_epoch or s.commitments != ref_commitments for s in valid):
             raise PermissionError("Mixed epochs or mismatched commitments across Feldman VSS shards")
         k = len(ref_commitments)
@@ -714,3 +1056,62 @@ class FeldmanVSS:
             lagrange = (num * pow(den, -1, _MODP_Q)) % _MODP_Q
             secret_int = (secret_int + s_i.share_value * lagrange) % _MODP_Q
         return secret_int.to_bytes(selected[0].secret_len, "big"), bad_indexes
+
+
+class AutonomousNodeKeyRotator:
+    """Управляет бесшовной ротацией эпох Feldman VSS и отзывом (CRL) устаревших эпох."""
+
+    def __init__(self, *, root_commitment: int, active_epoch: int = 1) -> None:
+        self.root_commitment = int(root_commitment)
+        if not FeldmanVSS._valid_subgroup_commitment(self.root_commitment) or self.root_commitment <= 1:
+            raise ValueError("Invalid Feldman root commitment")
+        self.active_epoch = max(1, int(active_epoch))
+        self.revoked_epochs: set[int] = set()
+        self.history: list[dict[str, Any]] = []
+        self._lock = threading.RLock()
+
+    def rotate(
+        self,
+        shards: Sequence[VerifiableShard],
+        *,
+        new_epoch: int | None = None,
+    ) -> tuple[list[VerifiableShard], dict[str, Any]]:
+        if not shards:
+            raise ValueError("shards must not be empty")
+        with self._lock:
+            if int(shards[0].commitments[0]) != self.root_commitment:
+                raise PermissionError("Root commitment C_0 mismatch during rotation")
+            if int(shards[0].epoch) != self.active_epoch:
+                raise PermissionError(f"Source epoch {shards[0].epoch} does not match active_epoch {self.active_epoch}")
+            if int(shards[0].epoch) in self.revoked_epochs:
+                raise PermissionError(f"Source epoch {shards[0].epoch} is already revoked")
+            target = (self.active_epoch + 1) if new_epoch is None else int(new_epoch)
+            if target <= self.active_epoch:
+                raise ValueError(f"new_epoch ({target}) must strictly exceed active_epoch ({self.active_epoch})")
+            refreshed, pkgs = FeldmanVSS.proactive_refresh_verifiable(shards, new_epoch=target)
+            if int(refreshed[0].commitments[0]) != self.root_commitment:
+                raise PermissionError("Root commitment invariance violated after refresh")
+            prev_epoch = int(shards[0].epoch)
+            self.revoked_epochs.add(prev_epoch)
+            self.active_epoch = int(refreshed[0].epoch)
+            summary = {
+                "ok": True,
+                "previous_epoch": prev_epoch,
+                "active_epoch": self.active_epoch,
+                "revoked_epochs": sorted(self.revoked_epochs),
+                "packages_count": len(pkgs),
+                "root_commitment_preserved": True,
+            }
+            self.history.append(summary)
+            return refreshed, summary
+
+    def accept_shard(self, shard: VerifiableShard) -> tuple[bool, str]:
+        if int(shard.epoch) in self.revoked_epochs:
+            return False, "epoch_revoked"
+        if int(shard.epoch) < self.active_epoch:
+            return False, "epoch_stale"
+        if not shard.commitments or int(shard.commitments[0]) != self.root_commitment:
+            return False, "root_commitment_mismatch"
+        if not FeldmanVSS.verify_shard(shard):
+            return False, "invalid_feldman_proof"
+        return True, "ok"

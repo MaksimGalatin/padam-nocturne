@@ -80,6 +80,7 @@ def execute_voice_command(
     scope: str = "global",
     lang: str = "ru",
     source: str = "voice_owner",
+    actor: Any = None,
 ) -> dict[str, Any]:
     """Исполняет голосовую команду поверх памяти PADAM и возвращает ответ для озвучки TTS."""
     parsed = parse_voice_utterance(text, require_wake_word=require_wake_word)
@@ -95,17 +96,22 @@ def execute_voice_command(
         return {**parsed, "executed": True, "speak": sp, "spoken_reply": sp}
 
     if intent == "remember":
+        if actor is not None:
+            from . import roles as _roles
+            _roles.check_write(actor, "fact", None)
         if not payload:
             sp = "Скажи, что именно записать в память." if ru else "Tell me what to save to memory."
             return {**parsed, "executed": False, "speak": sp, "spoken_reply": sp}
+        trusted_owner = (actor is None or getattr(actor, "is_owner", False)) and str(source or "") == "voice_owner"
+        eff_origin = "user" if trusted_owner else "agent"
         outcome, mid = memory.remember(
             payload,
             kind="fact",
             importance=0.85,
             scope=scope,
-            origin="user",
+            origin=eff_origin,
             guarded=True,
-            agent_id="owner",
+            agent_id="owner" if trusted_owner else getattr(actor, "subject", "voice"),
         )
         if outcome == "quarantined":
             sp = "Запись задержана щитом в карантин для твоей проверки." if ru else "Held in quarantine by Agentic Shield for your review."

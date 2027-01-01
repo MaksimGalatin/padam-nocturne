@@ -4,16 +4,27 @@
 
 const { spawnSync, spawn } = require("child_process");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 
 // Real programs behind a name on PATH. 25.12.2026: npm puts its own "padam-mcp" (.cmd/.ps1 on Windows, a link to
 // this very file elsewhere) on PATH; the launcher took it for the server, and on Windows spawn failed with ENOENT.
 function findAll(cmd) {
   const win = process.platform === "win32";
-  const r = spawnSync(win ? "where" : "which", win ? [cmd] : ["-a", cmd], { encoding: "utf8" });
+  // На Windows where проверяет CWD перед PATH — запускаем из tmpdir и фильтруем относительные/CWD совпадения.
+  const r = spawnSync(win ? "where" : "which", win ? [cmd] : ["-a", cmd], {
+    encoding: "utf8",
+    cwd: win ? os.tmpdir() : undefined,
+  });
   const lines = r.status === 0 ? r.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) : [];
+  const cwdResolved = path.resolve(process.cwd()).toLowerCase();
   return lines.filter((p) => {
-    if (win) return /\.exe$/i.test(p);
+    if (!path.isAbsolute(p)) return false;
+    if (win) {
+      const dirResolved = path.resolve(path.dirname(p)).toLowerCase();
+      if (dirResolved === cwdResolved && cwdResolved !== os.tmpdir().toLowerCase()) return false;
+      return /\.exe$/i.test(p);
+    }
     try { return fs.realpathSync(p) !== fs.realpathSync(__filename); } catch (_e) { return false; }
   });
 }

@@ -70,6 +70,10 @@ def visibility_sql(actor: ActorContext | None, alias: str = "") -> tuple[str, tu
     if is_owner(actor):
         return "", (), ("owner", None)
     assert actor is not None
+    # Делегированный OAuth-токен в однопользовательском Studio работает в границах своего OAuth scope,
+    # но при этом actor.is_owner остаётся False (закрыты карантин, удаление, экспорт и управление).
+    if actor.role == "oauth":
+        return "", (), ("oauth", None)
     p = f"{alias}." if alias else ""
     if actor.role in ("maintainer", "contributor", "auditor") and actor.workspace_id:
         sql = (
@@ -83,6 +87,11 @@ def visibility_sql(actor: ActorContext | None, alias: str = "") -> tuple[str, tu
 
 def check_write(actor: ActorContext | None, kind: str | None, visibility: str | None) -> str:
     """Проверить право записи и вернуть нормализованный visibility."""
+    if actor is not None and actor.role == "oauth":
+        vis = visibility or "private"
+        if vis not in VISIBILITIES:
+            raise ValueError(t(f"неизвестная видимость: {vis}", f"unknown visibility: {vis}"))
+        return vis
     if actor is not None and actor.role not in ROLES:
         raise PermissionError(t("недостаточно прав для записи", "insufficient permissions to write"))
     if actor is not None and actor.role == "auditor":

@@ -59,10 +59,14 @@ class GpuRentalManager:
 
     @staticmethod
     def _default_post(url: str, headers: dict, payload: dict, timeout_s: float) -> tuple[int, dict]:
+        net_guard.validate_outbound_url(url, allow_localhost=False, require_https=True)
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
-        with net_guard.urlopen(req, timeout=timeout_s) as resp:
-            return int(resp.status), json.loads(resp.read().decode("utf-8", errors="replace"))
+        with net_guard.safe_urlopen(req, timeout=timeout_s, allow_localhost=False, require_https=True) as resp:
+            raw = resp.read(4 * 1024 * 1024 + 1)
+            if len(raw) > 4 * 1024 * 1024:
+                raise ValueError("GPU provider response exceeded 4 MiB limit")
+            return int(resp.status), json.loads(raw.decode("utf-8", errors="replace"))
 
     def build_order_quote(self, spec: GpuOrderSpec) -> dict[str, Any]:
         max_usd = float(os.environ.get("PADAM_GPU_MAX_USD", "5.0") or "5.0")
@@ -117,13 +121,21 @@ def fetch_arweave_phoenix_bundle(
     if not clean_tx or len(clean_tx) < 8:
         raise ValueError("Invalid Arweave tx_id")
     url = f"{gateway_url.rstrip('/')}/{clean_tx}"
+    net_guard.validate_outbound_url(url, allow_localhost=False, require_https=True)
 
     if http_get_fn is not None:
         status, raw = http_get_fn(url, 30.0)
     else:
-        with net_guard.urlopen(urllib.request.Request(url, method="GET"), timeout=30.0) as resp:
+        with net_guard.safe_urlopen(
+            urllib.request.Request(url, method="GET"),
+            timeout=30.0,
+            allow_localhost=False,
+            require_https=True,
+        ) as resp:
             status = int(resp.status)
-            raw = resp.read()
+            raw = resp.read(64 * 1024 * 1024 + 1)
+            if len(raw) > 64 * 1024 * 1024:
+                raise ValueError("Arweave phoenix bundle exceeded 64 MiB limit")
     if not (200 <= status < 300):
         raise RuntimeError(f"Arweave gateway HTTP {status}")
 

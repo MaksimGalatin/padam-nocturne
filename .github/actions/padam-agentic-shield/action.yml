@@ -35,9 +35,9 @@ inputs:
     required: false
     default: "3.12"
   package-spec:
-    description: "Optional padam-nocturne pip spec (default: padam-nocturne>=0.9.7)"
+    description: "Optional padam-nocturne pip spec (default: padam-nocturne>=0.9.8)"
     required: false
-    default: "padam-nocturne>=0.9.7"
+    default: "padam-nocturne>=0.9.8"
 
 outputs:
   grade:

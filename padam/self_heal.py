@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import shutil
 import sqlite3
@@ -36,9 +37,25 @@ def _count_records_safe(db_file: Path) -> int | None:
         return None
 
 
+def _sha256_streaming(file_path: Path) -> str | None:
+    if not file_path.is_file():
+        return None
+    h = hashlib.sha256()
+    with file_path.open("rb") as fh:
+        while True:
+            chunk = fh.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def diagnose_database(db_path: str | Path) -> dict[str, Any]:
     """Проверяет здоровье SQLite через `PRAGMA integrity_check` и наличие WAL."""
-    p = Path(db_path).resolve()
+    raw = Path(db_path)
+    if raw.is_symlink():
+        return {"exists": False, "healthy": False, "integrity": "symlink_blocked", "wal_present": False, "active_records": 0}
+    p = raw.resolve()
     if not p.exists():
         return {"exists": False, "healthy": False, "integrity": "missing", "wal_present": False, "active_records": 0}
     wal_exists = p.with_name(p.name + "-wal").exists()
@@ -140,6 +157,7 @@ def _salvage_rows(src_path: Path, dst_path: Path) -> tuple[int, int]:
     try:
         dst.execute("PRAGMA foreign_keys = OFF")
         with contextlib.closing(sqlite3.connect(str(src_path))) as src:
+            src.execute("PRAGMA trusted_schema = OFF")
             tables = src.execute("SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' "
                                  "AND name NOT LIKE 'memory_fts%'").fetchall()
             for name, sql in tables:
@@ -180,12 +198,20 @@ def _capsule_records_count(capsule_path: str | Path | None) -> int | None:
     try:
         if cp.suffix == ".zip" or zipfile.is_zipfile(cp):
             import tempfile
+            max_cap_db = 256 * 1024 * 1024
             with zipfile.ZipFile(cp, "r") as zf:
                 if "memory.db" not in zf.namelist():
                     return None
+                info = zf.getinfo("memory.db")
+                if info.file_size > max_cap_db:
+                    return None
+                with zf.open(info) as member_f:
+                    raw_db = member_f.read(max_cap_db + 1)
+                if len(raw_db) > max_cap_db:
+                    return None
                 with tempfile.TemporaryDirectory(prefix="padam_cap_cnt_") as td:
                     tmp_db = Path(td) / "memory.db"
-                    tmp_db.write_bytes(zf.read("memory.db"))
+                    tmp_db.write_bytes(raw_db)
                     return _count_records_safe(tmp_db)
     except Exception:
         return None
@@ -199,7 +225,26 @@ def inspect_and_propose_repair(
     known_active_records: int | None = None,
 ) -> dict[str, Any]:
     """Проверяет БД, при сбое сохраняет битую копию рядом, пробует SQLite `.recover` в копию и выдаёт предложение владельцу."""
-    p = Path(db_path).resolve()
+    raw = Path(db_path)
+    if raw.is_symlink():
+        return {
+            "ok": False,
+            "needed": True,
+            "auto_replaced": False,
+            "diagnosis": diagnose_database(raw),
+            "proposal": "Refused symlink db_path for safety.",
+            "owner_confirmation_required": True,
+        }
+    if capsule_path is not None and Path(capsule_path).is_symlink():
+        return {
+            "ok": False,
+            "needed": True,
+            "auto_replaced": False,
+            "diagnosis": diagnose_database(raw),
+            "proposal": "Refused symlink capsule_path for safety.",
+            "owner_confirmation_required": True,
+        }
+    p = raw.resolve()
     diag = diagnose_database(p)
     if diag.get("healthy"):
         return {
@@ -248,9 +293,11 @@ def inspect_and_propose_repair(
         "owner_confirmation_required": True,
         "diagnosis": diag,
         "corrupted_backup_path": str(corrupted_bak),
+        "corrupted_backup_sha256": _sha256_streaming(corrupted_bak),
         "sqlite_recover_ok": sql_ok,
         "sqlite_recover_method": sql_method,
         "recovered_copy_path": str(recovered_copy) if sql_ok else None,
+        "recovered_copy_sha256": _sha256_streaming(recovered_copy) if sql_ok else None,
         "recovered_records_count": rec_cnt,
         "capsule_path": str(Path(capsule_path).resolve()) if capsule_path else None,
         "capsule_records_count": cap_cnt,
@@ -265,4 +312,41 @@ def inspect_and_propose_repair(
                 else f"SQLite auto-recover failed ({sql_method}). Rollback to capsule would lose {lost_if_rollback} records; confirm manually."
             )
         ),
+    }
+
+
+def verify_database_snapshot_chain(db_path: str | Path, *, max_backups: int = 10) -> dict[str, Any]:
+    """Аудит самой БД и прилежащих `.corrupted.*.bak` / `.recovered.*.sqlite` копий без изменения файлов."""
+    raw = Path(db_path)
+    if raw.is_symlink():
+        return {"ok": False, "reason": "symlink_blocked", "snapshots": []}
+    p = raw.resolve()
+    primary = diagnose_database(p)
+    snapshots: list[dict[str, Any]] = []
+    if p.parent.is_dir():
+        candidates = sorted(
+            [
+                c for c in p.parent.iterdir()
+                if c.is_file() and not c.is_symlink() and (
+                    c.name.startswith(f"{p.name}.corrupted.") or c.name.startswith(f"{p.name}.recovered.")
+                )
+            ],
+            key=lambda x: x.stat().st_mtime,
+            reverse=True,
+        )[: max(1, min(int(max_backups), 50))]
+        for c in candidates:
+            d = diagnose_database(c)
+            snapshots.append({
+                "name": c.name,
+                "healthy": bool(d.get("healthy")),
+                "active_records": d.get("active_records"),
+                "sha256": _sha256_streaming(c),
+            })
+    return {
+        "ok": True,
+        "primary_healthy": bool(primary.get("healthy")),
+        "primary_sha256": _sha256_streaming(p) if p.is_file() else None,
+        "primary": primary,
+        "snapshots_count": len(snapshots),
+        "snapshots": snapshots,
     }

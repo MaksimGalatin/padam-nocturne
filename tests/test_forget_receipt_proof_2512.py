@@ -173,3 +173,88 @@ def test_cli_saves_and_verifies(tmp_path):
     r = padam("verify-receipt", str(файл))
     assert r.returncode == 1 and "верить нельзя" in r.stdout
     assert padam("verify-receipt", str(tmp_path / "нет.json")).returncode == 2
+
+
+def test_alicelabs_signed_claim_consistency_and_strict_coverage(tmp_path):
+    """Сценарии согласованности, уцелевших записей и строгого охвата (по проверке AliceLabs LLC)."""
+    m, ids = _память(tmp_path, 5)
+    target = _id(ids[2])
+    other = _id(ids[3])
+    assert m.revoke(target)
+    base = json.loads(json.dumps(m._last_receipt))
+    fake_owner_key = b"Z" * 32
+
+    # 1. Законная новая подпись с расхождением wiped_count / дублями / отсутствием target -> отказ
+    for mutate in (
+        lambda b: b.update({"wiped_count": 2}),
+        lambda b: b.update({"wiped_ids": [target, target], "wiped_count": 2}),
+        lambda b: b.update({"memory_id": other, "leaf_forget_hex": rp.forget_leaf(other, b["forgotten_at"]).hex()}),
+        lambda b: b.update({"wiped_ids": [], "wiped_count": 0}),
+    ):
+        body = {k: base[k] for k in rp._ПОЛЯ_ТЕЛА}
+        body["erasure_proof"] = copy.deepcopy(body["erasure_proof"])
+        mutate(body)
+        signed = rp.sign(body, fake_owner_key)
+        res = rp.verify({**signed["signed"], "signature": signed["signature"]})
+        assert not res["ok"] and res["transition_verified"] is False
+
+    # 2. Внешний ключ обязателен для доверия отправителю: без него issuer_verified is None
+    res_no_key = rp.verify(base)
+    assert res_no_key["ok"] and res_no_key["signature_valid"] is True and res_no_key["issuer_verified"] is None
+    assert res_no_key["transition_verified"] is True and res_no_key["coverage"] == "full" and res_no_key["partial"] is False
+    res_ok_key = rp.verify(base, public_key_b64=base["issued_by"])
+    assert res_ok_key["ok"] and res_ok_key["issuer_verified"] is True
+
+    # 3. Изменение отпечатка уцелевшей записи или постороннее добавление в Erasure.finish() ловится как inconsistent
+    m2, ids2 = _память(tmp_path / "sub", 4)
+    mid_del = _id(ids2[0])
+    mid_keep = _id(ids2[1])
+    snap = rp.Erasure(lambda sql, p=(): m2.store.conn.execute(sql, p).fetchall(), m2.user_id, mid_del, None)
+    m2.store.conn.execute("DELETE FROM memory WHERE id = ?", (mid_del,))
+    m2.store.conn.execute("UPDATE memory SET content_hash = 'tampered_hash' WHERE id = ?", (mid_keep,))
+    with pytest.raises(ValueError):
+        snap.finish("2026-12-29T12:00:00Z", abort_on_inconsistent=True)
+    inconsistent_proof = snap.finish("2026-12-29T12:00:00Z")
+    assert inconsistent_proof["consistent"] is False and inconsistent_proof["survivors_verified"] is False
+    assert mid_keep in inconsistent_proof["modified_survivors"]
+    bad_body = {k: base[k] for k in rp._ПОЛЯ_ТЕЛА}
+    bad_body.update({"memory_id": mid_del, "wiped_ids": [mid_del], "wiped_count": 1,
+                     "leaf_forget_hex": rp.forget_leaf(mid_del, bad_body["forgotten_at"]).hex(),
+                     "erasure_proof": inconsistent_proof})
+    s_bad = rp.sign(bad_body, fake_owner_key)
+    assert not rp.verify({**s_bad["signed"], "signature": s_bad["signature"]})["ok"]
+
+    # 4. Охват: 65 стираний (roots_only) и >MAX_RECORDS (no_trees) — явно помечены partial и падают при strict=True
+    roots_body = {k: base[k] for k in rp._ПОЛЯ_ТЕЛА}
+    roots_body["erasure_proof"] = {
+        "tree": rp.TREE,
+        "records_before": 5,
+        "records_after": 4,
+        "root_before": "11" * 32,
+        "root_after": "22" * 32,
+        "note": "roots only: more than 64 records were erased at once",
+    }
+    s_roots = rp.sign(roots_body, fake_owner_key)
+    r_roots = {**s_roots["signed"], "signature": s_roots["signature"]}
+    v_loose = rp.verify(r_roots)
+    assert v_loose["ok"] and v_loose["signature_valid"] is True
+    assert v_loose["transition_verified"] is False and v_loose["partial"] is True and v_loose["coverage"] == "roots_only"
+    v_strict = rp.verify(r_roots, strict=True)
+    assert not v_strict["ok"] and v_strict["signature_valid"] is True and v_strict["transition_verified"] is False
+
+    # И при расхождении wiped_count в roots_only отказывает даже нестрогая проверка
+    bad_roots_body = {**roots_body, "wiped_count": 99}
+    s_bad_roots = rp.sign(bad_roots_body, fake_owner_key)
+    assert not rp.verify({**s_bad_roots["signed"], "signature": s_bad_roots["signature"]})["ok"]
+
+    # strict=True на полном доказательстве проходит и в CLI --strict даёт 0/1 соответственно
+    assert rp.verify(base, strict=True)["ok"]
+    f_full = tmp_path / "full.json"
+    f_full.write_text(json.dumps(base), encoding="utf-8")
+    f_roots = tmp_path / "roots.json"
+    f_roots.write_text(json.dumps(r_roots), encoding="utf-8")
+    import os
+    cli_env = {**os.environ, "PADAM_HOME": str(tmp_path), "PADAM_DB": str(tmp_path / "p.db"), "PYTHONUTF8": "1",
+               "PYTHONPATH": str(rp.__file__).rsplit("padam", 1)[0]}
+    assert subprocess.run([sys.executable, "-m", "padam", "verify-receipt", str(f_full), "--strict"], env=cli_env, capture_output=True, text=True).returncode == 0
+    assert subprocess.run([sys.executable, "-m", "padam", "verify-receipt", str(f_roots), "--strict"], env=cli_env, capture_output=True, text=True).returncode == 1

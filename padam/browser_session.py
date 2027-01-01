@@ -29,6 +29,7 @@ import uuid
 
 from . import net_guard
 from .i18n import t as _msg
+from .paths import in_home
 
 
 INSTALL_BROWSER_HINT_RU = (
@@ -132,7 +133,7 @@ OFFICIAL_PLATFORM_APIS: dict[str, dict[str, Any]] = {
 
 def resolve_profile_dir(profile_rel_dir: str) -> Path:
     """Возвращает абсолютный путь к изолированному профилю браузера PADAM."""
-    base = Path(os.environ.get("PADAM_BROWSER_PROFILES_ROOT") or (Path.home() / ".padam" / "browser_profiles"))
+    base = Path(os.environ.get("PADAM_BROWSER_PROFILES_ROOT") or in_home("browser_profiles"))
     clean_rel = str(profile_rel_dir or "default").replace("\\", "/").strip("/")
     target = (base / clean_rel).resolve()
     target.mkdir(parents=True, exist_ok=True)

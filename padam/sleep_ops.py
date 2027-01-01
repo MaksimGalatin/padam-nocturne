@@ -608,6 +608,7 @@ def resolve_conflict_one_click(
     actor: roles.ActorContext | None = None,
 ) -> dict[str, Any]:
     """Разрешает спор в 1 клик: оставляет `keep_id` активной, остальные переводит в `superseded`."""
+    roles.require_owner(actor, "resolve_conflict")
     keep_id = str(keep_id or "").strip()
     drops = [str(d).strip() for d in (drop_ids or []) if str(d).strip() and str(d).strip() != keep_id]
     if not keep_id or not drops:
@@ -645,6 +646,7 @@ def resolve_conflict_one_click(
 
 def sleep_insight_action(mem, *, memory_id: str, action: str, actor: roles.ActorContext | None = None) -> dict[str, Any]:
     """Действие с инсайтом REM в Студии: 'confirm' (подтвердить) или 'archive' (в архив)."""
+    roles.require_owner(actor, "sleep_insight_action")
     mid = str(memory_id or "").strip()
     act = str(action or "").strip().lower()
     if not mid or act not in ("confirm", "archive"):
@@ -743,18 +745,19 @@ def build_last_dream_digest(mem, *, workspace_path: str | None = None, max_chars
     }
 
 
-def get_sleep_galaxy(mem, *, limit: int = 80) -> dict[str, Any]:
+def get_sleep_galaxy(mem, *, limit: int = 80, actor: roles.ActorContext | None = None) -> dict[str, Any]:
     """Возвращает граф кластеров мыслей, инсайтов REM и мостов Семьи (`family_bridge`) для Студии."""
     cap = max(12, min(150, int(limit)))
+    vis_sql, vis_params, _ = roles.visibility_sql(actor)
     # Берём приоритетно: инсайты REM, записи с мостами Семьи, последние активные разных агентов
     rows = mem.store.query(
-        """SELECT id, scope, kind, content, agent_id, origin, importance, created_at
+        f"""SELECT id, scope, kind, content, agent_id, origin, importance, created_at
            FROM memory
-           WHERE user_id = ? AND status = 'active' AND (quarantine_reason IS NULL OR quarantine_reason = '')
+           WHERE user_id = ? AND status = 'active' AND (quarantine_reason IS NULL OR quarantine_reason = ''){vis_sql}
            ORDER BY (CASE WHEN agent_id = 'padam-rem-sleep' THEN 0 ELSE 1 END),
                     importance DESC, created_at DESC
            LIMIT ?""",
-        (mem.user_id, cap),
+        (mem.user_id, *vis_params, cap),
     )
     node_ids = {str(r["id"]) for r in rows}
     nodes: list[dict[str, Any]] = []

@@ -579,7 +579,9 @@ def _verify_hw_header_and_monotonic(
             raise HardwareAuthError(f"Corrupted hardware seal monotonic state: {exc}") from exc
         st_sig = str(st.get("state_sig_hex") or "")
         st_pub = pinned_pub or hdr_pub_hex
-        if st_pub and st_sig:
+        if st_pub:
+            if not st_sig:
+                raise HardwareAuthError("Monotonic state missing owner signature")
             try:
                 pk = ed25519.Ed25519PublicKey.from_public_bytes(bytes.fromhex(st_pub))
                 st_canon = json.dumps({k: v for k, v in st.items() if k != "state_sig_hex"}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -589,6 +591,8 @@ def _verify_hw_header_and_monotonic(
         max_seq = int(st.get("max_seal_seq") or 0)
         if seq < max_seq:
             raise HardwareAuthError(f"Container rollback detected: seal_seq={seq} < max_known={max_seq}")
+        if seq == max_seq and st.get("last_plain_sha256") and header.get("plain_sha256") != st.get("last_plain_sha256"):
+            raise HardwareAuthError("Container rollback detected: plain_sha256 mismatch at current seal_seq")
         st_cid = str(st.get("container_id") or "")
         if st_cid and header.get("container_id") and st_cid != str(header.get("container_id")):
             raise HardwareAuthError("Container identity mismatch against monotonic state (container replacement)")
@@ -851,15 +855,20 @@ def unseal_database(
     if len(raw) < 28 or raw[:8] != CONTAINER_MAGIC:
         raise HardwareSealError("Database is not a valid PADAMHW1 container")
     hdr_len = struct.unpack(">I", raw[8:12])[0]
+    if hdr_len <= 0 or hdr_len > min(1_048_576, len(raw) - 24):
+        raise HardwareSealError("Corrupted PADAMHW1 header length")
     hdr_bytes = raw[12 : 12 + hdr_len]
     header = json.loads(hdr_bytes.decode("utf-8"))
     _verify_hw_header_and_monotonic(p, header, expected_owner_pubkey_hex=expected_owner_pubkey_hex)
     db_nonce = raw[12 + hdr_len : 12 + hdr_len + 12]
     ct = raw[12 + hdr_len + 12 :]
 
-    dek, _ = _recover_dek_and_update_header(
+    dek, new_header = _recover_dek_and_update_header(
         header, assertion_cb=assertion_cb, fido2_token=fido2_token, use_webauthn=use_webauthn
     )
+    if header.get("mode") in ("fido2", "fido2+dpapi") and new_header.get("fido2"):
+        owner_sk, _ = _get_or_create_hw_owner_key(p)
+        _save_hw_monotonic_state(p, new_header, owner_sk)
     try:
         try:
             plain = bytearray(AESGCM(bytes(dek)).decrypt(db_nonce, ct, b"PADAMHW1|" + hdr_bytes))
@@ -954,10 +963,10 @@ class HardwareSealedMemory:
         self._header = updated_header
         _clean_dead_work_dirs()
         self._work_dir = Path(tempfile.mkdtemp(prefix="padam_hw_"))
-        (self._work_dir / "pid").write_text(str(os.getpid()), encoding="ascii")
+        atomic_file.write(self._work_dir / "pid", str(os.getpid()), encoding="ascii", private=True)
         self._work_db = self._work_dir / self.sealed_path.name
         try:
-            self._work_db.write_bytes(plain)
+            atomic_file.write(self._work_db, bytes(plain), private=True)
         finally:
             _wipe_bytes(plain)
         self.mem = Memory(user_id=self.user_id, store=Store(self._work_db))

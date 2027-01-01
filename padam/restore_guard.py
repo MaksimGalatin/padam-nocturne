@@ -33,10 +33,10 @@ EVENTS = (
     "ark_outreach_stop_list", "ark_org_do_not_contact", "ark_outreach_log", "ark_org_outreach_lock", "ark_mail_bounce",
     # отклонённое владельцем и расход лимитов
     "memory_rejected_fp", "shield_agent_budget", "shield_dow_ledger", "shield_events", "shield_canaries", "shield_honeytokens",
-    "shield_honeytoken_hits", "ark_token_usage_log", "ark_mesh_forget_quarantine",
+    "shield_honeytoken_hits", "ark_token_usage_log", "ark_mesh_forget_quarantine", "ark_sovereign_epoch_spend",
 )
 RULES = (
-    "padam_setting", "shield_state", "shield_allowlist", "studio_agent_acl", "studio_pin_lock", "ark_role_assignments",
+    "shield_integrity_seals", "padam_setting", "shield_state", "shield_allowlist", "studio_agent_acl", "studio_pin_lock", "ark_role_assignments",
     "app_access_policy", "oauth_clients", "workspace_member", "ark_mesh_peer", "sync_peer", "sync_ratchet_state",
     "shield_agent_registry", "shield_agent_delegations", "shield_a2a_agents", "shield_rbac_policies", "shield_oidc_providers",
     "shield_swarm_quarantine", "shield_mcp_tool_pins", "shield_mcp_pins", "plugin_schema_pins", "shield_fleet_policies",
@@ -94,7 +94,7 @@ def collect(con: Any) -> dict[str, Any]:
             if vault is not None:
                 out["vault"] = (tuple(vault[i] for i in range(4)), {
                     r[0]: r[1] for r in con.execute(
-                        "SELECT memory_id, key_ref FROM anchor_key WHERE substr(key_ref, 1, 3) IN ('w1:', 'w2:')").fetchall()})
+                        "SELECT memory_id, key_ref FROM anchor_key WHERE substr(key_ref, 1, 3) IN ('w1:', 'w2:') OR key_ref = 'destroyed'").fetchall()})
         except sqlite3.DatabaseError:
             out["unread"].append("key_vault")
     return out
@@ -203,6 +203,7 @@ def apply(con: Any, now: dict[str, Any]) -> dict[str, Any]:
         _, info, rows = tables["shield_state"]
         names = [c[0] for c in info]
         locked = {r[names.index("user_id")]: dict(zip(names, r)) for r in rows if r[names.index("lockdown")]}
+    sealed_now = "shield_integrity_seals" in tables and bool(tables["shield_integrity_seals"][2])
     kept: list[str] = []
     left_out: dict[str, list[str]] = {}
     con.execute("SAVEPOINT restore_guard")
@@ -217,6 +218,8 @@ def apply(con: Any, now: dict[str, Any]) -> dict[str, Any]:
         if locked and "shield_state" not in kept:      # стоп-кран снимает владелец, а не старая копия
             _, info, _rows_now = tables["shield_state"]
             _merge(con, "shield_state", (tables["shield_state"][0], info, [tuple(r.values()) for r in locked.values()]), have)
+        if sealed_now and "shield_integrity_seals" not in kept:
+            _merge(con, "shield_integrity_seals", tables["shield_integrity_seals"], have)
         vault = _keep_vault(con, now.get("vault") if now["lived"] else None)
         con.execute("RELEASE restore_guard")
     except Exception:

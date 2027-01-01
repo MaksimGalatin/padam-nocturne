@@ -458,6 +458,8 @@ def claim_agora_subcontract(
         ).fetchone()
         if row is None:
             return {"ok": False, "error": "post_not_found"}
+        if str(row["status"] or "") == "completed":
+            return {"ok": False, "error": "already_completed"}
         if str(row["status"]) != "open":
             return {"ok": False, "error": "post_not_open", "status": str(row["status"])}
         if str(row["author_agent_id"]) == aid:
@@ -519,6 +521,8 @@ def complete_agora_subcontract(
         ).fetchone()
         if row is None:
             return {"ok": False, "error": "post_not_found"}
+        if str(row["status"] or "") == "completed":
+            return {"ok": False, "error": "already_completed"}
         claimed_by = str(row["claimed_by"] or "")
         if claimed_by and claimed_by != aid and not confirm_release:
             return {"ok": False, "error": "claimed_by_another_agent", "claimed_by": claimed_by}

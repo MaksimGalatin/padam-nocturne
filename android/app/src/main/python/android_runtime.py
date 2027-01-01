@@ -183,7 +183,7 @@ def sync_lan_with_pc(qr_payload_or_uri: str) -> str:
             items = qr_svg.decrypt_lan_payload(key, envelope["nonce_b64"], envelope["ciphertext_b64"])
             total["received"] += len(items)
             for name, count in qr_svg.store_incoming(_MEMORY, items, agent_id="pc_lan_sync").items():
-                total[name] += count
+                total[name] = total.get(name, 0) + count
             remaining = int(envelope.get("remaining") or 0)
             place = int(envelope.get("next") or 0)
             if not remaining or not items or place <= 0 or (after and place >= after):

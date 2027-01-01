@@ -93,19 +93,27 @@ def list_plugins() -> list[dict[str, Any]]:
     return out
 
 
-def approve(name: str) -> dict[str, Any]:
+def approve(name: str, *, actor: Any = None) -> dict[str, Any]:
+    if actor is not None:
+        from . import roles as _roles
+        _roles.require_owner(actor, "plugin_approve")
+    if not _ИМЯ.match(str(name or "")):
+        raise ValueError(f"invalid plugin name: {name!r}")
     folder = plugins_dir() / name
     _manifest(folder)
     ok = _approvals()
     ok[name] = fingerprint(folder)
-    atomic_file.write(_approvals_file(), json.dumps(ok, ensure_ascii=False, indent=1))
+    atomic_file.write(_approvals_file(), json.dumps(ok, ensure_ascii=False, indent=1), private=True)
     return {"approved": name, "fingerprint": ok[name][:16]}
 
 
-def revoke(name: str) -> dict[str, Any]:
+def revoke(name: str, *, actor: Any = None) -> dict[str, Any]:
+    if actor is not None:
+        from . import roles as _roles
+        _roles.require_owner(actor, "plugin_revoke")
     ok = _approvals()
     was = ok.pop(name, None) is not None
-    atomic_file.write(_approvals_file(), json.dumps(ok, ensure_ascii=False, indent=1))
+    atomic_file.write(_approvals_file(), json.dumps(ok, ensure_ascii=False, indent=1), private=True)
     return {"revoked": name, "was_approved": was}
 
 

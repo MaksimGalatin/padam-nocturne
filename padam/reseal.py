@@ -48,6 +48,16 @@ def _labelled(table: str, row: dict) -> tuple[str, Any, Any]:
     if table == "owner_wallet_secrets":
         name = str(row["wallet_id"])
         return name, lambda k, v: _open_wallet(k, name, v), lambda k, v: family_admin._wrap_wallet_secret(k, name, v)
+    if table == "shield_webhook_config":
+        from . import siem_webhook
+        name = f"webhook:{row.get('user_id', 'default')}"
+        def _w_open(k, v):
+            k.user_id = str(row.get("user_id") or "default")
+            return siem_webhook._unwrap_webhook_secret(k, v) or (_ for _ in ()).throw(ValueError("bad webhook hmac key"))
+        def _w_seal(k, v):
+            k.user_id = str(row.get("user_id") or "default")
+            return siem_webhook._wrap_webhook_secret(k, v)
+        return name, _w_open, _w_seal
     name = f"sync_identity:{row['device_id']}"
     return name, lambda k, v: pqc_sync._unwrap_secret(k, name, v), lambda k, v: pqc_sync._wrap_secret(k, name, v)
 
@@ -75,16 +85,18 @@ def carry(con: Any, was_key: bytes, now_key: bytes) -> list[str]:
         for table in tables:
             info = [(r[1], r[5]) for r in con.execute(f'PRAGMA table_info("{table}")').fetchall()]
             for col in (name for name, _pk in info if _COLUMN.search(name)):
-                sealed = con.execute(f'SELECT rowid AS _rid, * FROM "{table}" WHERE substr("{col}", 1, 3) = \'k1:\' '
+                sealed = con.execute(f'SELECT rowid AS _rid, * FROM "{table}" WHERE substr("{col}", 1, 3) IN (\'k1:\', \'w1:\') '
                                      f'OR substr("{col}", 1, 8) = \'aesgcm1:\'').fetchall()
                 for raw in sealed:
                     raw = tuple(raw)
                     row = dict(zip([name for name, _pk in info], raw[1:]))
                     value = str(row[col])
+                    if value.startswith("w1:") and table != "owner_wallet_secrets":
+                        continue
                     if value.startswith("aesgcm1:"):
                         name = next((str(row[c]) for c in ("email", "store_type", "platform_id", "platform", "name") if row.get(c)), table)
                         opener, sealer = freelance_autonomy._unseal_secret, freelance_autonomy._seal_secret
-                    elif table in ("connector_state", "owner_wallet_secrets", "sync_identity"):
+                    elif table in ("connector_state", "owner_wallet_secrets", "sync_identity", "shield_webhook_config"):
                         name, opener, sealer = _labelled(table, row)
                     else:
                         lost.append(f"{table}.{col}")

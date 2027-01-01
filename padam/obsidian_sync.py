@@ -148,8 +148,18 @@ def sync_obsidian(
 
     state_rows = {r["rec_id"]: dict(r) for r in mem.store.query("SELECT rec_id, rel_path, last_sha256 FROM obsidian_sync_state")}
 
+    root_res = root.resolve()
+    def _safe_md_path(p: Path) -> bool:
+        if p.is_symlink():
+            return False
+        try:
+            p.resolve().relative_to(root_res)
+            return True
+        except ValueError:
+            return False
+
     # 1. Импорт правок и новых файлов из папки .md
-    md_files = sorted(p for p in root.rglob("*.md") if not p.name.startswith("."))
+    md_files = sorted(p for p in root.rglob("*.md") if not p.name.startswith(".") and _safe_md_path(p))
     seen_rec_ids: set[str] = set()
     title_to_id: dict[str, str] = {}
     parsed_docs: list[tuple[Path, dict[str, str], str, str]] = []
@@ -191,7 +201,7 @@ def sync_obsidian(
                         conflict_path, f"---\nconflict_of: {rec_id}\npadam: conflict copy — edit the main note, then delete this file\n---\n\n{body}\n")
                     conflicts.append({"id": rec_id, "note": str(md_path.relative_to(root)),
                                       "conflict_copy": str(conflict_path.relative_to(root))})
-                elif existing is not None and body_hash != db_hash and body_hash != prev_hash:
+                elif existing is not None and existing["status"] == "active" and body_hash != db_hash and body_hash != prev_hash:
                     if existing["kind"] in PROTECTED_KINDS and not trusted_owner:
                         _, qid = mem.remember(
                             body,
@@ -211,8 +221,13 @@ def sync_obsidian(
                         # Теперь два пути. Заметка с признаками приказа или атаки (те же проверки, что у
                         # remember(guarded=True)) не трогает запись: новая версия идёт через охраняемый remember и
                         # оседает в карантине. Чистая правка обновляет ту же запись — секреты при этом маскируются.
-                        from . import guard as _guard, safety as _safety
-                        if not trusted_owner and (_safety.looks_like_instruction(body) or _guard.flags(body)):
+                        from . import config as _config, guard as _guard, risk_topics as _risk_topics, safety as _safety
+                        if not trusted_owner and (
+                            _config.STRICT
+                            or _safety.looks_like_instruction(body)
+                            or _guard.flags(body)
+                            or _risk_topics.reason_to_hold(body)
+                        ):
                             mem.remember(body, kind=existing["kind"], scope=existing["scope"],
                                          origin="obsidian", guarded=True, agent_id="obsidian-sync")
                         else:
@@ -311,6 +326,8 @@ def sync_obsidian(
             rid = row["id"]
             st = state_rows.get(rid)
             out_path = (root / st["rel_path"]) if st else (root / _safe_filename(rid, row["content"]))
+            if not _safe_md_path(out_path):
+                continue
             if not out_path.exists() and rid in state_rows:
                 # Файл удалён пользователем в Obsidian — не воскрешаем молча, ждём подтверждения
                 continue

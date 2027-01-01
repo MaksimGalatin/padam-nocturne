@@ -208,6 +208,8 @@ def _byte_decode(data: bytes, d: int) -> list[int]:
         val = 0
         for b in range(d):
             val |= bits[i * d + b] << b
+        if d == 12 and val >= Q:
+            raise ValueError(f"ML-KEM-768 coefficient out of range: {val} >= {Q}")
         out[i] = val % mod
     return out
 
@@ -281,6 +283,8 @@ class PureMLKEM768PublicKey:
     def __init__(self, ek: bytes) -> None:
         if len(ek) != 1184:
             raise ValueError(f"ML-KEM-768 public key must be 1184 bytes, got {len(ek)}")
+        for i in range(K):
+            _byte_decode(ek[384 * i : 384 * (i + 1)], 12)
         self._ek = bytes(ek)
 
     @classmethod
@@ -308,6 +312,13 @@ class PureMLKEM768PrivateKey:
     def __init__(self, dk_full: bytes, *, seed64: bytes | None = None) -> None:
         if len(dk_full) != 2400:
             raise ValueError(f"ML-KEM-768 internal key must be 2400 bytes, got {len(dk_full)}")
+        ek_part = dk_full[1152:2336]
+        h_ek_part = dk_full[2336:2368]
+        if not hmac.compare_digest(hashlib.sha3_256(ek_part).digest(), h_ek_part):
+            raise ValueError("ML-KEM-768 decapsulation key hash mismatch (sha3_256(ek) != h_ek)")
+        for i in range(K):
+            _byte_decode(dk_full[384 * i : 384 * (i + 1)], 12)
+            _byte_decode(ek_part[384 * i : 384 * (i + 1)], 12)
         self._dk = bytes(dk_full)
         self._seed64 = bytes(seed64) if seed64 is not None else None
 
@@ -428,6 +439,8 @@ def pqc_seal_bytes(
     from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
     kem_pk, backend = _load_kem_public(mlkem_public, prefer_native=prefer_native)
+    if len(x25519_public) != 32:
+        raise ValueError(f"x25519_public must be 32 bytes, got {len(x25519_public)}")
     ss_kem, ct_kem = kem_pk.encapsulate()
 
     peer_x_pk = x25519.X25519PublicKey.from_public_bytes(x25519_public)
@@ -435,9 +448,12 @@ def pqc_seal_bytes(
     eph_x_pk_bytes = eph_x_sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
     ss_x = eph_x_sk.exchange(peer_x_pk)
 
-    combined_key = hashlib.sha3_256(ss_kem + ss_x + eph_x_pk_bytes + x25519_public + XWING_LABEL).digest()
+    combined_buf = bytearray(hashlib.sha3_256(ss_kem + ss_x + eph_x_pk_bytes + x25519_public + XWING_LABEL).digest())
     nonce = secrets.token_bytes(12)
-    ciphertext = AESGCM(combined_key).encrypt(nonce, plaintext, XWING_LABEL)
+    try:
+        ciphertext = AESGCM(bytes(combined_buf)).encrypt(nonce, plaintext, XWING_LABEL)
+    finally:
+        zeroize_buffer(combined_buf)
     return {
         "scheme": "xwing-mlkem768-x25519-aes256gcm-v1",
         "mlkem_backend": backend,
@@ -551,6 +567,8 @@ def pqc_seal_bytes_v2(
     else:
         raise ValueError(f"Unsupported ML-KEM public key length: {len(mlkem_public)}")
 
+    if len(x25519_public) != 32:
+        raise ValueError(f"x25519_public must be 32 bytes, got {len(x25519_public)}")
     ss_kem_b, ct_kem = kem_pk.encapsulate()
     peer_x_pk = x25519.X25519PublicKey.from_public_bytes(x25519_public)
     eph_x_sk = x25519.X25519PrivateKey.generate()
@@ -558,7 +576,8 @@ def pqc_seal_bytes_v2(
     ss_x_b = eph_x_sk.exchange(peer_x_pk)
 
     ss_buf = bytearray(hashlib.sha3_512(ss_kem_b + ss_x_b + eph_x_bytes + x25519_public + mlkem_public + XWING_LABEL).digest())
-    aad = XWING_LABEL + b"|" + kem_variant.encode("ascii") + b"|" + hashlib.sha3_256(aad_extra).digest()
+    ctx_hash = hashlib.sha3_256(ct_kem + eph_x_bytes + mlkem_public + x25519_public).digest()
+    aad = XWING_LABEL + b"|" + kem_variant.encode("ascii") + b"|" + hashlib.sha3_256(aad_extra).digest() + b"|" + ctx_hash
     nonce1 = mix_entropy(12)
     nonce2 = mix_entropy(12)
     k1 = bytearray()
@@ -636,7 +655,8 @@ def pqc_open_bytes_v2(
     ss_x_b = x_sk.exchange(x25519.X25519PublicKey.from_public_bytes(eph_x_bytes))
 
     ss_buf = bytearray(hashlib.sha3_512(ss_kem_b + ss_x_b + eph_x_bytes + x_pk_bytes + mlkem_pub_bytes + XWING_LABEL).digest())
-    aad = XWING_LABEL + b"|" + kem_variant.encode("ascii") + b"|" + hashlib.sha3_256(aad_extra).digest()
+    ctx_hash = hashlib.sha3_256(ct_kem + eph_x_bytes + mlkem_pub_bytes + x_pk_bytes).digest()
+    aad = XWING_LABEL + b"|" + kem_variant.encode("ascii") + b"|" + hashlib.sha3_256(aad_extra).digest() + b"|" + ctx_hash
     k1 = bytearray()
     k2 = bytearray()
     try:
@@ -649,3 +669,27 @@ def pqc_open_bytes_v2(
         zeroize_buffer(ss_buf)
         zeroize_buffer(k1)
         zeroize_buffer(k2)
+
+
+def self_test_xwing_roundtrip(*, prefer_native: bool = True) -> dict[str, Any]:
+    """Криптографический KAT-самотест связки X-Wing (ML-KEM-768 + X25519 + AES-256-GCM)."""
+    import time as _t
+
+    t0 = _t.perf_counter_ns()
+    kp = generate_xwing_keypair(prefer_native=prefer_native)
+    probe = b"padam-xwing-kat-" + secrets.token_bytes(16)
+    env = pqc_seal_bytes(probe, bytes(kp["mlkem_public"]), bytes(kp["x25519_public"]), prefer_native=prefer_native)
+    sk_ml = bytearray(bytes(kp["mlkem_private"]))
+    sk_x = bytearray(bytes(kp["x25519_private"]))
+    try:
+        opened = pqc_open_bytes(env, bytes(sk_ml), bytes(sk_x), prefer_native=prefer_native)
+        roundtrip_ok = (len(opened) == len(probe)) and hashlib.sha3_256(opened).digest() == hashlib.sha3_256(probe).digest()
+    finally:
+        zeroize_buffer(sk_ml)
+        zeroize_buffer(sk_x)
+    return {
+        "ok": bool(roundtrip_ok),
+        "backend": str(kp.get("backend") or "unknown"),
+        "scheme": str(env.get("scheme") or ""),
+        "elapsed_ms": round((_t.perf_counter_ns() - t0) / 1e6, 2),
+    }

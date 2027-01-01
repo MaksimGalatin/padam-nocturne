@@ -60,8 +60,9 @@ def record_swarm_interaction(
     *,
     from_agent: str,
     to_agent: str,
+    swarm_trip_threshold: int = 3,
 ) -> Dict[str, Any]:
-    """Регистрирует передачу сообщения в рое; блокирует, если отправитель в карантине."""
+    """Регистрирует передачу сообщения в рое; блокирует, если отправитель в карантине или разомкнут стоп-кран роя."""
     _ensure_tables(memory)
     uid = str(getattr(memory, "user_id", "") or "")
     fa = str(from_agent or "").strip()
@@ -83,6 +84,19 @@ def record_swarm_interaction(
                 "rule_id": "SWARM-QUARANTINED-SENDER",
                 "reason": _msg(f"Агент '{fa}' находится в карантине роя ({qrow[0]}) — распространение заблокировано!",
                     f"Agent '{fa}' is in swarm quarantine ({qrow[0]}) — spreading is blocked!"),
+            }
+        active_cnt = conn.execute(
+            "SELECT COUNT(*) FROM shield_swarm_quarantine WHERE user_id = ? AND active = 1",
+            (uid,),
+        ).fetchone()[0]
+        if int(active_cnt or 0) >= max(1, int(swarm_trip_threshold)):
+            return {
+                "ok": False,
+                "allowed": False,
+                "blocked": True,
+                "swarm_circuit_open": True,
+                "rule_id": "SWARM-CIRCUIT-OPEN",
+                "reason": "Swarm circuit-breaker is open due to widespread quarantine.",
             }
         conn.execute(
             "INSERT INTO shield_swarm_edges (user_id, from_agent, to_agent, created_at) VALUES (?, ?, ?, ?)",
@@ -113,7 +127,7 @@ def trigger_swarm_containment(
     with memory.store._lock:
         conn = memory.store.conn
         rows = conn.execute(
-            "SELECT from_agent, to_agent FROM shield_swarm_edges WHERE user_id = ? AND created_at >= ?",
+            "SELECT from_agent, to_agent FROM shield_swarm_edges WHERE user_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 10000",
             (uid, cutoff),
         ).fetchall()
         adj: Dict[str, Set[str]] = {}
@@ -162,17 +176,30 @@ def trigger_swarm_containment(
     }
 
 
-def release_from_quarantine(memory: Any, agent_id: str) -> Dict[str, Any]:
-    """Снимает агента с карантина после проверки владельцем."""
+def release_from_quarantine(memory: Any, agent_id: str, *, actor: Any = None) -> Dict[str, Any]:
+    """Снимает агента с карантина после проверки владельцем (с записью в цепь аудита)."""
+    if actor is not None:
+        from .. import roles as _roles
+        _roles.require_owner(actor, "shield_swarm_release_quarantine")
     _ensure_tables(memory)
     uid = str(getattr(memory, "user_id", "") or "")
+    aid = str(agent_id or "").strip()
+    if not aid:
+        raise ValueError("agent_id is required")
     with memory.store._lock:
         res = memory.store.conn.execute(
             "UPDATE shield_swarm_quarantine SET active = 0, updated_at = ? WHERE user_id = ? AND agent_id = ?",
-            (time.time(), uid, str(agent_id or "")),
+            (time.time(), uid, aid),
         )
         memory.store.conn.commit()
-    return {"ok": True, "agent_id": str(agent_id), "released": res.rowcount > 0}
+    released = res.rowcount > 0
+    if released:
+        try:
+            from .. import audit_chain as _ac
+            _ac.append_audit(memory, "swarm_quarantine_released", {"agent_id": aid}, agent_id="owner")
+        except Exception:
+            pass
+    return {"ok": True, "agent_id": aid, "released": released}
 
 
 def get_swarm_health(memory: Any) -> Dict[str, Any]:

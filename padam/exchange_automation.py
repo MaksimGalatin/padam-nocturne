@@ -553,10 +553,18 @@ def build_escrow_invoice_and_wallet_check(
 
     chosen_wallet = ""
     if requested:
-        # Проверяем формат и сверяем со списком доверенных кошельков владельца (если он заполнен)
+        # Проверяем формат и сверяем со списком доверенных кошельков владельца
         val_res = family_admin.validate_wallet_address(net, requested)
         chosen_wallet = val_res["address"]
-        if known_addrs and chosen_wallet not in known_addrs:
+        if not known_addrs:
+            return {
+                "ok": False,
+                "blocked_payee_swap": True,
+                "error": "no_owner_wallets_configured",
+                "requested_wallet": chosen_wallet,
+                "detail": "No trusted owner wallets are configured yet to verify target_wallet.",
+            }
+        if chosen_wallet not in known_addrs:
             return {
                 "ok": False,
                 "blocked_payee_swap": True,

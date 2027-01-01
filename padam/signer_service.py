@@ -45,6 +45,11 @@ def _write_private(path: Path, text: str) -> None:
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
+    try:
+        from . import net_guard as _ng
+        _ng.restrict_file_to_owner(path)
+    except Exception:
+        pass
 
 
 # --- ключи -----------------------------------------------------------------------------------------------------------

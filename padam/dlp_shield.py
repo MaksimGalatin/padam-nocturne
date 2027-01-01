@@ -52,17 +52,10 @@ def _derive_dlp_keys(mem: Memory) -> tuple[bytes, bytes]:
 
 
 def _extract_redacted_spans(text: str) -> tuple[list[tuple[int, int, str, str]], dict[str, int]]:
-    """Использует все детекторы safety.redact без дублирования, восстанавливая точные спаны секретов."""
+    """Использует все детекторы safety.redact без глобальной мутации config.KEEP_SECRETS."""
     if not text:
         return [], {}
-    old_keep = config.KEEP_SECRETS
-    if old_keep:
-        config.KEEP_SECRETS = False
-    try:
-        redacted, counts = safety.redact(text)
-    finally:
-        if old_keep:
-            config.KEEP_SECRETS = True
+    redacted, counts = safety.redact(text, force_redact=True)
     if not counts or "[REDACTED:" not in redacted:
         return [], counts
 
@@ -321,12 +314,28 @@ def make_dlp_proxy_server(
             auth = self.headers.get("Authorization", "")
             return auth.startswith("Bearer ") and hmac.compare_digest(auth[7:].strip(), tok)
 
+        def _trusted(self) -> bool:
+            host_hdr = net_guard.host_header_name(self.headers.get("Host"))
+            if host_hdr and not net_guard.is_loopback_host(host_hdr):
+                return False
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin:
+                from urllib.parse import urlsplit as _usplit
+                oh = (_usplit(origin).hostname or "").lower()
+                if not net_guard.is_loopback_host(oh):
+                    return False
+            return True
+
         def do_GET(self):
+            if not self._trusted():
+                return self._send_json(403, {"error": "forbidden host or origin"})
             if self.path == "/health":
                 return self._send_json(200, {"status": "ok", "service": "padam-dlp-proxy", **shield.stats()})
             return self._send_json(404, {"error": "not found"})
 
         def do_POST(self):
+            if not self._trusted():
+                return self._send_json(403, {"error": "forbidden host or origin"})
             if not self._authorized():
                 return self._send_json(401, {"error": "unauthorized"})
             try:
@@ -364,8 +373,13 @@ def make_dlp_proxy_server(
                 return node
 
             try:
-                with urllib.request.urlopen(fwd_req, timeout=30.0) as resp:
-                    up_raw = resp.read()
+                from urllib.parse import urlsplit as _usplit_up
+                _up_host = (_usplit_up(target_url).hostname or "").strip().lower()
+                _up_is_loop = net_guard.is_loopback_host(_up_host)
+                with net_guard.safe_urlopen(fwd_req, timeout=30.0, allow_localhost=_up_is_loop, require_https=not _up_is_loop) as resp:
+                    up_raw = resp.read(4 * 1024 * 1024 + 1)
+                    if len(up_raw) > 4 * 1024 * 1024:
+                        return self._send_json(502, {"error": "upstream response too large", "dlp": dlp_report})
                     up_status = resp.status
                     up_obj = json.loads(up_raw.decode("utf-8")) if up_raw else {}
                 if want_local_detok:

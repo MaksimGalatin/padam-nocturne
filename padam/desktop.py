@@ -26,7 +26,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import api, config
+from . import local_http, api, config
 from .i18n import t
 from .memory import Memory
 from .store import Store
@@ -531,11 +531,11 @@ def fetch_studio_snapshot(base_url: str, token: str) -> dict:
     """Запрашивает сводку `/overview` и последние записи `/records` по заголовку Authorization."""
     headers = {"Authorization": f"Bearer {token}"}
     req_ov = urllib.request.Request(f"{base_url}/overview", headers=headers)
-    with urllib.request.urlopen(req_ov, timeout=3) as resp:
+    with local_http.urlopen(req_ov, timeout=3) as resp:
         ov = json.loads(resp.read().decode("utf-8"))
 
     req_rec = urllib.request.Request(f"{base_url}/records?view=active&limit=6&offset=0", headers=headers)
-    with urllib.request.urlopen(req_rec, timeout=3) as resp:
+    with local_http.urlopen(req_rec, timeout=3) as resp:
         recs = json.loads(resp.read().decode("utf-8")).get("records", [])
 
     st = ov.get("stats", {})
@@ -642,7 +642,7 @@ def run_desktop_gui(memory: Memory, port: int = 0, self_test: bool = False) -> i
                     headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
                     method="POST",
                 )
-                urllib.request.urlopen(req, timeout=10).read()
+                local_http.urlopen(req, timeout=10).read()
                 refresh_ui()
             except Exception as exc:
                 messagebox.showwarning("PADAM Studio", str(exc))

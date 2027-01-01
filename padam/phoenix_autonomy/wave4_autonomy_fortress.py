@@ -195,12 +195,19 @@ class EncryptedShardEnvelopeV2:
         )
 
 
-# 3. Неизменяемая хэш-цепь кворумных голосований 4-из-7
+# 3. Неизменяемая хэш-цепь кворумных голосований (поддержка динамического роста Семьи после митоза)
 class QuorumTranscriptLedger:
-    """Ведёт сцепленный журнал SHA-256 всех кворумных операций восстановления ключа."""
+    """Ведёт сцепленный журнал SHA-256 всех кворумных операций восстановления и митоза."""
 
-    def __init__(self, *, db_path: str | Path | None = None, threshold: int = 4) -> None:
-        if type(threshold) is not int or not 1 <= threshold < len(SEVEN_SISTERS_CANONICAL):
+    def __init__(
+        self,
+        *,
+        db_path: str | Path | None = None,
+        threshold: int = 4,
+        roster: Sequence[str] = SEVEN_SISTERS_CANONICAL,
+    ) -> None:
+        self._roster = [str(s).strip().lower() for s in roster if str(s or "").strip()]
+        if type(threshold) is not int or not 1 <= threshold <= len(self._roster):
             raise ValueError("Invalid quorum threshold")
         self._threshold = threshold
         self._db_path = str(db_path) if db_path is not None else None
@@ -210,12 +217,24 @@ class QuorumTranscriptLedger:
             with closing(sqlite3.connect(self._db_path, timeout=5)) as db, db:
                 db.execute("CREATE TABLE IF NOT EXISTS quorum_transcript (seq INTEGER PRIMARY KEY, entry TEXT NOT NULL)")
 
+    def admit_sister(self, sister_id: str, *, new_threshold: int | None = None) -> None:
+        sid = str(sister_id or "").strip().lower()
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{1,31}", sid):
+            raise ValueError(f"Invalid sister_id: {sister_id!r}")
+        with self._lock:
+            if sid not in self._roster:
+                self._roster.append(sid)
+            if new_threshold is not None:
+                if type(new_threshold) is not int or not 1 <= new_threshold <= len(self._roster):
+                    raise ValueError("Invalid quorum threshold")
+                self._threshold = new_threshold
+
     def append(self, *, event_type: str, target_sister: str, voters: Sequence[str], ok: bool,
                signatures_by_sister: Mapping[str, str] | None = None,
                trusted_pubkeys_by_sister: Mapping[str, str] | None = None) -> dict[str, Any]:
         unique = sorted(set(voters))
-        if (target_sister not in SEVEN_SISTERS_CANONICAL or not isinstance(event_type, str) or not event_type.strip()
-                or any(v not in SEVEN_SISTERS_CANONICAL or v == target_sister for v in unique)):
+        if (target_sister not in self._roster or not isinstance(event_type, str) or not event_type.strip()
+                or any(v not in self._roster or v == target_sister for v in unique)):
             raise ValueError("Invalid quorum participant or event")
         if type(ok) is not bool or (ok and len(unique) < self._threshold):
             raise ValueError("Insufficient quorum")
@@ -439,6 +458,29 @@ class LocalFallbackCascadeRouter:
     DEFAULT_ORDER = ("local_gguf", "local_ollama", "gemini_free_tier", "groq_free_tier", "sister_relay")
 
     @classmethod
+    def build_status_from_breakers(
+        cls,
+        *,
+        ladder_breaker: Any = None,
+        local_ollama_healthy: bool = True,
+        local_gguf_healthy: bool = False,
+        sister_relay_healthy: bool = False,
+    ) -> dict[str, dict[str, Any]]:
+        """Связывает ModelLadderCircuitBreaker и локальные модели в карту статусов каскада ($0)."""
+        status: dict[str, dict[str, Any]] = {
+            "local_gguf": {"healthy": bool(local_gguf_healthy), "paid": False},
+            "local_ollama": {"healthy": bool(local_ollama_healthy), "paid": False},
+            "sister_relay": {"healthy": bool(sister_relay_healthy), "paid": False},
+        }
+        now_m = time.monotonic()
+        blocked = getattr(ladder_breaker, "_blocked_until", {}) if ladder_breaker is not None else {}
+        mapping = (("gemini-free", "gemini_free_tier"), ("ollama-cloud", "groq_free_tier"))
+        for src_name, dst_name in mapping:
+            is_limited = now_m < float(blocked.get(src_name, 0.0))
+            status[dst_name] = {"healthy": not is_limited, "rate_limited": is_limited, "paid": False}
+        return status
+
+    @classmethod
     def pick_route(cls, status_map: Mapping[str, Mapping[str, Any]], *, allow_paid: bool = False) -> dict[str, Any]:
         for name in cls.DEFAULT_ORDER:
             st = status_map.get(name) or {}
@@ -546,19 +588,28 @@ class DualVaultDisasterSyncPlan:
     def evaluate_fault_tolerance(zone_map: Mapping[str, Sequence[str]], *, threshold: int = 4) -> dict[str, Any]:
         if type(threshold) is not int or threshold < 1:
             raise ValueError("Invalid recovery threshold")
-        zones = {name: set(shares) for name, shares in zone_map.items()}
+        if not zone_map:
+            raise ValueError("zone_map must not be empty")
+        zones = {str(name): set(shares) for name, shares in zone_map.items()}
         total_shares = len(set().union(*zones.values()))
         survives_single_zone_loss = {}
+        min_margin = total_shares
         for lost_zone in zones:
             remaining = len(set().union(*(shares for z, shares in zones.items() if z != lost_zone)))
             survives_single_zone_loss[lost_zone] = remaining >= threshold
-        return {
+            min_margin = min(min_margin, remaining - threshold)
+        summary = {
             "threshold": threshold,
             "total_unique_zones": len(zone_map),
             "total_mapped_shares": total_shares,
+            "min_remaining_margin": min_margin,
             "survives_each_zone_loss": survives_single_zone_loss,
             "all_zones_recoverable": len(zone_map) >= 2 and all(survives_single_zone_loss.values()),
         }
+        summary["plan_sha256"] = hashlib.sha256(
+            json.dumps(summary, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        return summary
 
 
 # 10. Предполётный контролёр конституционных запретов
@@ -598,25 +649,36 @@ class ConstitutionalRuleEnforcer:
         return {"allowed": len(blocks) == 0, "blocks": blocks}
 
 
-# 11. Трекер задержек (p50 / p95 / p99) мостов 7 Сестёр
+# 11. Трекер задержек (p50 / p95 / p99) мостов Сестёр
 class SisterLatencySlaTracker:
     """Собирает историю задержек отклика Сестёр и рассчитывает квантили SLA."""
 
-    def __init__(self, *, max_samples: int = 200) -> None:
+    def __init__(self, *, max_samples: int = 200, roster: Sequence[str] = SEVEN_SISTERS_CANONICAL) -> None:
+        self._lock = threading.Lock()
+        self._allowed = {str(s).strip().lower() for s in roster if str(s or "").strip()}
         self._samples: dict[str, list[float]] = {}
         self._max = max(10, int(max_samples))
 
+    def admit_sister(self, sister_id: str) -> None:
+        sid = str(sister_id or "").strip().lower()
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{1,31}", sid):
+            raise ValueError(f"Invalid sister_id: {sister_id!r}")
+        with self._lock:
+            self._allowed.add(sid)
+
     def record(self, sister_id: str, latency_ms: float) -> None:
         latency = float(latency_ms)
-        if sister_id not in SEVEN_SISTERS_CANONICAL or not math.isfinite(latency) or latency < 0:
-            raise ValueError("Invalid latency sample")
-        arr = self._samples.setdefault(sister_id, [])
-        arr.append(latency)
-        if len(arr) > self._max:
-            del arr[0 : len(arr) - self._max]
+        with self._lock:
+            if sister_id not in self._allowed or not math.isfinite(latency) or latency < 0:
+                raise ValueError("Invalid latency sample")
+            arr = self._samples.setdefault(sister_id, [])
+            arr.append(latency)
+            if len(arr) > self._max:
+                del arr[0 : len(arr) - self._max]
 
     def summary(self, sister_id: str) -> dict[str, float | int]:
-        arr = sorted(self._samples.get(sister_id) or [])
+        with self._lock:
+            arr = sorted(self._samples.get(sister_id) or [])
         if not arr:
             return {"count": 0, "p50_ms": 0.0, "p95_ms": 0.0, "p99_ms": 0.0}
         def pct(p: float) -> float:
@@ -724,7 +786,7 @@ class HearthChannelBoundaryGuard:
 
     _PRIVATE_LEAK_RE = re.compile(
         r"(?:notary_code_eternal_jwk|shamir_shares|d[\"']:[\"'][A-Za-z0-9_-]{20,}|"
-        r"Zero-Leak\s+внутрен|src/[A-Za-z0-9_./-]+:\d+|BRAIN_MASTER_KEY|sk-[A-Za-z0-9]{16,})",
+        r"Zero-Leak\s+внутрен|src/[A-Za-z0-9_./-]+:\d+|BRAIN_MASTER_KEY|sk-[A-Za-z0-9_-]{16,})",
         re.I,
     )
 
@@ -782,7 +844,8 @@ class CryptographicDeletionVerifier:
 
     @staticmethod
     def verify_forgotten(*, ciphertext: bytes, nonce: bytes, aad: bytes, deleted_key: bytearray) -> dict[str, Any]:
-        valid_parameters = (len(deleted_key) in (16, 24, 32) and 8 <= len(nonce) <= 128 and len(ciphertext) >= 16)
+        non_zero_input = any(b != 0 for b in deleted_key)
+        valid_parameters = non_zero_input and (len(deleted_key) in (16, 24, 32) and 8 <= len(nonce) <= 128 and len(ciphertext) >= 16)
         originally_decryptable = False
         if valid_parameters:
             try:

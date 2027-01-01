@@ -91,15 +91,20 @@ def _walk(value: Any, key: str = "") -> list[tuple[str, Any]]:
 
 
 def _plain(value: str) -> bool:
-    """Короткое слово без пробелов: номер, язык, валюта. Длинный текст в служебном поле проверяется как любой другой."""
-    return len(value) <= 80 and not any(c.isspace() for c in value)
+    """Короткое слово без пробелов и путей: номер, язык, валюта. URL/инъекция в служебном поле проверяется как любой текст."""
+    return len(value) <= 80 and not any(c.isspace() for c in value) and "://" not in value and "/" not in value
 
 
 def texts_of(args: dict | None) -> tuple[str, str]:
     """(куда, что) — адресат и весь текст вызова, собранный со всех полей и вложений, включая имена полей не из слов."""
     pairs = [(k, v) for k, v in _walk(args or {}) if isinstance(v, str) and v.strip()]
-    target = next((v for want in _TARGET_KEYS for k, v in pairs if k == want), "")
-    body = [v for k, v in pairs if k not in _CREDENTIAL_KEYS and not (k in _SERVICE_KEYS and _plain(v))]
+    targets = list(dict.fromkeys(v.strip() for want in _TARGET_KEYS for k, v in pairs if k == want and v.strip()))
+    target = " | ".join(targets)
+    body = [
+        v for k, v in pairs
+        if not (k in _CREDENTIAL_KEYS and len(v) <= 200 and "://" not in v and "/" not in v and "@" not in v)
+        and not (k in _SERVICE_KEYS and _plain(v))
+    ]
     seen, stack = set(), [args or {}]
     while stack:       # имя поля тоже уходит наружу: приказ можно спрятать в нём
         v = stack.pop()
@@ -118,11 +123,13 @@ def exact_of(args: dict | None) -> tuple[str, str]:
     Ключ доступа входит в отпечаток следом с солью этого процесса: «да» для одной учётной записи не годится для другой,
     а подобрать ключ по отпечатку нельзя. Номер повтора смысла вызова не меняет.
     """
-    def norm(v: Any, key: str = "") -> Any:
+    def norm(v: Any, key: str = "", depth: int = 0) -> Any:
+        if depth > 64:
+            raise GuardBlocked("PADAM_GUARD_BLOCKED: payload nesting depth exceeded")
         if isinstance(v, dict):
-            return {str(k): norm(x, str(k)) for k, x in v.items() if k != "idempotency_key"}
+            return {str(k): norm(x, str(k), depth + 1) for k, x in v.items() if k != "idempotency_key"}
         if isinstance(v, (list, tuple)):
-            return [norm(x, key) for x in v]
+            return [norm(x, key, depth + 1) for x in v]
         return hashlib.sha256(_SALT + str(v).encode("utf-8", "replace")).hexdigest() if key in _CREDENTIAL_KEYS and v else v
     raw = json.dumps(norm(args or {}), sort_keys=True, ensure_ascii=False, default=str)
 
@@ -168,7 +175,7 @@ def _parts(text: str) -> list[str]:
 
 
 def check_outgoing(memory: Any, *, action: str, target: str = "", text: str = "", agent_id: str = "agent",
-                   visited: str = "", exact: str = "", shown: str = "") -> dict[str, Any]:
+                   visited: str = "", exact: str = "", shown: str = "", new_domains_ok: bool = True) -> dict[str, Any]:
     """Проверяет действие наружу. Пропускает, задерживает до решения владельца или бросает GuardBlocked.
 
     exact — отпечаток полного вызова, shown — суммы и номера для владельца: одобрение привязано к ним, а не к одному тексту.
@@ -180,7 +187,8 @@ def check_outgoing(memory: Any, *, action: str, target: str = "", text: str = ""
     verdict: dict[str, Any] = {}
     for part in _parts(text):      # все задержанные куски встают в очередь сразу: после их одобрения вызов проходит целиком
         step = _ash.inspect_outbound_action(
-            memory, action_type=action, target=target, payload=part, agent_id=agent_id, new_domains_ok=True, visited=visited,
+            memory, action_type=action, target=target, payload=part, agent_id=agent_id,
+            new_domains_ok=new_domains_ok, visited=visited,
             exact=exact, shown=shown, counted=bool(verdict) and not verdict.get("allowed"))
         if not verdict or (verdict.get("allowed") and not step.get("allowed")) or not step.get("requires_owner_approval", True) and not step.get("allowed"):
             verdict = step

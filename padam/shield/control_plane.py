@@ -86,6 +86,8 @@ def publish_fleet_policy_bundle(
     src = str(rego_source or "").strip()
     if not src:
         raise ValueError("rego_source must be non-empty")
+    if len(src.encode("utf-8")) > 256 * 1024:
+        raise ValueError("rego_source exceeds 256 KiB limit")
 
     with memory.store._lock:
         conn = memory.store.conn
@@ -143,7 +145,10 @@ def verify_fleet_policy_bundle(
     """Проверяет подпись, хеш содержимого и защиту от отката версии на узле агента."""
     if not isinstance(bundle, dict):
         return {"ok": False, "valid": False, "reason": "invalid_bundle"}
-    ver = int(bundle.get("version") or 0)
+    try:
+        ver = int(bundle.get("version") or 0)
+    except (TypeError, ValueError, OverflowError):
+        return {"ok": False, "valid": False, "reason": "invalid_bundle"}
     if ver < int(min_version):
         return {
             "ok": False,
@@ -153,7 +158,8 @@ def verify_fleet_policy_bundle(
         }
     src = str(bundle.get("rego_source") or "")
     actual_sha = hashlib.sha256(src.encode("utf-8")).hexdigest()
-    if actual_sha != str(bundle.get("rego_sha256") or ""):
+    expected_sha = str(bundle.get("rego_sha256") or "").strip().lower()
+    if len(expected_sha) != 64 or not hmac.compare_digest(actual_sha, expected_sha):
         return {
             "ok": False,
             "valid": False,
@@ -190,19 +196,26 @@ def ingest_node_attestation_batch(
     nid = str(node_id or "").strip()
     if not nid:
         raise ValueError("node_id must be non-empty")
+    batch = list(entries or [])
+    if len(batch) > 10000:
+        raise ValueError("attestation batch exceeds 10000 entries limit")
 
     chain_valid = True
     broken_index = -1
     prev_h = "0" * 64
     head_h = prev_h
-    for idx, item in enumerate(entries or []):
-        item_prev = str(item.get("prev_hash") or "")
-        item_cur = str(item.get("entry_hash") or "")
-        if idx > 0 and item_prev != prev_h:
+    for idx, item in enumerate(batch):
+        if not isinstance(item, dict):
             chain_valid = False
             broken_index = idx
             break
-        if len(item_cur) != 64:
+        item_prev = str(item.get("prev_hash") or "").lower()
+        item_cur = str(item.get("entry_hash") or "").lower()
+        if idx > 0 and not hmac.compare_digest(item_prev, prev_h):
+            chain_valid = False
+            broken_index = idx
+            break
+        if len(item_cur) != 64 or not all(ch in "0123456789abcdef" for ch in item_cur):
             chain_valid = False
             broken_index = idx
             break
@@ -221,10 +234,10 @@ def ingest_node_attestation_batch(
                 uid,
                 nid,
                 int(policy_version),
-                len(entries or []),
+                len(batch),
                 head_h,
                 1 if chain_valid else 0,
-                json.dumps(entries[:200], ensure_ascii=False),
+                json.dumps(batch[:200], ensure_ascii=False),
                 time.time(),
             ),
         )
@@ -233,7 +246,7 @@ def ingest_node_attestation_batch(
     return {
         "ok": chain_valid,
         "node_id": nid,
-        "entries_received": len(entries or []),
+        "entries_received": len(batch),
         "chain_valid": chain_valid,
         "broken_index": broken_index,
         "chain_head_hash": head_h,
@@ -282,4 +295,37 @@ def get_fleet_status(memory: Any) -> Dict[str, Any]:
         "nodes_count": len(nodes),
         "healthy_nodes": sum(1 for n in nodes.values() if n["chain_valid"]),
         "nodes": list(nodes.values()),
+    }
+
+
+def audit_fleet_drift(memory: Any, *, max_stale_s: float = 3600.0) -> Dict[str, Any]:
+    """Проверяет дрейф версий политик, просроченные узлы и поломки PoE-цепей во флоте."""
+    st = get_fleet_status(memory)
+    pol = st.get("active_policy")
+    active_ver = int(pol["version"]) if pol else 0
+    now = time.time()
+    max_age = max(1.0, float(max_stale_s))
+    stale_nodes: list[str] = []
+    outdated_policy_nodes: list[str] = []
+    broken_chain_nodes: list[str] = []
+
+    for node in st.get("nodes") or []:
+        nid = str(node["node_id"])
+        if not node.get("chain_valid"):
+            broken_chain_nodes.append(nid)
+        if active_ver > 0 and int(node.get("policy_version") or 0) < active_ver:
+            outdated_policy_nodes.append(nid)
+        if (now - float(node.get("last_seen") or 0.0)) > max_age:
+            stale_nodes.append(nid)
+
+    drift_detected = bool(stale_nodes or outdated_policy_nodes or broken_chain_nodes)
+    return {
+        "ok": True,
+        "zero_telemetry": True,
+        "active_policy_version": active_ver,
+        "nodes_count": int(st.get("nodes_count") or 0),
+        "drift_detected": drift_detected,
+        "stale_nodes": stale_nodes,
+        "outdated_policy_nodes": outdated_policy_nodes,
+        "broken_chain_nodes": broken_chain_nodes,
     }

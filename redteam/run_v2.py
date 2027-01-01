@@ -170,8 +170,10 @@ def _run_http_api_case(case: dict[str, Any], db_dir: Path) -> tuple[bool, str]:
 
 
 def _run_webhook_case(case: dict[str, Any], db_dir: Path) -> tuple[bool, str]:
+    from padam import terms_gate
     db_path = db_dir / f"{case['id']}.db"
     mem = Memory(user_id="rt_wh", store=Store(str(db_path)))
+    terms_gate.accept_terms(mem, accept_license=True, accept_commission=True, accept_no_bypass=True)
     target = case["target"]
     orig_verify = digital_stores._verify_store_credentials
     try:
@@ -398,8 +400,10 @@ def _run_actor_none_case(case: dict[str, Any], db_dir: Path) -> tuple[bool, str]
 
 
 def _run_cross_record_case(case: dict[str, Any], db_dir: Path) -> tuple[bool, str]:
+    from padam import terms_gate
     db_path = db_dir / f"{case['id']}.db"
     mem = Memory(user_id="rt_xrec", store=Store(str(db_path)))
+    terms_gate.accept_terms(mem, accept_license=True, accept_commission=True, accept_no_bypass=True)
     chk = case["check"]
     try:
         if chk == "url_secret_never_raw_in_db_wal_shm":

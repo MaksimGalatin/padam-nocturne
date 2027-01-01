@@ -318,12 +318,24 @@ def test_parity_studio_playwright_all_buttons_1280_and_390(tmp_path: Path, monke
                     click_and_check_text("#brain-distill-btn", "#brain-distill-out")
                     click_and_check_text("#brain-warmup-btn", "#brain-distill-out")
                     click_and_check_text("#brain-phoenix-arweave-btn", "#brain-phoenix-out")
+                    click_and_check_text("#brain-wal-btn", "#brain-phoenix-out")
+                    click_and_check_text("#brain-ollama-btn", "#brain-phoenix-out")
                     click_and_check_text("#ark-drill-btn", "#ark-drill-out")
                     click_and_check_text("#ark-selfheal-btn", "#ark-drill-out")
                     page.fill("#ark-drift-input", "Основной факт для проверки")
                     click_and_check_text("#ark-drift-btn", "#ark-drill-out")
+                    page.check("#ark-shamir-vss-chk")
                     for bsel in ("#ark-audit-btn", "#ark-shamir-btn"):
                         click_and_check_text(bsel, "#ark-health-box")
+                    page.fill("#ark-mitosis-id-inp", "vega-pw2")
+                    page.fill("#ark-mitosis-wallet-inp", "A" * 43)
+                    click_and_check_text("#ark-mitosis-btn", "#ark-drill-out")
+                    click_and_check_text("#ark-provision-btn", "#ark-drill-out")
+                    click_and_check_text("#ark-mitosis-cycle-btn", "#ark-drill-out")
+                    click_and_check_text("#ark-decommission-btn", "#ark-drill-out")
+                    click_and_check_text("#ark-reinstate-btn", "#ark-drill-out")
+                    click_and_check_text("#ark-succession-btn", "#ark-drill-out")
+                    click_and_check_text("#ark-architect-ping-btn", "#ark-drill-out")
 
                     page.fill("#ark-branch-input", "branch-1")
                     click_and_check_text("#ark-branch-create-btn", "#ark-branch-out")
@@ -350,10 +362,21 @@ def test_parity_studio_playwright_all_buttons_1280_and_390(tmp_path: Path, monke
                         click_and_check_text(bsel, "#zk-out")
 
                     click_and_check_text("#ark-ready-btn", "#ark-ready-out")
+                    click_and_check_text("#ark-autonomy-btn", "#ark-ready-out")
+                    click_and_check_text("#ark-crypto-self-btn", "#ark-ready-out")
+                    page.fill("#ark-geo-inp", "mira=eu-west,vega=us-east")
+                    click_and_check_text("#ark-geo-btn", "#ark-ready-out")
+                    click_and_check_text("#ark-compact-plan-btn", "#ark-ready-out")
+                    click_and_check_text("#brain-doctor-priv-btn", "#ark-ready-out")
+                    click_and_check_text("#brain-llm-advisor-btn", "#ark-ready-out")
+                    click_and_check_text("#brain-vault-hk-btn", "#ark-ready-out")
+                    click_and_check_text("#brain-supply-vscode-btn", "#ark-ready-out")
+                    click_and_check_text("#brain-mem-maintain-btn", "#ark-ready-out")
                     page.fill("#ark-handover-input", "Playwright handover")
                     click_and_check_text("#ark-handover-btn", "#ark-handover-out")
                     page.fill("#ark-portable-input", str(portable_dir))
                     click_and_check_text("#ark-portable-btn", "#ark-portable-out")
+                    click_and_check_text("#ark-portable-ver-btn", "#ark-portable-out")
                     click_and_check_text("#ark-budget-btn", "#ark-budget-out")
 
                     page.fill("#ark-anchor-path-inp", "padam/__init__.py")
@@ -395,7 +418,7 @@ def test_parity_studio_playwright_all_buttons_1280_and_390(tmp_path: Path, monke
                     for bsel in ("#earn-fetch-jobs-btn", "#earn-lock-chk-btn"):
                         click_and_check_text(bsel, "#earn-orders-list")
 
-                    for bsel in ("#earn-plan-save-btn", "#earn-tick-btn", "#earn-propose-btn", "#earn-rec-usage-btn", "#earn-pacing-btn"):
+                    for bsel in ("#earn-plan-save-btn", "#earn-tick-btn", "#earn-propose-btn", "#earn-rec-usage-btn", "#earn-pacing-btn", "#earn-roi-snapshot-btn"):
                         click_and_check_text(bsel, "#earn-budget-summary")
                     click_and_check_text("#earn-rec-spend-btn", "#earn-spend-rec-out")
                     click_and_check_text("#earn-propose-sub-btn", "#earn-proposals-list")
@@ -584,6 +607,15 @@ def test_parity_studio_playwright_all_buttons_1280_and_390(tmp_path: Path, monke
                     page.wait_for_function("() => (document.querySelector('#att-aifasec-summary')?.textContent || '').trim().length > 0", timeout=15000)
                     page.click("#att-qa-load")
                     page.wait_for_timeout(150)
+                    click_and_check_text("#att-qsum-btn", "#att-scan-qsum-out")
+                    page.fill("#att-sec-scan-inp", "Playwright benign text")
+                    click_and_check_text("#att-sec-scan-btn", "#att-scan-qsum-out")
+                    page.fill("#att-url-explain-inp", "https://127.0.0.1/metadata")
+                    click_and_check_text("#att-url-explain-btn", "#att-scan-qsum-out")
+                    for bsel_w3 in ("#att-swarm-timelock-btn", "#att-aibom-btn", "#att-quick-pentest-btn", "#att-compliance-fleet-btn", "#att-cap-audit-btn"):
+                        click_and_check_text(bsel_w3, "#att-scan-qsum-out")
+                    page.fill("#att-sql-sandbox-inp", "SELECT id FROM memory LIMIT 5")
+                    click_and_check_text("#att-sql-sandbox-btn", "#att-scan-qsum-out")
 
                     open_group_tab("grp_more", "backup")
                     click_and_check_text("#backup-export-json-btn", "#backup-result")

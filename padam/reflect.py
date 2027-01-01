@@ -51,14 +51,18 @@ def build_reflect_view(
     if not force and not config.mcp_reflect_enabled():
         return {"enabled": False, "world_facts": [], "agent_experiences": [], "opinions": [], "fenced": ""}
 
+    safe_limit = max(1, min(200, int(limit or 12)))
+    from . import roles as _roles
+    vis_sql, vis_params, _ = _roles.visibility_sql(actor)
+
     if query.strip():
-        recs = mem.recall(query.strip(), scope=scope or "global", limit=limit, actor=actor)
+        recs = mem.recall(query.strip(), scope=scope or "global", limit=safe_limit, actor=actor)
         ids = [r.id for r in recs]
         if ids:
             rows = mem.store.query(
                 f"SELECT id, kind, scope, content, origin, agent_id, confidence, refuted_count, status "
-                f"FROM memory WHERE id IN ({','.join('?' * len(ids))})",
-                tuple(ids),
+                f"FROM memory WHERE id IN ({','.join('?' * len(ids))}){vis_sql}",
+                tuple([*ids, *vis_params]),
             )
             by_id = {r["id"]: dict(r) for r in rows}
             items = [by_id[i] for i in ids if i in by_id]
@@ -68,13 +72,15 @@ def build_reflect_view(
         sql = (
             "SELECT id, kind, scope, content, origin, agent_id, confidence, refuted_count, status "
             "FROM memory WHERE user_id = ? AND status = 'active' "
+            "AND (quarantine_reason IS NULL OR quarantine_reason = '')"
+            f"{vis_sql} "
         )
-        params: list[Any] = [mem.user_id]
+        params: list[Any] = [mem.user_id, *vis_params]
         if scope is not None:
             sql += "AND scope = ? "
             params.append(scope)
         sql += "ORDER BY confidence DESC, created_at DESC LIMIT ?"
-        items = [dict(r) for r in mem.store.query(sql, tuple(params + [limit]))]
+        items = [dict(r) for r in mem.store.query(sql, tuple(params + [safe_limit]))]
 
     world_facts: list[dict[str, Any]] = []
     agent_experiences: list[dict[str, Any]] = []
@@ -83,8 +89,10 @@ def build_reflect_view(
 
     for it in items:
         ev_rows = mem.store.query(
-            "SELECT src, dst, relation FROM memory_link WHERE src = ? OR dst = ? LIMIT 10",
-            (it["id"], it["id"]),
+            f"SELECT ml.src, ml.dst, ml.relation FROM memory_link ml "
+            f"JOIN memory m ON m.id = CASE WHEN ml.dst = ? THEN ml.src ELSE ml.dst END "
+            f"WHERE (ml.src = ? OR ml.dst = ?) AND m.user_id = ? AND m.status != 'revoked'{vis_sql.replace('visibility', 'm.visibility').replace('workspace_id', 'm.workspace_id')} LIMIT 10",
+            (it["id"], it["id"], it["id"], mem.user_id, *vis_params),
         )
         evidence_ids = sorted({r["src"] if r["dst"] == it["id"] else r["dst"] for r in ev_rows})
         ep = classify_epistemic(

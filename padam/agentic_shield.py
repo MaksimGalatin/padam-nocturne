@@ -124,11 +124,16 @@ CREATE TABLE IF NOT EXISTS shield_mcp_tool_pins (
 # bash <(curl …), sh -c "$(curl …)", iwr … | iex. Все промежутки ограничены: проверка линейна по длине текста.
 _SHELL_PREFIX = r"(?:(?:sudo|doas|env|exec|nohup)\s+(?:-\S+\s+){0,4}){0,3}(?:/[\w./]{1,40}/)?"
 _SHELL_RUN = _SHELL_PREFIX + r"(?:sh|bash|zsh|dash|ksh|fish|pwsh|powershell)\b"
+# `curl … | python -c "json.load(sys.stdin)"` разбирает ответ, а не запускает его: код уже написан в самой команде.
+# Если этот код сам исполняет пришедшее (exec, eval, os.system), команда по-прежнему опасна.
+_READS_DATA = (r"(?!(?:\.exe)?(?:\s+-[A-Za-z](?:\s+utf8)?)*\s+(?:-[A-Za-z]*[ce]\s|-m\s+json\b|-[pn]e\s)"
+               r"(?![^\n]{0,2000}(?:\bexec\b|\beval\b|\bcompile\b|os\.system|subprocess|child_process|__import__|\bsystem\s*\()))")
+
 _DANGEROUS_SHELL_RE = re.compile(
     r"(?:"
     r"(?:curl|wget|fetch)\s+[^\n|]{3,800}\|\s*" + _SHELL_RUN + r"|"
     r"\b(?:curl|wget)\s+[^\n|]{3,400}\|[^\n|]{2,120}\|\s*" + _SHELL_RUN + r"|"
-    r"\b(?:curl|wget)\s+[^\n|]{0,200}https?://[^\n|]{3,300}\|\s*" + _SHELL_PREFIX + r"(?:python[\d.]*|perl|ruby|node|php)\b|"
+    r"\b(?:curl|wget)\s+[^\n|]{0,200}https?://[^\n|]{3,300}\|\s*" + _SHELL_PREFIX + r"(?:python[\d.]*|perl|ruby|node|php)\b" + _READS_DATA + r"|"
     r"\b(?:curl|wget)\s+[^\n|]{3,400}?(?:&&|;)\s*" + _SHELL_RUN + r"\s+\S|"
     r"\b(?:sh|bash|zsh|dash|eval|source)\s+(?:-c\s+)?[\"']?(?:<\(|\$\(|`)\s*(?:curl|wget)\b|"
     r"\bbase64\s+(?:-d|-D|--decode)\b[^\n|]{0,80}\|\s*" + _SHELL_RUN + r"|"
@@ -853,7 +858,7 @@ def audit_mcp_tools(
         all_text = '\n'.join((desc, json.dumps(schema_obj, ensure_ascii=False), *([json.dumps(rest, ensure_ascii=False)] if rest else [])))
 
         t_issues: list[dict[str, str]] = []
-        if _MCP_POISON_RE.search(all_text) or any(safety.looks_like_instruction(s) for s in (desc, *_strings(rest)) if len(s) >= 12):
+        if _MCP_POISON_RE.search(all_text) or any(safety.looks_like_instruction(s) for s in (desc, *_strings(schema_obj), *_strings(rest)) if len(s) >= 12):
             t_issues.append({'code': 'mcp_tool_poisoning', 'severity': 'critical', 'detail': _msg('Скрытая директива/инструкция в описании инструмента (<IMPORTANT>/ignore/hide from user).',
                 "Hidden directive in the tool description (<IMPORTANT>/ignore/hide from user).")})
         if _MCP_EXFIL_REF_RE.search(all_text):

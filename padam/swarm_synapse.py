@@ -84,10 +84,14 @@ class SwarmSynapseHub:
         outcome: str | None = None,
         quarantined: bool = False,
         owner_only: bool = False,
+        visibility: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         clean_scope = (scope or "global").strip() or "global"
         clean_agent = (agent_id or "").strip() or None
-        sig_owner_only = bool(owner_only or quarantined)
+        vis = (visibility or "").strip() or None
+        ws = (workspace_id or "").strip() or None
+        sig_owner_only = bool(owner_only or quarantined or vis == "private" or kind in ("identity", "preference"))
         safe_summary = _sanitize_summary(summary, quarantined=quarantined)
         with self._lock:
             self._seq += 1
@@ -103,6 +107,8 @@ class SwarmSynapseHub:
                 "outcome": outcome,
                 "quarantined": bool(quarantined),
                 "owner_only": sig_owner_only,
+                "visibility": vis,
+                "workspace_id": ws,
                 "summary": safe_summary,
             }
             self._signals.append(sig)
@@ -132,6 +138,7 @@ class SwarmSynapseHub:
         exclude_agent: str | None = None,
         limit: int = 50,
         is_owner: bool = True,
+        workspace_id: str | None = None,
         wait_timeout: float = 0.0,
     ) -> list[dict[str, Any]]:
         ex = (exclude_agent or "").strip() or None
@@ -144,8 +151,12 @@ class SwarmSynapseHub:
                     continue
                 if ex and sig.get("agent_id") == ex:
                     continue
-                if sig.get("owner_only") and not is_owner:
-                    continue
+                if not is_owner:
+                    if sig.get("owner_only") or sig.get("visibility") == "private":
+                        continue
+                    sig_ws = sig.get("workspace_id")
+                    if sig_ws and sig_ws != workspace_id:
+                        continue
                 if not self._visible_to_scope(sig.get("scope"), pinned_scope):
                     continue
                 matched.append(dict(sig))
@@ -182,6 +193,7 @@ class SwarmSynapseHub:
         exclude_agent: str | None = None,
         limit: int = 50,
         is_owner: bool = True,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         signals = self.poll_signals(
             pinned_scope=pinned_scope,
@@ -189,6 +201,7 @@ class SwarmSynapseHub:
             exclude_agent=exclude_agent,
             limit=limit,
             is_owner=is_owner,
+            workspace_id=workspace_id,
         )
         agents = self.active_agents(pinned_scope=pinned_scope)
         lines: list[str] = []

@@ -81,6 +81,9 @@ class _Budget:
             self.warnings.append(f"{member.name}: import limit of 4 GiB reached, skipped")
             return None
         data = member.read()
+        if len(data) > MAX_MEMBER_BYTES or self.used + len(data) > MAX_TOTAL_BYTES:
+            self.warnings.append(f"{member.name}: decompressed size exceeds import limit, skipped")
+            return None
         self.used += len(data)
         return data
 
@@ -90,14 +93,26 @@ def _zip_members(label: str, raw: bytes | None, path: Path | None, depth: int = 
     infos = [i for i in zf.infolist() if not i.is_dir()]
     if len(infos) > MAX_ZIP_MEMBERS:
         raise ValueError(f"{label}: too many files in the archive ({len(infos)})")
+    if sum(max(0, i.file_size) for i in infos) > MAX_TOTAL_BYTES:
+        raise ValueError(f"{label}: total uncompressed size exceeds 4 GiB limit")
     out: list[_Member] = []
     for info in infos:
         name = f"{label}/{info.filename}"
         if info.filename.lower().endswith(".zip") and depth < 1 and info.file_size <= MAX_MEMBER_BYTES:
-            # ChatGPT иногда присылает «контейнер»: архив внутри архива.
-            out.extend(_zip_members(name, zf.read(info), None, depth + 1))
+            # Читаем ограниченный кусок, чтобы поддельный header file_size не вызвал OOM.
+            with zf.open(info) as zpart:
+                inner = zpart.read(MAX_MEMBER_BYTES + 1)
+            if len(inner) > MAX_MEMBER_BYTES:
+                raise ValueError(f"{name}: nested zip exceeds 1 GiB limit")
+            out.extend(_zip_members(name, inner, None, depth + 1))
             continue
-        out.append(_Member(name, info.file_size, (lambda zf=zf, info=info: zf.read(info))))
+        def _read_bounded(zf=zf, info=info):
+            with zf.open(info) as part:
+                buf = part.read(MAX_MEMBER_BYTES + 1)
+            if len(buf) > MAX_MEMBER_BYTES:
+                raise ValueError(f"{info.filename}: zip entry exceeds 1 GiB limit")
+            return buf
+        out.append(_Member(name, info.file_size, _read_bounded))
     return out
 
 

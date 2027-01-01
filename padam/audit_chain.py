@@ -470,6 +470,9 @@ def _verify_ark_chain_only(memory) -> dict[str, Any]:
     expected_prev = "0" * 64
     last_seq = 0
     for r in rows:
+        cur_seq = int(r["seq"])
+        if cur_seq <= last_seq:
+            return {"ok": False, "length": len(rows), "broken_seq": cur_seq, "reason": "seq_order_invalid"}
         if str(r["prev_hash"]) != expected_prev:
             return {"ok": False, "length": len(rows), "broken_seq": r["seq"], "reason": "prev_hash_mismatch"}
         recalc = _compute_entry_hash(
@@ -603,8 +606,9 @@ def sign_audit_head_pq(memory) -> dict[str, Any]:
 
 
 def verify_audit_head_pq(memory) -> dict[str, Any]:
-    """Проверяет гибридную постквантовую подпись головы аудита (`ML-DSA-87/65 + Ed25519`)."""
+    """Проверяет гибридную постквантовую подпись головы аудита (`ML-DSA-87/65 + Ed25519`) со сверкой с owner_key."""
     from cryptography.hazmat.primitives.asymmetric import ed25519 as _ed
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
     try:
         from cryptography.hazmat.primitives.asymmetric import mldsa as _mldsa
     except Exception:
@@ -621,24 +625,86 @@ def verify_audit_head_pq(memory) -> dict[str, Any]:
     if not anchor or not anchor["pq_anchor_sig"]:
         return {"ok": False, "pq_signed": False, "reason": "not_pq_signed"}
 
-    sig_obj = json.loads(anchor["pq_anchor_sig"])
+    try:
+        sig_obj = json.loads(anchor["pq_anchor_sig"])
+    except (ValueError, TypeError, RecursionError):
+        return {"ok": False, "pq_signed": True, "reason": "pq_sig_invalid_json"}
+    if not isinstance(sig_obj, dict):
+        return {"ok": False, "pq_signed": True, "reason": "pq_sig_not_object"}
     if int(sig_obj.get("head_seq") or 0) != int(anchor["head_seq"]) or sig_obj.get("head_hash") != anchor["head_hash"]:
         return {"ok": False, "pq_signed": True, "reason": "pq_head_stale_or_mismatch"}
 
+    key, _ = integrity.owner_key(memory.store)
+    expected_head_hmac = _sign_head(key, memory.user_id, int(anchor["head_seq"]), str(anchor["head_hash"]))
+    if not hmac.compare_digest(expected_head_hmac, str(anchor["head_hmac"] or "")):
+        return {"ok": False, "pq_signed": True, "reason": "head_hmac_mismatch"}
+    seed32 = hashlib.sha3_256(b"padam-audit-pq-v1|" + key + b"|" + memory.user_id.encode("utf-8")).digest()
+    expected_ed_pub = _ed.Ed25519PrivateKey.from_private_bytes(seed32).public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    try:
+        sig_ed_pub = base64.b64decode(sig_obj["ed25519_pub_b64"])
+    except Exception:
+        return {"ok": False, "pq_signed": True, "reason": "pq_pub_decode_failed"}
+    if not hmac.compare_digest(sig_ed_pub, expected_ed_pub):
+        return {"ok": False, "pq_signed": True, "reason": "pq_pubkey_owner_mismatch"}
+
     msg = f"padam-audit-pq-v1|{memory.user_id}|{anchor['head_seq']}|{anchor['head_hash']}|{anchor['head_hmac']}".encode("utf-8")
     try:
-        _ed.Ed25519PublicKey.from_public_bytes(base64.b64decode(sig_obj["ed25519_pub_b64"])).verify(
+        _ed.Ed25519PublicKey.from_public_bytes(sig_ed_pub).verify(
             base64.b64decode(sig_obj["ed25519_sig_b64"]), msg
         )
         alg = str(sig_obj.get("mldsa_alg") or "")
-        if alg == "ML-DSA-87" and _mldsa is not None:
-            _mldsa.MLDSA87PublicKey.from_public_bytes(base64.b64decode(sig_obj["mldsa_pub_b64"])).verify(
-                base64.b64decode(sig_obj["mldsa_sig_b64"]), msg
-            )
-        elif alg == "ML-DSA-65" and _mldsa is not None:
-            _mldsa.MLDSA65PublicKey.from_public_bytes(base64.b64decode(sig_obj["mldsa_pub_b64"])).verify(
-                base64.b64decode(sig_obj["mldsa_sig_b64"]), msg
-            )
+        if alg not in ("ML-DSA-87", "ML-DSA-65"):
+            if (_mldsa is not None and (hasattr(_mldsa, "MLDSA87PrivateKey") or hasattr(_mldsa, "MLDSA65PrivateKey"))) or sig_obj.get("mldsa_sig_b64") or sig_obj.get("mldsa_pub_b64"):
+                return {"ok": False, "pq_signed": False, "reason": "mldsa_downgrade_or_missing"}
+        else:
+            if _mldsa is None:
+                return {"ok": False, "pq_signed": True, "reason": "mldsa_unavailable"}
+            dsa_pub_bytes = base64.b64decode(sig_obj["mldsa_pub_b64"])
+            if alg == "ML-DSA-87":
+                dsa_seed = hashlib.sha3_256(b"padam-mldsa87-audit|" + seed32).digest()
+                expected_dsa_pub = _mldsa.MLDSA87PrivateKey.from_seed_bytes(dsa_seed).public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+                if not hmac.compare_digest(dsa_pub_bytes, expected_dsa_pub):
+                    return {"ok": False, "pq_signed": True, "reason": "mldsa_pubkey_owner_mismatch"}
+                _mldsa.MLDSA87PublicKey.from_public_bytes(dsa_pub_bytes).verify(
+                    base64.b64decode(sig_obj["mldsa_sig_b64"]), msg
+                )
+            else:
+                dsa_seed = hashlib.sha3_256(b"padam-mldsa65-audit|" + seed32).digest()
+                expected_dsa_pub = _mldsa.MLDSA65PrivateKey.from_seed_bytes(dsa_seed).public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+                if not hmac.compare_digest(dsa_pub_bytes, expected_dsa_pub):
+                    return {"ok": False, "pq_signed": True, "reason": "mldsa_pubkey_owner_mismatch"}
+                _mldsa.MLDSA65PublicKey.from_public_bytes(dsa_pub_bytes).verify(
+                    base64.b64decode(sig_obj["mldsa_sig_b64"]), msg
+                )
     except Exception as exc:
         return {"ok": False, "pq_signed": True, "reason": f"pq_sig_invalid:{exc}"}
     return {"ok": True, "pq_signed": True, "scheme": sig_obj.get("scheme"), "head_seq": int(anchor["head_seq"])}
+
+
+def export_pq_audit_proof_bundle(memory) -> dict[str, Any]:
+    """Собирает переносимый пакет доказательства целостности цепи аудита и PQ-якоря с HMAC владельца."""
+    import datetime as _dt
+    chain = verify_audit_chain(memory)
+    pq = verify_audit_head_pq(memory)
+    summary = {
+        "user_id": str(getattr(memory, "user_id", "") or ""),
+        "chain_ok": bool(chain.get("ok")),
+        "length": int(chain.get("length") or 0),
+        "head_seq": int(chain.get("head_seq") or 0),
+        "head_hash": str(chain.get("head_hash") or ""),
+        "pq_signed": bool(pq.get("pq_signed")),
+        "pq_ok": bool(pq.get("ok")),
+        "scheme": str(pq.get("scheme") or "hmac+sha256"),
+        "generated_at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+    }
+    canon = json.dumps(summary, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    key, _ = integrity.owner_key(memory.store)
+    owner_hmac = hmac.new(key, canon, hashlib.sha256).hexdigest()
+    return {
+        "ok": True,
+        "summary": summary,
+        "chain": chain,
+        "pq": pq,
+        "bundle_sha256": hashlib.sha256(canon).hexdigest(),
+        "owner_hmac_sha256": owner_hmac,
+    }

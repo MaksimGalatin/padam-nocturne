@@ -20,6 +20,7 @@ _LAYOUT_REF = "morost-fee36e"
 import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
+import hmac
 import json
 import os
 from typing import Any
@@ -119,9 +120,12 @@ def seal_envelope(
         raise ValueError("psk256 must be at least 32 bytes")
 
     schema = "hybrid-x25519-psk256-aes256gcm" if psk_raw else "x25519-hkdf512-aes256gcm"
+    ttl_raw = int(ttl_s or 0)
+    if ttl_raw < 0:
+        raise ValueError("ttl_s must not be negative")
     now = _now_utc()
     created_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-    ttl_val = max(0, int(ttl_s or 0))
+    ttl_val = ttl_raw
     expires_at = (now + timedelta(seconds=ttl_val)).strftime("%Y-%m-%dT%H:%M:%SZ") if ttl_val > 0 else ""
 
     eph_priv = x25519.X25519PrivateKey.generate()
@@ -129,7 +133,7 @@ def seal_envelope(
         encoding=serialization.Encoding.Raw,
         format=serialization.PublicFormat.Raw,
     )
-    shared = eph_priv.exchange(rec_pub)
+    shared_buf = bytearray(eph_priv.exchange(rec_pub))
     salt = os.urandom(16)
     nonce = os.urandom(12)
     sender_clean = str(sender or "anon").strip()[:64] or "anon"
@@ -144,8 +148,13 @@ def seal_envelope(
         "expires_at": expires_at,
     }
     aad = json.dumps(aad_obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    aead_key = _derive_aead_key(shared, psk_bytes=psk_raw, salt=salt, aad=aad)
-    ct = AESGCM(aead_key).encrypt(nonce, msg.encode("utf-8"), aad)
+    aead_buf = bytearray()
+    try:
+        aead_buf.extend(_derive_aead_key(bytes(shared_buf), psk_bytes=psk_raw, salt=salt, aad=aad))
+        ct = AESGCM(bytes(aead_buf)).encrypt(nonce, msg.encode("utf-8"), aad)
+    finally:
+        pqc_mlkem.zeroize_buffer(shared_buf)
+        pqc_mlkem.zeroize_buffer(aead_buf)
 
     return {
         **aad_obj,
@@ -193,7 +202,7 @@ def unseal_envelope(
         raise ValueError("psk256 is required for hybrid-x25519-psk256-aes256gcm envelope")
 
     eph_pub = x25519.X25519PublicKey.from_public_bytes(_b64d(str(envelope.get("eph_pub") or "")))
-    shared = priv.exchange(eph_pub)
+    shared_buf = bytearray(priv.exchange(eph_pub))
     salt = _b64d(str(envelope.get("salt") or ""))
     nonce = _b64d(str(envelope.get("nonce") or ""))
     ct = _b64d(str(envelope.get("ct") or ""))
@@ -207,8 +216,13 @@ def unseal_envelope(
         "expires_at": expires_at,
     }
     aad = json.dumps(aad_obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    aead_key = _derive_aead_key(shared, psk_bytes=psk_raw, salt=salt, aad=aad)
-    plaintext = AESGCM(aead_key).decrypt(nonce, ct, aad).decode("utf-8")
+    aead_buf = bytearray()
+    try:
+        aead_buf.extend(_derive_aead_key(bytes(shared_buf), psk_bytes=psk_raw, salt=salt, aad=aad))
+        plaintext = AESGCM(bytes(aead_buf)).decrypt(nonce, ct, aad).decode("utf-8")
+    finally:
+        pqc_mlkem.zeroize_buffer(shared_buf)
+        pqc_mlkem.zeroize_buffer(aead_buf)
     return {
         "ok": True,
         "schema": schema,
@@ -273,10 +287,15 @@ def seal_envelope_pq(
     x_pub = _b64d(str(recipient_bundle.get("x25519_public") or ""))
     psk_eff = str(psk256 or recipient_bundle.get("psk256") or "").strip()
     psk_raw = _b64d(psk_eff) if psk_eff else b""
+    if psk_raw and len(psk_raw) < 32:
+        raise ValueError("psk256 must decode to at least 32 bytes")
 
+    ttl_raw = int(ttl_s or 0)
+    if ttl_raw < 0:
+        raise ValueError("ttl_s must not be negative")
     now = _now_utc()
     created_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-    ttl_val = max(0, int(ttl_s or 0))
+    ttl_val = ttl_raw
     expires_at = (now + timedelta(seconds=ttl_val)).strftime("%Y-%m-%dT%H:%M:%SZ") if ttl_val > 0 else ""
     jti = _b64e(pqc_mlkem.mix_entropy(16))
 
@@ -340,12 +359,27 @@ def unseal_envelope_pq(
     psk256: str = "",
     seen_jtis: set[str] | None = None,
     require_sender_sig: bool = False,
+    expected_sender_ed25519_pub: str = "",
+    expected_sender_mldsa65_pub: str = "",
 ) -> dict[str, Any]:
     """Расшифровывает PADAM_SEAL2 (или PADAM_SEAL1), проверяет подпись отправителя и анти-replay jti."""
     if not isinstance(envelope, dict):
         raise ValueError("envelope must be a dict")
     if envelope.get("v") == ENVELOPE_VERSION:
-        return unseal_envelope(envelope, str(recipient_keys.get("private_key") or recipient_keys.get("x25519_private") or ""), psk256=psk256)
+        if require_sender_sig or expected_sender_ed25519_pub or expected_sender_mldsa65_pub:
+            raise ValueError("PADAM_SEAL1 does not support required or pinned sender signatures")
+        seal1_id = str(envelope.get("jti") or envelope.get("nonce") or "").strip()
+        if seen_jtis is not None:
+            if not seal1_id:
+                seal1_id = hashlib.sha256(
+                    json.dumps(envelope, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                ).hexdigest()
+            if seal1_id in seen_jtis:
+                raise ValueError("sealed envelope replay detected (duplicate PADAM_SEAL1)")
+        res1 = unseal_envelope(envelope, str(recipient_keys.get("private_key") or recipient_keys.get("x25519_private") or ""), psk256=psk256)
+        if seen_jtis is not None and seal1_id:
+            seen_jtis.add(seal1_id)
+        return res1
     if envelope.get("v") != ENVELOPE_VERSION_V2:
         raise ValueError("unsupported sealed envelope version")
 
@@ -379,17 +413,42 @@ def unseal_envelope_pq(
     signed_payload = aad_extra + b"|" + json.dumps(pqc_env, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
     sender_verified = False
-    if envelope.get("sig_ed25519") and envelope.get("sender_ed25519_pub"):
+    has_ed_sig = bool(envelope.get("sig_ed25519"))
+    has_ed_pub = bool(envelope.get("sender_ed25519_pub"))
+    has_dsa_sig = bool(envelope.get("sig_mldsa65"))
+    has_dsa_pub = bool(envelope.get("sender_mldsa65_pub"))
+    if has_ed_sig != has_ed_pub:
+        raise ValueError("incomplete Ed25519 sender signature/public key in PADAM_SEAL2")
+    if has_dsa_sig != has_dsa_pub:
+        raise ValueError("incomplete ML-DSA-65 sender signature/public key in PADAM_SEAL2")
+
+    if expected_sender_ed25519_pub:
+        if not has_ed_pub or not hmac.compare_digest(
+            str(envelope.get("sender_ed25519_pub") or "").strip(),
+            str(expected_sender_ed25519_pub).strip(),
+        ):
+            raise ValueError("sender Ed25519 public key mismatch")
+    if expected_sender_mldsa65_pub:
+        if not has_dsa_pub or not hmac.compare_digest(
+            str(envelope.get("sender_mldsa65_pub") or "").strip(),
+            str(expected_sender_mldsa65_pub).strip(),
+        ):
+            raise ValueError("sender ML-DSA-65 public key mismatch")
+
+    if has_ed_sig:
         ed_pk = ed25519.Ed25519PublicKey.from_public_bytes(_b64d(str(envelope["sender_ed25519_pub"])))
         ed_pk.verify(_b64d(str(envelope["sig_ed25519"])), signed_payload)
         sender_verified = True
-        if envelope.get("sig_mldsa65") and envelope.get("sender_mldsa65_pub"):
-            if _mldsa is None:
-                raise ValueError("ML-DSA-65 sender verification requires cryptography>=48")
-            dsa_pk = _mldsa.MLDSA65PublicKey.from_public_bytes(_b64d(str(envelope["sender_mldsa65_pub"])))
-            dsa_pk.verify(_b64d(str(envelope["sig_mldsa65"])), signed_payload)
-    elif require_sender_sig:
+    if has_dsa_sig:
+        if _mldsa is None:
+            raise ValueError("ML-DSA-65 sender verification requires cryptography>=48")
+        dsa_pk = _mldsa.MLDSA65PublicKey.from_public_bytes(_b64d(str(envelope["sender_mldsa65_pub"])))
+        dsa_pk.verify(_b64d(str(envelope["sig_mldsa65"])), signed_payload)
+        sender_verified = True
+    if require_sender_sig and not sender_verified:
         raise ValueError("sender signature required for PADAM_SEAL2")
+    if require_sender_sig and not has_ed_sig:
+        raise ValueError("Ed25519 sender signature required for PADAM_SEAL2")
 
     raw_plain = pqc_mlkem.pqc_open_bytes_v2(
         pqc_env,
@@ -410,4 +469,71 @@ def unseal_envelope_pq(
         "created_at": meta["created_at"],
         "plaintext": raw_plain.decode("utf-8"),
         "stored": False,
+    }
+
+
+def verify_sealed_envelope_metadata(envelope: dict[str, Any]) -> dict[str, Any]:
+    """Проверяет метаданные, схему, срок действия и подпись конверта PADAM_SEAL1/2 БЕЗ расшифровки."""
+    if not isinstance(envelope, dict):
+        return {"ok": False, "reason": "not_a_dict"}
+    ver = str(envelope.get("v") or "")
+    if ver not in (ENVELOPE_VERSION, ENVELOPE_VERSION_V2):
+        return {"ok": False, "reason": f"unsupported_version:{ver}"}
+    expires_at = str(envelope.get("expires_at") or "").strip()
+    expired = False
+    if expires_at:
+        try:
+            exp_dt = datetime.strptime(expires_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+            expired = _now_utc() > exp_dt
+        except ValueError:
+            return {"ok": False, "reason": "invalid_expires_at"}
+    if expired:
+        return {"ok": False, "v": ver, "expired": True, "reason": "envelope_expired"}
+
+    if ver == ENVELOPE_VERSION:
+        has_core = all(bool(str(envelope.get(k) or "").strip()) for k in ("eph_pub", "salt", "nonce", "ct", "recipient_fp"))
+        return {
+            "ok": has_core,
+            "v": ver,
+            "schema": str(envelope.get("schema") or ""),
+            "sender": str(envelope.get("sender") or ""),
+            "recipient_fp": str(envelope.get("recipient_fp") or ""),
+            "expired": False,
+            "has_sender_sig": False,
+            "reason": "ok" if has_core else "missing_seal1_fields",
+        }
+
+    pqc_env = envelope.get("pqc")
+    if not isinstance(pqc_env, dict) or not str(envelope.get("jti") or "").strip():
+        return {"ok": False, "v": ver, "reason": "missing_seal2_jti_or_pqc"}
+    sig_verified = False
+    if envelope.get("sig_ed25519") and envelope.get("sender_ed25519_pub"):
+        try:
+            ed_pk = ed25519.Ed25519PublicKey.from_public_bytes(_b64d(str(envelope["sender_ed25519_pub"])))
+            meta = {
+                "v": ENVELOPE_VERSION_V2,
+                "jti": str(envelope.get("jti") or ""),
+                "sender": str(envelope.get("sender") or ""),
+                "recipient_fp": str(envelope.get("recipient_fp") or ""),
+                "created_at": str(envelope.get("created_at") or ""),
+                "expires_at": expires_at,
+                "has_psk": bool(envelope.get("has_psk")),
+            }
+            aad_base = json.dumps(meta, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"|"
+            if not envelope.get("has_psk"):
+                signed_payload = aad_base + b"|" + json.dumps(pqc_env, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                ed_pk.verify(_b64d(str(envelope["sig_ed25519"])), signed_payload)
+                sig_verified = True
+        except Exception:
+            return {"ok": False, "v": ver, "reason": "invalid_sender_ed25519_signature"}
+    return {
+        "ok": True,
+        "v": ver,
+        "schema": str(envelope.get("scheme") or ""),
+        "sender": str(envelope.get("sender") or ""),
+        "recipient_fp": str(envelope.get("recipient_fp") or ""),
+        "expired": False,
+        "has_sender_sig": bool(envelope.get("sig_ed25519") or envelope.get("sig_mldsa65")),
+        "sender_sig_verified_without_psk": sig_verified,
+        "reason": "ok",
     }

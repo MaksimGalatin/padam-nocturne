@@ -15,7 +15,7 @@ import posixpath
 from datetime import datetime, timezone
 from typing import Any
 
-from . import config, safety
+from . import config, roles, safety
 from .memory import Memory
 
 
@@ -51,14 +51,15 @@ def _ensure_fs_table(mem: Memory) -> None:
     )
 
 
-def _get_file_row(mem: Memory, norm_path: str) -> dict[str, Any] | None:
+def _get_file_row(mem: Memory, norm_path: str, actor: Any = None) -> dict[str, Any] | None:
     _ensure_fs_table(mem)
+    vis_sql, vis_params, _ = roles.visibility_sql(actor, alias="m")
     row = mem.store.one(
-        """SELECT f.path, f.memory_id, f.version, f.updated_at, m.content, m.status
+        f"""SELECT f.path, f.memory_id, f.version, f.updated_at, m.content, m.status
            FROM claude_mem_fs_files f
            JOIN memory m ON m.id = f.memory_id
-           WHERE f.user_id = ? AND f.path = ? AND m.status = 'active'""",
-        (mem.user_id, norm_path),
+           WHERE f.user_id = ? AND f.path = ? AND m.status = 'active'{vis_sql}""",
+        (mem.user_id, norm_path, *vis_params),
     )
     return dict(row) if row is not None else None
 
@@ -106,6 +107,7 @@ def execute_memory_command(
     guarded: bool = True,
     agent_id: str = "claude",
     force: bool = False,
+    actor: Any = None,
 ) -> dict[str, Any]:
     if not force and not config.mcp_claude_memory_fs_enabled():
         return {"enabled": False, "error": "Claude Memory FS is disabled (PADAM_CLAUDE_MEMORY_FS=0)"}
@@ -113,7 +115,7 @@ def execute_memory_command(
     cmd = str(payload.get("command") or "").strip().lower()
     if cmd == "view":
         norm = normalize_memory_path(str(payload.get("path") or "/memories"))
-        row = _get_file_row(mem, norm)
+        row = _get_file_row(mem, norm, actor=actor)
         if row is not None:
             lines = (row["content"] or "").splitlines()
             vr = payload.get("view_range")
@@ -133,13 +135,14 @@ def execute_memory_command(
         # Иначе пробуем как директорию
         _ensure_fs_table(mem)
         prefix = "/memories/" if norm == "/memories" else norm + "/"
+        vis_sql, vis_params, _ = roles.visibility_sql(actor, alias="m")
         rows = mem.store.query(
-            """SELECT f.path, LENGTH(m.content) AS size_bytes
+            f"""SELECT f.path, LENGTH(m.content) AS size_bytes
                FROM claude_mem_fs_files f
                JOIN memory m ON m.id = f.memory_id
-               WHERE f.user_id = ? AND m.status = 'active' AND (f.path = ? OR f.path LIKE ?)
+               WHERE f.user_id = ? AND m.status = 'active'{vis_sql} AND (f.path = ? OR f.path LIKE ?)
                ORDER BY f.path""",
-            (mem.user_id, norm, prefix + "%"),
+            (mem.user_id, *vis_params, norm, prefix + "%"),
         )
         entries = [{"path": r["path"], "size": int(r["size_bytes"] or 0)} for r in rows]
         listing = "\n".join(f"{e['size']}\t{e['path']}" for e in entries) or "(empty)"
@@ -155,14 +158,16 @@ def execute_memory_command(
         norm = normalize_memory_path(str(payload.get("path") or ""))
         if norm == "/memories":
             raise ValueError("Cannot create file at /memories root")
-        if _get_file_row(mem, norm) is not None:
+        roles.check_write(actor, "fact", None)
+        if _get_file_row(mem, norm, actor=actor) is not None or _get_file_row(mem, norm) is not None:
             raise FileExistsError(f"File already exists: {norm}")
         res = _write_new_version(mem, norm, str(payload.get("file_text") or ""), guarded=guarded, agent_id=agent_id)
         return {"enabled": True, **res}
 
     if cmd == "str_replace":
         norm = normalize_memory_path(str(payload.get("path") or ""))
-        row = _get_file_row(mem, norm)
+        roles.check_write(actor, "fact", None)
+        row = _get_file_row(mem, norm, actor=actor)
         if row is None:
             raise FileNotFoundError(f"File not found: {norm}")
         old_s = str(payload.get("old_str") or "")
@@ -178,7 +183,8 @@ def execute_memory_command(
 
     if cmd == "insert":
         norm = normalize_memory_path(str(payload.get("path") or ""))
-        row = _get_file_row(mem, norm)
+        roles.check_write(actor, "fact", None)
+        row = _get_file_row(mem, norm, actor=actor)
         if row is None:
             raise FileNotFoundError(f"File not found: {norm}")
         lines = (row["content"] or "").splitlines()
@@ -189,31 +195,37 @@ def execute_memory_command(
         return {"enabled": True, **res}
 
     if cmd == "delete":
+        roles.require_owner(actor, "forget")
         norm = normalize_memory_path(str(payload.get("path") or ""))
         if norm == "/memories":
             raise ValueError("Cannot delete /memories root")
         _ensure_fs_table(mem)
+        vis_sql, vis_params, _ = roles.visibility_sql(actor, alias="m")
         rows = mem.store.query(
-            "SELECT path, memory_id FROM claude_mem_fs_files WHERE user_id = ? AND (path = ? OR path LIKE ?)",
-            (mem.user_id, norm, norm + "/%"),
+            f"""SELECT f.path, f.memory_id
+                FROM claude_mem_fs_files f
+                JOIN memory m ON m.id = f.memory_id
+                WHERE f.user_id = ?{vis_sql} AND (f.path = ? OR f.path LIKE ?)""",
+            (mem.user_id, *vis_params, norm, norm + "/%"),
         )
         if not rows:
             raise FileNotFoundError(f"Path not found: {norm}")
         forgotten: list[dict[str, Any]] = []
         for r in rows:
-            fg = mem.revoke(r["memory_id"])
+            fg = mem.revoke(r["memory_id"], actor=actor)
             mem.store.execute("DELETE FROM claude_mem_fs_files WHERE user_id = ? AND path = ?", (mem.user_id, r["path"]))
             forgotten.append({"path": r["path"], "memory_id": r["memory_id"], "receipt": fg})
         return {"enabled": True, "status": "deleted", "forgotten": forgotten}
 
     if cmd == "rename":
+        roles.check_write(actor, "fact", None)
         old_p = normalize_memory_path(str(payload.get("old_path") or ""))
         new_p = normalize_memory_path(str(payload.get("new_path") or ""))
         if old_p == "/memories" or new_p == "/memories":
             raise ValueError("Cannot rename /memories root")
-        if _get_file_row(mem, old_p) is None:
+        if _get_file_row(mem, old_p, actor=actor) is None:
             raise FileNotFoundError(f"Source file not found: {old_p}")
-        if _get_file_row(mem, new_p) is not None:
+        if _get_file_row(mem, new_p, actor=actor) is not None or _get_file_row(mem, new_p) is not None:
             raise FileExistsError(f"Destination already exists: {new_p}")
         mem.store.execute(
             "UPDATE claude_mem_fs_files SET path = ?, updated_at = ? WHERE user_id = ? AND path = ?",

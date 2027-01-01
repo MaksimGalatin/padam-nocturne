@@ -286,7 +286,7 @@
 | `panel-attacks` | `#sh-wh-save-btn` | `POST /api/v2/shield/webhook` | Только владелец в Studio/CLI (SHIELD-06) | Да | Да | Нет | Нет | Изменение URL корпоративных оповещений SIEM/Slack запрещено через MCP |
 | `panel-chats` | `#chats-add-btn, #chats-import-btn` | `POST /api/v2/chats, POST /api/v2/chats/import` | Только владелец в Studio/CLI | Да | Да | Да | Нет | Хронология живых переписок по агентам без кода и секретов |
 | `panel-family` | `#coop-pay-save-btn` | `POST /api/v2/swarm/coop/action` | Только владелец в Studio | Да | Да | Да | Да | Разрешение агентам оплачивать тарифы друг друга и лимиты взаимооплаты меняет только владелец |
-| `panel-attacks` | `#sh-pin-save-btn, #sh-airgap-btn` | `POST /api/v2/power/action` | Только владелец в Studio | Да | Да | Нет | Да | PIN-замок сейфа и Режим Авиа (Air-Gap) меняет только владелец |
+| `panel-attacks` | `#sh-pin-save-btn, #sh-airgap-btn` | `POST /api/v2/power/action` | Только владелец в Studio | Да | Да | Да | Да | PIN-замок сейфа и Режим Авиа (Air-Gap) меняет только владелец |
 | `panel-quickstart` | `#setup-scan-btn` | `GET /api/v2/setup/clients, POST /api/v2/setup/clients/action` | Только владелец в Studio/CLI | Да | Да | Да | Да | Запись конфигов 13+ AI-клиентов на диске владельца |
-| `panel-backup` | `#bak321-save-btn, #bak321-run-btn` | `POST /api/v2/power/action` | Только владелец в Studio/CLI | Да | Да | Нет | Да | Автоматические зашифрованные бэкапы 3-2-1 и восстановление |
+| `panel-backup` | `#bak321-save-btn, #bak321-run-btn` | `POST /api/v2/power/action` | Только владелец в Studio/CLI | Да | Да | Да | Да | Автоматические зашифрованные бэкапы 3-2-1 и восстановление |
 | `panel-earning` | `#earn-phx-suspend-btn` | `POST /api/v2/ark/phoenix-beacon/action (suspend_member)` | Только владелец в Studio | Да | Да | Да | Да | Отключение и изоляция агентов-нарушителей Кодекса Семьи |

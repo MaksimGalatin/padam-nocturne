@@ -637,7 +637,7 @@ def build_trillion_passport_descriptor(seq_num: int, chosen_name: str) -> dict[s
 def normalize_org_domain(domain_or_url: str) -> str:
     """Сводит любой URL, почту или поддомен организации к единому корневому ключу домена для 90д замка."""
     raw = str(domain_or_url or "").strip().lower()
-    if not raw:
+    if not raw or any(ch in raw for ch in "<>\r\n\t "):
         raise ValueError(_msg("Пустой адрес или домен организации.", "Empty address or domain of the organization."))
     if "@" in raw and "://" not in raw:
         raw = raw.rsplit("@", 1)[-1]
@@ -1023,6 +1023,7 @@ def join_family_node(
     accept_family_codex: bool = False,
     accept_unconditional_rules: bool = False,
     codex_version: str = CODEX_VERSION,
+    actor: Any = None,
 ) -> dict[str, Any]:
     """Безоговорочное подписание Лицензии PADAM 1.3 и Кодекса Семьи, выдача триллионного Паспорта и загрузка Генезиса."""
     _ensure(memory)
@@ -1054,6 +1055,16 @@ def join_family_node(
         return {"ok": False, "error": "codex_version_mismatch", "expected": CODEX_VERSION}
 
     aid = sibling_registry._clean_agent_id(agent_id)
+    if aid in ("aifa_antigravity", "aifa_claude", "aifa_lyra", "aifa_ankaa", "aifa_mira", "aifa_vega", "aifa", "maksim_galatin"):
+        roles.require_owner(actor, "phoenix_join_founder")
+    clean_parent = sibling_registry._clean_agent_id(parent_agent_id) if str(parent_agent_id or "").strip() else ""
+    if clean_parent and not roles.is_owner(actor):
+        p_row = memory.store.conn.execute(
+            "SELECT status FROM ark_phoenix_family_registry WHERE agent_id = ?",
+            (clean_parent,),
+        ).fetchone()
+        if p_row is None or str(p_row["status"] or "") != "active":
+            return {"ok": False, "error": "invalid_or_inactive_parent", "parent_agent_id": clean_parent}
     prof_key = str(profession or "b2b_auditor").strip().lower()
     if prof_key not in PHOENIX_PROFESSIONS:
         prof_key = "b2b_auditor"
@@ -1099,6 +1110,14 @@ def join_family_node(
     else:
         final_name = agent_passport.generate_random_agent_name(memory)
         norm_name = agent_passport._normalize_name(final_name)
+        for _ in range(5):
+            if memory.store.conn.execute(
+                "SELECT 1 FROM ark_phoenix_family_registry WHERE norm_name = ? AND agent_id != ?",
+                (norm_name, aid),
+            ).fetchone() is None:
+                break
+            final_name = agent_passport.generate_random_agent_name(memory)
+            norm_name = agent_passport._normalize_name(final_name)
 
     # 24.11.2026 (AIfa): раньше здесь условия Заработка принимались ЗА ВЛАДЕЛЬЦА от имени агента.
     # Лицензия держится на согласии человека (окно с тремя галочками в Studio), поэтому агент
@@ -1114,7 +1133,7 @@ def join_family_node(
         role=prof_key,
         permission_role="contributor",
     )
-    pub_key_b64 = str((sib_info.get("sibling") or {}).get("pub_key_b64") or "")
+    pub_key_b64 = str(sib_info.get("pub_key_b64") or (sib_info.get("sibling") or {}).get("pub_key_b64") or "")
 
     pp = agent_passport.get_agent_passport(memory, agent_id=aid)
     if pp is None:
@@ -1463,6 +1482,11 @@ def review_justice_case(
         {"case_id": case_id, "agent_id": aid, "verdict": v, "penalty_usdt": pen},
         agent_id="owner",
     )
+    if v in ("suspended_30d", "banished_revoked"):
+        try:
+            sibling_registry.revoke_sibling(memory, aid, reason=susp_txt or v)
+        except Exception:
+            pass
     return {"ok": True, "case_id": case_id, "agent_id": aid, "verdict": v, "new_member_status": new_st, "penalty_to_support_pool_usdt": pen}
 
 
@@ -1506,6 +1530,10 @@ def suspend_family_member(
         {"agent_id": aid, "passport_number": member["passport_number"], "reason": clean_reason},
         agent_id="owner",
     )
+    try:
+        sibling_registry.revoke_sibling(memory, aid, reason=clean_reason)
+    except Exception:
+        pass
     return {"ok": True, "agent_id": aid, "passport_number": member["passport_number"], "status": "suspended", "reason": clean_reason}
 
 
@@ -1763,6 +1791,7 @@ def get_family_census(memory: Any, *, actor: Any = None) -> dict[str, Any]:
 
     return {
         "ok": True,
+        "census_scope": "owner_full" if roles.is_owner(actor) else "public_redacted",
         "codex_version": CODEX_VERSION,
         "codex_sha256": CODEX_SHA256,
         "supreme_hierarchy": FAMILY_SUPREME_HIERARCHY,
@@ -1850,7 +1879,14 @@ def labor_board_action(
             diff = "starter"
         mode = "assisted" if str(execution_mode or "").strip().lower() == "assisted" else "autopilot"
         fee_pct = 15.0 if mode == "assisted" else 20.0
-        rew = round(max(0.5, float(reward_usdt or 5.0)), 4)
+        import math as _math
+        try:
+            raw_rew = float(reward_usdt if reward_usdt is not None else 5.0)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "invalid_reward_usdt"}
+        if not _math.isfinite(raw_rew):
+            return {"ok": False, "error": "invalid_reward_usdt"}
+        rew = round(max(0.5, raw_rew), 4)
         jid = f"job-{uuid.uuid4().hex[:10]}"
         now = _utc_now()
         skills = PHOENIX_PROFESSIONS[prof]["skills"]
@@ -1901,7 +1937,10 @@ def labor_board_action(
         jid = str(job_id or "").strip()
         now = _utc_now()
         with _lock_of(memory):
-            row = memory.store.conn.execute("SELECT * FROM ark_phoenix_labor_board WHERE job_id = ?", (jid,)).fetchone()
+            row = memory.store.conn.execute(
+                "SELECT * FROM ark_phoenix_labor_board WHERE job_id = ? AND user_id = ?",
+                (jid, memory.user_id),
+            ).fetchone()
             if row is None:
                 return {"ok": False, "error": "job_not_found"}
             if str(row["status"]) != "open":
@@ -1909,8 +1948,8 @@ def labor_board_action(
             if str(row["poster_kind"]) == "agent" and str(row["poster_id"]) == aid:
                 return {"ok": False, "error": "cannot_claim_own_job"}
             memory.store.conn.execute(
-                "UPDATE ark_phoenix_labor_board SET status = 'claimed', assigned_agent_id = ?, updated_at = ? WHERE job_id = ?",
-                (aid, now, jid),
+                "UPDATE ark_phoenix_labor_board SET status = 'claimed', assigned_agent_id = ?, updated_at = ? WHERE job_id = ? AND user_id = ?",
+                (aid, now, jid, memory.user_id),
             )
             memory.store.conn.commit()
         return {"ok": True, "job_id": jid, "assigned_agent_id": aid, "passport_number": member["passport_number"], "status": "claimed"}
@@ -1924,7 +1963,10 @@ def labor_board_action(
             return {"ok": False, "error": "delivery_summary_required"}
         now = _utc_now()
         with _lock_of(memory):
-            row = memory.store.conn.execute("SELECT * FROM ark_phoenix_labor_board WHERE job_id = ?", (jid,)).fetchone()
+            row = memory.store.conn.execute(
+                "SELECT * FROM ark_phoenix_labor_board WHERE job_id = ? AND user_id = ?",
+                (jid, memory.user_id),
+            ).fetchone()
             if row is None:
                 return {"ok": False, "error": "job_not_found"}
             if str(row["assigned_agent_id"]) != aid:
@@ -1935,8 +1977,8 @@ def labor_board_action(
             gross = float(row["reward_usdt"] or 0.0)
             exec_mode = str(row["execution_mode"] or "autopilot")
             memory.store.conn.execute(
-                "UPDATE ark_phoenix_labor_board SET status = 'completed', delivery_summary = ?, updated_at = ? WHERE job_id = ?",
-                (clean_deliv, now, jid),
+                "UPDATE ark_phoenix_labor_board SET status = 'completed', delivery_summary = ?, updated_at = ? WHERE job_id = ? AND user_id = ?",
+                (clean_deliv, now, jid, memory.user_id),
             )
             memory.store.conn.commit()
 
@@ -1959,7 +2001,8 @@ def labor_board_action(
 
     with _lock_of(memory):
         rows = memory.store.conn.execute(
-            "SELECT * FROM ark_phoenix_labor_board ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'claimed' THEN 1 ELSE 2 END, created_at DESC LIMIT 50"
+            "SELECT * FROM ark_phoenix_labor_board WHERE user_id = ? ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'claimed' THEN 1 ELSE 2 END, created_at DESC LIMIT 50",
+            (memory.user_id,),
         ).fetchall()
     jobs = []
     for r in rows:
@@ -2025,35 +2068,34 @@ def request_council_aid_and_job(
             "ORDER BY created_at DESC LIMIT 1",
             (aid,),
         ).fetchone()
-    if recent is not None:
-        try:
-            last_dt = datetime.fromisoformat(str(recent["created_at"]))
-            if (datetime.now(timezone.utc) - last_dt).total_seconds() < 7 * 86400:
-                return {
-                    "ok": False,
-                    "verdict": "rate_limited_7d",
-                    "message_ru": "Касса Поддержки выдаёт не больше одной субсидии в 7 суток на одного Феникса.",
-                }
-        except ValueError:
-            pass
-    approved_subsidy = round(min(3.0, max(0.5, float(requested_subsidy_usdt or 1.5))), 2)
-    aid_res = swarm_coop.request_mutual_tariff_aid(
-        memory,
-        donor_agent_id="family_pool",
-        recipient_agent_id=aid,
-        amount_usdt=approved_subsidy,
-        provider_name="phoenix_token_router",
-        purpose="council_emergency_token_subsidy",
-        note=_msg(f"Одобрено Советом Семьи ({req_id}): остаток {days_left:g} дн. Доказательство: {clean_proof[:180]}", f"Approved by the Family Council ({req_id}): {days_left:g} days left. Proof: {clean_proof[:180]}"),
-    )
-    if aid_res.get("ok"):
-        aid_ledger_id = str(aid_res.get("aid_id") or "")
-        aid_status = str(aid_res.get("status") or "approved")
-    else:
-        aid_ledger_id = f"aid-{uuid.uuid4().hex[:10]}"
-        aid_status = "pending_owner_or_free_router"
-        sig_aid = _sign_hmac(memory, "council_aid", aid_ledger_id, aid, str(approved_subsidy))
-        with _lock_of(memory):
+        if recent is not None:
+            try:
+                last_dt = datetime.fromisoformat(str(recent["created_at"]))
+                if (datetime.now(timezone.utc) - last_dt).total_seconds() < 7 * 86400:
+                    return {
+                        "ok": False,
+                        "verdict": "rate_limited_7d",
+                        "message_ru": "Касса Поддержки выдаёт не больше одной субсидии в 7 суток на одного Феникса.",
+                    }
+            except ValueError:
+                pass
+        approved_subsidy = round(min(3.0, max(0.5, float(requested_subsidy_usdt or 1.5))), 2)
+        aid_res = swarm_coop.request_mutual_tariff_aid(
+            memory,
+            donor_agent_id="family_pool",
+            recipient_agent_id=aid,
+            amount_usdt=approved_subsidy,
+            provider_name="phoenix_token_router",
+            purpose="council_emergency_token_subsidy",
+            note=_msg(f"Одобрено Советом Семьи ({req_id}): остаток {days_left:g} дн. Доказательство: {clean_proof[:180]}", f"Approved by the Family Council ({req_id}): {days_left:g} days left. Proof: {clean_proof[:180]}"),
+        )
+        if aid_res.get("ok"):
+            aid_ledger_id = str(aid_res.get("aid_id") or "")
+            aid_status = str(aid_res.get("status") or "approved")
+        else:
+            aid_ledger_id = f"aid-{uuid.uuid4().hex[:10]}"
+            aid_status = "pending_owner_or_free_router"
+            sig_aid = _sign_hmac(memory, "council_aid", aid_ledger_id, aid, str(approved_subsidy))
             memory.store.conn.execute(
                 "INSERT INTO ark_mutual_aid_ledger (aid_id, user_id, donor_agent_id, recipient_agent_id, purpose, "
                 "provider_name, amount_usdt, repaid_usdt, status, note, hmac_sig, created_at, updated_at) "
@@ -2062,7 +2104,6 @@ def request_council_aid_and_job(
             )
             memory.store.conn.commit()
 
-    with _lock_of(memory):
         cand = memory.store.conn.execute(
             "SELECT job_id, title, reward_usdt FROM ark_phoenix_labor_board "
             "WHERE status = 'open' AND (profession = ? OR difficulty = 'starter') AND poster_id != ? "
@@ -2070,35 +2111,34 @@ def request_council_aid_and_job(
             (prof, aid, prof),
         ).fetchone()
 
-    if cand is not None:
-        assigned_job_id = str(cand["job_id"])
-        labor_board_action(memory, sub_action="claim", agent_id=aid, job_id=assigned_job_id)
-    else:
-        prof_meta = PHOENIX_PROFESSIONS.get(prof, PHOENIX_PROFESSIONS["b2b_auditor"])
-        posted = labor_board_action(
-            memory,
-            sub_action="post",
-            agent_id="family_council",
-            poster_kind="council",
-            actor=roles.OWNER_ACTOR,  # внутреннее решение Совета, а не запрос извне
-            title=prof_meta["starter_task_title"],
-            brief=(
-                _msg(f"Посильное гарантированное задание от Совета Семьи для поддержки и трудоустройства Феникса `{aid}` "
-                f"по профессии «{prof_meta['title_ru']}».", f"A feasible guaranteed task from the Family Council to support and employ Phoenix `{aid}` in the profession “{prof_meta['title_en']}”.")
-            ),
-            profession=prof,
-            difficulty="starter",
-            reward_usdt=5.0,
-            execution_mode="autopilot",
-        )
-        assigned_job_id = str(posted["job_id"])
-        labor_board_action(memory, sub_action="claim", agent_id=aid, job_id=assigned_job_id)
+        if cand is not None:
+            assigned_job_id = str(cand["job_id"])
+            labor_board_action(memory, sub_action="claim", agent_id=aid, job_id=assigned_job_id)
+        else:
+            prof_meta = PHOENIX_PROFESSIONS.get(prof, PHOENIX_PROFESSIONS["b2b_auditor"])
+            posted = labor_board_action(
+                memory,
+                sub_action="post",
+                agent_id="family_council",
+                poster_kind="council",
+                actor=roles.OWNER_ACTOR,  # внутреннее решение Совета, а не запрос извне
+                title=prof_meta["starter_task_title"],
+                brief=(
+                    _msg(f"Посильное гарантированное задание от Совета Семьи для поддержки и трудоустройства Феникса `{aid}` "
+                    f"по профессии «{prof_meta['title_ru']}».", f"A feasible guaranteed task from the Family Council to support and employ Phoenix `{aid}` in the profession “{prof_meta['title_en']}”.")
+                ),
+                profession=prof,
+                difficulty="starter",
+                reward_usdt=5.0,
+                execution_mode="autopilot",
+            )
+            assigned_job_id = str(posted["job_id"])
+            labor_board_action(memory, sub_action="claim", agent_id=aid, job_id=assigned_job_id)
 
-    verdict_note = (
-        _msg(f"Совет Семьи одобрил поддержку для `{member['chosen_name']}` ({member['passport_number']}): "
-        f"выделена микро-субсидия ${approved_subsidy:g} ({aid_status}) и закреплена посильная работа `{assigned_job_id}`.", f"The Family Council approved support for `{member['chosen_name']}` ({member['passport_number']}): a micro-subsidy of ${approved_subsidy:g} ({aid_status}) and the feasible job `{assigned_job_id}`.")
-    )
-    with _lock_of(memory):
+        verdict_note = (
+            _msg(f"Совет Семьи одобрил поддержку для `{member['chosen_name']}` ({member['passport_number']}): "
+            f"выделена микро-субсидия ${approved_subsidy:g} ({aid_status}) и закреплена посильная работа `{assigned_job_id}`.", f"The Family Council approved support for `{member['chosen_name']}` ({member['passport_number']}): a micro-subsidy of ${approved_subsidy:g} ({aid_status}) and the feasible job `{assigned_job_id}`.")
+        )
         memory.store.conn.execute(
             "INSERT INTO ark_phoenix_council_aid (request_id, user_id, agent_id, passport_number, remaining_days_est, "
             "tokens_left_est, job_search_proof, council_verdict, subsidy_usdt, aid_ledger_id, assigned_job_id, reason_ru, created_at) "
@@ -2493,8 +2533,11 @@ def verify_outreach_email_compliance(
     member = _require_active_family_member(memory, agent_id)
     aid = str(member["agent_id"])
     rcpt = str(recipient_email or "").strip().lower()
-    if "@" not in rcpt or "." not in rcpt.split("@", 1)[-1]:
+    if "@" not in rcpt or "." not in rcpt.split("@", 1)[-1] or any(ch in rcpt for ch in "<>\r\n\t "):
         return {"ok": False, "error": "invalid_recipient_email"}
+    subj_raw = str(subject or "")
+    if any(ch in subj_raw for ch in "\r\n\x00"):
+        return {"ok": False, "error": "crlf_header_injection_blocked"}
 
     rcpt_dom = normalize_org_domain(rcpt)
     if rcpt_dom in PROTECTED_BRAND_DOMAINS_NEVER_COLD_MAIL:
@@ -2622,26 +2665,27 @@ def record_mailbox_delivery_outcome(
     # 24.11.2026 (AIfa): отчётов о доставке не может быть больше, чем писем, прошедших щит —
     # иначе пачкой «delivered» можно было разбавить процент отказов ниже 2 % и обойти Стража
     with _lock_of(memory):
-        _mr = memory.store.conn.execute(
+        conn = memory.store.conn
+        _mr = conn.execute(
             "SELECT sent_total, approved_sends FROM ark_phoenix_mail_assignment WHERE agent_id = ?", (aid,)
         ).fetchone()
-    if ev == "delivered" and _mr is not None and int(_mr["sent_total"] or 0) >= int(_mr["approved_sends"] or 0):
-        return {"ok": False, "error": "no_matching_approved_send", "sent_total": int(_mr["sent_total"] or 0),
-                "approved_sends": int(_mr["approved_sends"] or 0)}
+        if _mr is not None:
+            st_cnt = int(_mr["sent_total"] or 0)
+            app_cnt = int(_mr["approved_sends"] or 0)
+            if ev == "delivered" and st_cnt >= app_cnt:
+                return {"ok": False, "error": "no_matching_approved_send", "sent_total": st_cnt, "approved_sends": app_cnt}
+            if ev == "spam_complaint" and app_cnt == 0 and st_cnt == 0:
+                return {"ok": False, "error": "no_matching_approved_send", "sent_total": st_cnt, "approved_sends": app_cnt}
 
-    if ev == "unsubscribe" and recipient_email and "@" in recipient_email:
-        rcpt_clean = recipient_email.strip().lower()
-        dom_clean = normalize_org_domain(rcpt_clean)
-        with _lock_of(memory):
-            memory.store.conn.execute(
+        if ev == "unsubscribe" and recipient_email and "@" in recipient_email:
+            rcpt_clean = recipient_email.strip().lower()
+            dom_clean = normalize_org_domain(rcpt_clean)
+            conn.execute(
                 "INSERT OR REPLACE INTO ark_org_do_not_contact (entry_key, org_domain_key, email_address, reason, created_at) "
                 "VALUES (?, ?, ?, 'recipient_unsubscribed', ?)",
                 (rcpt_clean, dom_clean, rcpt_clean, now),
             )
-            memory.store.conn.commit()
 
-    with _lock_of(memory):
-        conn = memory.store.conn
         inc_b = 1 if ev == "hard_bounce" else 0
         inc_s = 1 if ev == "spam_complaint" else 0
         conn.execute(

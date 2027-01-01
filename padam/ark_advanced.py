@@ -17,16 +17,19 @@ import hmac
 import json
 import os
 import re
+import threading
 import time
 from datetime import datetime, timezone
 from typing import Any
 
-from . import ark, audit_chain, cpu_engine, integrity, safety
+from . import ark, audit_chain, cpu_engine, integrity, roles, safety
 from .i18n import t as _msg
+from .store import add_column_safe as _acs
 
 _ARK_ADV_SCHEMA = """
 CREATE TABLE IF NOT EXISTS ark_memory_branch (
     branch_id    TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL DEFAULT 'default',
     name         TEXT NOT NULL,
     description  TEXT NOT NULL DEFAULT '',
     scope        TEXT NOT NULL DEFAULT 'global',
@@ -59,9 +62,15 @@ def _signing_key(memory) -> bytes:
 
 
 def _ensure_tables(memory) -> None:
+    store = getattr(memory, "store", None)
+    if store is not None and getattr(store, "_ark_adv_ready", False):
+        return
     conn = _conn(memory)
     conn.executescript(_ARK_ADV_SCHEMA)
+    _acs(conn, "ark_memory_branch", "user_id", "TEXT NOT NULL DEFAULT 'default'")
     conn.commit()
+    if store is not None:
+        store._ark_adv_ready = True
 
 
 # ---------------------------------------------------------------------------
@@ -145,12 +154,14 @@ def create_selective_proof(
     *,
     scope: str = "global",
     owner_key: bytes | None = None,
+    actor: Any = None,
 ) -> dict[str, Any]:
     """Создаёт селективное крипто-доказательство Меркла для одной записи без раскрытия других записей БД."""
     conn = _conn(memory)
+    vis_sql, vis_params, _ = roles.visibility_sql(actor)
     rows = conn.execute(
-        "SELECT id, kind, content FROM memory WHERE user_id = ? AND status = 'active' AND scope = ? ORDER BY id ASC",
-        (memory.user_id, scope),
+        f"SELECT id, kind, content FROM memory WHERE user_id = ? AND status = 'active' AND scope = ?{vis_sql} ORDER BY id ASC",
+        (memory.user_id, scope, *vis_params),
     ).fetchall()
     if not rows:
         return {"ok": False, "error": "no_active_records_in_scope"}
@@ -258,20 +269,19 @@ def verify_selective_proof(
         return {"valid": False, "reason": "merkle_root_mismatch"}
 
     key = owner_key or (_signing_key(memory) if memory is not None else None)
-    sig_verified = False
-    if key is not None:
-        calc_sig = hmac.new(
-            key,
-            f"selective_root:{scope}:{expected_root}:{total_records}".encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
-        if not hmac.compare_digest(calc_sig, expected_sig):
-            return {"valid": False, "reason": "root_signature_mismatch"}
-        sig_verified = True
+    if key is None:
+        return {"valid": False, "signature_verified": False, "reason": "owner_key_required_for_verification"}
+    calc_sig = hmac.new(
+        key,
+        f"selective_root:{scope}:{expected_root}:{total_records}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(calc_sig, expected_sig):
+        return {"valid": False, "reason": "root_signature_mismatch"}
 
     return {
         "valid": True,
-        "signature_verified": sig_verified,
+        "signature_verified": True,
         "record_id": rid,
         "merkle_root": expected_root,
     }
@@ -421,6 +431,16 @@ def run_guardian_tick(
     if overdue:
         alerts.append(_msg(f"WARNING: просроченных обещаний — {len(overdue)}.", f"WARNING: overdue commitments — {len(overdue)}."))
 
+    owner_silence = None
+    if now_ts is None:
+        from .phoenix_autonomy.sister_resurrection_mesh import FamilySuccessionGovernor
+        owner_silence = FamilySuccessionGovernor.guardian_notice(memory)
+    if owner_silence is not None:
+        d_s, d_l = owner_silence["days_silent"], owner_silence["days_until_activation"]
+        alerts.append(_msg(
+            f"WARNING: владелец молчит {d_s:.1f} дн., до полного режима преемственности {d_l:.1f} дн. Сообщите ему.",
+            f"WARNING: the owner has been silent for {d_s:.1f} days, {d_l:.1f} days until full succession. Let them know."))
+
     digest_text = (
         _msg(f"Хранитель Ковчега: здоровье {health.get('score', 0)}/100, "
         f"открытых обещаний {len(open_commits)} (просрочено: {len(overdue)}, скоро: {len(due_soon)}), "
@@ -438,6 +458,7 @@ def run_guardian_tick(
         "overdue_commitments": overdue,
         "due_soon_commitments": due_soon,
         "alerts": alerts,
+        "owner_silence": owner_silence,
         "digest": digest_text,
     }
 
@@ -461,10 +482,10 @@ def create_branch(
     conn = _conn(memory)
     conn.execute(
         """
-        INSERT INTO ark_memory_branch (branch_id, name, description, scope, status, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 'active', ?, ?)
+        INSERT INTO ark_memory_branch (branch_id, user_id, name, description, scope, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 'active', ?, ?)
         """,
-        (branch_id, clean_name, description, scope, now_val, now_val),
+        (branch_id, memory.user_id, clean_name, description, scope, now_val, now_val),
     )
     conn.commit()
     return {
@@ -489,8 +510,8 @@ def branch_remember(
     _ensure_tables(memory)
     conn = _conn(memory)
     row = conn.execute(
-        "SELECT status, scope FROM ark_memory_branch WHERE branch_id = ?",
-        (branch_id,),
+        "SELECT status, scope FROM ark_memory_branch WHERE branch_id = ? AND user_id = ?",
+        (branch_id, memory.user_id),
     ).fetchone()
     if not row:
         return {"ok": False, "error": "branch_not_found"}
@@ -532,12 +553,13 @@ def list_branches(memory, *, scope: str | None = None) -> list[dict[str, Any]]:
     conn = _conn(memory)
     if scope:
         rows = conn.execute(
-            "SELECT branch_id, name, description, scope, status, created_at, updated_at FROM ark_memory_branch WHERE scope = ? ORDER BY created_at DESC",
-            (scope,),
+            "SELECT branch_id, name, description, scope, status, created_at, updated_at FROM ark_memory_branch WHERE user_id = ? AND scope = ? ORDER BY created_at DESC",
+            (memory.user_id, scope),
         ).fetchall()
     else:
         rows = conn.execute(
-            "SELECT branch_id, name, description, scope, status, created_at, updated_at FROM ark_memory_branch ORDER BY created_at DESC"
+            "SELECT branch_id, name, description, scope, status, created_at, updated_at FROM ark_memory_branch WHERE user_id = ? ORDER BY created_at DESC",
+            (memory.user_id,),
         ).fetchall()
     out: list[dict[str, Any]] = []
     for r in rows:
@@ -565,8 +587,8 @@ def merge_branch(memory, branch_id: str) -> dict[str, Any]:
     _ensure_tables(memory)
     conn = _conn(memory)
     row = conn.execute(
-        "SELECT name, scope, status FROM ark_memory_branch WHERE branch_id = ?",
-        (branch_id,),
+        "SELECT name, scope, status FROM ark_memory_branch WHERE branch_id = ? AND user_id = ?",
+        (branch_id, memory.user_id),
     ).fetchone()
     if not row:
         return {"ok": False, "error": "branch_not_found"}
@@ -599,8 +621,8 @@ def merge_branch(memory, branch_id: str) -> dict[str, Any]:
         merged_ids.append(saved_id)
 
     conn.execute(
-        "UPDATE ark_memory_branch SET status = 'merged', updated_at = ? WHERE branch_id = ?",
-        (time.time(), branch_id),
+        "UPDATE ark_memory_branch SET status = 'merged', updated_at = ? WHERE branch_id = ? AND user_id = ?",
+        (time.time(), branch_id, memory.user_id),
     )
     conn.commit()
     audit_chain.append_audit(
@@ -624,14 +646,14 @@ def abandon_branch(memory, branch_id: str, *, reason: str = "") -> dict[str, Any
     _ensure_tables(memory)
     conn = _conn(memory)
     row = conn.execute(
-        "SELECT scope, status FROM ark_memory_branch WHERE branch_id = ?",
-        (branch_id,),
+        "SELECT scope, status FROM ark_memory_branch WHERE branch_id = ? AND user_id = ?",
+        (branch_id, memory.user_id),
     ).fetchone()
     if not row:
         return {"ok": False, "error": "branch_not_found"}
     conn.execute(
-        "UPDATE ark_memory_branch SET status = 'abandoned', updated_at = ? WHERE branch_id = ?",
-        (time.time(), branch_id),
+        "UPDATE ark_memory_branch SET status = 'abandoned', updated_at = ? WHERE branch_id = ? AND user_id = ?",
+        (time.time(), branch_id, memory.user_id),
     )
     conn.commit()
     audit_chain.append_audit(
@@ -641,3 +663,104 @@ def abandon_branch(memory, branch_id: str, *, reason: str = "") -> dict[str, Any
         agent_id="memory_branch",
     )
     return {"ok": True, "branch_id": branch_id, "status": "abandoned"}
+
+
+# ---------------------------------------------------------------------------
+# Пункт 11: Фоновый сторожевой цикл Хранителя (GuardianBackgroundScheduler)
+# ---------------------------------------------------------------------------
+
+_GUARDIAN_SCHED_LOCK = threading.RLock()
+_GUARDIAN_SCHED_STATE: dict[str, Any] = {
+    "running": False,
+    "thread": None,
+    "stop_event": None,
+    "interval_sec": 3600.0,
+    "runs_count": 0,
+    "last_run_at": 0.0,
+    "last_alerts_count": 0,
+    "last_owner_silence": None,
+    "last_error": "",
+}
+
+
+def run_guardian_scheduler_once(memory) -> dict[str, Any]:
+    """Выполняет один защищённый тик фонового Хранителя и обновляет статистику планировщика."""
+    rep = run_guardian_tick(memory)
+    with _GUARDIAN_SCHED_LOCK:
+        _GUARDIAN_SCHED_STATE["runs_count"] = int(_GUARDIAN_SCHED_STATE["runs_count"]) + 1
+        _GUARDIAN_SCHED_STATE["last_run_at"] = round(time.time(), 3)
+        _GUARDIAN_SCHED_STATE["last_alerts_count"] = len(rep.get("alerts") or ())
+        _GUARDIAN_SCHED_STATE["last_owner_silence"] = rep.get("owner_silence")
+        _GUARDIAN_SCHED_STATE["last_error"] = ""
+    return rep
+
+
+def start_guardian_scheduler(memory_or_factory, *, interval_sec: float = 3600.0) -> dict[str, Any]:
+    """Запускает фоновый демон Хранителя для периодических проверок и предупреждений владельцу."""
+    interval = float(interval_sec)
+    if interval != interval:
+        raise ValueError("interval_sec must be a number")
+    interval = min(86_400.0, max(0.05, interval))
+    mem_fn = memory_or_factory if callable(memory_or_factory) else (lambda: memory_or_factory)
+    with _GUARDIAN_SCHED_LOCK:
+        prev_ev = _GUARDIAN_SCHED_STATE.get("stop_event")
+        prev_th = _GUARDIAN_SCHED_STATE.get("thread")
+        if _GUARDIAN_SCHED_STATE.get("running") and prev_th is not None and prev_th.is_alive():
+            return get_guardian_scheduler_status()
+        if prev_ev is not None:
+            prev_ev.set()
+        stop_ev = threading.Event()
+        _GUARDIAN_SCHED_STATE["stop_event"] = stop_ev
+        _GUARDIAN_SCHED_STATE["interval_sec"] = interval
+        _GUARDIAN_SCHED_STATE["running"] = True
+        _GUARDIAN_SCHED_STATE["last_error"] = ""
+
+        def _loop() -> None:
+            # Первый обход идёт сразу, но в своём потоке: запуск сервера его не ждёт.
+            while not stop_ev.is_set():
+                try:
+                    m_obj = mem_fn()
+                    if m_obj is not None:
+                        run_guardian_scheduler_once(m_obj)
+                except Exception as exc:
+                    with _GUARDIAN_SCHED_LOCK:
+                        _GUARDIAN_SCHED_STATE["last_error"] = str(exc)[:200]
+                if stop_ev.wait(interval):
+                    break
+            with _GUARDIAN_SCHED_LOCK:
+                if _GUARDIAN_SCHED_STATE.get("stop_event") is stop_ev:
+                    _GUARDIAN_SCHED_STATE["running"] = False
+
+        th = threading.Thread(target=_loop, name="padam-guardian-scheduler", daemon=True)
+        _GUARDIAN_SCHED_STATE["thread"] = th
+        th.start()
+    return get_guardian_scheduler_status()
+
+
+def stop_guardian_scheduler(*, timeout: float = 2.0) -> dict[str, Any]:
+    """Мягко останавливает фоновый демон Хранителя."""
+    with _GUARDIAN_SCHED_LOCK:
+        ev = _GUARDIAN_SCHED_STATE.get("stop_event")
+        th = _GUARDIAN_SCHED_STATE.get("thread")
+        _GUARDIAN_SCHED_STATE["running"] = False
+        if ev is not None:
+            ev.set()
+    if th is not None and th.is_alive():
+        th.join(timeout=max(0.1, float(timeout)))
+    return get_guardian_scheduler_status()
+
+
+def get_guardian_scheduler_status() -> dict[str, Any]:
+    """Возвращает состояние фонового планировщика Хранителя."""
+    with _GUARDIAN_SCHED_LOCK:
+        th = _GUARDIAN_SCHED_STATE.get("thread")
+        return {
+            "ok": True,
+            "running": bool(_GUARDIAN_SCHED_STATE.get("running") and th is not None and th.is_alive()),
+            "interval_sec": float(_GUARDIAN_SCHED_STATE.get("interval_sec") or 3600.0),
+            "runs_count": int(_GUARDIAN_SCHED_STATE.get("runs_count") or 0),
+            "last_run_at": float(_GUARDIAN_SCHED_STATE.get("last_run_at") or 0.0),
+            "last_alerts_count": int(_GUARDIAN_SCHED_STATE.get("last_alerts_count") or 0),
+            "last_owner_silence": _GUARDIAN_SCHED_STATE.get("last_owner_silence"),
+            "last_error": str(_GUARDIAN_SCHED_STATE.get("last_error") or ""),
+        }

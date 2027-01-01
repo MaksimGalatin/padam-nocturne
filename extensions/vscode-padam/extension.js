@@ -7,7 +7,7 @@ const { spawn } = require("child_process");
 // а ссылку с токеном показывал в уведомлении. Теперь: spawn без ожидания выхода, ссылка берётся из первой строки
 // stdout вида http(s)://…, открывается в браузере и в уведомления/журналы не попадает.
 let studioProc = null;
-const URL_LINE = /^\s*(https?:\/\/\S+)\s*$/;
+const URL_LINE = /^\s*(https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d{1,5}(?:\/[^\s]*)?)\s*$/i;
 
 function startStudio() {
   return new Promise((resolve, reject) => {

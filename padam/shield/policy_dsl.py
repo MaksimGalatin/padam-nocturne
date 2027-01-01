@@ -423,6 +423,60 @@ def _eval_condition(line: str, input_data: dict[str, Any]) -> bool:
     return (not res) if negated else res
 
 
+def _iter_rego_blocks(src: str) -> tuple[list[tuple[str, str]], list[str]]:
+    """Однопроходный стековый разбор блоков deny["msg"] { ... } и allow { ... } с поддержкой вложенных множеств {...} и без ReDoS."""
+    deny_blocks: list[tuple[str, str]] = []
+    allow_blocks: list[str] = []
+    n = len(src)
+    i = 0
+
+    def _read_brace_body(start_brace: int) -> tuple[str, int]:
+        depth = 0
+        in_str = False
+        esc = False
+        j = start_brace
+        while j < n:
+            ch = src[j]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+            else:
+                if ch == '"':
+                    in_str = True
+                elif ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth == 0:
+                        return src[start_brace + 1 : j], j + 1
+            j += 1
+        return "", j
+
+    deny_hdr = re.compile(r'deny\s*\[\s*"([^"]+)"\s*\]\s*\{')
+    allow_hdr = re.compile(r'(?m)^\s*allow\s*\{')
+    while i < n:
+        md = deny_hdr.search(src, i)
+        ma = allow_hdr.search(src, i)
+        if md is None and ma is None:
+            break
+        if md is not None and (ma is None or md.start() <= ma.start()):
+            body, nxt = _read_brace_body(md.end() - 1)
+            if nxt > md.end():
+                deny_blocks.append((md.group(1), body))
+            i = max(md.end(), nxt)
+        else:
+            assert ma is not None
+            body, nxt = _read_brace_body(ma.end() - 1)
+            if nxt > ma.end():
+                allow_blocks.append(body)
+            i = max(ma.end(), nxt)
+    return deny_blocks, allow_blocks
+
+
 def evaluate_rego_policy(rego_source: str, input_data: dict[str, Any]) -> dict[str, Any]:
     """Локально вычисляет Rego-политику для переданного `input_data`."""
     t0 = time.perf_counter()
@@ -436,18 +490,15 @@ def evaluate_rego_policy(rego_source: str, input_data: dict[str, Any]) -> dict[s
     denies: list[str] = []
     allow_matched = False
 
-    # Разбор блоков deny["msg"] { ... }
-    for m in re.finditer(r'deny\s*\[\s*"([^"]+)"\s*\]\s*\{([^}]*)\}', src, re.S):
-        msg = m.group(1)
-        conds = [ln.strip() for ln in m.group(2).splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    deny_blocks, allow_blocks = _iter_rego_blocks(src)
+    for msg, body in deny_blocks:
+        conds = [ln.strip() for ln in body.splitlines() if ln.strip() and not ln.strip().startswith("#")]
         if conds and all(_eval_condition(c, input_data) for c in conds):
             denies.append(msg)
 
-    # Разбор блоков allow { ... }
-    has_allow_blocks = False
-    for m in re.finditer(r'(?m)^\s*allow\s*\{([^}]*)\}', src, re.S):
-        has_allow_blocks = True
-        conds = [ln.strip() for ln in m.group(1).splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    has_allow_blocks = bool(allow_blocks)
+    for body in allow_blocks:
+        conds = [ln.strip() for ln in body.splitlines() if ln.strip() and not ln.strip().startswith("#")]
         if conds and all(_eval_condition(c, input_data) for c in conds):
             allow_matched = True
 

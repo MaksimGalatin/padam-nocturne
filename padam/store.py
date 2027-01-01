@@ -1200,6 +1200,13 @@ class Store:
             self.conn.execute("INSERT INTO memory_fts(memory_fts) VALUES('optimize')")
             self.conn.commit()
             self.writes += 1
+        if str(self.path) != ":memory:":
+            from . import atomic_file
+            for qidx_p in self.path.parent.glob(f"{self.path.name}.qidx.*.npz"):
+                try:
+                    atomic_file.remove(qidx_p)
+                except OSError:
+                    pass
         if self._очистить_журнал(1500):
             return True
 
@@ -1383,3 +1390,61 @@ class Store:
             except Exception:
                 self.conn.rollback()
                 raise
+
+    def wal_checkpoint_and_stats(self, *, mode: str = "PASSIVE") -> dict[str, Any]:
+        """Выполняет безопасный SQLite WAL checkpoint и возвращает размеры базы, WAL и счётчики таблиц."""
+        mode_clean = str(mode or "PASSIVE").strip().upper()
+        if mode_clean not in ("PASSIVE", "FULL", "RESTART", "TRUNCATE"):
+            raise ValueError(f"Unsupported WAL checkpoint mode: {mode!r}")
+        db_path_str = str(self.path or "")
+        is_mem = db_path_str == ":memory:"
+        wal_info = {"busy": 0, "log_frames": 0, "checkpointed_frames": 0}
+        counts = {"records": 0, "quarantined": 0, "rejected": 0}
+        with self._lock:
+            if not is_mem:
+                row = self.conn.execute(f"PRAGMA wal_checkpoint({mode_clean})").fetchone()
+                if row is not None:
+                    wal_info = {
+                        "busy": int(row[0] or 0),
+                        "log_frames": int(row[1] or 0),
+                        "checkpointed_frames": int(row[2] or 0),
+                    }
+            for label, sql in (
+                ("records", "SELECT COUNT(*) FROM memory"),
+                ("quarantined", "SELECT COUNT(*) FROM memory WHERE COALESCE(status, '') = 'quarantined'"),
+                ("rejected", "SELECT COUNT(*) FROM memory WHERE COALESCE(status, '') = 'rejected'"),
+            ):
+                try:
+                    r = self.conn.execute(sql).fetchone()
+                    counts[label] = int(r[0] or 0) if r else 0
+                except sqlite3.OperationalError:
+                    counts[label] = 0
+        db_bytes = 0
+        wal_bytes = 0
+        shm_bytes = 0
+        if not is_mem and db_path_str:
+            p = Path(db_path_str)
+            try:
+                db_bytes = p.stat().st_size if p.exists() else 0
+            except OSError:
+                db_bytes = 0
+            for suffix, key in (("-wal", "wal"), ("-shm", "shm")):
+                sp = Path(str(p) + suffix)
+                try:
+                    sz = sp.stat().st_size if sp.exists() else 0
+                except OSError:
+                    sz = 0
+                if key == "wal":
+                    wal_bytes = sz
+                else:
+                    shm_bytes = sz
+        return {
+            "ok": True,
+            "mode": mode_clean,
+            "in_memory": is_mem,
+            "db_bytes": db_bytes,
+            "wal_bytes": wal_bytes,
+            "shm_bytes": shm_bytes,
+            "wal_checkpoint": wal_info,
+            "counts": counts,
+        }

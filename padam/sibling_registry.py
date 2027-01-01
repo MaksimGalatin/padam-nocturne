@@ -19,6 +19,7 @@ import json
 import os
 import re
 from datetime import datetime, timezone
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -112,12 +113,21 @@ def _is_pid_alive(pid: int) -> bool:
 
 
 def _ensure(memory) -> None:
+    store = getattr(memory, "store", None)
+    if store is not None and getattr(store, "_sibling_tables_ready", False):
+        return
     ark._ensure_tables(memory)
-    memory.store.conn.executescript(_SIBLING_DDL)
-    cols = {r[1] for r in memory.store.conn.execute("PRAGMA table_info(ark_sibling_agent)").fetchall()}
-    if "pub_key_b64" not in cols:
-        _acs(memory.store.conn, "ark_sibling_agent", "pub_key_b64", "TEXT NOT NULL DEFAULT ''")
-    memory.store.conn.commit()
+    if store is None:
+        return
+    with store._lock:
+        if getattr(store, "_sibling_tables_ready", False):
+            return
+        store.conn.executescript(_SIBLING_DDL)
+        cols = {r[1] for r in store.conn.execute("PRAGMA table_info(ark_sibling_agent)").fetchall()}
+        if "pub_key_b64" not in cols:
+            _acs(store.conn, "ark_sibling_agent", "pub_key_b64", "TEXT NOT NULL DEFAULT ''")
+        store.conn.commit()
+        store._sibling_tables_ready = True
 
 
 def _sibling_key_path(store, aid: str) -> Path | None:
@@ -156,6 +166,28 @@ def _load_or_create_sibling_ed25519(memory, aid: str) -> tuple[Ed25519PrivateKey
     return sk, pub_b64
 
 
+def _refuse_revoked(memory, aid: str) -> None:
+    """Отозванная Сестра не возвращается сама: повторная регистрация и пульс отклоняются до решения владельца."""
+    row = memory.store.conn.execute("SELECT status FROM ark_sibling_agent WHERE agent_id = ? AND user_id = ?", (aid, memory.user_id)).fetchone()
+    if row is not None and str(row["status"] or "") == "revoked":
+        raise PermissionError(f"Sibling agent {aid!r} is revoked; only the owner can reinstate it")
+
+
+def reinstate_sibling(memory, agent_id: str, *, actor=None) -> dict[str, Any]:
+    """Возвращает отозванную Сестру. Только владелец; права сбрасываются до contributor."""
+    from . import roles
+    roles.require_owner(actor, "reinstate_sibling")
+    _ensure(memory)
+    aid = _clean_agent_id(agent_id)
+    done = memory.store.conn.execute(
+        "UPDATE ark_sibling_agent SET status = 'offline', permission_role = 'contributor', current_task = '' "
+        "WHERE agent_id = ? AND user_id = ? AND status = 'revoked'", (aid, memory.user_id)).rowcount
+    memory.store.conn.commit()
+    if done:
+        audit_chain.append_audit(memory, "sibling_reinstate", {"agent_id": aid}, agent_id="owner")
+    return {"ok": bool(done), "agent_id": aid, "reinstated": bool(done)}
+
+
 def register_sibling(
     memory,
     agent_id: str,
@@ -181,9 +213,10 @@ def register_sibling(
     clean_task, _ = safety.redact(str(current_task or ""))
     disp = (display_name or aid.upper()).strip()[:80]
     now = _now()
+    _refuse_revoked(memory, aid)
     _, pub_b64 = _load_or_create_sibling_ed25519(memory, aid)
 
-    memory.store.conn.execute(
+    written = memory.store.conn.execute(
         "INSERT INTO ark_sibling_agent "
         "(agent_id, user_id, display_name, role, client_type, permission_role, scopes_json, capabilities_json, pub_key_b64, status, current_task, last_heartbeat_at, created_at) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'online', ?, ?, ?) "
@@ -194,7 +227,8 @@ def register_sibling(
         "pub_key_b64=CASE WHEN ark_sibling_agent.pub_key_b64 = '' THEN excluded.pub_key_b64 ELSE ark_sibling_agent.pub_key_b64 END, "
         "status='online', "
         "current_task=CASE WHEN excluded.current_task != '' THEN excluded.current_task ELSE ark_sibling_agent.current_task END, "
-        "last_heartbeat_at=excluded.last_heartbeat_at",
+        "last_heartbeat_at=excluded.last_heartbeat_at "
+        "WHERE ark_sibling_agent.status != 'revoked'",
         (
             aid,
             memory.user_id,
@@ -211,6 +245,8 @@ def register_sibling(
         ),
     )
     memory.store.conn.commit()
+    if written.rowcount == 0:  # отзыв успел пройти между проверкой и записью
+        _refuse_revoked(memory, aid)
     audit_chain.append_audit(
         memory,
         "sibling_register",
@@ -247,11 +283,13 @@ def heartbeat_sibling(
     now = _now()
     st = status if status in ("online", "busy", "idle", "offline") else "online"
     cur = memory.store.conn.execute(
-        "SELECT agent_id, current_task, pub_key_b64 FROM ark_sibling_agent WHERE agent_id = ? AND user_id = ?",
+        "SELECT agent_id, current_task, pub_key_b64, status FROM ark_sibling_agent WHERE agent_id = ? AND user_id = ?",
         (aid, memory.user_id),
     ).fetchone()
     if not cur:
         raise PermissionError(f"Unknown sibling agent {aid!r}: register_sibling required before heartbeat")
+    if str(cur["status"] or "") == "revoked":
+        raise PermissionError(f"Sibling agent {aid!r} is revoked")
 
     req_sig = os.environ.get("PADAM_SIBLING_REQUIRE_HEARTBEAT_SIG", "0").strip() == "1"
     if agent_sig_b64 is not None or req_sig:
@@ -272,6 +310,28 @@ def heartbeat_sibling(
     )
     memory.store.conn.commit()
     return {"ok": True, "agent_id": aid, "status": st, "current_task": new_task, "last_heartbeat_at": now}
+
+
+def revoke_sibling(memory, agent_id: str, *, reason: str = "decommissioned") -> dict[str, Any]:
+    """Отзывает со-агента/Сестру в локальном реестре (status='revoked') без удаления истории аудита."""
+    _ensure(memory)
+    aid = _clean_agent_id(agent_id)
+    now = _now()
+    clean_reason = safety.redact(str(reason or "decommissioned"))[0][:160]
+    with getattr(memory.store, "_lock", None) or nullcontext():
+        cur = memory.store.conn.execute(
+            "SELECT agent_id, status FROM ark_sibling_agent WHERE agent_id = ? AND user_id = ?",
+            (aid, memory.user_id),
+        ).fetchone()
+        if not cur:
+            return {"ok": False, "agent_id": aid, "revoked": False, "reason": "unknown_sibling"}
+        memory.store.conn.execute(
+            "UPDATE ark_sibling_agent SET status = 'revoked', current_task = ?, last_heartbeat_at = ? WHERE agent_id = ? AND user_id = ?",
+            (f"revoked:{clean_reason}", now, aid, memory.user_id),
+        )
+        memory.store.conn.commit()
+    audit_chain.append_audit(memory, "sibling_revoke", {"agent_id": aid, "reason": clean_reason}, agent_id="owner")
+    return {"ok": True, "agent_id": aid, "revoked": True, "status": "revoked", "reason": clean_reason}
 
 
 def list_siblings(memory) -> list[dict[str, Any]]:
@@ -364,6 +424,8 @@ def sign_sibling_envelope(
             sk.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
         ).decode("ascii")
     else:
+        if not row:
+            raise PermissionError(f"Sibling agent {aid!r} is not registered in registry")
         sk, pub_b64 = _load_or_create_sibling_ed25519(memory, aid)
 
     clean_text, redacted_cnt = safety.redact(str(content or ""))
@@ -388,9 +450,12 @@ def sign_sibling_envelope(
 
 
 def verify_sibling_envelope(memory, envelope: dict[str, Any]) -> dict[str, Any]:
-    """Проверяет Ed25519-подпись строго против публичного ключа указанного sender_agent в реестре."""
+    """Проверяет Ed25519-подпись строго против публичного ключа активного sender_agent в реестре."""
     _ensure(memory)
-    aid = str(envelope.get("sender_agent") or "")
+    try:
+        aid = _clean_agent_id(str(envelope.get("sender_agent") or ""))
+    except (ValueError, PermissionError):
+        return {"valid": False, "reason": "invalid_sender_agent"}
     trust = str(envelope.get("trust_level") or "")
     if trust == "owner_signed":
         return {"valid": False, "reason": "sibling_cannot_claim_owner_signed"}
@@ -399,9 +464,11 @@ def verify_sibling_envelope(memory, envelope: dict[str, Any]) -> dict[str, Any]:
         return {"valid": False, "reason": "missing_per_agent_signature"}
 
     row = memory.store.conn.execute(
-        "SELECT pub_key_b64 FROM ark_sibling_agent WHERE agent_id = ? AND user_id = ?",
+        "SELECT pub_key_b64, status FROM ark_sibling_agent WHERE agent_id = ? AND user_id = ?",
         (aid, memory.user_id),
     ).fetchone()
+    if row and str(row["status"] or "").lower() in ("revoked", "disabled"):
+        return {"valid": False, "reason": "sender_revoked_or_disabled"}
     pinned_pub = str(row["pub_key_b64"] or "") if row else ""
     if not pinned_pub:
         return {"valid": False, "reason": "unregistered_or_unkeyed_sender"}
@@ -435,6 +502,8 @@ def spawn_sibling_passport(
     scopes: list[str] | None = None,
     capabilities: list[str] | None = None,
     db_path_override: str | None = None,
+    epoch: int = 1,
+    quorum_role: str = "witness_holder",
 ) -> dict[str, Any]:
     """Регистрирует нового Брата/Сестру и генерирует безопасный конфиг MCP без раскрытия owner_key."""
     reg = register_sibling(
@@ -449,6 +518,10 @@ def spawn_sibling_passport(
     aid = reg["agent_id"]
     db_str = str(db_path_override or memory.store.path)
     primary_scope = (reg["scopes"][0] if reg["scopes"] else "global")
+    ep = max(1, int(epoch))
+    q_role = str(quorum_role or "witness_holder").strip().lower()
+    if q_role not in ("witness_holder", "coordinator_candidate", "observer"):
+        raise ValueError(f"Unsupported quorum_role: {quorum_role!r}")
 
     mcp_server_entry = {
         "command": "python",
@@ -458,17 +531,21 @@ def spawn_sibling_passport(
             "PADAM_AGENT_ID": aid,
             "PADAM_PINNED_SCOPE": primary_scope,
             "PADAM_MCP_ARK_TOOLS": "1",
+            "PADAM_QUORUM_EPOCH": str(ep),
+            "PADAM_QUORUM_ROLE": q_role,
         },
     }
     onboarding_prompt = (
         f"You are {aid} ({reg['role']}), connected to PADAM NOCTURNE shared family memory "
-        f"(permission_role={reg['permission_role']}, pinned_scope={primary_scope}). "
+        f"(permission_role={reg['permission_role']}, pinned_scope={primary_scope}, epoch={ep}, quorum_role={q_role}). "
         "At session start: call padam_session_pack(agent_id, topic) and padam_coop_lock(action='list_tasks'). "
         "Before editing any shared file, acquire a cooperative lease with padam_coop_lock(action='acquire')."
     )
     return {
         "ok": True,
         "sibling": reg,
+        "epoch": ep,
+        "quorum_role": q_role,
         "secrets_exposed": False,
         "mcp_config_snippet": {"mcpServers": {"padam": mcp_server_entry}},
         "onboarding_prompt": onboarding_prompt,
@@ -530,6 +607,9 @@ def _sessions_conn(memory):
     return c
 
 
+_TOUCH_THROTTLE: dict[tuple[str, str, str, str], float] = {}
+
+
 def touch_session(memory, *, session_id: str, agent_id: str, client_name: str = "", client_version: str = "",
                   pid: int = 0, action: str = "") -> None:
     """Отметить пульс сессии в отдельном файле. Хранится только имя инструмента — без аргументов и текста."""
@@ -538,6 +618,16 @@ def touch_session(memory, *, session_id: str, agent_id: str, client_name: str = 
         return
     aid = _clean_session_agent_id(agent_id or client_name or "agent")
     act = ((re.match(r"[\w.-]+", str(action or "")) or [""])[0])[:60]
+    st_obj = getattr(memory, "store", None)
+    db_tag = str(getattr(st_obj, "path", "") or getattr(st_obj, "db_path", "") or id(st_obj or memory))
+    import time as _t
+    now_m = _t.monotonic()
+    tkey = (db_tag, sid, aid, act)
+    if act and _TOUCH_THROTTLE.get(tkey, -10.0) + 5.0 > now_m:
+        return
+    if len(_TOUCH_THROTTLE) > 256:
+        _TOUCH_THROTTLE.clear()
+    _TOUCH_THROTTLE[tkey] = now_m
     now = _now()
     c = _sessions_conn(memory)
     if c is None:

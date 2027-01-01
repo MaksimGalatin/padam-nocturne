@@ -94,9 +94,12 @@ def verify_inbound_webhook(
     now = time.time()
     ts_str = str(timestamp_header or "").strip()
     if ts_str:
+        import math as _math
         try:
             ts_val = float(ts_str)
         except ValueError:
+            return {"ok": False, "allowed": False, "blocked": True, "rule_id": "INBOUND-INVALID-TIMESTAMP", "reason": _msg("Некорректный заголовок времени вебхука", "Invalid webhook time header")}
+        if not _math.isfinite(ts_val):
             return {"ok": False, "allowed": False, "blocked": True, "rule_id": "INBOUND-INVALID-TIMESTAMP", "reason": _msg("Некорректный заголовок времени вебхука", "Invalid webhook time header")}
         if abs(now - ts_val) > max(10, int(tolerance_sec)):
             return {"ok": False, "allowed": False, "blocked": True, "rule_id": "INBOUND-STALE-TIMESTAMP", "reason": _msg("Метка времени вебхука вышла за допустимое окно свежести", "The webhook timestamp is outside the freshness window")}
@@ -106,11 +109,13 @@ def verify_inbound_webhook(
 
     expected_a = hmac.new(sec_b, signed_payload, hashlib.sha256).hexdigest()
     expected_b = hmac.new(sec_b, body_b, hashlib.sha256).hexdigest()
-    if not (hmac.compare_digest(expected_a, sig_hex) or hmac.compare_digest(expected_b, sig_hex)):
+    sig_valid = hmac.compare_digest(expected_a, sig_hex) or (not ts_str and hmac.compare_digest(expected_b, sig_hex))
+    if not sig_valid:
         return {"ok": False, "allowed": False, "blocked": True, "rule_id": "INBOUND-SIGNATURE-INVALID", "reason": _msg("HMAC-SHA256 подпись вебхука недействительна", "The HMAC-SHA256 signature of the webhook is invalid")}
 
-    # Проверка анти-Replay по nonce (или по хешу (timestamp + signature))
-    replay_key = nonce or f"{ts_str}:{sig_hex}"
+    # Проверка анти-Replay по nonce (или по хешу (timestamp + signature + body))
+    body_hash = hashlib.sha256(body_b).hexdigest()
+    replay_key = f"{nonce}:{ts_str}:{body_hash}" if nonce else f"{ts_str}:{sig_hex}:{body_hash}"
     nonce_hash = hashlib.sha256(replay_key.encode("utf-8")).hexdigest()
     uid = str(getattr(memory, "user_id", "") or "")
     with memory.store._lock:

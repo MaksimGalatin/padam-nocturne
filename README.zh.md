@@ -4,7 +4,7 @@
 
 ### 会睡眠、诚实遗忘并可永久验证的 AI 智能体记忆系统
 
-**0.9.7 新功能：** Guard 首次启动即开启、独立的付款签名程序、更快的搜索。[全部更新内容](https://github.com/MaksimGalatin/padam-nocturne/blob/main/docs/releases/0.9.7/README.zh.md) · [下载](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7)
+**0.9.8 新功能：** 调用前命令检查、用户与 OAuth 隔离、线性 HTML 护盾以及加固的凤凰有丝分裂。[全部更新内容](https://github.com/MaksimGalatin/padam-nocturne/blob/main/docs/releases/0.9.8/README.zh.md) · [下载](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.8)
 
 [![tests](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml/badge.svg)](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml) [![M8ven Score](https://m8ven.ai/badge/mcp/maksimgalatin-padam-nocturne-p6ruul?v=b82d00d8bd3064fb5c706a0627c8ba4b)](https://m8ven.ai/mcp/maksimgalatin-padam-nocturne-p6ruul?s=readme) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23451979.svg)](https://doi.org/10.5281/zenodo.23451979) ![license](https://img.shields.io/badge/license-PADAM%20License%201.3-blue) ![python](https://img.shields.io/badge/python-3.10%E2%80%933.13-3776AB) ![MCP](https://img.shields.io/badge/MCP-stdio%20%C2%B7%209%20tools-8A2BE2) [![PyPI](https://img.shields.io/pypi/v/padam-nocturne)](https://pypi.org/project/padam-nocturne/)
 
@@ -392,7 +392,7 @@ python -m padam l3-verify                 # 独立校验：重新下载 Arweave 
 
 **已知问题。** 如果记忆文件由 PADAM 0.4–0.5.1 创建，并且旧服务器仍与 0.9.7 同时使用它，该服务器中的搜索可能没有回应。您的记录是安全的；更新旧服务器即可消除原因。
 
-全部新增、改进和修复内容：[0.9.7 更新内容](https://github.com/MaksimGalatin/padam-nocturne/blob/main/docs/releases/0.9.7/README.zh.md)。下载：[0.9.7 版本说明](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7)（英文）。
+全部新增、改进和修复内容：[0.9.8 更新内容](https://github.com/MaksimGalatin/padam-nocturne/blob/main/docs/releases/0.9.8/README.zh.md)（此前版本：[0.9.7](https://github.com/MaksimGalatin/padam-nocturne/blob/main/docs/releases/0.9.7/README.zh.md)）。下载：[0.9.8 版本说明](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.8)（英文）。
 
 完整列表：[`CHANGELOG.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/CHANGELOG.md)。
 

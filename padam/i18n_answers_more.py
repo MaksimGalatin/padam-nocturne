@@ -948,4 +948,13 @@ Bookmark|Marcador|书签
 Moved from|Trasladado desde|移自
 Owner's voice task ({}): {}|Tarea de voz del propietario ({}): {}|所有者的语音任务（{}）：{}
 [Owner's voice task] {}|[Tarea de voz del propietario] {}|[所有者的语音任务] {}
+GitHub token or Solana wallet key|Token de GitHub o clave de billetera Solana|GitHub 令牌或 Solana 钱包密钥
+Google Cloud or Azure credentials|Credenciales de Google Cloud o Azure|Google Cloud 或 Azure 凭据
+Process environment and memory|Variables de entorno y memoria del proceso|进程的环境变量和内存
+The URL is malformed and cannot be parsed, so the request is stopped|La dirección está mal formada y no se puede analizar; la solicitud se detuvo|网址格式错误，无法解析，请求已停止
+PADAM could not check this call ({}). Allow it only if you understand what it does.|PADAM no pudo comprobar esta llamada ({}). Permítala solo si entiende qué hace.|PADAM 无法检查此次调用（{}）。只有在您清楚其作用时才允许。
+PADAM: dangerous command: {}|PADAM: comando peligroso: {}|PADAM：危险命令：{}
+PADAM: the command touches a file with keys: {}|PADAM: el comando accede a un archivo con claves: {}|PADAM：该命令涉及含有密钥的文件：{}
+PADAM: the Kill Switch is on, agent commands are stopped. The owner can lift it in PADAM Studio.|PADAM: la parada general (Kill Switch) está activada y los comandos de los agentes están detenidos. El propietario puede quitarla en PADAM Studio.|PADAM：紧急停止（Kill Switch）已开启，代理命令已停止。所有者可在 PADAM Studio 中解除。
+PADAM: the command carries a decoy secret. Someone made the agent read the bait and is taking it out.|PADAM: el comando lleva un secreto señuelo. Alguien hizo que el agente leyera el cebo y lo está sacando.|PADAM：该命令包含诱饵密钥。有人诱使代理读取了诱饵并正在将其外传。
 """

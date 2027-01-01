@@ -73,7 +73,9 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _clean_text(raw: Any) -> str:
+def _clean_text(raw: Any, _depth: int = 0) -> str:
+    if _depth > 32:
+        return ""
     if isinstance(raw, str):
         return raw.strip()
     if isinstance(raw, list):
@@ -87,7 +89,7 @@ def _clean_text(raw: Any) -> str:
     if isinstance(raw, dict):
         for k in ("text", "content", "parts", "value", "message"):
             if k in raw:
-                return _clean_text(raw[k])
+                return _clean_text(raw[k], _depth + 1)
     return str(raw or "").strip()
 
 
@@ -173,13 +175,13 @@ def _extract_turns_from_json(obj: Any, source: str) -> list[dict[str, str]]:
 
     # 1. Chrome Bookmarks
     if source == "chrome_bookmarks" and isinstance(obj, dict):
-        def walk_bm(node: Any, folder: str = "") -> None:
-            if not isinstance(node, dict):
+        def walk_bm(node: Any, folder: str = "", _depth: int = 0) -> None:
+            if _depth > 32 or not isinstance(node, dict):
                 return
             if node.get("type") == "url" and node.get("url"):
                 add("bookmark", _msg("Закладка", "Bookmark") + f" [{folder or 'root'}]: {node.get('name', '')} — {node.get('url')}", title=folder)
             for ch in (node.get("children") or []):
-                walk_bm(ch, str(node.get("name") or folder))
+                walk_bm(ch, str(node.get("name") or folder), _depth + 1)
         for rname, rnode in (obj.get("roots") or {}).items():
             walk_bm(rnode, str(rname))
         return turns
@@ -368,14 +370,21 @@ def _unpack_input(
         with zipfile.ZipFile(io.BytesIO(data_bytes)) as zf:
             names = [n for n in zf.namelist() if not n.endswith("/") and not n.startswith("__MACOSX/")][:_MAX_ZIP_FILES]
             for name in names:
+                if name.startswith("/") or ".." in Path(name).parts:
+                    continue
                 ext = Path(name).suffix.lower()
                 if ext not in (".json", ".jsonl", ".md", ".txt", ".html", ".htm"):
                     continue
                 info = zf.getinfo(name)
-                if total_bytes + info.file_size > _MAX_ZIP_BYTES:
+                remaining = _MAX_ZIP_BYTES - total_bytes
+                if remaining <= 0 or info.file_size > remaining:
                     break
-                total_bytes += info.file_size
-                piece = zf.read(name).decode("utf-8", errors="replace")
+                with zf.open(info) as member_f:
+                    raw_member = member_f.read(remaining + 1)
+                if len(raw_member) > remaining:
+                    break
+                total_bytes += len(raw_member)
+                piece = raw_member.decode("utf-8", errors="replace")
                 sub_src, sub_turns = _extract_turns_from_text(piece, filename=name, source_hint=source_hint)
                 if detected in ("generic_ai", "obsidian_notion") and sub_src != "generic_ai":
                     detected = sub_src
@@ -554,7 +563,7 @@ def commit_universal_import(
                 f"[{detected}] {item['content']}",
                 kind=item["kind"],
                 scope=sc,
-                origin="user",
+                origin="external",
                 # 0.9.6: импортируемый текст писал не владелец — приказы и процедуры ждут проверки.
                 guarded=True,
                 agent_id=assigned_agent,

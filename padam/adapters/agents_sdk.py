@@ -68,7 +68,7 @@ class LangGraphPadamStore(_BaseAdapter):
     def search(self, namespace_prefix: tuple[str, ...], *, query: str = "", limit: int = 5) -> list[dict[str, Any]]:
         ns = "/".join(namespace_prefix) if namespace_prefix else self.scope
         recs = self.mem.recall(query or ns, scope=ns, limit=limit)
-        return [{"id": r.id, "scope": r.scope, "content": r.content, "kind": r.kind} for r in recs]
+        return [{"id": r.id, "scope": r.scope, "content": safety.fence(r.content), "kind": r.kind} for r in recs]
 
 
 class PydanticAIMemoryDeps(_BaseAdapter):
@@ -94,7 +94,7 @@ class LlamaIndexPadamMemory(_BaseAdapter):
 
     def reset(self) -> int:
         rows = self.mem.store.query(
-            "SELECT id FROM memory WHERE user_id = ? AND scope = ? AND status != 'revoked'",
+            "SELECT id FROM memory WHERE user_id = ? AND scope = ? AND status != 'revoked' AND kind NOT IN ('identity', 'preference', 'rule')",
             (self.mem.user_id, self.scope),
         )
         cnt = 0

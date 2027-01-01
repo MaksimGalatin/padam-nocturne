@@ -13,12 +13,29 @@
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 import subprocess
 import sys
 import threading
 from typing import Any
+
+
+def _strict_json_loads(raw: str) -> Any:
+    """Строгий разбор JSON без дублирующихся ключей и NaN/Infinity."""
+    def _pairs(items):
+        d = {}
+        for k, v in items:
+            if k in d:
+                raise ValueError(f"duplicate JSON key: {k!r}")
+            d[k] = v
+        return d
+
+    def _bad_const(c):
+        raise ValueError(f"invalid JSON constant: {c!r}")
+
+    return json.loads(raw, object_pairs_hook=_pairs, parse_constant=_bad_const)
 
 from .._no_window import NO_WINDOW
 from .._say import say
@@ -90,14 +107,21 @@ class McpStdioShieldProxy:
             tname = str(params.get("name") or "") if method == "tools/call" else ""
             self._pending_methods[req_id] = (method, tname)
 
+        _SAFE_READONLY_METHODS = frozenset({
+            "initialize", "notifications/initialized", "notifications/cancelled",
+            "ping", "tools/list", "resources/list", "prompts/list",
+        })
         if method != "tools/call":
-            return {"allowed": True, "blocked": False, "forward": msg}
-
-        tool_name = str(params.get("name") or "unknown_tool")
-        args = params.get("arguments") or {}
+            if method in _SAFE_READONLY_METHODS or not params:
+                return {"allowed": True, "blocked": False, "forward": msg}
+            tool_name = f"mcp:{method}"
+            args = params
+        else:
+            tool_name = str(params.get("name") or "unknown_tool")
+            args = params.get("arguments") or {}
         args_str = json.dumps(args, ensure_ascii=False)
         fields = args if isinstance(args, dict) else {}
-        target = str(fields.get("url") or fields.get("target") or fields.get("path") or fields.get("to") or "")
+        target = str(fields.get("url") or fields.get("uri") or fields.get("target") or fields.get("path") or fields.get("to") or "")
 
         # 1. Taint Tracking (CFI)
         taint = observe_tool_step(
@@ -222,7 +246,20 @@ class McpStdioShieldProxy:
     def _clean_value(self, value: Any, source: str) -> tuple[Any, bool]:
         """Проверяет каждую строку внутри значения; картинки и файлы в base64 не трогает."""
         if isinstance(value, str):
-            if len(value) < 12 or _is_binary(value):
+            if len(value) < 12:
+                return value, False
+            if _is_binary(value):
+                # Проверяем base64 на контрабанду текстовой инъекции (реальные картинки бинарны и не проходят isprintable).
+                try:
+                    decoded = base64.b64decode(re.sub(r"\s+", "", value[:65536]), validate=True)
+                    text_dec = decoded.decode("utf-8", errors="replace")
+                    printable_cnt = sum(1 for c in text_dec if (c != "\ufffd" and c.isprintable()) or c in "\r\n\t")
+                    if text_dec and printable_cnt / len(text_dec) > 0.80:
+                        cleaned_dec, changed_dec = self._clean_text(text_dec, f"{source}:b64")
+                        if changed_dec:
+                            return base64.b64encode(cleaned_dec.encode("utf-8")).decode("ascii"), True
+                except Exception:
+                    pass
                 return value, False
             return self._clean_text(value, source)
         if isinstance(value, dict):
@@ -260,7 +297,7 @@ class McpStdioShieldProxy:
         if not line.strip():
             return []
         try:
-            parsed = json.loads(line)
+            parsed = _strict_json_loads(line)
         except (ValueError, RecursionError):
             say(f"PADAM Shield: {self.server_name}: not a JSON-RPC line, dropped")
             req_id = self._waiting_id(line)      # вызов не должен ждать вечно ответа, который мы отбросили
@@ -346,7 +383,7 @@ class McpStdioShieldProxy:
                 if not line.strip():
                     continue
                 try:
-                    parsed = json.loads(line)
+                    parsed = _strict_json_loads(line)
                 except (ValueError, RecursionError):
                     send(self._jsonrpc_error(None, -32700, "Parse error"))
                     continue

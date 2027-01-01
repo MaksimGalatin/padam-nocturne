@@ -45,7 +45,7 @@ from typing import Callable, Optional
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from . import keyvault
+from . import keyvault, net_guard
 from .memory import Memory
 from .store import now_iso
 from .i18n import t
@@ -294,7 +294,11 @@ def _rpc(url: str, method: str, params: list):
     req = urllib.request.Request(url, data=json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(),
         headers={"content-type": "application/json"})
-    resp = json.loads(urllib.request.urlopen(req, timeout=30).read())
+    with net_guard.safe_urlopen(req, timeout=30) as r:
+        raw = r.read(4 * 1024 * 1024 + 1)
+    if len(raw) > 4 * 1024 * 1024:
+        raise RuntimeError(f"Solana {method}: response exceeds 4 MiB")
+    resp = json.loads(raw)
     if "error" in resp:
         raise RuntimeError(f"Solana {method}: {resp['error']}")
     return resp["result"]
@@ -417,7 +421,10 @@ def fetch_arweave(tx: str, timeout: int = 40) -> Optional[bytes]:
     """Пакет с любого шлюза; None — шлюзы его ещё не разнесли (Turbo отдаёт с задержкой)."""
     for g in GATEWAYS:
         try:
-            return urllib.request.urlopen(g + tx, timeout=timeout).read()
+            with net_guard.safe_urlopen(g + tx, timeout=timeout) as r:
+                data = r.read(64 * 1024 * 1024 + 1)
+                if len(data) <= 64 * 1024 * 1024:
+                    return data
         except Exception:
             continue
     return None

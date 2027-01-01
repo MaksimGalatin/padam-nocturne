@@ -37,6 +37,21 @@ from ..i18n import t as _msg
 _INLINE_URL_RE = re.compile(r"(?i)\b(?:https?|file|gopher|dict|ftp|javascript)://[^\s\"'<>`]+")
 
 
+def _strict_json_loads(raw: str) -> Any:
+    def _pairs(items):
+        d = {}
+        for k, v in items:
+            if k in d:
+                raise ValueError(f"duplicate JSON key: {k!r}")
+            d[k] = v
+        return d
+
+    def _bad_const(c):
+        raise ValueError(f"invalid JSON constant: {c!r}")
+
+    return json.loads(raw, object_pairs_hook=_pairs, parse_constant=_bad_const)
+
+
 class _NoRedirectHandler(_urlreq.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise HTTPError(newurl, code, f"Upstream redirect blocked ({code})", headers, fp)
@@ -197,7 +212,7 @@ def inspect_http_mcp_response_payload(
         if not raw.strip() or raw.strip() == "[DONE]":
             continue
         try:
-            obj = json.loads(raw)
+            obj = _strict_json_loads(raw)
             messages = obj if isinstance(obj, list) else [obj]
             if not all(isinstance(m, dict) for m in messages):
                 raise ValueError("not JSON-RPC")
@@ -299,6 +314,7 @@ class McpHttpShieldGateway:
             sr = inspect_url_ssrf(upstream_url, allow_private=False)
             if sr["blocked"]:
                 raise ValueError(_msg(f"Небезопасный upstream_url: {sr['findings'][0]['detail']}", f"Unsafe upstream_url: {sr['findings'][0]['detail']}"))
+            net_guard.validate_outbound_url(upstream_url)
         self.memory = memory
         self.upstream_url = upstream_url
         self.bind_host = bind_host
@@ -347,13 +363,18 @@ class McpHttpShieldGateway:
                     self.end_headers()
 
             def _session_headers(self) -> Dict[str, str]:
-                """Номер сессии, версия протокола и вход клиента: без них сервер с сессиями или паролем отвечает отказом."""
-                return {k: self.headers[k] for k in _PASS_TO_SERVER if self.headers.get(k)}
+                """Номер сессии, версия протокола и вход клиента: очищаем от CR/LF против CRLF-инъекции."""
+                return {k: re.sub(r"[\r\n]+", " ", self.headers[k]).strip() for k in _PASS_TO_SERVER if self.headers.get(k)}
 
             def do_DELETE(self) -> None:
                 """Клиент закрывает свою сессию на сервере."""
                 if not self._check_dns_rebinding():
                     return
+                if not gw.allow_private_upstream:
+                    try:
+                        net_guard.validate_outbound_url(gw.upstream_url)
+                    except ValueError:
+                        return self._send_json(403, {"error": "SSRF_BLOCKED"})
                 req = _urlreq.Request(gw.upstream_url, headers=self._session_headers(), method="DELETE")
                 try:
                     with _PROXY_OPENER.open(req, timeout=15) as resp:
@@ -377,11 +398,13 @@ class McpHttpShieldGateway:
                     return self._send_json(413, {"error": "PAYLOAD_TOO_LARGE"})
                 raw_body = self.rfile.read(length)
                 try:
-                    msg = json.loads(raw_body.decode("utf-8"))
+                    msg = _strict_json_loads(raw_body.decode("utf-8"))
                 except Exception:
                     return self._send_json(400, {"error": "INVALID_JSON"})
                 if not isinstance(msg, dict):      # пакет обошёл бы проверку отдельных вызовов
                     return self._send_json(400, {"error": "BATCH_NOT_SUPPORTED"})
+                # Пере-сериализуем проверенный JSON, чтобы upstream получил ровно те же ключи, что и Щит.
+                raw_body = json.dumps(msg, ensure_ascii=False).encode("utf-8")
 
                 req_check = inspect_http_mcp_request(
                     gw.memory,
@@ -403,7 +426,12 @@ class McpHttpShieldGateway:
                         },
                     )
 
-                # Проксируем запрос на upstream
+                # Проксируем запрос на upstream с повторной проверкой SSRF/DNS
+                if not gw.allow_private_upstream:
+                    try:
+                        net_guard.validate_outbound_url(gw.upstream_url)
+                    except ValueError:
+                        return self._send_json(403, {"error": "SSRF_BLOCKED"})
                 req = _urlreq.Request(
                     gw.upstream_url,
                     data=raw_body,
@@ -414,13 +442,13 @@ class McpHttpShieldGateway:
                 try:
                     with _PROXY_OPENER.open(req, timeout=_answer_timeout()) as resp:
                         resp_bytes = resp.read(_MAX_ANSWER + 1)
-                        resp_ct = resp.headers.get("Content-Type", "application/json")
+                        resp_ct = re.sub(r"[\r\n]+", " ", resp.headers.get("Content-Type", "application/json"))
                         resp_code = resp.status
-                        back = {k: resp.headers[k] for k in _PASS_TO_CLIENT if resp.headers.get(k)}
+                        back = {k: re.sub(r"[\r\n]+", " ", resp.headers[k]) for k in _PASS_TO_CLIENT if resp.headers.get(k)}
                 except HTTPError as he:
-                    back = {k: he.headers[k] for k in _PASS_TO_CLIENT if he.headers.get(k)}
+                    back = {k: re.sub(r"[\r\n]+", " ", he.headers[k]) for k in _PASS_TO_CLIENT if he.headers.get(k)}
                     resp_bytes = he.read(_MAX_ANSWER + 1)
-                    resp_ct = he.headers.get("Content-Type", "application/json")
+                    resp_ct = re.sub(r"[\r\n]+", " ", he.headers.get("Content-Type", "application/json"))
                     resp_code = he.code
                 except Exception as exc:
                     return self._send_json(502, {"error": f"UPSTREAM_ERROR: {exc}"})

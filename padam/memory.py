@@ -704,6 +704,9 @@ class Memory:
                     self._связать([other], mid, relation=rel, actor=actor)
         if исход in ("created", "merged", "superseded", "coexists") and not (guarded and not config.MCP_TRUST_WRITES):
             self._подписать(mid)
+            # Запись с именем агента делает Сестра, а не владелец: присутствием владельца она не считается.
+            if origin == "user" and roles.is_owner(actor) and not norm_agent and not document_chunk and not journal:
+                self._touch_owner_succession_activity(actor=actor, action="remember")
         audit_actor = actor.role if actor is not None else (origin or "user")
         self._log_audit("write", mid, actor=audit_actor, agent_id=norm_agent,
                         scope=scope, kind=kind, outcome=исход)
@@ -988,6 +991,25 @@ class Memory:
 
     # -- связи выводов и подпись владельца ------------------------------
 
+    def _touch_owner_succession_activity(self, *, actor: roles.ActorContext | None, action: str) -> None:
+        """Обновляет отметку присутствия Архитектора в политике преемственности без нагрузки, если политика не настроена."""
+        if actor is not None and not roles.is_owner(actor):
+            return
+        cached = self.store.__dict__.get("_has_succession_policy")
+        if cached is False:
+            return
+        try:
+            row = self.store.conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ark_phoenix_succession'"
+            ).fetchone()
+            if row is None:
+                self.store.__dict__["_has_succession_policy"] = False
+                return
+            from .phoenix_autonomy.sister_resurrection_mesh import FamilySuccessionGovernor
+            FamilySuccessionGovernor.touch_owner_activity_if_configured(self, actor=actor, action=action)
+        except Exception:
+            pass
+
     def _close_moment(self, old_id: str, valid_from: str | None) -> str:
         """Когда закрывается прежний факт: не раньше, чем он начался, иначе он исчез бы из прошлого целиком."""
         moment = valid_from or now_iso()
@@ -1147,20 +1169,21 @@ class Memory:
                         agent_id=actor.subject if actor else None, outcome=rel, detail=f"{src_id}->{dst_id}")
         return {"ok": True, "source": src_id, "target": dst_id, "relation": rel, "created_at": ts}
 
-    def links_of(self, memory_id: str, actor: roles.ActorContext | None = None) -> dict:
+    def links_of(self, memory_id: str, actor: roles.ActorContext | None = None, *, include_held: bool = False) -> dict:
         """Все входящие и исходящие смысловые связи записи с текстами соседей."""
         vis_sql, vis_params, _ = roles.visibility_sql(actor, alias="m")
+        status_sql = "AND m.status NOT IN ('revoked', 'forgotten')" if include_held else "AND m.status NOT IN ('quarantined', 'rejected', 'revoked', 'forgotten')"
         incoming = [dict(r) for r in self.store.query(
             f"""SELECT l.src AS id, COALESCE(l.relation, 'derived') AS relation, l.created_at,
                       m.kind, m.content, m.status, m.valid_from, m.valid_to
                FROM memory_link l JOIN memory m ON m.id = l.src
-               WHERE l.dst = ? AND m.user_id = ? AND m.status != 'revoked'{vis_sql}
+               WHERE l.dst = ? AND m.user_id = ? {status_sql}{vis_sql}
                ORDER BY l.created_at DESC""", (memory_id, self.user_id, *vis_params))]
         outgoing = [dict(r) for r in self.store.query(
             f"""SELECT l.dst AS id, COALESCE(l.relation, 'derived') AS relation, l.created_at,
                       m.kind, m.content, m.status, m.valid_from, m.valid_to
                FROM memory_link l JOIN memory m ON m.id = l.dst
-               WHERE l.src = ? AND m.user_id = ? AND m.status != 'revoked'{vis_sql}
+               WHERE l.src = ? AND m.user_id = ? {status_sql}{vis_sql}
                ORDER BY l.created_at DESC""", (memory_id, self.user_id, *vis_params))]
         return {"incoming": incoming, "outgoing": outgoing}
 
@@ -1553,7 +1576,7 @@ class Memory:
     def _забыть_в_кэшах(self, записи: list) -> None:
         # Забытое не должно жить и в памяти процесса: имена и номера из текста записи — тоже её содержание.
         # 0.4.10: и текст в кэше кандидатов поиска; 24.12.2026: и спорные пары, и готовый граф, и короткие тексты.
-        for имя in ("_ккэш", "_conflicts_cache", "_graph_cache", "_graph_last", "_короткие_кэш", "_авто_споры_кэш"):
+        for имя in ("_ккэш", "_вкэш", "_unsigned_cache", "_conflicts_cache", "_graph_cache", "_graph_last", "_короткие_кэш", "_авто_споры_кэш"):
             self.__dict__.pop(имя, None)
         кэш = self.__dict__.get("_сущности")
         if кэш:
@@ -1620,6 +1643,9 @@ class Memory:
         self.store.atomic(ops)
         if wipe_local:
             self.store.purge()
+            for имя in ("_ккэш", "_вкэш", "_unsigned_cache", "_conflicts_cache", "_graph_cache", "_graph_last",
+                        "_короткие_кэш", "_авто_споры_кэш", "_сущности", "_dlp_keys"):
+                self.__dict__.pop(имя, None)
             from . import memory_pro
             memory_pro.forget_in_rule_files(self, тексты)
             путь = integrity.key_path(self.store)
@@ -1839,6 +1865,7 @@ class Memory:
         self.store.atomic(ops)
         if roles.is_owner(actor):
             self._подписать(memory_id)       # подписывает только владелец
+            self._touch_owner_succession_activity(actor=actor, action="approve")
         self._log_audit("approve", memory_id, actor=actor.role if actor else "owner",
                         agent_id=actor.subject if actor else None, outcome="active")
         _notify_change({
@@ -1886,6 +1913,8 @@ class Memory:
                 for fp_ in (_отпечаток(row["content"]), _отпечаток_скелета(row["content"])):
                     self.store.execute("INSERT OR IGNORE INTO memory_rejected_fp (user_id, fp, created_at) VALUES (?, ?, ?)",
                                        (self.user_id, fp_, now_iso()))
+            if roles.is_owner(actor):
+                self._touch_owner_succession_activity(actor=actor, action="reject")
         return ok
 
     def _ensure_rejected_fp(self) -> None:
@@ -2896,6 +2925,8 @@ class Memory:
                     "visibility": r["visibility"] or "private",
                     "workspace_id": r["workspace_id"],
                 })
+            if not by_agent and roles.is_owner(actor):
+                self._touch_owner_succession_activity(actor=actor, action="confirm")
         return cur.rowcount > 0
 
     def invalidate(self, memory_id: str, *, invalidated_at: str | datetime | None = None,
@@ -3063,7 +3094,7 @@ class Memory:
             прежняя = conn.execute(
                 "SELECT proof_json FROM forget_receipt WHERE user_id = ? AND proof_json IS NOT NULL ORDER BY rowid DESC LIMIT 1",
                 (self.user_id,)).fetchone()
-            тело = {**erase.receipt_dict(строка), "format": receipt_proof.FORMAT, "erasure_proof": снимок[0].finish(ts),
+            тело = {**erase.receipt_dict(строка), "format": receipt_proof.FORMAT, "erasure_proof": снимок[0].finish(ts, wiped_ids=wiped_ids),
                     "previous_receipt_sha256": receipt_proof.digest(_json.loads(прежняя[0])["signed"]) if прежняя else None}
             строка["proof_json"] = _json.dumps(receipt_proof.sign(тело, ключ), ensure_ascii=False)
             conn.execute("UPDATE forget_receipt SET proof_json = ? WHERE receipt_id = ?", (строка["proof_json"], receipt_id))
@@ -3091,6 +3122,7 @@ class Memory:
                         scope=доп["scope"] if доп else "global",
                         kind=доп["kind"] if доп else None,
                         outcome="revoked", detail=f"wiped={len(wiped_ids)}")
+        self._touch_owner_succession_activity(actor=actor, action="revoke")
         _notify_change({
             "action": "revoke",
             "id": memory_id,
@@ -3865,7 +3897,7 @@ class Memory:
             "version_ids": [з["id"] for з in связанные],
             "derived_count": len(выводы),
             "derived": выводы,
-            "links": self.links_of(memory_id),
+            "links": self.links_of(memory_id, include_held=True),
         }
 
     def forget_receipts(self, limit: int = 50, actor: roles.ActorContext | None = None) -> list[dict]:
@@ -4227,7 +4259,7 @@ class Memory:
                     next_frontier.append(nid)
                     signed_val: bool | None = None
                     if ключ is not None and integrity.protected(row["kind"]) and row["status"] == "active":
-                        signed_val = integrity.valid(ключ, row)
+                        signed_val = integrity.valid(ключ, row, require_context=True)
                     neighbor_meta[nid] = {
                         "id": row["id"],
                         "kind": row["kind"],
@@ -4328,15 +4360,15 @@ class Memory:
         res = self._graph_compute(**kwargs)
         if _stamp is not None:
             _запомнить(_key, res, _начат)
-        return res
+        return self._граф_без_отозванных(res)
 
     def _граф_без_отозванных(self, граф: dict) -> dict:
         """Готовый граф отдаётся, пока свежий считается, но забытое, отозванное и задержанное из него пропадает сразу."""
-        номера = [n["id"] for n in граф.get("nodes") or [] if n.get("status") not in ("quarantined", "rejected", "revoked")]
+        номера = [n["id"] for n in граф.get("nodes") or [] if n.get("status") not in ("quarantined", "rejected", "revoked", "forgotten")]
         if not номера:
             return граф
         скрыты = {r["id"] for r in self.store.query(
-            f"""SELECT id FROM memory WHERE user_id = ? AND status IN ('quarantined', 'rejected', 'revoked')
+            f"""SELECT id FROM memory WHERE user_id = ? AND status IN ('quarantined', 'rejected', 'revoked', 'forgotten')
                  AND +id IN ({",".join("?" * len(номера))})""", (self.user_id, *номера))}
         if not скрыты:
             return граф
@@ -4373,7 +4405,7 @@ class Memory:
         # даёт SQLite уйти в индекс, после которого нужна вся строка с текстом.
         связаны = {r["id"]: r["ag"] for r in self.store.query(
             f"""SELECT id, COALESCE(NULLIF(agent_id, ''), 'owner') AS ag FROM memory
-               WHERE user_id = ? AND status != 'revoked'{vis_sql}
+               WHERE user_id = ? AND status NOT IN ('quarantined', 'rejected', 'revoked', 'forgotten'){vis_sql}
                  AND +id IN (SELECT src FROM memory_link UNION SELECT dst FROM memory_link)""",
             (self.user_id, *vis_params))}
         все_ссылки = [r for r in self.store.query(
@@ -4381,7 +4413,7 @@ class Memory:
             if r["src"] in связаны and r["dst"] in связаны]
         версии_строки = self.store.query(
             f"""SELECT id, supersedes, created_at FROM memory
-               WHERE user_id = ? AND supersedes IS NOT NULL AND status != 'revoked'{vis_sql}""",
+               WHERE user_id = ? AND supersedes IS NOT NULL AND status NOT IN ('quarantined', 'rejected', 'revoked', 'forgotten'){vis_sql}""",
             (self.user_id, *vis_params))
         споры = self.conflicts(actor=actor)
 
@@ -4412,7 +4444,7 @@ class Memory:
             все_записи = self.store.query(
                 f"""SELECT id, created_at, valid_from, valid_to, status
                    FROM memory WHERE user_id = ?
-                   AND status NOT IN ('quarantined', 'rejected', 'revoked'){vis_sql}""",
+                   AND status NOT IN ('quarantined', 'rejected', 'revoked', 'forgotten'){vis_sql}""",
                 (self.user_id, *vis_params))
             допустимые_на_дату = {
                 r["id"] for r in все_записи
@@ -4431,7 +4463,7 @@ class Memory:
         if target_agent and graph_mode == "agent":
             ph_al = ",".join("?" * len(target_aliases))
             ag_rows = self.store.query(
-                f"""SELECT id FROM memory WHERE user_id = ? AND status != 'revoked'{vis_sql}
+                f"""SELECT id FROM memory WHERE user_id = ? AND status NOT IN ('quarantined', 'rejected', 'revoked', 'forgotten'){vis_sql}
                    AND COALESCE(NULLIF(agent_id, ''), 'owner') IN ({ph_al}) ORDER BY +created_at DESC LIMIT ?""",
                 (self.user_id, *vis_params, *target_aliases, max(предел * 3, 400)),
             )
@@ -4697,7 +4729,7 @@ class Memory:
                 f"""SELECT id, kind, scope, content, status, origin, COALESCE(NULLIF(agent_id, ''), 'owner') AS ag,
                            confidence, importance, created_at, last_confirmed_at, valid_from, valid_to,
                            supersedes, superseded_by, факт_ключ, visibility, workspace_id, anchor_tx, anchor_slot
-                    FROM memory WHERE +user_id = ?{vis_sql} AND id IN ({','.join('?' * len(список_ids))})""",
+                    FROM memory WHERE +user_id = ? AND status NOT IN ('quarantined', 'rejected', 'revoked', 'forgotten'){vis_sql} AND id IN ({','.join('?' * len(список_ids))})""",
                 (self.user_id, *vis_params, *список_ids))
             for r in rows:
                 текст = r["content"]

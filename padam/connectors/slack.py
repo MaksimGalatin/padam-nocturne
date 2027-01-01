@@ -85,9 +85,9 @@ class SlackConnector(BaseConnector):
             channel = str(channels[0]["id"])
 
         cursor = cfg.get("cursor")
-        hist_url = f"{api_base}/conversations.history?channel={quote(channel)}&limit=50"
+        hist_url = f"{api_base}/conversations.history?channel={quote(channel, safe='')}&limit=50"
         if cursor:
-            hist_url += f"&oldest={quote(str(cursor))}"
+            hist_url += f"&oldest={quote(str(cursor), safe='')}"
 
         hdata, _ = self._call_json("GET", hist_url, headers, http_call, limiter)
         hdata = self._check_slack_ok(hdata)

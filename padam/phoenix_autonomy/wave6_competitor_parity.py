@@ -10,6 +10,7 @@ import math
 import os
 import re
 import secrets
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
@@ -214,7 +215,7 @@ class StreamingOutputDlpScanner:
     """Сканирует потоковые чанки с перекрывающимся буфером, чтобы секрет на границе двух чанков не проскочил."""
 
     _PRIV_HDR = "-----BEG" + "IN [A-Z ]*PRIV" + "ATE KEY-----"
-    _SECRET_RE = re.compile(rf"(?:sk-[A-Za-z0-9]{{16,}}|ghp_[A-Za-z0-9]{{20,}}|AIza[0-9A-Za-z_-]{{25,}}|{_PRIV_HDR})")
+    _SECRET_RE = re.compile(rf"(?:sk-[A-Za-z0-9_-]{{16,}}|ghp_[A-Za-z0-9]{{20,}}|AIza[0-9A-Za-z_-]{{25,}}|{_PRIV_HDR})")
 
     def __init__(self, *, overlap_chars: int = 80) -> None:
         self._tail = ""
@@ -224,7 +225,7 @@ class StreamingOutputDlpScanner:
         combined = self._tail + (chunk or "")
         hits = self._SECRET_RE.findall(combined)
         redacted = self._SECRET_RE.sub("[REDACTED_STREAM_SECRET]", combined)
-        self._tail = combined[-self._overlap :]
+        self._tail = redacted[-self._overlap :]
         return {"blocked": len(hits) > 0, "redacted_preview": redacted, "hits_count": len(hits)}
 
 
@@ -247,16 +248,20 @@ class OcsfSiemAuditExporter:
 
     @staticmethod
     def to_ocsf_event(*, event_id: str, severity: str, actor: str, message: str, ts_ms: int | None = None) -> dict[str, Any]:
+        from .sister_resurrection_mesh import ZeroCopySecretsRedactor
+
         sev_map = {"info": 1, "low": 2, "medium": 3, "high": 4, "critical": 5}
+        clean_msg, hits = ZeroCopySecretsRedactor.redact(str(message or ""))
+        sev_clean = str(severity or "medium").lower()
         return {
             "class_uid": 2001,
             "class_name": "Security Finding",
             "category_uid": 2,
-            "severity_id": sev_map.get(severity.lower(), 3),
-            "severity": severity.lower(),
+            "severity_id": sev_map.get(sev_clean, 3),
+            "severity": sev_clean,
             "time": int(time.time() * 1000 if ts_ms is None else ts_ms),
-            "finding_info": {"uid": event_id, "title": message[:180]},
-            "actor": {"user": {"name": actor}},
+            "finding_info": {"uid": str(event_id or ""), "title": clean_msg[:180], "secrets_scrubbed": len(hits)},
+            "actor": {"user": {"name": str(actor or "unknown")[:80]}},
             "metadata": {"product": {"name": "PADAM NOCTURNE", "vendor_name": "CODE Eternal LLC", "version": _PADAM_VERSION}},
         }
 
@@ -363,8 +368,30 @@ class Backup32110Verifier:
         media_types = {str(c.get("media")) for c in healthy if c.get("media")}
         offsite = any(bool(c.get("offsite")) for c in healthy)
         immutable = any(bool(c.get("immutable")) for c in healthy)
-        ok = len(healthy) >= 3 and len(media_types) >= 2 and offsite and immutable
-        return {"ok": ok, "healthy_copies": len(healthy), "media_types": sorted(media_types), "offsite": offsite, "immutable": immutable}
+        airgapped = any(bool(c.get("airgapped") or c.get("immutable")) for c in healthy)
+        restore_errors_total = sum(max(0, int(c.get("restore_errors", 0))) for c in copies)
+        deficits: list[str] = []
+        if len(healthy) < 3:
+            deficits.append(f"need_3_healthy_copies(got={len(healthy)})")
+        if len(media_types) < 2:
+            deficits.append(f"need_2_media_types(got={len(media_types)})")
+        if not offsite:
+            deficits.append("missing_offsite_copy")
+        if not immutable:
+            deficits.append("missing_immutable_copy")
+        if restore_errors_total > 0:
+            deficits.append(f"restore_errors_detected({restore_errors_total})")
+        ok = len(deficits) == 0 and airgapped
+        return {
+            "ok": ok,
+            "healthy_copies": len(healthy),
+            "media_types": sorted(media_types),
+            "offsite": offsite,
+            "immutable": immutable,
+            "airgapped": airgapped,
+            "restore_errors_total": restore_errors_total,
+            "deficits": deficits,
+        }
 
 
 # 16. Крипто-подписанные исходящие вебхуки (в духе Stripe HMAC Signature t=,v1=)
@@ -396,15 +423,23 @@ class PerIntentCostQuotaLedger:
 
     def __init__(self, *, max_usd_per_intent: float = 0.5) -> None:
         self.max_usd = float(max_usd_per_intent)
+        self._lock = threading.Lock()
         self._totals: dict[str, float] = {}
 
     def charge(self, intent_id: str, usd_cost: float) -> tuple[bool, float]:
-        cur = self._totals.get(intent_id, 0.0)
-        nxt = round(cur + float(usd_cost), 6)
-        if nxt > self.max_usd:
-            return False, cur
-        self._totals[intent_id] = nxt
-        return True, nxt
+        with self._lock:
+            cur = self._totals.get(intent_id, 0.0)
+            try:
+                cost_f = float(usd_cost)
+            except (TypeError, ValueError):
+                return False, cur
+            if not math.isfinite(cost_f) or cost_f <= 0:
+                return False, cur
+            nxt = round(cur + cost_f, 6)
+            if not math.isfinite(nxt) or nxt > self.max_usd:
+                return False, cur
+            self._totals[intent_id] = nxt
+            return True, nxt
 
 
 # 18. Матрица доверия источников при загрузке RAG/документов
@@ -491,3 +526,32 @@ class PhoenixWave6CompetitorParityGate:
         passed = sum(1 for v in checks.values() if v)
         total = len(checks)
         return {"wave": 6, "checks": checks, "passed": passed, "total": total, "score_out_of_10": round(10.0 * passed / total, 2), "overall_ok": passed == total}
+
+
+class DisasterRecoveryScorecard:
+    """Рассчитывает индекс зрелости аварийного восстановления (0-100) по Бэкапам 3-2-1-1-0, VSS, PQC и гео-кворуму."""
+
+    @staticmethod
+    def evaluate(
+        *,
+        backup_32110_ok: bool,
+        feldman_vss_ok: bool,
+        xwing_pqc_ok: bool,
+        geo_quorum_ok: bool,
+        zero_egress_ready: bool = True,
+    ) -> dict[str, Any]:
+        items = {
+            "backup_32110": (bool(backup_32110_ok), 25),
+            "feldman_vss_mitosis": (bool(feldman_vss_ok), 25),
+            "xwing_pqc_capsule": (bool(xwing_pqc_ok), 25),
+            "geo_quorum_no_spof": (bool(geo_quorum_ok), 15),
+            "zero_egress_airgap_ready": (bool(zero_egress_ready), 10),
+        }
+        score = sum(w for ok_v, w in items.values() if ok_v)
+        missing = [k for k, (ok_v, _) in items.items() if not ok_v]
+        return {
+            "ok": score == 100,
+            "score_100": score,
+            "tier": "SOVEREIGN" if score >= 90 else ("RESILIENT" if score >= 70 else "FRAGILE"),
+            "missing_controls": missing,
+        }

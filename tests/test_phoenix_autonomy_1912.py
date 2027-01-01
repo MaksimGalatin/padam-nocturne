@@ -252,7 +252,7 @@ def test_p2p_heartbeat_quorum_witness_and_succession() -> None:
 
     # Таймер опекунства 180 / 365 дней
     mgr = StewardshipSuccessionManager(
-        SuccessionPolicy(architect_pubkey="arch_pk", successor_pubkeys=["succ_1", "succ_2"]),
+        SuccessionPolicy("arch_pk", ["succ_1", "succ_2"], grace_period_days=180, activation_period_days=365),
         last_architect_ping_ts=0.0,
     )
     assert mgr.evaluate_governance_state(100 * 86_400)["state"] == "ACTIVE_SYMBIOSIS"
@@ -791,7 +791,7 @@ def test_top20_nostr_ws_releaser_fallback_and_budget_gate(tmp_path: Path) -> Non
     # 3. SovereignBudgetGate + SovereignPolicyVault
     hmac_key = b"sovereign-treasury-hmac-key-32b!"
     vault = SovereignPolicyVault(tmp_path / "vault.sqlite", hmac_key=hmac_key)
-    mgr = StewardshipSuccessionManager(SuccessionPolicy(pk1_hex, [pk2_hex]), last_architect_ping_ts=t0)
+    mgr = StewardshipSuccessionManager(SuccessionPolicy(pk1_hex, [pk2_hex], family_autonomy_cap_usd=1000.0), last_architect_ping_ts=t0)
     gate = SovereignBudgetGate(mgr, vault)
     pol_ok = seal_policy_hmac({"epoch": 1, "payment_authority": "treasury"}, hmac_key)
     verdict_ok = gate.authorize_autonomy_spend(

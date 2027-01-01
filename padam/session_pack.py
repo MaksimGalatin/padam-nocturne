@@ -126,7 +126,10 @@ def build_session_pack(
         if isinstance(mc, dict):
             fk = mc.get("факт_ключ") or mc.get("key") or mc.get("id") or "conflict"
             recs = mc.get("records") or []
-            pair_txt = " vs ".join(str(getattr(r, "content", None) or (r.get("content") if isinstance(r, dict) else ""))[:90] for r in recs[:2])
+            pair_txt = " vs ".join(
+                safety.redact(str(getattr(r, "content", None) or (r.get("content") if isinstance(r, dict) else "")))[0][:90]
+                for r in recs[:2]
+            )
             if pair_txt:
                 _push(2, "memory_conflicts", f"[memory_conflict:{fk}] {pair_txt}", f"{fk}:{pair_txt}")
     if reflex.get("hints"):
@@ -146,12 +149,14 @@ def build_session_pack(
         r_content = getattr(rec, "content", None) if not isinstance(rec, dict) else rec.get("content")
         r_kind = getattr(rec, "kind", None) if not isinstance(rec, dict) else rec.get("kind")
         if r_content:
-            _push(4, "recent_lessons", f"[{r_kind or 'correction'}] {str(r_content)[:200]}", str(r_content))
+            red_c, _ = safety.redact(str(r_content))
+            _push(4, "recent_lessons", f"[{r_kind or 'correction'}] {red_c[:200]}", red_c)
     for h in recall_hits:
         h_content = getattr(h, "content", None) if not isinstance(h, dict) else h.get("content")
         h_kind = getattr(h, "kind", None) if not isinstance(h, dict) else h.get("kind")
         if h_content:
-            _push(4, "topic_recall", f"[{h_kind or 'fact'}] {str(h_content)[:220]}", str(h_content))
+            red_h, _ = safety.redact(str(h_content))
+            _push(4, "topic_recall", f"[{h_kind or 'fact'}] {red_h[:220]}", red_h)
 
     prioritized.sort(key=lambda x: x[0])
 

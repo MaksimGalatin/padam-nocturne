@@ -243,7 +243,7 @@ def distill_personality_dataset(
             continue
 
         if kind in config.PROTECTED_KINDS:
-            if not (has_sig and owner_key is not None and integrity.valid(owner_key, row)):
+            if not (has_sig and owner_key is not None and integrity.valid(owner_key, row, require_context=True)):
                 skipped["unverified_identity"] += 1
                 continue
             content = str(row["content"] or "").strip()

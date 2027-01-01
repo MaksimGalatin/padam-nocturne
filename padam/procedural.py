@@ -83,20 +83,22 @@ def save_procedure(
         agent_id=agent_id or ("owner" if owner_approved else "agent"),
     )
     # Гарантируем, что kind='procedure' сохранён в БД даже если force=True при выключенном env
-    mem.store.execute("UPDATE memory SET kind = 'procedure' WHERE id = ?", (rec_id,))
-    if not owner_approved:
+    if status_lbl != "duplicate":
+        mem.store.execute("UPDATE memory SET kind = 'procedure' WHERE id = ?", (rec_id,))
+    if not owner_approved and status_lbl != "duplicate":
         mem.store.execute(
             "UPDATE memory SET status = 'quarantined', quarantine_reason = 'procedure requires owner approval' WHERE id = ?",
             (rec_id,),
         )
         status_lbl = "quarantined"
-    else:
+    elif status_lbl != "duplicate":
         status_lbl = "active"
 
-    mem.store.execute(
-        "INSERT OR REPLACE INTO procedure_meta (memory_id, skill_name, version, updated_at) VALUES (?, ?, ?, ?)",
-        (rec_id, clean_name, next_ver, _utc_now()),
-    )
+    if status_lbl != "duplicate":
+        mem.store.execute(
+            "INSERT OR REPLACE INTO procedure_meta (memory_id, skill_name, version, updated_at) VALUES (?, ?, ?, ?)",
+            (rec_id, clean_name, next_ver, _utc_now()),
+        )
 
     # Фаза 2 LIFE-01: заменять можно только ДЕЙСТВУЮЩУЮ прежнюю версию. Забытая (revoked) процедура остаётся забытой:
     # иначе статус revoked — основа доказуемого забвения — превращался в superseded, а связь вела из забытого.
@@ -119,7 +121,10 @@ def save_procedure(
     }
 
 
-def approve_procedure(mem: Memory, memory_id: str) -> dict[str, Any]:
+def approve_procedure(mem: Memory, memory_id: str, *, actor: Any = None) -> dict[str, Any]:
+    if actor is not None:
+        from . import roles as _roles
+        _roles.require_owner(actor, "approve_procedure")
     _ensure_proc_table(mem)
     row = mem.store.one(
         "SELECT id, scope, status FROM memory WHERE id = ? AND user_id = ? AND kind = 'procedure'",

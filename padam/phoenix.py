@@ -117,9 +117,22 @@ def _merge_journal(db: Path) -> None:
 def _collect_forgetting(db: Path) -> tuple[list[dict], set[str]]:
     """Аудит GLM PHX-01: что в текущей базе уже забыто — квитанции и id отозванных записей (только чтение)."""
     import sqlite3
-    if not db.exists():
+    target_db = db
+    if not target_db.exists():
         return [], set()
-    con = sqlite3.connect(atomic_file.ro_uri(db), uri=True)
+    # Если текущая база только что пересоздана (пуста), подбираем квитанции забвения из ближайшего .damaged_* снимка.
+    try:
+        tmp_con = sqlite3.connect(atomic_file.ro_uri(target_db), uri=True)
+        has_mem = tmp_con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory'").fetchone()
+        is_empty = not has_mem or tmp_con.execute("SELECT 1 FROM memory LIMIT 1").fetchone() is None
+        tmp_con.close()
+        if is_empty and str(db) != ":memory:":
+            damaged = [p for p in db.parent.glob(db.name + ".damaged_*") if not p.name.endswith(("-wal", "-shm"))]
+            if damaged:
+                target_db = max(damaged, key=lambda p: p.name)
+    except sqlite3.Error:
+        pass
+    con = sqlite3.connect(atomic_file.ro_uri(target_db), uri=True)
     con.row_factory = sqlite3.Row
     try:
         try:
@@ -405,8 +418,16 @@ def pack_pqc_phoenix_capsule(
     out_file.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="padam_pqc_pack_") as td:
         inner_zip = Path(td) / "inner.phoenix.zip"
-        info = pack_phoenix_capsule(db_path, inner_zip, lora_path=lora_path)
-        raw_zip = inner_zip.read_bytes()
+        try:
+            info = pack_phoenix_capsule(db_path, inner_zip, lora_path=lora_path)
+            raw_zip = inner_zip.read_bytes()
+        finally:
+            if inner_zip.exists():
+                try:
+                    inner_zip.write_bytes(b"\x00" * inner_zip.stat().st_size)
+                    inner_zip.unlink()
+                except OSError:
+                    pass
     env = pqc_mlkem.pqc_seal_bytes(raw_zip, mlkem_public, x25519_public)
     env["inner_sha256"] = info["capsule_sha256"]
     out_file.write_text(json.dumps(env, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -436,5 +457,13 @@ def unpack_pqc_phoenix_capsule(
         raise ValueError("Inner PQC capsule SHA-256 mismatch")
     with tempfile.TemporaryDirectory(prefix="padam_pqc_unp_") as td:
         inner_zip = Path(td) / "inner.phoenix.zip"
-        inner_zip.write_bytes(raw_zip)
-        return unpack_phoenix_capsule(inner_zip, target_db_path)
+        try:
+            inner_zip.write_bytes(raw_zip)
+            return unpack_phoenix_capsule(inner_zip, target_db_path)
+        finally:
+            if inner_zip.exists():
+                try:
+                    inner_zip.write_bytes(b"\x00" * inner_zip.stat().st_size)
+                    inner_zip.unlink()
+                except OSError:
+                    pass

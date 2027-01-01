@@ -46,6 +46,7 @@ from . import (
     token_autonomy,
 )
 from .i18n import is_russian, t as _msg, using_lang
+from .paths import in_home
 
 # Комиссия CODE — решение владельца 18.11.2026.
 #   assisted  — агент считает и пишет черновик, отправляет человек (так требуют Upwork, Fiverr и др.);
@@ -2406,6 +2407,8 @@ def verify_and_process_webhook(
             raise ValueError(_msg("Не указан order_id в вебхуке order.paid.", "The order.paid webhook has no order_id."))
         # AUT-07: agent_id, agent_share_pct и settlement_currency НЕ принимаются из тела вебхука — только из БД/настроек владельца
         order = _get_order(memory, order_id)
+        if account_id and order.get("account_id") and str(order["account_id"]) != str(account_id):
+            raise PermissionError("order does not belong to this webhook account")
         trusted_agent = str(order.get("assigned_agent") or "").strip()
         if not trusted_agent and account_id:
             acc_row = _get_account_row(memory, account_id)
@@ -3271,8 +3274,10 @@ def _run_autopilot_cycle(memory, *, allow_localhost: bool = False) -> dict[str, 
                 if is_sec and m_url and not is_explicit_wcag:
                     target_url = m_url.group(0).rstrip(".,;:")
                     try:
-                        from . import security_sales as _sec_sales
-                        from . import site_scanner as _ss
+                        from . import guard_runtime as _gr_auto, net_guard as _ng_auto, security_sales as _sec_sales, site_scanner as _ss
+                        _ng_auto.validate_outbound_url(target_url, allow_localhost=allow_localhost, allow_http_localhost=allow_localhost, require_https=False)
+                        if not allow_localhost:
+                            _gr_auto.check_outgoing(memory, action="http", target=target_url, text=combo, agent_id=aid, new_domains_ok=False)
                         scan_res = _ss.scan_website_accessibility(
                             target_url,
                             max_pages=5,
@@ -3305,7 +3310,10 @@ def _run_autopilot_cycle(memory, *, allow_localhost: bool = False) -> dict[str, 
                 elif is_wcag and m_url:
                     target_url = m_url.group(0).rstrip(".,;:")
                     try:
-                        from . import site_scanner as _ss
+                        from . import guard_runtime as _gr_auto, net_guard as _ng_auto, site_scanner as _ss
+                        _ng_auto.validate_outbound_url(target_url, allow_localhost=allow_localhost, allow_http_localhost=allow_localhost, require_https=False)
+                        if not allow_localhost:
+                            _gr_auto.check_outgoing(memory, action="http", target=target_url, text=combo, agent_id=aid, new_domains_ok=False)
                         scan_res = _ss.scan_website_accessibility(
                             target_url,
                             max_pages=10,
@@ -3705,7 +3713,7 @@ def archive_monthly_accounting_csv(
     if not secret:
         return {"ok": True, "skipped": True, "reason": "no_admin_secret"}
     ym = time.strftime("%Y-%m", time.gmtime())
-    out_dir = _Path(archive_dir) if archive_dir is not None else (_Path.home() / ".padam" / "accounting")
+    out_dir = _Path(archive_dir) if archive_dir is not None else in_home("accounting")
     out_file = out_dir / f"{ym}_service_orders.csv"
     if out_file.is_file() and out_file.stat().st_size > 0:
         return {"ok": True, "skipped": True, "reason": "already_archived_this_month", "path": str(out_file)}

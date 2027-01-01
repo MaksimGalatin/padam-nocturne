@@ -136,7 +136,11 @@ def issue_capability_lease(
     clean_scope = str(action_scope or "").strip()[:120]
     clean_target = str(target_pattern or "*").strip()[:200] or "*"
     uses = max(1, min(10000, int(max_uses)))
-    amt = max(0.0, float(max_amount_usd))
+    import math as _math_scs
+    raw_amt = float(max_amount_usd)
+    if not _math_scs.isfinite(raw_amt) or raw_amt < 0.0:
+        raise ValueError("max_amount_usd must be a finite non-negative number")
+    amt = raw_amt
 
     sk, pub_str = _owner_ed25519_keypair(memory)
     claims = {
@@ -178,7 +182,13 @@ def _match_target(pattern: str, target: str) -> bool:
     if pattern == "*" or not pattern:
         return True
     if pattern.endswith("*"):
-        return target.startswith(pattern[:-1])
+        prefix = pattern[:-1]
+        if not prefix:
+            return True
+        if prefix.startswith(("http://", "https://")) and "/" not in prefix[8:] and target.startswith(prefix):
+            rest = target[len(prefix):]
+            return rest == "" or rest[0] in ("/", "?", "#", ":")
+        return target.startswith(prefix)
     return target.lower() == pattern.lower()
 
 
@@ -221,7 +231,15 @@ def verify_and_consume_lease(
         return {"ok": False, "reason": "scope_mismatch"}
     if not _match_target(row["target_pattern"], str(target or "").strip()):
         return {"ok": False, "reason": "target_out_of_lease"}
-    if float(row["max_amount_usd"] or 0.0) > 0.0 and float(amount_usd or 0.0) > float(row["max_amount_usd"]):
+    import math as _math_scs
+    lim_usd = float(row["max_amount_usd"] or 0.0)
+    try:
+        req_usd = float(0.0 if amount_usd is None else amount_usd)
+    except (TypeError, ValueError):
+        return {"ok": False, "reason": "invalid_amount_usd"}
+    if not _math_scs.isfinite(req_usd) or req_usd < 0.0:
+        return {"ok": False, "reason": "invalid_amount_usd"}
+    if lim_usd > 0.0 and req_usd > lim_usd:
         return {"ok": False, "reason": "amount_exceeds_lease"}
     exp_dt = datetime.fromisoformat(str(row["expires_at"]).replace("Z", "+00:00"))
     if exp_dt.tzinfo is None:

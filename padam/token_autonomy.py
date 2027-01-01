@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
+import math
 import os
 import re
 import threading
@@ -90,6 +91,13 @@ CREATE TABLE IF NOT EXISTS ark_topup_proposal (
     created_at           REAL NOT NULL,
     decided_at           REAL,
     executed_at          REAL
+);
+
+CREATE TABLE IF NOT EXISTS ark_reserve_tx_ref (
+    user_id    TEXT NOT NULL,
+    tx_ref     TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    PRIMARY KEY (user_id, tx_ref)
 );
 """
 
@@ -264,6 +272,11 @@ def upsert_provider_plan(
     _ensure(memory)
     prov = _clean_provider(provider)
     now = float(now_ts if now_ts is not None else time.time())
+    usd_f = float(usd_balance)
+    cap_f = float(monthly_usd_cap)
+    cost_f = float(cost_per_1m_usd)
+    if not (math.isfinite(usd_f) and math.isfinite(cap_f) and math.isfinite(cost_f)):
+        raise ValueError("usd_balance, monthly_usd_cap and cost_per_1m_usd must be finite")
     pid = f"pln-{prov}"
     memory.store.conn.execute(
         "INSERT INTO ark_provider_plan "
@@ -283,9 +296,9 @@ def upsert_provider_plan(
             max(0, int(daily_token_limit)),
             max(0, int(weekly_token_limit)),
             max(0, int(monthly_token_limit)),
-            round(max(0.0, float(usd_balance)), 6),
-            round(max(0.0, float(monthly_usd_cap)), 4),
-            round(max(0.0, float(cost_per_1m_usd)), 4),
+            round(max(0.0, usd_f), 6),
+            round(max(0.0, cap_f), 4),
+            round(max(0.0, cost_f), 4),
             now + _DAY_S,
             now + _WEEK_S,
             now + _MONTH_S,
@@ -459,8 +472,12 @@ def record_agent_earning(
 ) -> dict[str, Any]:
     """Фиксирует заработок агента и автоматически выделяет долю (по умолчанию 15%) в бюджет его вычислений."""
     _ensure(memory)
-    rev = max(0.0, float(revenue_usdt))
-    share = max(1.0, min(100.0, float(compute_share_pct)))
+    raw_rev = float(revenue_usdt)
+    raw_share = float(compute_share_pct)
+    if not (math.isfinite(raw_rev) and math.isfinite(raw_share)):
+        raise ValueError("revenue_usdt and compute_share_pct must be finite")
+    rev = max(0.0, raw_rev)
+    share = max(1.0, min(100.0, raw_share))
     alloc = round(rev * (share / 100.0), 4)
     eid = f"ern-{uuid.uuid4().hex[:10]}"
     clean_src, _ = safety.redact(str(source or "service").strip())
@@ -525,7 +542,10 @@ def propose_plan_or_topup(
     act = str(action_type or "topup_api").strip().lower()
     if act not in ("topup_api", "upgrade_plan", "renew_plan"):
         raise ValueError(f"Unsupported action_type: {act}")
-    amt = round(max(0.01, float(amount_usdt)), 4)
+    raw_amt = float(amount_usdt)
+    if not math.isfinite(raw_amt) or raw_amt < 0.0:
+        raise ValueError("amount_usdt must be finite and non-negative")
+    amt = round(max(0.01, raw_amt), 4)
     prov = _clean_provider(provider)
     tsum = treasury_summary(memory)
     pid = f"top-{uuid.uuid4().hex[:10]}"
@@ -925,4 +945,144 @@ def propose_rational_subscription(
         "chosen_provider": chosen,
         "recommendation": rec,
         "proposal": prop,
+    }
+
+
+@_with_mem_lock
+def allocate_earning_to_sister_reserve(
+    memory,
+    *,
+    sister_id: str,
+    amount_usd: float,
+    source: str = "freelance_surplus",
+    tx_ref: str = "",
+    actor: Any = None,
+) -> dict[str, Any]:
+    """Безопасно перечисляет долю заработка в персистентный резерв автономии Сестры (VPS + Arweave), строго владелец."""
+    import math as _math
+    from . import roles as _roles
+    from .phoenix_autonomy.sister_resurrection_mesh import (
+        PersistentPhoenixStateStore,
+        SisterReserveTreasury,
+        validate_sister_id,
+    )
+
+    if actor is not None:
+        _roles.require_owner(actor, "ark_budget_execute")
+    _ensure(memory)
+    amt = float(amount_usd)
+    if not _math.isfinite(amt) or amt <= 0.0 or amt > 100_000.0:
+        raise ValueError("amount_usd must be finite and within (0, 100000]")
+    sid = validate_sister_id(sister_id)
+    clean_ref = str(tx_ref or "").strip()[:80]
+    if clean_ref:
+        dup_row = memory.store.conn.execute(
+            "SELECT 1 FROM ark_reserve_tx_ref WHERE user_id = ? AND tx_ref = ?",
+            (memory.user_id, clean_ref),
+        ).fetchone()
+        if dup_row is not None:
+            raise ValueError(f"Payment {clean_ref!r} is already credited")
+
+    # Строго: повреждённое состояние нельзя принять за пустое, иначе запись сотрёт прежние остатки и следы подделки.
+    mesh_obj, tre_obj, _ = PersistentPhoenixStateStore.load_state(memory, strict=True)
+    if tre_obj is None:
+        tre_obj = SisterReserveTreasury(roster=(sid,))
+    if sid not in tre_obj._balances_usd:
+        tre_obj.admit_sister(sid)
+    new_bal = tre_obj.credit_income(sid, amount_usd=amt, source=str(source or "freelance_surplus")[:80], tx_ref=clean_ref)
+    if clean_ref:
+        memory.store.conn.execute(
+            "INSERT INTO ark_reserve_tx_ref (user_id, tx_ref, created_at) VALUES (?, ?, ?)",
+            (memory.user_id, clean_ref, time.time()),
+        )
+        memory.store.conn.commit()
+    save_meta = PersistentPhoenixStateStore.save_state(memory, mesh=mesh_obj, treasury=tre_obj, actor=actor)
+    audit_chain.append_audit(
+        memory,
+        "sister_reserve_allocated",
+        {"sister_id": sid, "amount_usd": round(amt, 4), "new_balance_usd": round(new_bal, 4), "source": source},
+        agent_id="owner",
+    )
+    snap = tre_obj.snapshot()
+    return {
+        "ok": True,
+        "sister_id": sid,
+        "credited_usd": round(amt, 4),
+        "new_balance_usd": round(new_bal, 4),
+        "total_family_reserve_usd": snap["total_family_reserve_usd"],
+        "state_seq": save_meta["seq"],
+    }
+
+
+@_with_mem_lock
+def build_earning_and_autonomy_roi_snapshot(memory) -> dict[str, Any]:
+    """Собирает единый честный финансовый срез: выручка, расход на токены, маржа, взаимопомощь и резерв Сестёр."""
+    _ensure(memory)
+    conn = memory.store.conn
+    uid = memory.user_id
+
+    r_earn = conn.execute(
+        "SELECT COALESCE(SUM(revenue_usdt), 0.0) AS rev, COALESCE(SUM(allocated_compute_usdt), 0.0) AS alloc, COUNT(*) AS cnt "
+        "FROM ark_earned_treasury WHERE user_id = ?",
+        (uid,),
+    ).fetchone()
+    r_spend = conn.execute(
+        "SELECT COALESCE(SUM(cost_usd), 0.0) AS cost, COALESCE(SUM(tokens), 0) AS tok "
+        "FROM ark_token_usage_log WHERE user_id = ?",
+        (uid,),
+    ).fetchone()
+    r_pending = conn.execute(
+        "SELECT COUNT(*) AS cnt, COALESCE(SUM(amount_usdt), 0.0) AS amt "
+        "FROM ark_topup_proposal WHERE user_id = ? AND status = 'awaiting_owner_approval'",
+        (uid,),
+    ).fetchone()
+
+    per_agent_rows = conn.execute(
+        "SELECT agent_id, COALESCE(SUM(revenue_usdt), 0.0) AS rev, COALESCE(SUM(allocated_compute_usdt), 0.0) AS alloc "
+        "FROM ark_earned_treasury WHERE user_id = ? GROUP BY agent_id ORDER BY rev DESC LIMIT 25",
+        (uid,),
+    ).fetchall()
+    per_agent = [
+        {"agent_id": str(r["agent_id"]), "revenue_usdt": round(float(r["rev"] or 0.0), 4), "compute_usdt": round(float(r["alloc"] or 0.0), 4)}
+        for r in per_agent_rows
+    ]
+
+    aid_active_usdt = 0.0
+    try:
+        r_aid = conn.execute(
+            "SELECT COALESCE(SUM(amount_usdt - repaid_usdt), 0.0) AS rem FROM ark_mutual_aid_ledger WHERE user_id = ? AND status IN ('approved', 'executed')",
+            (uid,),
+        ).fetchone()
+        aid_active_usdt = round(max(0.0, float((r_aid["rem"] if r_aid else 0.0) or 0.0)), 4)
+    except Exception:
+        aid_active_usdt = 0.0
+
+    from .phoenix_autonomy.sister_resurrection_mesh import PersistentPhoenixStateStore
+
+    phx_state = PersistentPhoenixStateStore.inspect_state(memory)
+    tsum = treasury_summary(memory)
+    total_rev = round(float(r_earn["rev"] or 0.0), 4)
+    token_cost = round(float(r_spend["cost"] or 0.0), 4)
+    net_margin = round(total_rev - token_cost, 4)
+    roi_ratio = round((total_rev / token_cost), 3) if token_cost > 0 else (1.0 if total_rev > 0 else 0.0)
+    reserve_usd = float(phx_state.get("treasury_total_usd") or 0.0)
+
+    return {
+        "ok": True,
+        "total_revenue_usdt": total_rev,
+        "earning_entries_count": int(r_earn["cnt"] or 0),
+        "total_token_spend_usdt": token_cost,
+        "total_tokens_used": int(r_spend["tok"] or 0),
+        "net_margin_usdt": net_margin,
+        "roi_ratio": roi_ratio,
+        "available_compute_usdt": float(tsum["available_compute_usdt"]),
+        "pending_topup_proposals": int(r_pending["cnt"] or 0),
+        "pending_topup_usdt": round(float(r_pending["amt"] or 0.0), 4),
+        "active_mutual_aid_usdt": aid_active_usdt,
+        "sister_reserve_usd_total": round(reserve_usd, 4),
+        "vps_months_funded_est": round(reserve_usd / 13.0, 2),
+        "persisted_mitosis_epoch": int(phx_state.get("active_epoch") or 0),
+        "mitosis_state_signature_valid": bool(phx_state.get("signature_valid", True)),
+        "per_agent_breakdown": per_agent,
+        "autopay_locked": bool(tsum["autopay_locked"]),
     }

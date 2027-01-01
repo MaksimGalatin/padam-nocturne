@@ -13,6 +13,8 @@ import json
 import re
 from typing import Any
 
+from . import roles
+
 _ENTITY_LINE_RE = re.compile(r"^\[entity:(?P<name>[^\]|]+?)\s+type:(?P<etype>[^\]]+)\](?:\s+(?P<obs>.*))?$", re.DOTALL)
 _REL_LINE_RE = re.compile(r"^\[relation:(?P<src>.+?)\s+--\((?P<rtype>.+?)\)-->\s+(?P<dst>.+?)\]$")
 
@@ -271,12 +273,13 @@ def _format_rel(src: str, dst: str, rtype: str) -> str:
     return f"[relation:{_clean_tag(src)} --({_clean_tag(rtype)})--> {_clean_tag(dst)}]"
 
 
-def _load_active_graph(m: Any, scope: str) -> dict[str, Any]:
+def _load_active_graph(m: Any, scope: str, actor: Any = None) -> dict[str, Any]:
+    vis_sql, vis_params, _ = roles.visibility_sql(actor)
     rows = m.store.query(
         "SELECT id, content, status FROM memory "
-        "WHERE scope = ? AND status IN ('active', 'confirmed', 'protected') "
+        f"WHERE user_id = ? AND scope = ? AND status IN ('active', 'confirmed', 'protected'){vis_sql} "
         "ORDER BY created_at ASC, rowid ASC",
-        (scope,),
+        (m.user_id, scope, *vis_params),
     )
     entities: dict[str, dict[str, Any]] = {}
     entity_records: dict[str, list[tuple[str, str]]] = {}  # name -> [(rec_id, obs_text)]
@@ -335,12 +338,12 @@ def _filter_relations(relations: list[dict[str, str]], names: set[str]) -> list[
 
 def _held_reason(m: Any, rec_id: Any) -> str:
     # Причина берётся из самой записи; текст записи наружу не уходит (там может быть внедрённая команда).
-    row = m.store.query("SELECT quarantine_reason FROM memory WHERE id = ?", (rec_id,))
+    row = m.store.query("SELECT quarantine_reason FROM memory WHERE id = ? AND user_id = ?", (rec_id, m.user_id))
     return str(row[0]["quarantine_reason"] or "held for owner review") if row else "held for owner review"
 
 
 def _create_entities(m: Any, args: dict, *, scope: str, actor: Any) -> tuple[str, dict]:
-    state = _load_active_graph(m, scope)
+    state = _load_active_graph(m, scope, actor=actor)
     existing = set(state["entities"].keys())
     created: list[dict[str, Any]] = []
     skipped: list[str] = []
@@ -374,7 +377,7 @@ def _create_entities(m: Any, args: dict, *, scope: str, actor: Any) -> tuple[str
                     held.append({"entityName": name, "reason": _held_reason(m, rec_id)})
                 else:
                     # Получаем фактический (замаскированный) текст из записи
-                    row = m.store.query("SELECT content FROM memory WHERE id = ?", (rec_id,))
+                    row = m.store.query("SELECT content FROM memory WHERE id = ? AND user_id = ?", (rec_id, m.user_id))
                     if row:
                         me = _ENTITY_LINE_RE.match(str(row[0]["content"] or ""))
                         if me and me.group("obs"):
@@ -392,7 +395,7 @@ def _create_entities(m: Any, args: dict, *, scope: str, actor: Any) -> tuple[str
 
 
 def _create_relations(m: Any, args: dict, *, scope: str, actor: Any) -> tuple[str, dict]:
-    state = _load_active_graph(m, scope)
+    state = _load_active_graph(m, scope, actor=actor)
     entities = state["entities"]
     ent_recs = state["entity_records"]
     existing_rels = {(r["from"], r["to"], r["relationType"]) for r in state["relations"]}
@@ -436,7 +439,7 @@ def _create_relations(m: Any, args: dict, *, scope: str, actor: Any) -> tuple[st
 
 
 def _add_observations(m: Any, args: dict, *, scope: str, actor: Any) -> tuple[str, dict]:
-    state = _load_active_graph(m, scope)
+    state = _load_active_graph(m, scope, actor=actor)
     entities = state["entities"]
     ent_recs = state["entity_records"]
     results: list[dict[str, Any]] = []
@@ -467,7 +470,7 @@ def _add_observations(m: Any, args: dict, *, scope: str, actor: Any) -> tuple[st
             if status == "quarantined":
                 held.append({"entityName": ename, "reason": _held_reason(m, rec_id)})
             else:
-                row = m.store.query("SELECT content FROM memory WHERE id = ?", (rec_id,))
+                row = m.store.query("SELECT content FROM memory WHERE id = ? AND user_id = ?", (rec_id, m.user_id))
                 if row:
                     me = _ENTITY_LINE_RE.match(str(row[0]["content"] or ""))
                     if me and me.group("obs"):
@@ -485,7 +488,7 @@ def _add_observations(m: Any, args: dict, *, scope: str, actor: Any) -> tuple[st
 
 def _delete_entities(m: Any, args: dict, *, scope: str, actor: Any) -> tuple[str, dict]:
     names_req = [_clean_tag(n) for n in (args.get("entityNames") or []) if _clean_tag(n)]
-    state = _load_active_graph(m, scope)
+    state = _load_active_graph(m, scope, actor=actor)
     deleted: list[str] = []
     not_found: list[str] = []
 
@@ -509,7 +512,7 @@ def _delete_entities(m: Any, args: dict, *, scope: str, actor: Any) -> tuple[str
 
 
 def _delete_observations(m: Any, args: dict, *, scope: str, actor: Any) -> tuple[str, dict]:
-    state = _load_active_graph(m, scope)
+    state = _load_active_graph(m, scope, actor=actor)
     deleted_count = 0
     requested = 0
     missing_entities: list[str] = []
@@ -541,7 +544,7 @@ def _delete_observations(m: Any, args: dict, *, scope: str, actor: Any) -> tuple
 
 def _delete_relations(m: Any, args: dict, *, scope: str, actor: Any) -> tuple[str, dict]:
     rels = args.get("relations") or []
-    state = _load_active_graph(m, scope)
+    state = _load_active_graph(m, scope, actor=actor)
     deleted_count = 0
     wanted = {(_clean_tag(r.get("from", "")), _clean_tag(r.get("to", "")), _clean_tag(r.get("relationType", ""))) for r in rels}
     for rec_id, rel in state["rel_records"]:
@@ -557,8 +560,8 @@ def _delete_relations(m: Any, args: dict, *, scope: str, actor: Any) -> tuple[st
     return msg, {"success": True, "message": msg}
 
 
-def _read_graph(m: Any, args: dict, *, scope: str) -> tuple[str, dict]:
-    state = _load_active_graph(m, scope)
+def _read_graph(m: Any, args: dict, *, scope: str, actor: Any = None) -> tuple[str, dict]:
+    state = _load_active_graph(m, scope, actor=actor)
     etypes = set(args.get("entityTypes") or [])
     obs_limit = args.get("observationLimit")
     ents = [
@@ -576,7 +579,7 @@ def _search_nodes(m: Any, args: dict, *, scope: str, actor: Any) -> tuple[str, d
     query = str(args.get("query") or "").strip()
     limit = args.get("limit")
     obs_limit = args.get("observationLimit")
-    state = _load_active_graph(m, scope)
+    state = _load_active_graph(m, scope, actor=actor)
     ql = query.lower()
 
     matched_names: list[str] = []
@@ -607,8 +610,8 @@ def _search_nodes(m: Any, args: dict, *, scope: str, actor: Any) -> tuple[str, d
     return json.dumps(graph, ensure_ascii=False, indent=2), graph
 
 
-def _open_nodes(m: Any, args: dict, *, scope: str) -> tuple[str, dict]:
-    state = _load_active_graph(m, scope)
+def _open_nodes(m: Any, args: dict, *, scope: str, actor: Any = None) -> tuple[str, dict]:
+    state = _load_active_graph(m, scope, actor=actor)
     names_req = [_clean_tag(n) for n in (args.get("names") or []) if _clean_tag(n)]
     obs_limit = args.get("observationLimit")
     ents = [_apply_obs_limit(state["entities"][n], obs_limit) for n in names_req if n in state["entities"]]
@@ -621,6 +624,8 @@ def _open_nodes(m: Any, args: dict, *, scope: str) -> tuple[str, dict]:
 def dispatch_tool(m: Any, name: str, args: dict, *, scope: str = "global", actor: Any = None) -> tuple[str, dict | None]:
     """Диспетчер 9 официальных инструментов MCP-памяти поверх PADAM Memory."""
     eff_scope = scope or "global"
+    if name in ("create_entities", "create_relations", "add_observations", "delete_entities", "delete_observations", "delete_relations"):
+        roles.check_write(actor, "fact", None)
     if name == "create_entities":
         return _create_entities(m, args, scope=eff_scope, actor=actor)
     if name == "create_relations":
@@ -634,9 +639,9 @@ def dispatch_tool(m: Any, name: str, args: dict, *, scope: str = "global", actor
     if name == "delete_relations":
         return _delete_relations(m, args, scope=eff_scope, actor=actor)
     if name == "read_graph":
-        return _read_graph(m, args, scope=eff_scope)
+        return _read_graph(m, args, scope=eff_scope, actor=actor)
     if name == "search_nodes":
         return _search_nodes(m, args, scope=eff_scope, actor=actor)
     if name == "open_nodes":
-        return _open_nodes(m, args, scope=eff_scope)
+        return _open_nodes(m, args, scope=eff_scope, actor=actor)
     raise ValueError(f"Unknown official-memory tool: {name}")

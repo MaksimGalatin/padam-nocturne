@@ -51,8 +51,12 @@ def compact_events(
     batch_size: int = 20,
     dry_run: bool = False,
     force: bool = False,
+    actor: Any = None,
 ) -> dict[str, Any]:
     """Сворачивает старые события в обобщённые факты со связями derived."""
+    if actor is not None:
+        from . import roles as _roles
+        _roles.check_write(actor, "fact", None)
     if not force and not config.mcp_compaction_enabled():
         return {
             "enabled": False,
@@ -63,7 +67,7 @@ def compact_events(
 
     cutoff = (_utc_now() - timedelta(days=max(0, int(min_age_days)))).isoformat()
     sql = (
-        "SELECT id, scope, content, created_at FROM memory "
+        "SELECT id, scope, content, created_at, COALESCE(visibility, 'private') AS visibility, workspace_id, origin FROM memory "
         "WHERE user_id = ? AND kind = 'event' AND status = 'active' "
         "AND (quarantine_reason IS NULL OR quarantine_reason = '') "
         "AND created_at <= ? "
@@ -75,9 +79,11 @@ def compact_events(
     sql += "ORDER BY created_at ASC"
 
     rows = [dict(r) for r in mem.store.query(sql, tuple(params))]
-    by_scope: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    by_bucket: dict[tuple[str, str, str | None], list[dict[str, Any]]] = defaultdict(list)
     for r in rows:
-        by_scope[str(r["scope"] or "global")].append(r)
+        vis_val = str(r.get("visibility") or "private")
+        ws_val = r.get("workspace_id")
+        by_bucket[(str(r["scope"] or "global"), vis_val, ws_val)].append(r)
 
     eff_batch = max(2, int(batch_size))
     summary_ids: list[str] = []
@@ -85,7 +91,7 @@ def compact_events(
     events_superseded = 0
     now_iso = _utc_now().isoformat()
 
-    for sc, items in by_scope.items():
+    for (sc, vis_val, ws_val), items in by_bucket.items():
         for i in range(0, len(items), eff_batch):
             chunk = items[i : i + eff_batch]
             if len(chunk) < 2:
@@ -97,12 +103,24 @@ def compact_events(
             if dry_run:
                 continue
 
+            # Не понижаем origin внешнего или агентского содержимого до user.
+            origins = {str(c.get("origin") or "agent") for c in chunk}
+            if "external" in origins:
+                sum_origin = "external"
+            elif origins == {"user"} and (actor is None or getattr(actor, "is_owner", True)):
+                sum_origin = "user"
+            else:
+                sum_origin = "agent"
+
             _, sum_id = mem.remember(
                 summary_text,
                 kind="fact",
                 importance=0.6,
                 scope=sc,
-                origin="user",
+                origin=sum_origin,
+                guarded=sum_origin != "user",
+                visibility=vis_val,
+                workspace_id=ws_val,
                 derived_from=src_ids,
             )
             summary_ids.append(sum_id)

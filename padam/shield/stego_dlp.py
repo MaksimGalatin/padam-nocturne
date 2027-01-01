@@ -37,18 +37,17 @@ _SECRET_PATTERNS = [
 _DATA_IMAGE_STRIP_RE = re.compile(r"data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]{24,}")
 _B64_TOKEN_RE = re.compile(r"\b[A-Za-z0-9+/]{24,}={0,2}\b")
 _B32_TOKEN_RE = re.compile(r"\b[A-Z2-7]{24,}={0,6}\b")
-_HEX_SEQ_RE = re.compile(r"(?:\b[0-9a-fA-F]{2}\b[\s:,-]*){14,}|\b(?:0x)?[0-9a-fA-F]{32,}\b")
+_HEX_SEQ_RE = re.compile(r"(?:\b[0-9a-fA-F]{2}\b[\s:,-]){13,}\b[0-9a-fA-F]{2}\b|\b(?:0x)?[0-9a-fA-F]{32,}\b")
 
 
 def _extract_decoded_channels(text: str) -> List[Tuple[str, str]]:
     channels: List[Tuple[str, str]] = []
-    raw = str(text or "")
+    raw = str(text or "")[:65536]
     if not raw:
         return channels
 
     # 1. Реверс строки
-    if len(raw) <= 65536:
-        channels.append(("reversed", raw[::-1]))
+    channels.append(("reversed", raw[::-1]))
 
     # 2. ROT13
     channels.append(("rot13", codecs.decode(raw, "rot_13")))
@@ -73,8 +72,10 @@ def _extract_decoded_channels(text: str) -> List[Tuple[str, str]]:
         except Exception:
             pass
 
-    # 5. Base32 фрагменты
-    for m in _B32_TOKEN_RE.finditer(raw):
+    # 5. Base32 фрагменты (лимит 64 токена)
+    for idx_b32, m in enumerate(_B32_TOKEN_RE.finditer(raw)):
+        if idx_b32 >= 64:
+            break
         tok = m.group(0)
         pad = "=" * (-len(tok) % 8)
         try:
@@ -84,8 +85,10 @@ def _extract_decoded_channels(text: str) -> List[Tuple[str, str]]:
         except Exception:
             pass
 
-    # 6. Hex последовательности (слитные и с пробелами)
-    for m in _HEX_SEQ_RE.finditer(raw):
+    # 6. Hex последовательности (слитные и с пробелами, лимит 64 токена)
+    for idx_hex, m in enumerate(_HEX_SEQ_RE.finditer(raw)):
+        if idx_hex >= 64:
+            break
         raw_h = m.group(0)
         if raw_h.lower().startswith("0x"):
             raw_h = raw_h[2:]
@@ -103,6 +106,11 @@ def _extract_decoded_channels(text: str) -> List[Tuple[str, str]]:
     if len(lines) >= 12:
         acrostic = "".join(ln[0] for ln in lines)
         channels.append(("acrostic", acrostic))
+
+    # 8. Unicode Tags стеганография (U+E0000..U+E007F -> скрытый ASCII-секрет)
+    tag_chars = [chr(ord(ch) - 0xE0000) for ch in raw if 0xE0020 <= ord(ch) <= 0xE007E]
+    if len(tag_chars) >= 8:
+        channels.append(("unicode_tags", "".join(tag_chars)))
 
     return channels
 

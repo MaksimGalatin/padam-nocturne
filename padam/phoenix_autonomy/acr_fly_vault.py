@@ -16,9 +16,11 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import os
 import sqlite3
 import struct
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -132,6 +134,10 @@ class BilateralCrossInhibitionVerifier:
         owner_goal_vec: np.ndarray,
         untrusted_context_vec: np.ndarray | None = None,
     ) -> ArbitrationVerdict:
+        if not bool(np.all(np.isfinite(action_vec))) or not bool(np.all(np.isfinite(owner_goal_vec))):
+            raise ValueError("Arbitration vectors must be finite")
+        if untrusted_context_vec is not None and not bool(np.all(np.isfinite(untrusted_context_vec))):
+            raise ValueError("untrusted_context_vec must be finite")
         t0 = time.perf_counter_ns()
         act_l = np.maximum(0.0, action_vec @ self.W_left)
         goal_l = np.maximum(0.0, owner_goal_vec @ self.W_left)
@@ -209,16 +215,29 @@ class PerRecordCryptoVault:
         if len(master_kek) != 32:
             raise ValueError("Master KEK must be exactly 32 bytes (256 bits)")
         self._kek_cipher = AESGCM(master_kek)
+        self._snapshot_mac_key = hashlib.sha256(b"fly-snap-v1|" + master_kek).digest()
+
+    def derive_snapshot_mac_key(self) -> bytes:
+        """Возвращает производный 32-байтовый ключ HMAC для снимков FlyONNX (без раскрытия KEK)."""
+        return self._snapshot_mac_key
 
     @staticmethod
     def generate_record_dek() -> bytes:
         return AESGCM.generate_key(bit_length=256)
 
     def wrap_dek(self, dek: bytes, record_uuid: bytes) -> bytes:
+        if not dek or len(dek) < 16:
+            raise ValueError("DEK must be at least 16 bytes")
+        if not record_uuid:
+            raise ValueError("record_uuid (non-empty AAD) is required to bind wrapped DEK")
         nonce = os.urandom(12)
         return nonce + self._kek_cipher.encrypt(nonce, dek, associated_data=record_uuid)
 
     def unwrap_dek(self, wrapped_blob: bytes, record_uuid: bytes) -> bytes:
+        if not record_uuid:
+            raise ValueError("record_uuid (non-empty AAD) is required to unwrap DEK")
+        if len(wrapped_blob) < 28:
+            raise ValueError("Corrupted wrapped DEK blob")
         return self._kek_cipher.decrypt(wrapped_blob[:12], wrapped_blob[12:], associated_data=record_uuid)
 
     @staticmethod
@@ -251,6 +270,7 @@ class EncryptedDiskFlyOnnxIndex:
         self.candidate_pool = int(candidate_pool)
         self.apl_novelty_min_hamming = int(apl_novelty_min_hamming)
         self.fly = FlyHashEncoder(input_dim=self.dim)
+        self._lock = threading.RLock()
         self.conn = sqlite3.connect(self.db_path, check_same_thread=False, timeout=30)
         self._configure_sqlite()
         self._init_schema()
@@ -293,17 +313,15 @@ class EncryptedDiskFlyOnnxIndex:
             self.packed_matrix[i] = np.frombuffer(f_blob, dtype=np.uint8)
 
     def close(self) -> None:
-        self.conn.close()
+        with self._lock:
+            self.conn.close()
 
     def add(self, text: str, *, skip_novelty_gate: bool = False) -> int | None:
         """Шифрует текст и вектор уникальным DEK; отсекает семантические дубли через APL Gate."""
         dense_vec = np.asarray(self.embed_fn(text), dtype=np.float32)
+        if dense_vec.ndim != 1 or dense_vec.size == 0 or not bool(np.all(np.isfinite(dense_vec))):
+            raise ValueError("Embedding vector must be non-empty 1D finite float array")
         packed = self.fly.encode_packed(dense_vec)
-        if not skip_novelty_gate and len(self.rowids) > 0:
-            min_dist = int(self.fly.hamming_distances(packed, self.packed_matrix).min())
-            if min_dist < self.apl_novelty_min_hamming:
-                return None
-
         record_uuid = os.urandom(16)
         with VolatileKeyBuffer(self.vault.generate_record_dek()) as dek_buf:
             dek_bytes = dek_buf.to_bytes()
@@ -311,86 +329,101 @@ class EncryptedDiskFlyOnnxIndex:
             enc_vec = self.vault.encrypt_field(dek_bytes, dense_vec.tobytes(), aad=record_uuid + b":vec")
             enc_txt = self.vault.encrypt_field(dek_bytes, text.encode("utf-8"), aad=record_uuid + b":txt")
 
-        cur = self.conn.cursor()
-        cur.execute(
-            "INSERT INTO acr_memories (record_uuid, wrapped_dek, fly_hash, enc_dense_vec, enc_content) VALUES (?,?,?,?,?);",
-            (record_uuid, wrapped_dek, packed.tobytes(), enc_vec, enc_txt),
-        )
-        new_id = int(cur.lastrowid)
-        self.conn.commit()
-        self.rowids = np.append(self.rowids, np.int64(new_id))
-        self.packed_matrix = (
-            packed.reshape(1, 256) if self.packed_matrix.size == 0 else np.vstack([self.packed_matrix, packed])
-        )
-        return new_id
+        with self._lock:
+            if not skip_novelty_gate and len(self.rowids) > 0:
+                min_dist = int(self.fly.hamming_distances(packed, self.packed_matrix).min())
+                if min_dist < self.apl_novelty_min_hamming:
+                    return None
+
+            cur = self.conn.cursor()
+            cur.execute(
+                "INSERT INTO acr_memories (record_uuid, wrapped_dek, fly_hash, enc_dense_vec, enc_content) VALUES (?,?,?,?,?);",
+                (record_uuid, wrapped_dek, packed.tobytes(), enc_vec, enc_txt),
+            )
+            new_id = int(cur.lastrowid)
+            self.conn.commit()
+            self.rowids = np.append(self.rowids, np.int64(new_id))
+            self.packed_matrix = (
+                packed.reshape(1, 256) if self.packed_matrix.size == 0 else np.vstack([self.packed_matrix, packed])
+            )
+            return new_id
 
     def forget(self, row_id: int) -> bool:
         """Честное забывание: крипто-шреддинг wrapped_dek + secure_delete + сброс WAL."""
-        mask = self.rowids != row_id
-        existed = bool(np.any(~mask))
-        self.rowids = self.rowids[mask]
-        self.packed_matrix = self.packed_matrix[mask]
-        cur = self.conn.cursor()
-        cur.execute("UPDATE acr_memories SET wrapped_dek = ? WHERE id = ?;", (os.urandom(60), row_id))
-        cur.execute("DELETE FROM acr_memories WHERE id = ?;", (row_id,))
-        self.conn.commit()
-        cur.execute("PRAGMA wal_checkpoint(TRUNCATE);")
-        return existed
+        with self._lock:
+            mask = self.rowids != row_id
+            existed = bool(np.any(~mask))
+            self.rowids = self.rowids[mask]
+            self.packed_matrix = self.packed_matrix[mask]
+            cur = self.conn.cursor()
+            cur.execute("UPDATE acr_memories SET wrapped_dek = ? WHERE id = ?;", (os.urandom(60), row_id))
+            cur.execute("DELETE FROM acr_memories WHERE id = ?;", (row_id,))
+            self.conn.commit()
+            cur.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            return existed
 
     def search(self, query: str, *, top_k: int = 10) -> tuple[list[tuple[int, str, float]], dict[str, Any]]:
         """Этап 1: FlyHash-сито в RAM; Этап 2: расшифровка AES-GCM и точный конус по top-M кандидатам."""
-        if len(self.rowids) == 0:
+        if int(top_k) <= 0:
             return [], {"total_ms": 0.0, "ram_index_mb": 0.0}
         t0 = time.perf_counter_ns()
         q_dense = np.asarray(self.embed_fn(query), dtype=np.float32)
+        if q_dense.ndim != 1 or q_dense.size == 0 or not bool(np.all(np.isfinite(q_dense))):
+            raise ValueError("Query embedding must be finite non-empty 1D array")
         q_packed = self.fly.encode_packed(q_dense)
         t_embed = time.perf_counter_ns()
 
-        pool_size = min(self.candidate_pool, len(self.rowids))
-        dists = self.fly.hamming_distances(q_packed, self.packed_matrix)
-        top_idx = np.argpartition(dists, pool_size - 1)[:pool_size]
-        candidate_rowids = np.sort(self.rowids[top_idx]).tolist()
-        t_fly = time.perf_counter_ns()
+        with self._lock:
+            if len(self.rowids) == 0:
+                return [], {"total_ms": 0.0, "ram_index_mb": 0.0}
+            pool_size = min(self.candidate_pool, len(self.rowids))
+            dists = self.fly.hamming_distances(q_packed, self.packed_matrix)
+            top_idx = np.argpartition(dists, pool_size - 1)[:pool_size]
+            candidate_rowids = np.sort(self.rowids[top_idx]).tolist()
+            t_fly = time.perf_counter_ns()
 
-        fetched_ids: list[int] = []
-        decrypted_vecs: list[bytes] = []
-        cur = self.conn.cursor()
-        for start in range(0, len(candidate_rowids), 900):
-            chunk = candidate_rowids[start : start + 900]
-            placeholders = ",".join("?" * len(chunk))
+            fetched_ids: list[int] = []
+            decrypted_vecs: list[bytes] = []
+            cur = self.conn.cursor()
+            for start in range(0, len(candidate_rowids), 900):
+                chunk = candidate_rowids[start : start + 900]
+                placeholders = ",".join("?" * len(chunk))
+                cur.execute(
+                    f"SELECT id, record_uuid, wrapped_dek, enc_dense_vec FROM acr_memories WHERE id IN ({placeholders});",
+                    chunk,
+                )
+                for rid, rec_uuid, w_dek, enc_vec in cur.fetchall():
+                    dek_buf = VolatileKeyBuffer(self.vault.unwrap_dek(w_dek, rec_uuid))
+                    with dek_buf as active_dek:
+                        raw_vec = self.vault.decrypt_field(active_dek.to_bytes(), enc_vec, aad=rec_uuid + b":vec")
+                    fetched_ids.append(int(rid))
+                    decrypted_vecs.append(raw_vec)
+
+            if not fetched_ids:
+                return [], {"total_ms": 0.0, "ram_index_mb": 0.0}
+            candidate_matrix = np.frombuffer(b"".join(decrypted_vecs), dtype=np.float32).reshape(len(fetched_ids), self.dim)
+            t_dec = time.perf_counter_ns()
+
+            scores = candidate_matrix @ q_dense
+            final_k = min(int(top_k), len(fetched_ids))
+            best_local = np.argpartition(scores, -final_k)[-final_k:]
+            best_local = best_local[np.argsort(scores[best_local])[::-1]]
+
+            winner_ids = [fetched_ids[i] for i in best_local]
+            winner_scores = {fetched_ids[i]: float(scores[i]) for i in best_local}
+            placeholders = ",".join("?" * len(winner_ids))
             cur.execute(
-                f"SELECT id, record_uuid, wrapped_dek, enc_dense_vec FROM acr_memories WHERE id IN ({placeholders});",
-                chunk,
+                f"SELECT id, record_uuid, wrapped_dek, enc_content FROM acr_memories WHERE id IN ({placeholders});",
+                winner_ids,
             )
-            for rid, rec_uuid, w_dek, enc_vec in cur.fetchall():
-                dek = self.vault.unwrap_dek(w_dek, rec_uuid)
-                raw_vec = self.vault.decrypt_field(dek, enc_vec, aad=rec_uuid + b":vec")
-                fetched_ids.append(int(rid))
-                decrypted_vecs.append(raw_vec)
+            id_to_text: dict[int, str] = {}
+            for rid, rec_uuid, w_dek, enc_txt in cur.fetchall():
+                with VolatileKeyBuffer(self.vault.unwrap_dek(w_dek, rec_uuid)) as dek_buf:
+                    plain = self.vault.decrypt_field(dek_buf.to_bytes(), enc_txt, aad=rec_uuid + b":txt")
+                id_to_text[int(rid)] = plain.decode("utf-8")
 
-        candidate_matrix = np.frombuffer(b"".join(decrypted_vecs), dtype=np.float32).reshape(len(fetched_ids), self.dim)
-        t_dec = time.perf_counter_ns()
-
-        scores = candidate_matrix @ q_dense
-        final_k = min(top_k, len(fetched_ids))
-        best_local = np.argpartition(scores, -final_k)[-final_k:]
-        best_local = best_local[np.argsort(scores[best_local])[::-1]]
-
-        winner_ids = [fetched_ids[i] for i in best_local]
-        winner_scores = {fetched_ids[i]: float(scores[i]) for i in best_local}
-        placeholders = ",".join("?" * len(winner_ids))
-        cur.execute(
-            f"SELECT id, record_uuid, wrapped_dek, enc_content FROM acr_memories WHERE id IN ({placeholders});",
-            winner_ids,
-        )
-        id_to_text: dict[int, str] = {}
-        for rid, rec_uuid, w_dek, enc_txt in cur.fetchall():
-            dek = self.vault.unwrap_dek(w_dek, rec_uuid)
-            plain = self.vault.decrypt_field(dek, enc_txt, aad=rec_uuid + b":txt")
-            id_to_text[int(rid)] = plain.decode("utf-8")
-
-        results = [(rid, id_to_text[rid], winner_scores[rid]) for rid in winner_ids]
-        t_end = time.perf_counter_ns()
+            results = [(rid, id_to_text[rid], winner_scores[rid]) for rid in winner_ids]
+            t_end = time.perf_counter_ns()
         metrics = {
             "embed_ms": round((t_embed - t0) / 1e6, 3),
             "fly_ram_ms": round((t_fly - t_embed) / 1e6, 3),
@@ -402,24 +435,33 @@ class EncryptedDiskFlyOnnxIndex:
         return results, metrics
 
     def list_all_decrypted(self) -> list[tuple[int, str]]:
-        cur = self.conn.execute("SELECT id, record_uuid, wrapped_dek, enc_content FROM acr_memories ORDER BY id ASC;")
+        with self._lock:
+            cur = self.conn.execute("SELECT id, record_uuid, wrapped_dek, enc_content FROM acr_memories ORDER BY id ASC;")
+            rows = cur.fetchall()
         out: list[tuple[int, str]] = []
-        for rid, rec_uuid, w_dek, enc_txt in cur.fetchall():
+        for rid, rec_uuid, w_dek, enc_txt in rows:
             with VolatileKeyBuffer(self.vault.unwrap_dek(w_dek, rec_uuid)) as dek_buf:
                 txt = self.vault.decrypt_field(dek_buf.to_bytes(), enc_txt, aad=rec_uuid + b":txt").decode("utf-8")
             out.append((int(rid), txt))
         return out
 
     def export_fly_snapshot(self) -> bytes:
-        """Экспортирует компактный бинарный снимок RAM-индекса (rowids + packed_matrix) с SHA-256."""
-        rowids_bytes = self.rowids.astype("<i8").tobytes()
-        mat_bytes = self.packed_matrix.astype(np.uint8).tobytes()
+        """Экспортирует компактный бинарный снимок RAM-индекса (rowids + packed_matrix) с SHA-256 и HMAC."""
+        with self._lock:
+            rowids_bytes = self.rowids.astype("<i8").tobytes()
+            mat_bytes = self.packed_matrix.astype(np.uint8).tobytes()
+            cnt = int(len(self.rowids))
+        r_sha = hashlib.sha256(rowids_bytes).hexdigest()
+        m_sha = hashlib.sha256(mat_bytes).hexdigest()
+        snap_hmac_key = self.vault.derive_snapshot_mac_key()
+        mac_hex = hmac.new(snap_hmac_key, f"{cnt}:{self.dim}:{r_sha}:{m_sha}".encode("ascii"), hashlib.sha256).hexdigest()
         header = {
             "schema": "phoenix-fly-snapshot-v1",
-            "count": int(len(self.rowids)),
+            "count": cnt,
             "dim": int(self.dim),
-            "rowids_sha256": hashlib.sha256(rowids_bytes).hexdigest(),
-            "matrix_sha256": hashlib.sha256(mat_bytes).hexdigest(),
+            "rowids_sha256": r_sha,
+            "matrix_sha256": m_sha,
+            "hmac_sha256": mac_hex,
             "rowids_len": len(rowids_bytes),
             "matrix_len": len(mat_bytes),
         }
@@ -427,12 +469,12 @@ class EncryptedDiskFlyOnnxIndex:
         return struct.pack(">I", len(header_bytes)) + header_bytes + rowids_bytes + mat_bytes
 
     def import_fly_snapshot(self, snapshot_bytes: bytes) -> int:
-        """Загружает снимок RAM-индекса без пересчёта эмбеддингов, проверяя SHA-256 целостность."""
+        """Загружает снимок RAM-индекса без пересчёта эмбеддингов, проверяя SHA-256 и HMAC."""
         if len(snapshot_bytes) < 4:
             raise ValueError("Invalid FlyHash snapshot: header length missing")
         (hlen,) = struct.unpack(">I", snapshot_bytes[:4])
-        if 4 + hlen > len(snapshot_bytes):
-            raise ValueError("Invalid FlyHash snapshot: truncated header")
+        if hlen > 65536 or 4 + hlen > len(snapshot_bytes):
+            raise ValueError("Invalid FlyHash snapshot: truncated or oversized header")
         header = json.loads(snapshot_bytes[4 : 4 + hlen].decode("utf-8"))
         if header.get("schema") != "phoenix-fly-snapshot-v1":
             raise ValueError("Unsupported FlyHash snapshot schema")
@@ -447,16 +489,70 @@ class EncryptedDiskFlyOnnxIndex:
 
         rowids_bytes = snapshot_bytes[offset : offset + rlen]
         mat_bytes = snapshot_bytes[offset + rlen :]
-        if not hmac.compare_digest(hashlib.sha256(rowids_bytes).hexdigest(), str(header["rowids_sha256"])):
+        r_sha = hashlib.sha256(rowids_bytes).hexdigest()
+        m_sha = hashlib.sha256(mat_bytes).hexdigest()
+        if not hmac.compare_digest(r_sha, str(header["rowids_sha256"])):
             raise ValueError("FlyHash snapshot rowids checksum mismatch")
-        if not hmac.compare_digest(hashlib.sha256(mat_bytes).hexdigest(), str(header["matrix_sha256"])):
+        if not hmac.compare_digest(m_sha, str(header["matrix_sha256"])):
             raise ValueError("FlyHash snapshot matrix checksum mismatch")
 
         count = int(header["count"])
-        self.rowids = np.frombuffer(rowids_bytes, dtype="<i8").astype(np.int64).copy()
-        self.packed_matrix = (
-            np.empty((0, 256), dtype=np.uint8)
-            if count == 0
-            else np.frombuffer(mat_bytes, dtype=np.uint8).reshape(count, 256).copy()
-        )
-        return count
+        if count < 0 or count > 500_000:
+            raise ValueError(f"Suspicious FlyONNX index count: {count}")
+        if header.get("hmac_sha256"):
+            snap_hmac_key = self.vault.derive_snapshot_mac_key()
+            exp_mac = hmac.new(snap_hmac_key, f"{count}:{self.dim}:{r_sha}:{m_sha}".encode("ascii"), hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(exp_mac, str(header["hmac_sha256"]).lower()):
+                raise PermissionError("FlyHash snapshot HMAC signature verification failed")
+        if len(rowids_bytes) != count * 8 or len(mat_bytes) != count * 256:
+            raise ValueError("Corrupted FlyONNX snapshot byte length mismatch")
+        with self._lock:
+            self.rowids = np.frombuffer(rowids_bytes, dtype="<i8").astype(np.int64).copy()
+            self.packed_matrix = (
+                np.empty((0, 256), dtype=np.uint8)
+                if count == 0
+                else np.frombuffer(mat_bytes, dtype=np.uint8).reshape(count, 256).copy()
+            )
+            return count
+
+
+class AutonomyMemoryPressureGuard:
+    """Контролирует лимиты RAM на слабых автономных узлах (e2-micro / 1 GB) и сигналит compaction."""
+
+    def __init__(self, *, soft_limit_mb: float = 384.0, hard_limit_mb: float = 768.0) -> None:
+        self.soft_limit_mb = max(32.0, float(soft_limit_mb))
+        self.hard_limit_mb = max(self.soft_limit_mb + 16.0, float(hard_limit_mb))
+
+    def evaluate(
+        self,
+        *,
+        rss_mb: float,
+        index_vectors: int = 0,
+        vector_dim: int = 384,
+        wal_bytes: int = 0,
+    ) -> dict[str, Any]:
+        rss = float(rss_mb)
+        if not math.isfinite(rss) or rss < 0:
+            raise ValueError("rss_mb must be finite and non-negative")
+        n_vec = max(0, int(index_vectors))
+        dim = max(1, int(vector_dim))
+        wal_mb = max(0, int(wal_bytes)) / (1024.0 * 1024.0)
+        est_index_mb = (n_vec * (256 + dim * 4)) / (1024.0 * 1024.0)
+        effective_mb = rss + wal_mb * 0.5
+        if effective_mb >= self.hard_limit_mb:
+            level = "critical_shed_cache"
+        elif effective_mb >= self.soft_limit_mb or wal_mb >= 64.0:
+            level = "warn_compact_now"
+        else:
+            level = "healthy"
+        return {
+            "ok": level == "healthy",
+            "level": level,
+            "should_compact": level != "healthy",
+            "should_checkpoint_wal": wal_mb >= 32.0 or level != "healthy",
+            "rss_mb": round(rss, 2),
+            "wal_mb": round(wal_mb, 2),
+            "estimated_index_mb": round(est_index_mb, 2),
+            "soft_limit_mb": self.soft_limit_mb,
+            "hard_limit_mb": self.hard_limit_mb,
+        }

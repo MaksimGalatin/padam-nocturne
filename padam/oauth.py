@@ -45,7 +45,6 @@ WRITE_TOOLS: frozenset[str] = frozenset({
 })
 SLEEP_TOOLS: frozenset[str] = frozenset({
     "padam_sleep",
-    "padam_rollback",
 })
 
 # 22.12.2026 (аудит Новы, PAD-02): ресурс — это тот же инструмент, только по адресу. Раньше любой resources/read
@@ -62,9 +61,9 @@ READ_RESOURCE_PREFIXES: tuple[str, ...] = (
 )
 OWNER_PROMPTS: frozenset[str] = frozenset({"awaken_aifa", "handoff_family", "security_self_check"})
 
-_RE_CHROME_EXT = re.compile(r"^chrome-extension://[a-z]{32}/.*$")
-_RE_MOZ_EXT = re.compile(r"^moz-extension://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/.*$", re.I)
-_RE_CHROMIUMAPP = re.compile(r"^https://[a-z]{32}\.chromiumapp\.org(/.*)?$")
+_RE_CHROME_EXT = re.compile(r"^chrome-extension://[a-z]{32}/[^\r\n]*\Z")
+_RE_MOZ_EXT = re.compile(r"^moz-extension://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[^\r\n]*\Z", re.I)
+_RE_CHROMIUMAPP = re.compile(r"^https://[a-z]{32}\.chromiumapp\.org(/[^\r\n]*)?\Z")
 
 
 MAX_CLIENTS = 500      # программ, которым открыта регистрация; живые доступы под предел не попадают
@@ -115,8 +114,10 @@ def is_local_redirect_uri(uri: str, *, allow_extensions: bool = False) -> bool:
     """Разрешает loopback redirect URI (и при allow_extensions=True — URI браузерных расширений)."""
     if not isinstance(uri, str) or not uri or len(uri) > 512:
         return False
+    if "@" in uri or any(ord(c) <= 0x20 or ord(c) == 0x7F for c in uri):
+        return False
     p = urlsplit(uri)
-    if p.fragment:
+    if p.fragment or p.username or p.password:
         return False
     if allow_extensions:
         if _RE_CHROME_EXT.match(uri) or _RE_MOZ_EXT.match(uri) or _RE_CHROMIUMAPP.match(uri):

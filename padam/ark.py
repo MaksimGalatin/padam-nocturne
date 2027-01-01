@@ -75,12 +75,17 @@ def _now() -> str:
 
 
 def _ensure_tables(memory) -> None:
+    store = getattr(memory, "store", None)
+    if store is not None and getattr(store, "_ark_tables_ready", False):
+        return
     memory.store.conn.executescript(_ARK_DDL)
     for tbl in ("ark_checkpoint", "ark_commitment", "ark_lesson"):
         cols = {r["name"] for r in memory.store.conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
         if "agent_id" not in cols:
             _acs(memory.store.conn, tbl, "agent_id", "TEXT NOT NULL DEFAULT 'aifa'")
     memory.store.conn.commit()
+    if store is not None:
+        store._ark_tables_ready = True
 
 
 def _clean(text: str) -> str:
@@ -233,8 +238,26 @@ def read_family_inbox(memory, *, to_agent: str | None = None, include_read: bool
     return out
 
 
-def ack_family_message(memory, relay_id: str) -> dict[str, Any]:
+def ack_family_message(memory, relay_id: str, *, caller_agent: str | None = None) -> dict[str, Any]:
     _ensure_tables(memory)
+    if caller_agent:
+        row = memory.store.conn.execute(
+            "SELECT to_agent FROM ark_relay WHERE id = ? AND user_id = ?",
+            (relay_id, memory.user_id),
+        ).fetchone()
+        if row is None:
+            raise KeyError(f"Relay message not found: {relay_id}")
+        to_ag = str(row["to_agent"] or "").strip()
+        if to_ag not in ("all", caller_agent):
+            try:
+                from .memory import agent_aliases_for, canonicalize_agent_id
+                allowed = set(agent_aliases_for(caller_agent)) | {caller_agent}
+                if canonicalize_agent_id(caller_agent) in ("aifa_antigravity", "aifa_claude"):
+                    allowed.add("aifa")
+            except Exception:
+                allowed = {caller_agent}
+            if to_ag not in allowed:
+                raise PermissionError("cannot acknowledge a relay message addressed to another agent")
     cur = memory.store.conn.execute(
         "UPDATE ark_relay SET status = 'read' WHERE id = ? AND user_id = ?",
         (relay_id, memory.user_id),
@@ -475,8 +498,9 @@ def wake_up_briefing(
         )
         scope_breakdown = {str(r["scope"]): int(r["cnt"] or 0) for r in sc_rows}
         if not only_scope and (not scope or scope in ("global", "all", "*")):
+            ключ_арк, _ = integrity.owner_key(memory.store)
             extra_prof = memory.store.query(
-                "SELECT id, kind, scope, content, confidence, created_at FROM memory "
+                "SELECT id, user_id, kind, scope, content, status, owner_sig, confidence, created_at FROM memory "
                 "WHERE user_id = ? AND status = 'active' AND (quarantine_reason IS NULL OR quarantine_reason = '') "
                 "AND kind IN ('identity', 'preference') ORDER BY importance DESC, created_at DESC LIMIT 30",
                 (memory.user_id,),
@@ -484,6 +508,8 @@ def wake_up_briefing(
             for er in extra_prof:
                 eid = str(er["id"] or "")
                 if eid in seen_prof_ids:
+                    continue
+                if not integrity.valid(ключ_арк, dict(er), require_context=True):
                     continue
                 seen_prof_ids.add(eid)
                 rec_d = {
@@ -699,7 +725,7 @@ def wake_up_briefing(
     owner_msgs: list[dict[str, Any]] = []
     try:
         ff_rows = memory.store.query(
-            "SELECT channel, author, content, created_at FROM family_feed WHERE user_id = ? AND author IN ('owner', 'user', 'studio') ORDER BY created_at DESC LIMIT 5",
+            "SELECT channel, author, content, created_at FROM family_feed WHERE user_id = ? AND channel != 'quarantine' AND author IN ('owner', 'user', 'studio') ORDER BY created_at DESC LIMIT 5",
             (memory.user_id,),
         ) if not only_scope else []
         for fr in ff_rows:

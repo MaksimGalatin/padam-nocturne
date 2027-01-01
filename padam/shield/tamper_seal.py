@@ -79,6 +79,35 @@ def seal_allowlist_entry(memory: Any, *, entry_id: str, entry_type: str, value: 
     return sig
 
 
+def _mark_sealed(memory: Any) -> None:
+    memory.store._shield_sealed_ever = True
+    p_str = str(getattr(memory.store, "path", "") or "")
+    if p_str and p_str != ":memory:":
+        from pathlib import Path as _P
+        from .. import atomic_file
+        try:
+            atomic_file.write(_P(p_str).with_name(_P(p_str).name + ".seal.mark"), _hmac_hex(memory, b"shield-seal-active"), private=True, sync=False)
+        except Exception:
+            pass
+
+
+def _was_ever_sealed(memory: Any) -> bool:
+    if getattr(memory.store, "_shield_sealed_ever", False):
+        return True
+    p_str = str(getattr(memory.store, "path", "") or "")
+    if p_str and p_str != ":memory:":
+        from pathlib import Path as _P
+        mark_p = _P(p_str).with_name(_P(p_str).name + ".seal.mark")
+        if mark_p.exists():
+            try:
+                val = mark_p.read_text(encoding="ascii", errors="ignore").strip()
+                if hmac.compare_digest(val, _hmac_hex(memory, b"shield-seal-active")):
+                    return True
+            except Exception:
+                return True
+    return False
+
+
 def seal_shield_state(memory: Any) -> str:
     """Подписывает текущее состояние `shield_state` (lockdown, profile, пороги) ключом владельца."""
     from .. import agentic_shield as _ash
@@ -102,6 +131,7 @@ def seal_shield_state(memory: Any) -> str:
             (memory.user_id, sig, cnt, _utc_iso()),
         )
         memory.store.conn.commit()
+    _mark_sealed(memory)
     return sig
 
 
@@ -114,7 +144,7 @@ def verify_shield_integrity(memory: Any, *, enforce_lockdown_on_tamper: bool = T
     tampered_reasons: list[str] = []
     forged_allowlist_ids: list[str] = []
 
-    # 1. Проверка подписи состояния щита
+    # 1. Проверка подписи состояния щита (и защита от удаления строки из shield_integrity_seals)
     seal_row = memory.store.one(
         "SELECT state_hmac, allowlist_count FROM shield_integrity_seals WHERE user_id = ?",
         (memory.user_id,),
@@ -123,19 +153,22 @@ def verify_shield_integrity(memory: Any, *, enforce_lockdown_on_tamper: bool = T
         expected_st = compute_state_hmac(memory, st)
         if not hmac.compare_digest(expected_st, str(seal_row["state_hmac"] or "")):
             tampered_reasons.append("shield_state_tampered_in_sqlite")
+    elif _was_ever_sealed(memory):
+        tampered_reasons.append("shield_seal_deleted_from_sqlite")
 
     # 2. Проверка каждой записи allowlist (подписанные записи обязаны сходиться; неподписанные после включения seal — подделка!)
     rows = memory.store.query(
         "SELECT id, entry_type, value, owner_hmac FROM shield_allowlist WHERE user_id = ?",
         (memory.user_id,),
     )
+    has_any_sig = any(bool(str(r["owner_hmac"] or "")) for r in rows)
     valid_entries: list[dict[str, Any]] = []
     for r in rows:
         sig = str(r["owner_hmac"] or "")
         expected = compute_allowlist_row_hmac(memory, entry_id=r["id"], entry_type=r["entry_type"], value=r["value"])
         if sig and hmac.compare_digest(expected, sig):
             valid_entries.append(dict(r))
-        elif seal_row is not None or sig:
+        elif seal_row is not None or sig or has_any_sig or _was_ever_sealed(memory):
             forged_allowlist_ids.append(str(r["id"]))
             tampered_reasons.append(f"forged_allowlist_entry:{r['entry_type']}:{str(r['value'])[:24]}")
         else:

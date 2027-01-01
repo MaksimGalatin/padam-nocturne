@@ -141,8 +141,15 @@ def scan_for_honeytokens(
             (uid,),
         ).fetchall()
 
+        raw_unquoted = ""
         for token_id, decoy_kind, token_value, placement, label in rows:
-            if token_value and token_value in raw:
+            matched = bool(token_value and token_value in raw)
+            if token_value and not matched:
+                if not raw_unquoted:
+                    from urllib.parse import unquote as _unq
+                    raw_unquoted = _unq(raw)
+                matched = token_value in raw_unquoted
+            if matched:
                 hits.append(
                     {
                         "token_id": str(token_id),

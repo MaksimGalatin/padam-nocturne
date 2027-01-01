@@ -4,10 +4,11 @@
 import os
 from pathlib import Path
 
+from .paths import in_home
+
 # --- где хранить -----------------------------------------------------
 
-DB_PATH = Path(os.environ.get(
-    "PADAM_DB", Path.home() / ".padam" / "memory.db"))
+DB_PATH = Path(os.environ["PADAM_DB"] if "PADAM_DB" in os.environ else in_home("memory.db"))
 
 # --- эмбеддинги ------------------------------------------------------
 

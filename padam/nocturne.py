@@ -370,7 +370,7 @@ class Nocturne:
         def _rollback_run() -> dict:
             for mid in reversed(created_mids):
                 self.store.execute(
-                    "UPDATE memory SET status = 'active', superseded_by = NULL WHERE superseded_by = ?",
+                    "UPDATE memory SET status = 'active', superseded_by = NULL, valid_to = NULL, invalidated_at = NULL WHERE superseded_by = ?",
                     (mid,),
                 )
                 self.store.execute("DELETE FROM anchor_key WHERE memory_id = ?", (mid,))

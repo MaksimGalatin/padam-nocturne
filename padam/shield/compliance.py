@@ -152,6 +152,16 @@ def build_compliance_evidence_pack(
             },
         ]
 
+    enforced_controls = 0
+    total_controls = 0
+    for items in controls.values():
+        for it in items:
+            if "status" in it:
+                total_controls += 1
+                if str(it.get("status") or "").lower() == "enforced":
+                    enforced_controls += 1
+    readiness_pct = round((enforced_controls / total_controls) * 100.0, 1) if total_controls else 0.0
+
     body: dict[str, Any] = {
         "schema": "padam-compliance-evidence-pack/1.0",
         "generated_at": _utc_iso(),
@@ -171,6 +181,10 @@ def build_compliance_evidence_pack(
             "taint_blocks": graph["blocked_steps"],
             "ueba_profiles": len(ueba),
             "sigdb_version": sigdb["version"],
+            "frameworks_count": len(controls),
+            "controls_total": total_controls,
+            "controls_enforced": enforced_controls,
+            "readiness_pct": readiness_pct,
         },
         "pentest_summary": pentest_summary or {},
         "frameworks": controls,
@@ -215,9 +229,12 @@ def render_compliance_markdown(pack: dict[str, Any]) -> str:
         lines.append(f"## {fw}")
         lines.append("")
         for it in items:
-            label = it.get("article") or it.get("function") or it.get("id") or it.get("req") or it.get("domain") or "control"
-            ctrl = it.get("control") or ""
-            status = it.get("status") or it.get("external_audit_status") or "info"
+            raw_lbl = str(it.get("article") or it.get("function") or it.get("id") or it.get("req") or it.get("domain") or "control")
+            raw_ctrl = str(it.get("control") or "")
+            raw_st = str(it.get("status") or it.get("external_audit_status") or "info")
+            label = raw_lbl.replace("\r", " ").replace("\n", " ").replace("`", "'")
+            ctrl = raw_ctrl.replace("\r", " ").replace("\n", " ")
+            status = raw_st.replace("\r", " ").replace("\n", " ").replace("`", "'")
             lines.append(f"- **{label}** (`{status}`): {ctrl}")
         lines.append("")
     return "\n".join(lines)
@@ -253,3 +270,21 @@ def render_compliance_html(pack: dict[str, Any]) -> str:
         + "".join(sections)
         + "</body></html>"
     )
+
+
+def export_signed_compliance_bundle(
+    memory: Any,
+    *,
+    frameworks: list[str] | None = None,
+    pentest_summary: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Формирует подписанный пакет доказательств сразу с Markdown и HTML представлениями."""
+    pack = build_compliance_evidence_pack(memory, frameworks=frameworks, pentest_summary=pentest_summary)
+    return {
+        "ok": True,
+        "readiness_pct": pack["summary"]["readiness_pct"],
+        "attestation": pack["attestation"],
+        "pack": pack,
+        "markdown": render_compliance_markdown(pack),
+        "html": render_compliance_html(pack),
+    }

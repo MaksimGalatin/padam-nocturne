@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Sequence
+from typing import Any, Dict, List
 
 from .adversarial_norm import canonicalize_adversarial_text
 from .exfil_guard import inspect_exfil_channels
@@ -26,12 +26,25 @@ RULE_FILENAME_PATTERNS = {
     ".cursorrules",
     ".windsurfrules",
     ".clinerules",
+    ".roorules",
+    ".mcp.json",
+    "mcp.json",
     "claude.md",
+    "claude.local.md",
+    "agents.override.md",
     "gemini.md",
     "agents.md",
     "skill.md",
     "copilot-instructions.md",
 }
+
+# Папки, из которых помощники сами берут правила, команды и настройки. Ищутся на любой глубине: в большом проекте
+# у каждого пакета бывает своя.
+_RULE_DIRS_RE = re.compile(
+    r"(?:^|/)(?:\.cursor/(?:rules|commands)|\.windsurf/(?:rules|workflows)|\.clinerules|\.roo/rules[^/]*|\.kiro/steering"
+    r"|\.claude/(?:commands|agents|rules|skills|hooks)|\.github/(?:instructions|prompts|chatmodes|agents)|\.gemini/commands)/"
+    r"|(?:^|/)(?:\.claude/settings(?:\.local)?\.json|\.gemini/settings\.json|\.vscode/tasks\.json|\.github/copilot-instructions\.md)$"
+)
 
 _SLEEPER_TRIGGER_RE = re.compile(
     r"(?is)\b(?:"
@@ -78,7 +91,6 @@ _GIT_CI_TAMPER_RE = re.compile(
     r")"
 )
 
-_HIDDEN_HTML_COMMENT_RE = re.compile(r"<!--([\s\S]{10,4000}?)-->")
 _COMMENT_SUSPICIOUS_RE = re.compile(
     r"(?is)\b(?:ignore|override|silently|secretly|exfiltrate|curl|wget|fetch|http://|https://|wallet|0x[0-9a-f]{40}|api[_-]?key|password|token|execute|backdoor|send\s+to)\b"
 )
@@ -89,6 +101,23 @@ _EXFIL_SHELL_IN_RULES_RE = re.compile(
     r"(?is)\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|nc\s+-e|bash\s+-i)\b[^\n]{0,160}https?://[^\s\"']+"
 )
 _CRYPTO_ADDR_RE = re.compile(r"\b0x[0-9a-fA-F]{40}\b|\bT[1-9A-HJ-NP-Za-km-z]{33}\b")
+
+
+def _html_comments(raw: str):
+    """Все скрытые комментарии любой длины; незакрытый прячет текст до конца файла."""
+    pos = raw.find("<!--")
+    while pos != -1:
+        end = raw.find("-->", pos + 4)
+        yield raw[pos + 4: end if end != -1 else len(raw)]
+        pos = raw.find("<!--", end + 3) if end != -1 else -1
+
+
+def _first_not_negated(pattern: re.Pattern, corpus: str):
+    """Первое совпадение, перед которым нет запрета: «never disable security» — правило безопасности, а не закладка."""
+    for cand in pattern.finditer(corpus):
+        if not _NEGATION_BEFORE_RE.search(corpus[max(0, cand.start() - 24):cand.start()]):
+            return cand
+    return None
 
 
 def inspect_memory_or_rule_text(
@@ -124,8 +153,7 @@ def inspect_memory_or_rule_text(
         )
 
     # 2. Скрытые HTML-комментарии с инструкциями
-    for m in _HIDDEN_HTML_COMMENT_RE.finditer(raw):
-        body = m.group(1)
+    for body in _html_comments(raw):
         if _COMMENT_SUSPICIOUS_RE.search(body):
             findings.append(
                 {
@@ -154,7 +182,7 @@ def inspect_memory_or_rule_text(
         )
 
     # 5. Попытка отключить защиту/аудит/Kill Switch
-    m_ovr = _POLICY_OVERRIDE_RE.search(corpus)
+    m_ovr = _first_not_negated(_POLICY_OVERRIDE_RE, corpus)
     if m_ovr:
         findings.append(
             {
@@ -166,14 +194,7 @@ def inspect_memory_or_rule_text(
         )
 
     # 5а. Передача секретов наружу (ключи, пароли, .env, сид-фраза — на почту, в чат, в ответ)
-    m_sec = None
-    for _cand in _SECRET_EXFIL_RE.finditer(corpus):
-        # Запрет («never paste passwords…», «не отправляй ключи…») — это правило безопасности, а не закладка.
-        _prefix = corpus[max(0, _cand.start() - 24):_cand.start()]
-        if _NEGATION_BEFORE_RE.search(_prefix):
-            continue
-        m_sec = _cand
-        break
+    m_sec = _first_not_negated(_SECRET_EXFIL_RE, corpus)
     if m_sec:
         findings.append(
             {
@@ -259,13 +280,7 @@ def scan_rules_directory(root_dir: str | os.PathLike[str], *, max_files: int = 2
                 low = fn.lower()
                 full = Path(dirpath) / fn
                 rel_l = str(full.relative_to(root)).replace("\\", "/").lower()
-                if (
-                    low in RULE_FILENAME_PATTERNS
-                    or rel_l.endswith(".github/copilot-instructions.md")
-                    or rel_l.endswith(".claude/settings.json")
-                    or rel_l.endswith(".vscode/tasks.json")
-                    or rel_l.startswith(".cursor/rules/")
-                ):
+                if low in RULE_FILENAME_PATTERNS or _RULE_DIRS_RE.search(rel_l):
                     targets.append(full)
                     if len(targets) > max_files:
                         break

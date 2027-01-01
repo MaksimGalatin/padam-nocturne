@@ -15,7 +15,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import atomic_file, config
+from . import atomic_file, config, local_http
 
 
 def _now_iso() -> str:
@@ -75,7 +75,7 @@ def probe_daemon(state_path: Path, timeout_s: float = 0.6) -> dict | None:
     base = str(info["url"]).rsplit("/mcp", 1)[0]
     req = urllib.request.Request(f"{base}/health", method="GET")
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        with local_http.urlopen(req, timeout=timeout_s) as resp:
             if resp.status != 200:
                 return None
             payload = json.loads(resp.read().decode("utf-8"))
@@ -202,7 +202,7 @@ def forward_rpc(
         headers["X-Padam-Session-Scope"] = session_scope
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        with local_http.urlopen(req, timeout=timeout_s) as resp:
             raw = resp.read()
             if resp.status == 202 or not raw:
                 return resp.status, None
@@ -215,6 +215,15 @@ def forward_rpc(
             return he.code, {"jsonrpc": "2.0", "id": None, "error": {"code": -32000, "message": str(he)}}
 
 
+def _refused(exc: BaseException) -> bool:
+    return isinstance(exc, ConnectionRefusedError) or isinstance(getattr(exc, "reason", None), ConnectionRefusedError)
+
+
+def _same_daemon() -> dict:
+    """Тот же общий процесс, к которому подключался сервер: база и владелец берутся из тех же переменных."""
+    return spawn_or_attach_daemon(db_path=os.environ.get("PADAM_DB") or None, user_id=os.environ.get("PADAM_USER", "default"))
+
+
 def run_stdio_proxy(
     stdin_stream,
     stdout_stream,
@@ -223,6 +232,7 @@ def run_stdio_proxy(
     token: str,
     initial_scope: str | None = None,
     derive_scope_fn=None,
+    reconnect=None,
 ) -> int:
     """Проксирует stdin/stdout IDE в общий локальный пул, закрепляя отдельную изолированную сессию."""
     client_sid = f"ide-{secrets.token_hex(12)}"
@@ -268,13 +278,23 @@ def run_stdio_proxy(
                 if meth in ("initialize", "notifications/roots/list_changed") and isinstance(params.get("roots"), list):
                     pinned_scope = derive_scope_fn(params["roots"])
 
-            _, resp = forward_rpc(
-                url,
-                token,
-                msg,
-                session_id=client_sid,
-                session_scope=pinned_scope,
-            )
+            try:
+                _, resp = forward_rpc(url, token, msg, session_id=client_sid, session_scope=pinned_scope)
+            except OSError as exc:
+                # Общий процесс упал или его закрыли. Раньше вместе с ним падал и этот, и помощник терял память до
+                # перезапуска. Повторяется только вызов, который точно не дошёл: остальные могли уже выполниться.
+                resp = None
+                if _refused(exc):
+                    try:
+                        info = (reconnect or _same_daemon)()
+                        url, token = info["url"], info["token"]
+                        _, resp = forward_rpc(url, token, msg, session_id=client_sid, session_scope=pinned_scope)
+                        exc = None
+                    except (OSError, KeyError, TypeError) as again:
+                        exc = again
+                if exc is not None and isinstance(msg, dict) and "id" in msg:
+                    resp = {"jsonrpc": "2.0", "id": msg["id"],
+                            "error": {"code": -32000, "message": f"PADAM memory process is not answering ({type(exc).__name__}); try again"}}
             if resp is not None:
                 stdout_stream.write(json.dumps(resp, ensure_ascii=False) + "\n")
                 stdout_stream.flush()
@@ -285,7 +305,7 @@ def run_stdio_proxy(
                 headers={"Authorization": f"Bearer {token}", "Mcp-Session-Id": client_sid},
                 method="DELETE",
             )
-            with urllib.request.urlopen(del_req, timeout=2.0):
+            with local_http.urlopen(del_req, timeout=2.0):
                 pass
         except Exception:
             pass

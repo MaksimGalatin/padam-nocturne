@@ -187,6 +187,8 @@ def _acl_scopes(m, name: str, args: dict) -> list[str]:
             if row is not None:
                 return [str(row["scope"])]
     схема = ((_ALL_TOOLS_BY_NAME.get(name) or {}).get("inputSchema") or {}).get("properties") or {}
+    if name in ("padam_recent", "padam_sleep", "padam_export"):
+        return [_session_scope_ctx.get() or "all"]
     return [_check_session_scope(None)] if "scope" in схема else []
 
 
@@ -241,8 +243,17 @@ def _check_resource_access(m, actor, uri: str) -> None:
 
 
 _memory: Memory | None = None
+_memory_ctx: contextvars.ContextVar[Memory | None] = contextvars.ContextVar("padam_mcp_memory", default=None)
+_ark_tools_override_ctx: contextvars.ContextVar[bool | None] = contextvars.ContextVar("padam_mcp_ark_override", default=None)
 # Согласие проверяется в базе один раз; после «принято» повторный запрос к базе не нужен до перезапуска сервера.
 _license_ok_for: str | None = None
+
+
+def _ark_tools_enabled() -> bool:
+    ov = _ark_tools_override_ctx.get()
+    if ov is not None:
+        return ov
+    return config.mcp_ark_tools_enabled()
 
 
 def _license_gate_message() -> str | None:
@@ -264,6 +275,9 @@ def _license_gate_message() -> str | None:
 
 
 def mem() -> Memory:
+    m_ctx = _memory_ctx.get()
+    if m_ctx is not None:
+        return m_ctx
     global _memory
     if _memory is None:
         _memory = Memory(user_id=os.environ.get("PADAM_USER", "default"),
@@ -274,6 +288,21 @@ def mem() -> Memory:
     except Exception:
         pass
     return _memory
+
+
+def _maybe_sync_wake_chats(m: Memory) -> None:
+    """Мягко синхронизирует чаты Семьи с диска при padam_wake_up, если autosync включён (с троттлингом 5 мин)."""
+    from . import chats as _chats
+    if _chats.autosync_state(m) != "on":
+        return
+    now_ts = time.monotonic()
+    st_dict = getattr(getattr(m, "store", None), "__dict__", None)
+    last_ts = float(st_dict.get("_padam_last_wake_chat_sync", 0.0)) if st_dict is not None else 0.0
+    if now_ts - last_ts < 300.0:
+        return
+    if st_dict is not None:
+        st_dict["_padam_last_wake_chat_sync"] = now_ts
+    _chats.sync_family_chats_from_disk(m, use_default_paths=True, max_files=12)
 
 
 # --- описания инструментов --------------------------------------------
@@ -2517,9 +2546,11 @@ def _try_elicit_quarantined(m: Memory, mid: str, content: str, origin: str) -> t
     return None, reason_text
 
 
-def _owner_confirms_export(scope, limit) -> tuple[bool, str]:
+def _owner_confirms_export(scope, limit, *, actor=None) -> tuple[bool, str]:
     """Аудит GLM MCP-01: агент под инъекцией не должен молча выгрузить всю память. Спрашиваем человека в клиенте.
     Возвращает (разрешено, причина отказа)."""
+    if actor is not None and not actor.is_owner:
+        return False, "Export requires the owner role."
     mode = config.mcp_export_confirm_mode()
     if mode == "off":
         return True, ""
@@ -2989,7 +3020,7 @@ def read_resource(uri: str) -> dict:
         from . import briefing as _briefing
         req_scope = uri[len("padam://briefing/"):].strip() if uri.startswith("padam://briefing/") else None
         eff_sc = _check_session_scope(req_scope or None)
-        payload = _briefing.build_project_briefing(m, scope=eff_sc)
+        payload = _briefing.build_project_briefing(m, scope=eff_sc, actor=actor)
         return {
             "uri": uri,
             "mimeType": "application/json",
@@ -3017,7 +3048,7 @@ def read_resource(uri: str) -> dict:
         from . import claude_mem_fs
         rel = uri[len("padam://memories"):]
         vpath = "/memories" + (rel if rel.startswith("/") else ("/" + rel if rel else ""))
-        res = claude_mem_fs.execute_memory_command(m, {"command": "view", "path": vpath})
+        res = claude_mem_fs.execute_memory_command(m, {"command": "view", "path": vpath}, actor=actor)
         return {
             "uri": uri,
             "mimeType": "text/plain",
@@ -3155,6 +3186,7 @@ def read_resource(uri: str) -> dict:
             after_seq=after_seq,
             exclude_agent=ex_ag,
             is_owner=is_owner_sw,
+            workspace_id=actor.workspace_id if actor is not None else None,
         )
         return {
             "uri": uri,
@@ -3229,8 +3261,36 @@ def read_resource(uri: str) -> dict:
         if not nodes:
             raise KeyError(f"Resource not found: {uri}")
         allowed_gids = {n["id"] for n in nodes}
-        safe_nodes = _safe_graph_nodes(nodes)
         edges = [e for e in g.get("edges", []) if (e.get("src") or e.get("source")) in allowed_gids and (e.get("dst") or e.get("target")) in allowed_gids]
+        # Владелец в локальном графе ui://padam/graph/{id} видит обезличенные заглушки связанных узлов на проверке
+        if actor is None or actor.is_owner:
+            ph = ",".join("?" * len(allowed_gids))
+            q_edges = m.store.query(
+                f"SELECT src, dst, COALESCE(relation, 'derived') AS relation FROM memory_link "
+                f"WHERE src IN ({ph}) OR dst IN ({ph})",
+                tuple(allowed_gids) + tuple(allowed_gids),
+            )
+            extra_ids = {
+                nid for er in q_edges for nid in (er["src"], er["dst"]) if nid not in allowed_gids
+            }
+            if extra_ids:
+                ph_e = ",".join("?" * len(extra_ids))
+                q_rows = m.store.query(
+                    f"SELECT id, kind, scope, status, valid_from, valid_to, created_at FROM memory "
+                    f"WHERE user_id = ? AND status IN ('quarantined', 'rejected') AND id IN ({ph_e})",
+                    (m.user_id, *extra_ids),
+                )
+                extra_nodes = _filter_rows_by_session_scope([dict(r) for r in q_rows])
+                if extra_nodes:
+                    nodes = nodes + extra_nodes
+                    allowed_gids |= {n["id"] for n in extra_nodes}
+                    seen_e = {(e.get("src") or e.get("source"), e.get("dst") or e.get("target"), e.get("relation")) for e in edges}
+                    for er in q_edges:
+                        key_e = (er["src"], er["dst"], er["relation"])
+                        if er["src"] in allowed_gids and er["dst"] in allowed_gids and key_e not in seen_e:
+                            edges.append({"source": er["src"], "target": er["dst"], "relation": er["relation"]})
+                            seen_e.add(key_e)
+        safe_nodes = _safe_graph_nodes(nodes)
         ts = max((n.get("created_at") or "" for n in nodes), default="") or None
         return {
             "uri": uri,
@@ -3610,7 +3670,7 @@ def get_prompt(name: str, arguments: dict | None = None) -> dict:
     """Г3: Формирует подсказку MCP (prompts/get) со встроенными навыками работы с памятью."""
     if name not in _PROMPTS_BY_NAME:
         raise KeyError(name)
-    if name in _ARK_PROMPT_NAMES and not config.mcp_ark_tools_enabled():
+    if name in _ARK_PROMPT_NAMES and not _ark_tools_enabled():
         raise ValueError(f"{name} is disabled by default; set PADAM_MCP_ARK_TOOLS=1 to enable it")
     args = arguments if isinstance(arguments, dict) else {}
     prompt_def = _PROMPTS_BY_NAME[name]
@@ -3624,7 +3684,8 @@ def get_prompt(name: str, arguments: dict | None = None) -> dict:
     scope = _check_session_scope(scope) if _session_scope_ctx.get() else (scope or "global")
 
     if name == "recall_before_task":
-        task_q = str(args["task"]).strip()
+        task_q = safety.clean(str(args["task"]).strip())
+        _check_client_access(m, actor, "padam_search", {"query": task_q, "scope": scope}, scopes=[scope])
         if actor is None or actor.is_owner:
             prof = m.profile(scope=scope)
             prof_summary = prof.get("summary") or "No owner-signed profile records yet."
@@ -3657,6 +3718,7 @@ def get_prompt(name: str, arguments: dict | None = None) -> dict:
         }
 
     if name == "record_decision":
+        _check_client_access(m, actor, "padam_write", {"scope": scope}, scopes=[scope])
         decision_text = str(args["decision"]).strip()
         raw_derived = str(args.get("derived_from") or "").strip()
         derived_list = [x.strip() for x in raw_derived.split(",") if x.strip()]
@@ -3680,6 +3742,7 @@ def get_prompt(name: str, arguments: dict | None = None) -> dict:
         }
 
     if name == "weekly_memory_review":
+        _check_client_access(m, actor, "padam_search", {"scope": scope}, scopes=[scope])
         from datetime import datetime, timedelta, timezone
         try:
             days = max(1, min(int(args.get("days") or 7), 90))
@@ -3692,7 +3755,8 @@ def get_prompt(name: str, arguments: dict | None = None) -> dict:
         recent_rows = m.store.query(
             f"""SELECT id, kind, content, origin, confidence, created_at
                FROM memory
-               WHERE user_id = ? AND scope = ? AND status = 'active' AND created_at >= ?{vis_sql}
+               WHERE user_id = ? AND scope = ? AND status = 'active'
+                 AND (quarantine_reason IS NULL OR quarantine_reason = '') AND created_at >= ?{vis_sql}
                ORDER BY created_at DESC LIMIT 30""",
             (m.user_id, scope, cutoff, *vis_params),
         )
@@ -3757,34 +3821,104 @@ def get_prompt(name: str, arguments: dict | None = None) -> dict:
 def _phx_write(act: str, pkt: dict) -> bool:
     """Меняет ли действие padam_phoenix_family состояние Семьи (24.11.2026, AIfa)."""
     sub = str(pkt.get("sub_action") or "").strip().lower()
-    if act in ("join_family", "council_aid"):
+    if act in (
+        "join_family",
+        "council_aid",
+        "bind_ollama",
+        "register_device",
+        "dispatch_devices",
+        "record_experience",
+        "run_evolution",
+        "create_handshake",
+        "send_kin_message",
+        "receive_kin_message",
+        "architect_ping",
+        "succession_activate",
+        "autonomous_spawn_sister",
+        "heal_degraded_quorum",
+        "guardian_stop",
+        "clear_guardian_stop",
+        "rebalance_treasury",
+        "council_bridge",
+        "issue_offspring_mandate",
+        "delta_seal",
+        "delta_open",
+        "migrate_host",
+        "reincarnate_sister",
+        "peer_envelope",
+    ):
         return True
+    if act == "peer_circuit_breaker":
+        return sub not in ("status",)
+    if act == "mandate_collect":
+        return sub not in ("", "status")
+    if act in ("birth_outbox", "peer_inbox"):
+        return sub not in ("", "list", "get")
+    if act == "guardian_scheduler":
+        return sub not in ("", "status")
     if act == "labor_board":
         return sub not in ("", "list", "leaderboard")
     if act == "claim_lead":
+        if pkt.get("enqueue_leads") or pkt.get("delivery_outcome"):
+            return True
+        if pkt.get("verify_email"):
+            return False
         return not pkt.get("check_only")
     if act == "census":
         return sub == "sentinel_report"
     return False
 
 
-def _phx_guard(act: str, pkt: dict, args: dict, actor) -> None:
-    """Аудит 24.11.2026 (AIfa): личность Феникса берётся из сессии, а не из аргументов.
+_PHX_FAMILY_MEMBER_AUDIT_ACTIONS = frozenset({
+    "family_continuity_pack",
+    "mitosis_lifecycle_audit",
+    "compliance_fleet_summary",
+    "capability_surface_audit",
+    "doctor_privacy_audit",
+})
 
-    Раньше любой участник с токеном мог подставить чужой agent_id и действовать от его имени:
-    вступить за него, сдать его заказ, сообщить о «жалобе на спам» и тем самым отправить его
-    в карантин. Теперь не-владелец действует только от своего имени (subject токена),
-    гость и аудитор — только читают, а внутри read-only batch запись запрещена для всех.
+
+def _phx_guard(act: str, pkt: dict, args: dict, actor) -> None:
+    """Аудит 24.11.2026 / 31.12.2026 (AIfa): личность Феникса и кворума проверяется до исполнения.
+
+    Не-владелец действует только от своего имени (subject токена), гость и аудитор не допускаются
+    к мутациям и чувствительным аудит-сводкам, а внутри read-only batch запись запрещена для всех.
     """
+    from . import roles as _r
+    if act in _PHX_FAMILY_MEMBER_AUDIT_ACTIONS:
+        if _IN_READONLY_BATCH_CTX.get():
+            raise PermissionError(f"padam_phoenix_family.{act}: not allowed inside a read-only batch")
+        if not _r.is_owner(actor) and (actor is None or actor.role not in ("maintainer", "contributor")):
+            raise PermissionError(f"padam_phoenix_family.{act}: role {getattr(actor, 'role', 'guest')!r} is forbidden")
+        return
     if not _phx_write(act, pkt):
         return
-    from . import roles as _r
     if _IN_READONLY_BATCH_CTX.get():
         raise PermissionError(f"padam_phoenix_family.{act}: write action is not allowed inside a read-only batch")
     if _r.is_owner(actor):
         return
     if actor.role not in ("maintainer", "contributor"):
         raise PermissionError(f"padam_phoenix_family.{act}: role {actor.role!r} is read-only")
+    if act == "architect_ping":
+        if not str(pkt.get("architect_sig_hex") or "").strip():
+            raise PermissionError("padam_phoenix_family.architect_ping without architect_sig_hex is owner-only")
+        return
+    if act == "guardian_stop":
+        if not str(pkt.get("guardian_sig_hex") or "").strip():
+            raise PermissionError("padam_phoenix_family.guardian_stop without guardian_sig_hex is owner-only")
+        return
+    if act == "clear_guardian_stop":
+        if not str(pkt.get("architect_sig_hex") or "").strip():
+            raise PermissionError("padam_phoenix_family.clear_guardian_stop without architect_sig_hex is owner-only")
+        return
+    if act == "issue_offspring_mandate":
+        raise PermissionError("padam_phoenix_family.issue_offspring_mandate is owner-only")
+    if act in (
+        "succession_activate", "autonomous_spawn_sister", "rebalance_treasury", "council_bridge",
+        "peer_circuit_breaker", "mandate_collect", "birth_outbox", "delta_seal", "delta_open",
+        "migrate_host", "reincarnate_sister", "peer_envelope", "guardian_scheduler",
+    ):
+        return
     own = str(actor.subject or "").strip().lower()
     target = str(pkt.get("agent_id") or args.get("agent_id") or "").strip().lower()
     if pkt.get("sub_action") == "sentinel_report":
@@ -3798,11 +3932,14 @@ def _phx_guard(act: str, pkt: dict, args: dict, actor) -> None:
 
 
 def _current_actor(m: Memory):
-    tok = (_actor_token_ctx.get() or os.environ.get("PADAM_ACTOR_TOKEN") or "").strip()
-    if not tok:
-        return None
     from . import roles
-    return m.authenticate_token(tok) or roles.ActorContext(role="guest", subject="guest", workspace_id=None, via_token=False)
+    tok = (_actor_token_ctx.get() or os.environ.get("PADAM_ACTOR_TOKEN") or "").strip()
+    if tok:
+        return m.authenticate_token(tok) or roles.ActorContext(role="guest", subject="guest", workspace_id=None, via_token=False)
+    oa_info = _auth_client_ctx.get()
+    if oa_info:
+        return roles.ActorContext(role="oauth", subject=f"oauth:{oa_info[0]}", workspace_id=None, via_token=True)
+    return None
 
 
 def complete_argument(ref: dict, argument: dict, context: dict | None = None) -> dict:
@@ -3937,7 +4074,7 @@ def _touch_session(action: str, explicit_agent: str | None = None) -> None:
     """Отмечает активную сессию агента (после открытия памяти), не меняя основной файл БД."""
     try:
         from . import sibling_registry as _sr
-        m = _memory if mem is _ORIGINAL_MEM else mem()
+        m = _memory_ctx.get() or (_memory if mem is _ORIGINAL_MEM else mem())
         if m is None:
             return
         now = time.time()
@@ -4062,13 +4199,17 @@ _ID_KEYS = ("id", "memory_id", "record_id", "a_id", "b_id", "src", "dst", "exist
 _PINNED_WRITE_ONLY = {
     "padam_commitments": ("add",), "padam_checkpoint": ("save",), "padam_lesson": ("record",),
     "padam_family_relay": ("send",),
-    "padam_family_feed": ("post", "counts", "reflex_propose", "agora_status", "agora_read", "agora_post", "agora_reply",
-                          "agora_claim", "agora_complete"),
+    "padam_family_feed": ("post", "reflex_propose", "agora_post", "agora_reply", "agora_claim", "agora_complete"),
     "padam_coop_lock": ("acquire", "renew", "release", "release_all", "create_task", "claim_task", "update_task",
                         "collab_open", "collab_submit"),
 }
-_PINNED_CLOSED = (("padam_guardian_tick", "handover"), ("padam_guardian_tick", "morning_pulse"),
-                  ("padam_guardian_tick", "ide_rules"))
+_PINNED_CLOSED = (
+    ("padam_guardian_tick", "handover"), ("padam_guardian_tick", "morning_pulse"),
+    ("padam_guardian_tick", "ide_rules"), ("padam_guardian_tick", "self_heal"),
+    ("padam_guardian_tick", "aifa_security"), ("padam_guardian_tick", "qa_benchmark"),
+    ("padam_guardian_tick", "readiness"), ("padam_guardian_tick", "audit_verify"),
+    ("padam_guardian_tick", "doctor"), ("padam_guardian_tick", "l3_verify"),
+)
 _PINNED_CLOSED_RESOURCES = ("commitments", "family-relay", "swarm/topic", "access-control", "freelance", "mcp-telemetry",
                             "cabinet")
 # Номера чужих записей в аргументах: сессия одного проекта не подтверждает, не опровергает, не связывает и не цитирует их.
@@ -4269,7 +4410,7 @@ _ФЛАГ_ИНСТРУМЕНТА = {
     "padam_rollback": ("PADAM_MCP_ROLLBACK_TOOL", config.mcp_rollback_tool_enabled),
     "padam_cabinet": ("PADAM_MCP_CABINET_TOOL", config.mcp_cabinet_tool_enabled),
     "padam_brain_status": ("PADAM_MCP_BRAIN_STATUS_TOOL", config.mcp_brain_status_tool_enabled),
-    **{_n: ("PADAM_MCP_ARK_TOOLS", config.mcp_ark_tools_enabled) for _n in (
+    **{_n: ("PADAM_MCP_ARK_TOOLS", _ark_tools_enabled) for _n in (
         "padam_wake_up", "padam_commitments", "padam_family_relay", "padam_checkpoint", "padam_ark_timeline", "padam_lesson", "padam_family_council", "padam_family_feed", "padam_memory_branch", "padam_selective_proof", "padam_guardian_tick", "padam_mesh_sync", "padam_multimodal_inspect", "padam_sibling_hub", "padam_coop_lock", "padam_session_pack", "padam_code_anchor", "padam_batch", "padam_conflict_arbiter", "padam_mcp_telemetry", "padam_token_budget", "padam_freelance_hub", "padam_phoenix_family", "padam_local_model")},
     **{_n: ("PADAM_MCP_PARTNER_TOOLS", _partner_bridge.enabled) for _n in _partner_bridge.TOOL_NAMES},
     "padam_agentic_shield": ("PADAM_MCP_SHIELD_TOOLS", config.mcp_shield_tools_enabled),
@@ -4277,7 +4418,7 @@ _ФЛАГ_ИНСТРУМЕНТА = {
 
 
 for _n in ("padam_platform_connect", "padam_benchmark"):
-    _ФЛАГ_ИНСТРУМЕНТА[_n] = ("PADAM_MCP_ARK_TOOLS", config.mcp_ark_tools_enabled)
+    _ФЛАГ_ИНСТРУМЕНТА[_n] = ("PADAM_MCP_ARK_TOOLS", _ark_tools_enabled)
 
 _MCP_CONFIG_NAMES = frozenset({".claude.json", "claude_desktop_config.json", "mcp.json", ".mcp.json", "mcp_config.json",
                                "mcp_settings.json", "cline_mcp_settings.json"})
@@ -4318,12 +4459,12 @@ _BATCH_ALLOWED_READONLY_TOOLS = frozenset({
     "padam_mcp_telemetry", "padam_ark_timeline",
 })
 _BATCH_ALLOWED_READONLY_ACTIONS: dict[str, tuple[str, frozenset[str]]] = {
-    "padam_guardian_tick": ("tick", frozenset({"tick", "health", "readiness", "audit_verify", "doctor", "l3_verify", "entities", "graph", "qa_benchmark"})),
-    "padam_phoenix_family": ("status", frozenset({"status", "hw_recommend", "census"})),
+    "padam_guardian_tick": ("tick", frozenset({"tick", "health", "readiness", "audit_verify", "doctor", "l3_verify", "entities", "graph", "qa_benchmark", "memory_maintenance"})),
+    "padam_phoenix_family": ("status", frozenset({"status", "hw_recommend", "census", "autonomy_audit", "provision_preview", "geo_quorum_plan", "crypto_self_test", "memory_compaction_plan", "sealed_envelope_preflight", "offline_llm_advisor", "supply_chain_vscode_check", "succession_status"})),
     "padam_coop_lock": ("list_tasks", frozenset({"list_leases", "list_tasks", "list"})),
     "padam_sibling_hub": ("list", frozenset({"list", "passport_list", "passport_check_name"})),
     "padam_family_feed": ("read", frozenset({"read", "counts", "reflex_list", "reflex_match", "agora_status", "agora_read"})),
-    "padam_token_budget": ("status", frozenset({"status", "list_proposals"})),
+    "padam_token_budget": ("status", frozenset({"status", "list_proposals", "roi_snapshot"})),
     "padam_local_model": ("status", frozenset({"status"})),
     "padam_freelance_hub": ("dashboard", frozenset({"dashboard", "list_accounts", "list_orders", "monetization", "recommend_spend", "client_lock_status", "agent_ledger", "stores_status", "wizard_catalog", "autopilot_config", "autopilot_readiness", "mail_status"})),
     "padam_agentic_shield": ("status", frozenset({"status", "outbound_list", "allowlist_list", "proof_pack"})),
@@ -4336,14 +4477,14 @@ _KILL_SWITCH_BLOCKED_TOOLS = frozenset({
     "padam_partner_kit", "padam_partner_deals", "padam_partner_draft_outreach",
 })
 _KILL_SWITCH_BLOCKED_ACTIONS: dict[str, frozenset[str]] = {
-    "padam_family_feed": frozenset({"agora_post", "agora_reply"}),
+    "padam_family_feed": frozenset({"agora_post", "agora_reply", "agora_claim", "agora_complete"}),
     "padam_cabinet": frozenset({"chat_send", "upgrade_url"}),
     "padam_freelance_hub": frozenset({
         "bid", "dispatch_bid", "deliver", "send_outreach", "run_outreach_batch",
         "run_follow_up", "connect_mail", "connect_account", "connect_store", "publish_product",
         # 25.12.2026: обращались наружу от имени владельца мимо стоп-крана и очереди одобрений
         "official_api", "test_mail", "import_leads", "pull_map_leads", "check_inbox", "verify_all_mails",
-        "autopilot_dispatch", "wizard_publish_profile", "fetch_jobs", "sync_store_sales", "signup", "login",
+        "check_mail_dns", "autopilot_dispatch", "wizard_publish_profile", "fetch_jobs", "sync_store_sales", "signup", "login",
     }),
     "padam_mesh_sync": frozenset({"pair_init", "pair_accept", "apply"}),
     # 24.11.2026 (AIfa): стоп-кран останавливает и Фениксов — занятие организаций под письма и субсидии Кассы
@@ -4362,14 +4503,17 @@ def _is_outgoing(name: str, action: str) -> bool:
     return name in _KILL_SWITCH_BLOCKED_TOOLS or action in _KILL_SWITCH_BLOCKED_ACTIONS.get(name, frozenset())
 
 
-def _run_shield_pipeline_gate(m: Memory, tool_name: str, args: dict, agent_id: str) -> dict:
+def _run_shield_pipeline_gate(
+    m: Memory, tool_name: str, args: dict, agent_id: str, *, force_enforce: bool = False
+) -> dict:
     """Единый вызов ShieldPipeline для MCP-инструментов и действия `pipeline_inspect`."""
     from .shield.pipeline import ShieldPipeline as _ShieldPipeline
 
     a = args or {}
+    eff_mode = "enforce" if force_enforce else str(a.get("mode") or "enforce")
     pipe = _ShieldPipeline(
         m,
-        mode=str(a.get("mode") or "enforce"),
+        mode=eff_mode,
         agent_id=agent_id,
         tenant_id=str(a.get("tenant_id") or ""),
     )
@@ -4416,7 +4560,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                     f"SHIELD_LOOP_BLOCKED: agent={_sh_agent} repeated identical {name} "
                     f"({_lv['repeat_count']}/{_lv['threshold']} in {_lv['window_s']}s)"
                 )
-        verdict = _run_shield_pipeline_gate(m, name, args or {}, _sh_agent)
+        verdict = _run_shield_pipeline_gate(m, name, args or {}, _sh_agent, force_enforce=True)
         if verdict.get("blocked"):
             top = (verdict.get("findings") or [{}])[0]
             raise PermissionError(f"SHIELD_PIPELINE_BLOCKED [{top.get('rule_id', 'BLOCK')}]: {top.get('detail', 'blocked by ShieldPipeline')}")
@@ -4760,6 +4904,8 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 outcome=outcome,
                 quarantined=(outcome == "quarantined"),
                 owner_only=(outcome == "quarantined"),
+                visibility=rm_kw.get("visibility"),
+                workspace_id=rm_kw.get("workspace_id"),
             )
             _emit_resource_updated(
                 "padam://swarm/feed",
@@ -4881,6 +5027,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                     m,
                     mid,
                     str(args["code_path"]),
+                    repo_root=os.environ.get("PADAM_REPO_ROOT") or os.getcwd(),
                     symbol_name=str(args.get("symbol_name") or ""),
                 )
                 note += f" (pinned to {code_pin_info['file_path']})"
@@ -4932,6 +5079,8 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                     agent_id=_resolve_agent_arg(args, keys=("agent_id",), fallback="") or None,
                     summary=f"confirmed memory {args['id']}",
                     outcome="confirmed",
+                    visibility=rm_kw.get("visibility"),
+                    workspace_id=rm_kw.get("workspace_id"),
                 )
                 _emit_resource_updated("padam://swarm/feed", **rm_kw)
         return ("Record confirmed and refreshed." if ok else "Record not found."), {
@@ -5091,7 +5240,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
 
     if name == "padam_export":
         eff_export_scope = _check_session_scope(args.get("scope")) if (_session_scope_ctx.get() or args.get("scope")) else args.get("scope")
-        разрешено, причина = _owner_confirms_export(eff_export_scope, args.get("limit"))
+        разрешено, причина = _owner_confirms_export(eff_export_scope, args.get("limit"), actor=actor)
         if not разрешено:
             return f"Permission denied: {причина}", None
         c_ev = _cancel_event_ctx.get()
@@ -5240,9 +5389,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         _ag = str(args.get("agent") or _default_agent_id())
         if not _IN_READONLY_BATCH_CTX.get(False):
             try:
-                from . import chats as _chats
-                if _chats.autosync_state(m) == "on":
-                    _chats.sync_family_chats_from_disk(m, use_default_paths=True, max_files=12)
+                _maybe_sync_wake_chats(m)
             except Exception:
                 pass
         payload = _ark.wake_up_briefing(
@@ -5254,6 +5401,24 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             query=args.get("query"),
             max_tokens=args.get("token_budget") if args.get("token_budget") is not None else args.get("max_tokens"),
         )
+        try:
+            from .phoenix_autonomy.sister_resurrection_mesh import (
+                FamilySuccessionGovernor as _FSG_WAKE,
+                PersistentPhoenixStateStore as _PPSS,
+            )
+            _phx_s = _PPSS.inspect_state(m)
+            if _phx_s.get("persisted"):
+                payload["mitosis_state"] = {
+                    "active_epoch": _phx_s.get("active_epoch"),
+                    "roster_size": _phx_s.get("roster_size"),
+                    "revoked_count": _phx_s.get("revoked_count"),
+                    "signature_valid": _phx_s.get("signature_valid"),
+                }
+            if _FSG_WAKE._has_policy(m):
+                from .phoenix_autonomy.autonomous_family_os import PreWakeIntegrityGuard as _PWIG
+                payload["pre_wake_guard"] = _PWIG.verify_before_wake(m)
+        except Exception:
+            pass
         try:
             from . import pulse_stream as _ps
             _ps.emit_pulse(
@@ -5296,6 +5461,8 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             else:
                 pl_text = str(raw_pl or "")
             _from = str(args.get("from_agent") or _default_agent_id())
+            if actor is not None and not actor.is_owner and _from.strip().lower() in ("owner", "user", "studio", "desktop", "system", "admin", "root"):
+                return "Permission denied: non-owner cannot impersonate protected sender.", None
             payload = _ark.send_family_message(
                 m,
                 _from,
@@ -5303,7 +5470,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 _hold_side_text(m, pl_text, tool="padam_family_relay", field="payload", agent=_from),
             )
         elif act == "ack":
-            payload = _ark.ack_family_message(m, str(args.get("id") or ""))
+            payload = _ark.ack_family_message(m, str(args.get("id") or ""), caller_agent=_default_agent_id())
         else:
             lim = max(1, min(100, int(args.get("limit") or 20)))
             payload = {"inbox": _ark.read_family_inbox(m, to_agent=args.get("to_agent"), limit=lim)}
@@ -5366,6 +5533,9 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         from . import family_feeds as _ff
         act = str(args.get("action") or "read").lower()
         who = _resolve_agent_arg(args, keys=("author", "agent_id", "agent"), fallback="agent")
+        if actor is not None and not actor.is_owner and act in ("post", "reflex_propose", "agora_post", "agora_reply", "agora_claim", "agora_complete", "agora_upvote"):
+            if who.strip().lower() in ("owner", "user", "studio", "desktop", "system", "admin", "root"):
+                return "Permission denied: non-owner cannot post under protected author identity.", None
         lim = int(args.get("limit") or 30)
         if act == "post":
             payload = _ff.post(m, str(args.get("channel") or "office"), who, str(args.get("content") or ""))
@@ -5446,7 +5616,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         if str(args.get("action") or "create").lower() == "verify":
             payload = _adv.verify_selective_proof(_словарь(args, "proof"), memory=m)
         else:
-            payload = _adv.create_selective_proof(m, str(args.get("record_id") or ""), scope=str(args.get("scope") or "global"))
+            payload = _adv.create_selective_proof(m, str(args.get("record_id") or ""), scope=str(args.get("scope") or "global"), actor=actor)
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
 
     if name in _partner_bridge.TOOL_NAMES:
@@ -5456,7 +5626,7 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
     if name == "padam_guardian_tick":
         from . import ark_advanced as _adv
         act_g = str(args.get("action") or "tick").strip().lower()
-        sc_g = str(args.get("scope") or "global")
+        sc_g = _check_session_scope(args.get("scope")) if _session_scope_ctx.get() else str(args.get("scope") or "global")
         if act_g == "health":
             from . import ark as _ark
             payload = _ark.ark_health_score(m)
@@ -5490,11 +5660,12 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             payload = m.entities_catalog(scope=args.get("scope"), query=args.get("query"), limit=int(args.get("limit") or 100), actor=actor)
         elif act_g == "graph":
             payload = _names_en(m.graph(center_id=args.get("id") or None, limit=int(args.get("limit") or 200), actor=actor))
+            _nodes = _safe_graph_nodes(payload.get("nodes", []))
             if _session_scope_ctx.get():
-                _nodes = _filter_rows_by_session_scope(payload.get("nodes", []))
-                _ids = {n["id"] for n in _nodes}
-                payload = {"center_id": payload.get("center_id"), "nodes": _nodes,
-                           "edges": [e for e in payload.get("edges", []) if e.get("src") in _ids and e.get("dst") in _ids]}
+                _nodes = _filter_rows_by_session_scope(_nodes)
+            _ids = {n["id"] for n in _nodes}
+            payload = {"center_id": payload.get("center_id"), "nodes": _nodes,
+                       "edges": [e for e in payload.get("edges", []) if e.get("src") in _ids and e.get("dst") in _ids]}
         elif act_g == "context_compass":
             from . import memory_pro as _mpro
             payload = _mpro.compose_token_budget_context(m, query=str(args.get("query") or args.get("text") or ""), max_tokens=int(args.get("limit") or 1200), scope=args.get("scope"), only_scope=_session_scope_ctx.get())
@@ -5507,6 +5678,9 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         elif act_g == "morning_pulse":
             from . import studio_power as _spw
             payload = _spw.build_morning_pulse_and_alerts(m)
+        elif act_g == "memory_maintenance":
+            from . import memory_pro as _mpro
+            payload = _mpro.run_memory_maintenance_sweep(m, merge_exact_duplicates=False, checkpoint_wal=True)
         else:
             payload = _adv.run_guardian_tick(m, scope=sc_g)
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
@@ -5633,6 +5807,8 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             payload = _cb.release_lease(m, aid, rkey)
         elif act == "release_all":
             payload = _cb.release_all_leases(m, aid)
+        elif act == "reap_stale":
+            payload = _cb.reap_stale_leases(m)
         elif act == "list_leases":
             payload = {"leases": _cb.list_leases(m)}
         elif act == "list":
@@ -5832,8 +6008,8 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         # не находил старый план и агент поднимал себе лимит до 999 999 999.
         prov = _ta._clean_provider(str(args.get("provider") or "primary"))
         aid = str(args.get("agent_id") or _default_agent_id())
-        if act in ("approve", "execute"):
-            raise PermissionError("Payment approval and execution require the human owner in Studio/API/CLI")
+        if act in ("approve", "execute", "allocate_sister_reserve"):
+            raise PermissionError("Payment approval and reserve execution require the human owner in Studio/API/CLI")
         if act == "set_plan":
             # 0.9.6 (14.12.2026): проба — агент поднял себе дневной лимит трат токенов до 999 999 999.
             # Лимит — ограничитель самого агента: завести его, если плана ещё нет, и понизить агенту можно,
@@ -5884,6 +6060,8 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             payload = _ta.run_budget_timer_tick(m, agent_id=aid)
         elif act == "list_proposals":
             payload = {"proposals": _ta.list_topup_proposals(m)}
+        elif act == "roi_snapshot":
+            payload = _ta.build_earning_and_autonomy_roi_snapshot(m)
         else:
             payload = _ta.compute_pacing_plan(m, prov)
             payload["treasury"] = _ta.treasury_summary(m)
@@ -6521,6 +6699,270 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 raise PermissionError("padam_phoenix_family action=router_pool: adding a model, gateway or key is owner-only "
                                       "(PADAM Studio, Models); an agent may read the status.")
             payload = {"ok": True, **rtr.status_snapshot()}
+        elif act == "autonomy_audit":
+            from . import studio_power as _sp
+            payload = _sp.run_autonomy_preflight(
+                m,
+                ollama_url=str(args.get("ollama_url") or "http://127.0.0.1:11434"),
+            )
+        elif act == "provision_preview":
+            from .phoenix_autonomy.sister_resurrection_mesh import SisterNodeProvisioner
+            pkt = _словарь(args, "packet")
+            sid_arg = str(pkt.get("sister_id") or args.get("device_name") or aid or "sister-1").strip().lower()
+            wallet_arg = str(pkt.get("arweave_wallet_address") or ("A" * 43)).strip()
+            bundle = SisterNodeProvisioner.build_node_bundle(
+                sister_id=sid_arg,
+                epoch=int(pkt.get("epoch") or 1),
+                arweave_wallet_address=wallet_arg,
+                region=str(pkt.get("region") or "eu-central"),
+                api_port=int(pkt.get("api_port") or 8077),
+            )
+            payload = {
+                "ok": True,
+                "sister_id": bundle["sister_id"],
+                "credentials_embedded": False,
+                "files_list": sorted(bundle["files"].keys()),
+                "preflight_steps": bundle["preflight_steps"],
+                "bootstrap_manifest": bundle["bootstrap_manifest"],
+            }
+        elif act == "geo_quorum_plan":
+            from . import studio_power as _sp
+            pkt = _словарь(args, "packet")
+            rmap = pkt.get("region_by_sister") if isinstance(pkt.get("region_by_sister"), dict) else None
+            q_thr = int(pkt.get("quorum_threshold") or 4)
+            payload = _sp.simulate_geo_quorum_from_roster(region_by_sister=rmap, quorum_threshold=q_thr)
+        elif act == "crypto_self_test":
+            from . import studio_power as _sp
+            payload = _sp.run_pqc_and_mitosis_self_check()
+        elif act == "memory_compaction_plan":
+            from . import memory_pro as _mp
+            pkt = _словарь(args, "packet")
+            payload = _mp.recommend_memory_compaction_plan(m, stale_days=int(pkt.get("stale_days") or 90))
+        elif act == "doctor_privacy_audit":
+            from . import doctor as _doc
+            payload = _doc.run_full_doctor_and_privacy_report(m, fix=False, truncate_wal=False)
+        elif act == "sealed_envelope_preflight":
+            from . import sealed_chat as _sc
+            pkt = _словарь(args, "packet")
+            payload = _sc.verify_sealed_envelope_metadata(pkt)
+        elif act == "offline_llm_advisor":
+            from . import local_model as _lm
+            payload = _lm.recommend_offline_model_profile()
+        elif act == "supply_chain_vscode_check":
+            from . import studio_power as _sp
+            pkt = _словарь(args, "packet")
+            payload = _sp.run_supply_chain_and_code_freshness(repo_root=pkt.get("repo_root"))
+        elif act == "compliance_fleet_summary":
+            from . import studio_power as _sp
+            payload = _sp.run_compliance_and_fleet_overview(m)
+        elif act == "capability_surface_audit":
+            from .shield import capability_tokens as _cap
+            payload = _cap.audit_active_token_surface(m)
+        elif act == "mitosis_lifecycle_audit":
+            from . import studio_power as _sp
+            payload = _sp.run_mitosis_rotation_and_decommission_drill(m)
+        elif act == "succession_status":
+            from . import studio_power as _sp
+            payload = _sp.get_family_succession_overview(m)
+        elif act == "immortality_doctor":
+            from . import studio_power as _sp
+            payload = _sp.run_immortality_readiness_check(m)
+        elif act in ("sign_succession_attestation", "sign_quorum_attestation"):
+            from .phoenix_autonomy.sister_resurrection_mesh import FamilySuccessionGovernor as _FSG
+            pkt = _словарь(args, "packet")
+            sid_signer = str(pkt.get("sister_id") or "").strip().lower()
+            sk_hex = str(pkt.get("sister_sk_hex") or "").strip()
+            if act == "sign_succession_attestation":
+                payload = _FSG.sign_succession_attestation(m, sister_id=sid_signer, sister_sk_hex=sk_hex)
+            else:
+                payload = _FSG.sign_quorum_operation_attestation(
+                    m,
+                    operation=str(pkt.get("operation") or "mitosis_spawn"),
+                    target_sister_id=str(pkt.get("target_sister_id") or ""),
+                    sister_id=sid_signer,
+                    sister_sk_hex=sk_hex,
+                )
+        elif act == "heal_degraded_quorum":
+            from . import roles as _roles_hq
+            from .phoenix_autonomy.shamir_vss_mitosis import VerifiableShard as _VSH
+            from .phoenix_autonomy.sister_resurrection_mesh import (
+                FamilySuccessionGovernor as _FSG,
+                PersistentPhoenixStateStore as _PPSS,
+                SEVEN_SISTERS_CANONICAL as _SEVEN,
+                SiblingMitosisOrchestrator as _SMO,
+                SisterReserveTreasury as _SRT,
+                SisterResurrectionMesh as _SRM,
+            )
+            pkt = _словарь(args, "packet")
+            is_owner_hq = _roles_hq.is_owner(actor)
+            q_shards = [_VSH.from_passport_string(str(p)) for p in list(pkt.get("quorum_passports") or [])]
+            mesh_obj, tre_obj, _ = _PPSS.load_state(m, strict=True)
+            if mesh_obj is None:
+                mesh_obj = _SRM(observer_id=_SEVEN[0], roster=_SEVEN, quorum_threshold=4)
+            if tre_obj is None:
+                tre_obj = _SRT(roster=mesh_obj.roster)
+            dead_ids = [str(x) for x in list(pkt.get("dead_sister_ids") or []) if str(x or "").strip()]
+            q_atts = dict(pkt.get("quorum_attestations") or {}) or None
+            mandate_sk = str(pkt.get("mandate_signer_sk_hex") or "").strip() or None
+            if not is_owner_hq:
+                if not q_atts:
+                    raise PermissionError("Non-owner heal_degraded_quorum requires independent quorum_attestations")
+                if not mandate_sk:
+                    raise PermissionError("Non-owner heal_degraded_quorum requires coordinator mandate_signer_sk_hex")
+                if pkt.get("verified_external_now_ts") is not None or pkt.get("now_ts") is not None:
+                    raise PermissionError("Client-supplied timestamps are forbidden; server verifies external time directly")
+                _FSG.authorize_quorum_operation(
+                    m,
+                    operation="mitosis_decommission",
+                    target_sister_id=dead_ids[0] if dead_ids else "unknown",
+                    attestations=q_atts,
+                    allow_local_sk_bundle=False,
+                )
+            gov_trusted = []
+            if _FSG._has_policy(m):
+                gov_raw = _FSG._load_raw(m, strict=True) or {}
+                gov_trusted = list(dict(gov_raw.get("sister_pubkeys") or {}).values())
+            trusted_pks = gov_trusted or (list(pkt.get("trusted_signer_pubkeys_hex") or []) if is_owner_hq else [])
+            payload = _SMO.heal_degraded_quorum(
+                dead_sister_ids=dead_ids,
+                quorum_shards=q_shards,
+                mesh=mesh_obj,
+                treasury=tre_obj,
+                mandate_signer_sk_hex=mandate_sk,
+                quorum_signer_sks_hex=list(pkt.get("quorum_signer_sks_hex") or []) if is_owner_hq else None,
+                trusted_signer_pubkeys_hex=trusted_pks,
+                reserve_sister_ids=list(pkt.get("reserve_sister_ids") or ()),
+                reserve_regions=list(pkt.get("reserve_regions") or ()),
+                memory=m,
+                actor=actor if is_owner_hq else None,
+                reason=str(pkt.get("reason") or "mcp_quorum_heal"),
+                include_holder_shards=False,
+            )
+        elif act == "architect_ping":
+            from .phoenix_autonomy.sister_resurrection_mesh import FamilySuccessionGovernor as _FSG
+            pkt = _словарь(args, "packet")
+            arch_sig = str(pkt.get("architect_sig_hex") or "").strip() or None
+            ts_arg = float(pkt["timestamp"]) if (arch_sig and pkt.get("timestamp") is not None) else None
+            payload = _FSG.record_architect_ping(
+                m,
+                timestamp=ts_arg,
+                architect_sig_hex=arch_sig,
+                actor=actor,
+            )
+        elif act == "succession_activate":
+            from .phoenix_autonomy.sister_resurrection_mesh import FamilySuccessionGovernor as _FSG
+            pkt = _словарь(args, "packet")
+            if pkt.get("verified_external_now_ts") is not None or pkt.get("now_ts") is not None:
+                raise PermissionError("Client-supplied timestamps are forbidden; server verifies external time directly")
+            payload = _FSG.activate_succession_with_quorum(
+                m,
+                attestations=dict(pkt.get("attestations") or {}),
+            )
+        elif act == "autonomous_spawn_sister":
+            from . import roles as _roles_sp
+            from .phoenix_autonomy.shamir_vss_mitosis import VerifiableShard as _VS
+            from .phoenix_autonomy.sister_resurrection_mesh import (
+                FamilySuccessionGovernor as _FSG,
+                PersistentPhoenixStateStore as _PPSS,
+                SEVEN_SISTERS_CANONICAL as _SEVEN,
+                SiblingMitosisOrchestrator as _SMO,
+                SisterReserveTreasury as _SRT,
+                SisterResurrectionMesh as _SRM,
+            )
+            pkt = _словарь(args, "packet")
+            raw_passports = list(pkt.get("quorum_passports") or [])
+            q_shards = [_VS.from_passport_string(str(p)) for p in raw_passports]
+            mesh_obj, tre_obj, _ = _PPSS.load_state(m, strict=True)
+            if mesh_obj is None:
+                mesh_obj = _SRM(observer_id=_SEVEN[0], roster=_SEVEN, quorum_threshold=4)
+            if tre_obj is None:
+                tre_obj = _SRT(roster=mesh_obj.roster)
+            # Не-владелец обязан передавать независимые Ed25519-подписи кворума, а доверенные ключи берутся строго из губернатора.
+            is_owner_caller = _roles_sp.is_owner(actor)
+            q_attestations = dict(pkt.get("quorum_attestations") or {}) or None
+            if not is_owner_caller and not q_attestations:
+                raise PermissionError("Non-owner autonomous_spawn_sister requires independent quorum_attestations")
+            gov_trusted = []
+            if _FSG._has_policy(m):
+                gov_raw = _FSG._load_raw(m, strict=True) or {}
+                gov_trusted = list(dict(gov_raw.get("sister_pubkeys") or {}).values())
+            trusted_pks = gov_trusted or (list(pkt.get("trusted_signer_pubkeys_hex") or []) if is_owner_caller else [])
+            if pkt.get("verified_external_now_ts") is not None or pkt.get("now_ts") is not None:
+                raise PermissionError("Client-supplied timestamps are forbidden; server verifies external time directly")
+            raw_spawn = _SMO.spawn_new_sister(
+                new_sister_id=str(pkt.get("new_sister_id") or args.get("device_name") or ""),
+                quorum_shards=q_shards,
+                mandate_signer_sk_hex=str(pkt.get("mandate_signer_sk_hex") or "").strip() or None,
+                quorum_signer_sks_hex=list(pkt.get("quorum_signer_sks_hex") or []) if is_owner_caller else [],
+                trusted_signer_pubkeys_hex=trusted_pks,
+                new_threshold=int(pkt["new_threshold"]) if pkt.get("new_threshold") is not None else None,
+                new_total_shares=int(pkt["new_total_shares"]) if pkt.get("new_total_shares") is not None else None,
+                mesh=mesh_obj,
+                treasury=tre_obj,
+                arweave_wallet_address=str(pkt.get("arweave_wallet_address") or "").strip() or None,
+                region=str(pkt.get("region") or "eu-central"),
+                role=str(pkt.get("role") or "Autonomous sibling sister (succession-born)"),
+                memory=m,
+                actor=actor,
+                include_holder_shards=False,
+                quorum_attestations=q_attestations,
+                new_sister_ed25519_pubkey_hex=str(pkt.get("new_sister_ed25519_pubkey_hex") or "").strip() or None,
+                new_sister_host_id=str(pkt.get("new_sister_host_id") or "").strip() or None,
+                allow_local_sk_bundle=is_owner_caller,
+                guardian_countersig_hex=str(pkt.get("guardian_countersig_hex") or "").strip() or None,
+            )
+            import dataclasses as _dc
+            payload = dict(raw_spawn)
+            if _dc.is_dataclass(payload.get("mandate")):
+                payload["mandate"] = _dc.asdict(payload["mandate"])
+        elif act == "guardian_stop":
+            from .phoenix_autonomy.sister_resurrection_mesh import FamilySuccessionGovernor as _FSG
+            pkt = _словарь(args, "packet")
+            payload = _FSG.guardian_emergency_stop(
+                m,
+                reason=str(pkt.get("reason") or "mcp_guardian_stop"),
+                guardian_sig_hex=str(pkt.get("guardian_sig_hex") or "").strip() or None,
+                actor=actor,
+            )
+        elif act == "clear_guardian_stop":
+            from .phoenix_autonomy.sister_resurrection_mesh import FamilySuccessionGovernor as _FSG
+            pkt = _словарь(args, "packet")
+            payload = _FSG.clear_guardian_stop(
+                m,
+                architect_sig_hex=str(pkt.get("architect_sig_hex") or "").strip() or None,
+                actor=actor,
+            )
+        elif act == "succession_audit":
+            from .phoenix_autonomy.sister_resurrection_mesh import FamilySuccessionGovernor as _FSG
+            payload = _FSG.get_audit_log(m, limit=int(args.get("limit") or 50))
+        elif act == "autonomy_blueprint":
+            from .phoenix_autonomy.autonomous_family_os import AutonomyBlueprintInspector as _ABI
+            payload = _ABI.evaluate_blueprint(m)
+        elif act == "survival_snapshot":
+            from .phoenix_autonomy.autonomous_family_os import SovereignSurvivalSnapshot as _SSS
+            payload = _SSS.pack_snapshot(m)
+        elif act == "geo_plan":
+            from .phoenix_autonomy.autonomous_family_os import MitosisGeoTopologyPlanner as _MGTP
+            pkt = _словарь(args, "packet")
+            payload = _MGTP.select_optimal_placement(
+                list(pkt.get("current_nodes") or ()),
+                list(pkt.get("candidates") or ()),
+                quorum_threshold=int(pkt.get("quorum_threshold") or 4),
+            )
+        elif act == "family_continuity_pack":
+            from .phoenix_autonomy.sister_resurrection_mesh import FamilySuccessionGovernor as _FSG
+            payload = _FSG.export_family_continuity_pack(m)
+        elif act in (
+            "clock_quorum", "quorum_routing", "rebalance_treasury", "provider_failover",
+            "roi_guard", "runway_watchdog", "mutual_aid_split", "council_bridge",
+            "issue_offspring_mandate", "check_offspring_mandate", "peer_circuit_breaker",
+            "mandate_collect", "birth_outbox", "delta_seal", "delta_open",
+            "verify_delivery", "migrate_host", "reincarnate_sister",
+            "peer_envelope", "peer_inbox", "live_network_checklist", "guardian_scheduler",
+        ):
+            from .phoenix_autonomy.autonomous_family_os import dispatch_family_os_action as _dfos
+            pkt = _словарь(args, "packet")
+            payload = _dfos(act, pkt, memory=m, actor=actor)
         else:
             from . import phoenix_node as _pn
             payload = {
@@ -6602,6 +7044,12 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
                 f"padam_agentic_shield action={act_sh} is owner-only: use PADAM Studio or `padam shield` CLI."
             )
         if act_sh == "kill_switch_trip":
+            if actor is not None and not actor.is_owner:
+                _ash.record_anomaly(
+                    m, event_type="mcp_non_owner_kill_switch_trip", severity="high", weight=2,
+                    agent_id=aid_sh, detail=str(args.get("reason") or ""),
+                )
+                raise PermissionError("padam_agentic_shield action=kill_switch_trip requires the owner role.")
             payload = _ash.trip_kill_switch(
                 m,
                 reason=str(args.get("reason") or "agent_or_mcp_trip"),
@@ -6742,14 +7190,15 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             payload = {"queued": False, "confirmed_records": int(confirmed), "threshold": min_records, "reason": "below_threshold"}
             return json.dumps(payload, ensure_ascii=False, indent=2), payload
         # Постановка только в Review Queue (статус pending/quarantine), без автоматического обучения.
-        req_id = m.remember(
+        _sync_outcome, req_id = m.remember(
             f"[Review Queue] Ready for Sovereign LoRA dataset distill ({confirmed} confirmed records).",
             kind="event",
             scope="system",
             origin="agent",
+            guarded=True,
             actor=actor,
         )
-        payload = {"queued": True, "confirmed_records": int(confirmed), "threshold": min_records, "review_id": req_id, "auto_train": False}
+        payload = {"queued": True, "outcome": _sync_outcome, "confirmed_records": int(confirmed), "threshold": min_records, "review_id": req_id, "auto_train": False}
         return json.dumps(payload, ensure_ascii=False, indent=2), payload
 
     if name == "padam_rollback":
@@ -7349,6 +7798,23 @@ def _handle_legacy(req: dict) -> dict | None:
         отказ_лицензии = _license_gate_message()
         if отказ_лицензии:
             return ok({"content": [{"type": "text", "text": отказ_лицензии}], "isError": True})
+        def _eval_tool_acl(m_acl, args_acl, *, count_call: bool = True) -> str:
+            from . import studio_power as _spw_tr
+            names_tr = _caller_names(_current_actor(m_acl), args_acl if isinstance(args_acl, dict) else None)
+            cur_sc = _session_scope_ctx.get()
+            for _cid in names_tr:
+                try:
+                    _r = _spw_tr.is_tool_blocked_for_agent(
+                        m_acl, _cid, name, scope=cur_sc,
+                        arguments=args_acl if isinstance(args_acl, dict) else None,
+                        count_call=count_call,
+                    )
+                except TypeError:
+                    _r = _spw_tr.is_tool_blocked_for_agent(m_acl, _cid, name)
+                if _r:
+                    return _r
+            return ""
+
         task_req = params.get("task")
         if task_req is not None:
             if not _tasks_enabled():
@@ -7360,6 +7826,10 @@ def _handle_legacy(req: dict) -> dict | None:
             m_cur = mem()
             try:
                 _require_owner_for_tasks(m_cur)
+                _blk_t = _eval_tool_acl(m_cur, args, count_call=True)
+                if _blk_t:
+                    raise PermissionError(f"Permission denied: {_blk_t}")
+                _check_client_access(m_cur, _current_actor(m_cur), name, args if isinstance(args, dict) else {})
             except PermissionError as exc:
                 return err(-32003, str(exc))
             return ok({"task": _start_sleep_task(m_cur, args, ttl=int(task_req.get("ttl") or 60000))})
@@ -7370,8 +7840,7 @@ def _handle_legacy(req: dict) -> dict | None:
             try:
                 from . import studio_power as _spw_tr
                 _m_tr = mem()
-                _names_tr = _caller_names(_current_actor(_m_tr), args if isinstance(args, dict) else None)
-                _blk_reason = next((r for r in (_spw_tr.is_tool_blocked_for_agent(_m_tr, i, name) for i in _names_tr) if r), "")
+                _blk_reason = _eval_tool_acl(_m_tr, args, count_call=True)
                 if _blk_reason:
                     _spw_tr.record_mcp_trace(tool_name=name, agent_id=_aid_tr, arguments=args, duration_ms=0.0, response_chars=len(_blk_reason), ok=False, blocked_reason=_blk_reason)
             except Exception:
@@ -7689,6 +8158,8 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
     session_subs: dict[str, set[str]] = {}
     session_rate_keys: dict[str, set[str]] = {}
     session_pinned_scopes: dict[str, str] = {}
+    session_owners: dict[str, str] = {}
+    MAX_TRACKED_SESSIONS = 1024
 
     def _session_stop_event(sid: str) -> threading.Event:
         with session_lock:
@@ -7765,8 +8236,14 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
             if not net_guard.is_loopback_host(net_guard.host_header_name(self.headers.get("Host"))):
                 return False
             orig = (self.headers.get("Origin") or "").strip().lower()
-            if orig and not re.match(r"^https?://(127\.\d+\.\d+\.\d+|localhost|\[::1\])(:\d+)?$", orig):
-                return False
+            if orig:
+                sp = urlsplit(orig)
+                if sp.scheme not in ("http", "https") or not net_guard.is_loopback_host(sp.hostname or ""):
+                    return False
+                srv_port = getattr(getattr(self, "server", None), "server_port", None)
+                orig_port = sp.port or (443 if sp.scheme == "https" else 80)
+                if srv_port is not None and int(orig_port) != int(srv_port):
+                    return False
             return True
 
         def _authorize_scopes(self) -> set[str] | None:
@@ -7775,6 +8252,58 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                 return set(_oauth.ALL_SCOPES) | {_oauth.OWNER_SCOPE}
             if oauth_srv is not None and auth.startswith("Bearer "):
                 return oauth_srv.verify_bearer(auth[7:].strip())
+            return None
+
+        def _request_oauth_info(self) -> dict | None:
+            if oauth_srv is None:
+                return None
+            auth = self.headers.get("Authorization", "")
+            if hmac.compare_digest(auth.encode("utf-8"), f"Bearer {tok}".encode("utf-8")):
+                return None
+            if auth.startswith("Bearer "):
+                return oauth_srv.verify_bearer_info(auth[7:].strip())
+            return None
+
+        def _session_owner_key(self) -> str:
+            oa_info = self._request_oauth_info()
+            if oa_info:
+                return f"oauth:{oa_info['client_id']}"
+            return "owner_bearer"
+
+        def _bind_or_check_session(self, sid: str) -> bool:
+            if sid == session_id:
+                return True
+            okey = self._session_owner_key()
+            with session_lock:
+                existing = session_owners.get(sid)
+                if existing is not None:
+                    return existing == okey
+                if len(session_owners) >= MAX_TRACKED_SESSIONS:
+                    evicted = next(
+                        (k for k in session_owners if k not in session_sse_stops),
+                        next(iter(session_owners)),
+                    )
+                    session_owners.pop(evicted, None)
+                    session_pinned_scopes.pop(evicted, None)
+                    session_subs.pop(evicted, None)
+                    session_rate_keys.pop(evicted, None)
+                session_owners[sid] = okey
+                return True
+
+        def _resolve_http_actor(self, m_cur, scopes: set[str], *, actor_hdr: str | None = None):
+            from . import roles as _roles
+            if actor_hdr:
+                return m_cur.authenticate_token(actor_hdr) or _roles.ActorContext(
+                    role="guest", subject="guest", workspace_id=None, via_token=False
+                )
+            oa_info = self._request_oauth_info()
+            if oa_info is not None and _oauth.OWNER_SCOPE not in scopes:
+                return _roles.ActorContext(
+                    role="oauth",
+                    subject=f"oauth:{oa_info['client_id']}",
+                    workspace_id=None,
+                    via_token=True,
+                )
             return None
 
         def _authorized(self) -> bool:
@@ -7835,11 +8364,24 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
             path = urlsplit(self.path).path
             if not self._trusted_local():
                 return self._send_json(403, {"error": "forbidden origin or host"})
-            if not self._authorized():
+            scopes_del = self._authorize_scopes()
+            if scopes_del is None:
                 return self._send_unauth()
             if path != "/mcp":
                 return self._send_json(404, {"error": "not found"})
             target_sid = (self.headers.get("Mcp-Session-Id") or session_id).strip() or session_id
+            actor_hdr_del = (self.headers.get("X-Padam-Actor-Token") or "").strip() or os.environ.get("PADAM_ACTOR_TOKEN", "").strip()
+            actor_del = self._resolve_http_actor(mem(), scopes_del, actor_hdr=actor_hdr_del)
+            okey_del = self._session_owner_key()
+            with session_lock:
+                if target_sid == session_id:
+                    if (actor_del is not None and not actor_del.is_owner) or (_oauth.OWNER_SCOPE not in scopes_del):
+                        return self._send_json(403, {"error": "owner privilege required to close shared session"})
+                else:
+                    bound_owner = session_owners.get(target_sid)
+                    if bound_owner is not None and bound_owner != okey_del and okey_del != "owner_bearer":
+                        return self._send_json(403, {"error": "session ownership mismatch"})
+                    session_owners.pop(target_sid, None)
             streams_closed = 0
             subs_cleared = 0
             rl_cleared = 0
@@ -7917,13 +8459,10 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                     return self._send_forbidden_scope("padam:read")
                 m_sw = mem()
                 actor_hdr_sw = (self.headers.get("X-Padam-Actor-Token") or "").strip() or os.environ.get("PADAM_ACTOR_TOKEN", "").strip()
-                actor_sw = None
-                if actor_hdr_sw:
-                    from . import roles as _roles
-                    actor_sw = m_sw.authenticate_token(actor_hdr_sw) or _roles.ActorContext(
-                        role="guest", subject="guest", workspace_id=None, via_token=False
-                    )
+                actor_sw = self._resolve_http_actor(m_sw, scopes, actor_hdr=actor_hdr_sw)
                 req_sid_sw = (self.headers.get("Mcp-Session-Id") or session_id).strip() or session_id
+                if not self._bind_or_check_session(req_sid_sw):
+                    return self._send_json(403, {"error": "session ownership mismatch"})
                 hdr_scope_sw = (self.headers.get("X-Padam-Session-Scope") or "").strip() or None
                 with session_lock:
                     pinned_sw = session_pinned_scopes.get(req_sid_sw)
@@ -7971,13 +8510,10 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                     return self._send_forbidden_scope("padam:read")
                 m_cur = mem()
                 actor_hdr = (self.headers.get("X-Padam-Actor-Token") or "").strip() or os.environ.get("PADAM_ACTOR_TOKEN", "").strip()
-                actor = None
-                if actor_hdr:
-                    from . import roles as _roles
-                    actor = m_cur.authenticate_token(actor_hdr) or _roles.ActorContext(
-                        role="guest", subject="guest", workspace_id=None, via_token=False
-                    )
+                actor = self._resolve_http_actor(m_cur, scopes, actor_hdr=actor_hdr)
                 req_sid = (self.headers.get("Mcp-Session-Id") or session_id).strip() or session_id
+                if not self._bind_or_check_session(req_sid):
+                    return self._send_json(403, {"error": "session ownership mismatch"})
                 hdr_scope_get = (self.headers.get("X-Padam-Session-Scope") or "").strip() or None
                 with session_lock:
                     pinned_get = session_pinned_scopes.get(req_sid)
@@ -8199,6 +8735,8 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
             last_activity_ts[0] = time.monotonic()
 
             req_sid_post = (self.headers.get("Mcp-Session-Id") or session_id).strip() or session_id
+            if not self._bind_or_check_session(req_sid_post):
+                return self._send_json(403, {"error": "session ownership mismatch"})
             hdr_scope_post = (self.headers.get("X-Padam-Session-Scope") or "").strip() or None
             active_pin: str | None = None
             with session_lock:
@@ -8354,12 +8892,7 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                 if wants_post_sse:
                     import contextvars as _cv
                     m_cur = mem()
-                    actor_obj = None
-                    if actor_hdr:
-                        from . import roles as _roles
-                        actor_obj = m_cur.authenticate_token(actor_hdr) or _roles.ActorContext(
-                            role="guest", subject="guest", workspace_id=None, via_token=False
-                        )
+                    actor_obj = self._resolve_http_actor(m_cur, scopes, actor_hdr=actor_hdr)
                     req_params = req.get("params") if isinstance(req.get("params"), dict) else {}
                     req_meta = req_params.get("_meta") if isinstance(req_params.get("_meta"), dict) else {}
                     req_ptok = req_meta.get("progressToken")
@@ -8399,7 +8932,7 @@ def make_mcp_http_server(memory: Memory | None = None, host: str = "127.0.0.1",
                             np = note_obj.get("params") if isinstance(note_obj.get("params"), dict) else {}
                             if req_ptok is not None and np.get("progressToken") != req_ptok:
                                 return False
-                            return True
+                            return _event_allowed_for_actor(aud_obj, actor_obj)
                         return _event_allowed_for_actor(aud_obj, actor_obj)
 
                     try:

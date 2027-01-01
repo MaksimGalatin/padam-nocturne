@@ -43,8 +43,38 @@ def sanitize_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
     return clean
 
 
+_WIN_RESERVED_NAMES = frozenset(
+    {"con", "prn", "aux", "nul"}
+    | {f"com{i}" for i in range(1, 10)}
+    | {f"lpt{i}" for i in range(1, 10)}
+)
+
+
+def _check_windows_special_path(raw_str: str) -> None:
+    if "\x00" in raw_str:
+        raise PermissionError("Sandbox blocked NUL byte in path")
+    if "://" in raw_str:
+        return
+    if raw_str.startswith("\\\\.\\") or raw_str.startswith("//./"):
+        raise PermissionError(f"Sandbox device path blocked: {raw_str!r}")
+    # Проверяем ADS (::$DATA и ':' в сегментах пути после возможной буквы диска C:\)
+    norm = raw_str.replace("\\", "/")
+    parts = norm.split("/")
+    for idx, seg in enumerate(parts):
+        if not seg:
+            continue
+        if idx == 0 and re.fullmatch(r"[A-Za-z]:", seg):
+            continue
+        if ":" in seg:
+            raise PermissionError(f"Sandbox NTFS stream / colon path blocked: {raw_str!r}")
+        stem = seg.split(".", 1)[0].lower()
+        if stem in _WIN_RESERVED_NAMES:
+            raise PermissionError(f"Sandbox reserved OS device name blocked: {raw_str!r}")
+
+
 def resolve_confined_path(workspace_dir: str | Path, candidate: str | Path) -> Path:
-    """Проверяет, что путь строго лежит внутри `workspace_dir` (защита от `../../` и симлинков)."""
+    """Проверяет, что путь строго лежит внутри `workspace_dir` (защита от `../../`, ADS, device names и симлинков)."""
+    _check_windows_special_path(str(candidate))
     root = Path(workspace_dir).resolve()
     raw = Path(candidate)
     resolved = (root / raw).resolve() if not raw.is_absolute() else raw.resolve()
@@ -126,6 +156,7 @@ class MicroSandbox:
             if "=" in s and s.startswith("-"):
                 candidates.append(s.split("=", 1)[1])
             for cand in candidates:
+                _check_windows_special_path(cand)
                 # Блокируем Windows UNC-пути (\\server\share, \\?\C:\...)
                 if cand.startswith("\\\\") or cand.startswith("//"):
                     raise PermissionError(f"Sandbox UNC path escape blocked: {cand!r}")
@@ -133,11 +164,12 @@ class MicroSandbox:
                 # имя файла внутри workspace. Буква диска вне Windows — всегда чужой путь: блок сразу (CI 9d0914d).
                 if os.name != "nt" and re.match(r"^[A-Za-z]:[/\\]", cand):
                     raise PermissionError(f"Sandbox foreign drive path blocked: {cand!r}")
-                # Блокируем попытки выхода за пределы workspace в аргументах
-                if ".." in Path(cand).parts:
+                # Блокируем попытки выхода за пределы workspace в аргументах (в том числе со смешанными слешами)
+                parts_norm = cand.replace("\\", "/").split("/")
+                if ".." in parts_norm:
                     resolve_confined_path(self.workspace_dir, cand)
-                elif re.match(r"^(?:/etc/|/root/|/home/|/proc/|/var/|~[/\\]|[A-Za-z]:[/\\])", cand):
-                    # Разрешаем только если путь реально внутри workspace_dir
+                elif cand.startswith("~") or cand.startswith("/") or re.match(r"^[A-Za-z]:[/\\]", cand):
+                    # Любой абсолютный или ~-путь допускается только внутри workspace_dir
                     resolve_confined_path(self.workspace_dir, cand)
 
     def run(self, argv: list[str], *, prefer_container: bool = False) -> dict[str, Any]:
@@ -190,3 +222,44 @@ class MicroSandbox:
                 "error": f"timeout_after_{self.timeout_s}s",
                 "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
             }
+
+
+def audit_command_and_path_bundle(
+    workspace_dir: str | Path,
+    *,
+    argv: list[str] | None = None,
+    paths: list[str] | tuple[str, ...] = (),
+    allow_network: bool = False,
+) -> dict[str, Any]:
+    """Предполётный аудит песочницы: проверяет пути, команду и очистку секретов окружения без запуска."""
+    sb = MicroSandbox(workspace_dir, allow_network=allow_network)
+    clean_env = sanitize_env()
+    stripped_secrets = max(0, len(os.environ) - (len(clean_env) - (0 if "PADAM_SANDBOXED" in os.environ else 1)))
+    path_checks: list[dict[str, Any]] = []
+    blocked = False
+    for p in paths:
+        try:
+            res_p = resolve_confined_path(sb.workspace_dir, p)
+            path_checks.append({"path": str(p), "allowed": True, "resolved": str(res_p)})
+        except Exception as exc:
+            blocked = True
+            path_checks.append({"path": str(p), "allowed": False, "error": str(exc)})
+    cmd_ok = True
+    cmd_error = ""
+    if argv is not None:
+        try:
+            sb.validate_command(argv)
+        except Exception as exc:
+            cmd_ok = False
+            blocked = True
+            cmd_error = str(exc)
+    return {
+        "ok": not blocked,
+        "allowed": not blocked,
+        "blocked": blocked,
+        "command_allowed": cmd_ok,
+        "command_error": cmd_error,
+        "path_checks": path_checks,
+        "stripped_env_count": stripped_secrets,
+        "container_runtime": detect_container_runtime(),
+    }

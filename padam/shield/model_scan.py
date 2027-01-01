@@ -38,25 +38,48 @@ _DANGEROUS_PICKLE_BUILTINS = frozenset({
 
 def _scan_pickle_stream(raw: bytes, source_label: str) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
-    stack_strings: list[str] = []
+    stack: list[Any] = []
+    memo: dict[int, Any] = {}
+    mark = object()
+    memo_idx = 0
     try:
         for opcode, arg, pos in pickletools.genops(io.BytesIO(raw)):
             name = opcode.name
             if name in ("SHORT_BINUNICODE", "BINUNICODE", "UNICODE", "STRING", "BINSTRING", "SHORT_BINSTRING"):
-                if isinstance(arg, str):
-                    stack_strings.append(arg)
-                    if len(stack_strings) > 8:
-                        stack_strings.pop(0)
+                stack.append(arg if isinstance(arg, str) else "")
+            elif name == "MARK":
+                stack.append(mark)
+            elif name == "POP":
+                if stack:
+                    stack.pop()
+            elif name == "POP_MARK":
+                while stack and stack.pop() is not mark:
+                    pass
+            elif name == "DUP":
+                if stack:
+                    stack.append(stack[-1])
+            elif name in ("PUT", "BINPUT", "LONG_BINPUT"):
+                if stack and arg is not None:
+                    memo[int(arg)] = stack[-1]
+            elif name == "MEMOIZE":
+                if stack:
+                    memo[memo_idx] = stack[-1]
+                    memo_idx += 1
+            elif name in ("GET", "BINGET", "LONG_BINGET"):
+                stack.append(memo.get(int(arg), ""))
             elif name in ("GLOBAL", "INST"):
                 sym = str(arg or "")
                 parts = sym.split()
                 mod = parts[0] if parts else ""
                 attr = parts[1] if len(parts) > 1 else ""
                 _check_pickle_symbol(mod, attr, pos or 0, source_label, findings)
+                stack.append(f"{mod}.{attr}")
             elif name == "STACK_GLOBAL":
-                if len(stack_strings) >= 2:
-                    mod, attr = stack_strings[-2], stack_strings[-1]
+                attr = str(stack.pop()) if stack else ""
+                mod = str(stack.pop()) if stack else ""
+                if mod and attr:
                     _check_pickle_symbol(mod, attr, pos or 0, source_label, findings)
+                stack.append(f"{mod}.{attr}")
             elif name == "EXT1" or name == "EXT2" or name == "EXT4":
                 findings.append({
                     "rule_id": "ML-PICKLE-EXT-REGISTRY",
@@ -66,6 +89,12 @@ def _scan_pickle_stream(raw: bytes, source_label: str) -> list[dict[str, Any]]:
                     "detail": _msg(f"Использован редкий опкод {name} (вызов из внешнего реестра копирования).",
                         f"A rare opcode {name} is used (a call from the external copyreg registry)."),
                 })
+                stack.append("")
+            elif name == "REDUCE":
+                if len(stack) >= 2:
+                    stack.pop()
+            elif len(stack) > 4096:
+                del stack[:2048]
     except Exception as exc:
         findings.append({
             "rule_id": "ML-PICKLE-MALFORMED",
@@ -246,10 +275,59 @@ def scan_model_file(model_path: str | Path) -> dict[str, Any]:
         findings.extend(_scan_gguf(p))
     elif zipfile.is_zipfile(p):
         fmt = "pytorch_zip_pickle"
+        _max_pkl = 128 * 1024 * 1024
         with zipfile.ZipFile(p, "r") as zf:
-            for member in zf.namelist():
+            infos = zf.infolist()
+            if len(infos) > 10000:
+                findings.append({
+                    "rule_id": "ML-ZIP-TOO-MANY-ENTRIES",
+                    "severity": "high",
+                    "source": p.name,
+                    "offset": 0,
+                    "detail": f"Model archive contains too many entries ({len(infos)} > 10000).",
+                })
+            for info in infos[:10000]:
+                member = info.filename
+                low_mem = member.lower()
+                if info.file_size > 1_048_576 and (info.file_size / max(1, info.compress_size)) > 100.0:
+                    findings.append({
+                        "rule_id": "ML-ZIP-BOMB-RATIO",
+                        "severity": "critical",
+                        "source": f"{p.name}!{member}",
+                        "offset": 0,
+                        "detail": "Extreme zip compression ratio (>100x over >1 MiB) detected in model archive.",
+                    })
+                    continue
+                if low_mem.endswith((".py", ".sh", ".bat", ".ps1", ".exe", ".dll")):
+                    findings.append({
+                        "rule_id": "ML-ARCHIVE-SCRIPT-EMBEDDED",
+                        "severity": "high",
+                        "source": f"{p.name}!{member}",
+                        "offset": 0,
+                        "detail": f"Executable/script entry inside weight archive: {member}",
+                    })
                 if member.endswith((".pkl", ".pickle", "data.pkl")):
-                    findings.extend(_scan_pickle_stream(zf.read(member), f"{p.name}!{member}"))
+                    if info.file_size > _max_pkl:
+                        findings.append({
+                            "rule_id": "ML-PICKLE-MALFORMED",
+                            "severity": "high",
+                            "source": f"{p.name}!{member}",
+                            "offset": 0,
+                            "detail": "Pickle entry in archive exceeds 128 MB limit.",
+                        })
+                        continue
+                    with zf.open(info) as zpart:
+                        data_pkl = zpart.read(_max_pkl + 1)
+                    if len(data_pkl) > _max_pkl:
+                        findings.append({
+                            "rule_id": "ML-PICKLE-MALFORMED",
+                            "severity": "high",
+                            "source": f"{p.name}!{member}",
+                            "offset": 0,
+                            "detail": "Pickle zip bomb detected in model archive (>128 MB).",
+                        })
+                        continue
+                    findings.extend(_scan_pickle_stream(data_pkl, f"{p.name}!{member}"))
     elif ext in (".pkl", ".pickle", ".pt", ".pth", ".bin"):
         fmt = "pickle"
         findings.extend(_scan_pickle_stream(p.read_bytes(), p.name))

@@ -26,11 +26,13 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import html
 import json
 import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -144,9 +146,14 @@ class TombstoneReceiptExporter:
         created_epoch: int | None = None,
         out_path: str | Path | None = None,
     ) -> dict[str, Any]:
+        sid = str(sister_id or "").strip().lower()
+        if not sid or not re.fullmatch(r"[a-z][a-z0-9_-]{1,31}", sid):
+            raise ValueError(f"Invalid sister_id for tombstone receipt: {sister_id!r}")
         clean = [str(t).strip().lower() for t in tombstone_hashes if str(t).strip()]
         if not clean:
             raise ValueError("At least one tombstone hash is required")
+        if any(not re.fullmatch(r"[0-9a-f]{64}", h) for h in clean):
+            raise ValueError("All tombstone hashes must be valid 64-char SHA-256 hex digests")
         tombstone_root = ArweaveL3BundlePipeline.compute_merkle_root(clean)
         epoch_val = int(created_epoch if created_epoch is not None else time.time())
         receipts = []
@@ -163,7 +170,7 @@ class TombstoneReceiptExporter:
 
         payload = {
             "schema": cls.SCHEMA,
-            "sister_id": sister_id,
+            "sister_id": sid,
             "created_epoch": epoch_val,
             "solana_merkle_tree": solana_merkle_tree,
             "tombstone_root": tombstone_root,
@@ -184,7 +191,11 @@ class TombstoneReceiptExporter:
         receipts = payload.get("receipts", [])
         if not root or not isinstance(receipts, list) or not receipts:
             return False
+        if payload.get("count") is not None and int(payload.get("count") or 0) != len(receipts):
+            return False
         for item in receipts:
+            if not hmac.compare_digest(str(item.get("merkle_root", "")).strip().lower(), root):
+                return False
             h = str(item.get("tombstone_hash", "")).strip().lower()
             proof = item.get("inclusion_proof", [])
             if not verify_merkle_inclusion_proof(h, root, proof):
@@ -290,7 +301,12 @@ class StrfryNostrBridgeAdapter:
             calc_id = hashlib.sha256(serial).hexdigest()
             if not hmac.compare_digest(calc_id, str(event["id"]).lower()):
                 return False
+            if len(pubkey_hex) != 64:
+                return False
+            bytes.fromhex(pubkey_hex)
             px = int(pubkey_hex, 16)
+            if px <= 0 or px >= _SECP256K1_P:
+                return False
             y_sq = (pow(px, 3, _SECP256K1_P) + 7) % _SECP256K1_P
             y = pow(y_sq, (_SECP256K1_P + 1) // 4, _SECP256K1_P)
             if pow(y, 2, _SECP256K1_P) != y_sq:
@@ -442,10 +458,13 @@ class PhoenixShardPassportQrSvg:
 
     @classmethod
     def render_svg(cls, shard: Any, *, cell_px: int = 10, grid_size: int = 21) -> str:
+        cpx = int(cell_px)
+        if cpx < 4 or cpx > 32:
+            raise ValueError("cell_px must be between 4 and 32")
         passport = shard.to_passport_string()
         checksum = hashlib.sha256(passport.encode("utf-8")).hexdigest()[:16]
         matrix = cls.encode_passport_matrix(passport, grid_size=grid_size)
-        dim = grid_size * cell_px + 20
+        dim = grid_size * cpx + 20
         threshold_val = getattr(shard, "threshold", None)
         if threshold_val is None:
             threshold_val = len(getattr(shard, "commitments", ()))
@@ -455,13 +474,13 @@ class PhoenixShardPassportQrSvg:
         for r, row in enumerate(matrix):
             for c, val in enumerate(row):
                 if val:
-                    x = 10 + c * cell_px
-                    y = 10 + r * cell_px
-                    rects.append(f'<rect x="{x}" y="{y}" width="{cell_px}" height="{cell_px}" fill="#38bdf8"/>')
+                    x = 10 + c * cpx
+                    y = 10 + r * cpx
+                    rects.append(f'<rect x="{x}" y="{y}" width="{cpx}" height="{cpx}" fill="#38bdf8"/>')
         return (
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {dim} {dim}" '
-            f'data-shard-index="{shard.index}" data-threshold="{threshold_val}" '
-            f'data-epoch="{shard.epoch}" data-checksum="{checksum}">\n'
+            f'data-shard-index="{html.escape(str(shard.index))}" data-threshold="{html.escape(str(threshold_val))}" '
+            f'data-epoch="{html.escape(str(shard.epoch))}" data-checksum="{html.escape(checksum)}">\n'
             + "\n".join(rects)
             + "\n</svg>"
         )
@@ -530,6 +549,7 @@ class ArweavePerSisterWalletRegistry:
         manifest: Mapping[str, Any],
         *,
         forbidden_addresses: Sequence[str] = (),
+        strict_roles: bool = True,
     ) -> dict[str, Any]:
         wallets = manifest.get("wallets", [])
         if not isinstance(wallets, list):
@@ -542,6 +562,13 @@ class ArweavePerSisterWalletRegistry:
         for entry in wallets:
             role = str(entry.get("role_id", "")).strip().lower()
             addr = str(entry.get("arweave_address", "")).strip()
+            if not role:
+                errors.append("Empty role_id in wallet manifest")
+                continue
+            if role in by_role:
+                errors.append(f"Duplicate role_id in wallet manifest: {role!r}")
+            if strict_roles and role not in cls.EXPECTED_ROLES:
+                errors.append(f"Unexpected role_id outside EXPECTED_ROLES: {role!r}")
             if not cls.validate_address_format(addr):
                 errors.append(f"Invalid Arweave address for role {role!r}: {addr!r}")
             if addr in forbidden_set:
@@ -560,6 +587,28 @@ class ArweavePerSisterWalletRegistry:
             "wallet_count": len(by_role),
             "roles": by_role,
             "errors": errors,
+        }
+
+    @classmethod
+    def generate_onboarding_checklist(cls, sister_id: str, arweave_address: str) -> dict[str, Any]:
+        """Формирует чеклист изоляции кошелька новой Сестры с проверкой формата и Turbo $0."""
+        sid = str(sister_id or "").strip().lower()
+        addr = str(arweave_address or "").strip()
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{1,31}", sid):
+            raise ValueError(f"Invalid sister_id: {sister_id!r}")
+        if not cls.validate_address_format(addr):
+            raise ValueError("Invalid 43-char Arweave wallet address")
+        return {
+            "ok": True,
+            "sister_id": sid,
+            "arweave_address": addr,
+            "turbo_free_limit_bytes": cls.TURBO_FREE_BYTES_LIMIT,
+            "steps": [
+                f"1. Хранить JWK-файл от адреса `{addr}` только в /run/secrets или DPAPI на узле `{sid}` (никогда в git/облаке).",
+                "2. Держать чекпоинты <= 100 KB для бесплатной отправки через Arweave Turbo ($0).",
+                f"3. Зарегистрировать публичный адрес `{addr}` в манифесте Семьи (исключая дубликаты с другими Сёстрами).",
+                "4. Для L1-капсул крупнее 100 KB пополнить адрес минимум на 0.25-1.0 AR.",
+            ],
         }
 
     @classmethod
@@ -666,32 +715,37 @@ class SignedAuditTrailHashChain:
     def __init__(self, signing_key: Ed25519PrivateKey | None = None) -> None:
         self._sk = signing_key or Ed25519PrivateKey.generate()
         self._pk_raw = self._sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        self._lock = threading.RLock()
         self._entries: list[AuditChainEntry] = []
 
     @property
     def entries(self) -> list[AuditChainEntry]:
-        return list(self._entries)
+        with self._lock:
+            return list(self._entries)
 
     def append_event(self, event_type: str, payload: Mapping[str, Any], *, timestamp: int | None = None) -> AuditChainEntry:
-        seq = len(self._entries) + 1
-        ts = int(timestamp if timestamp is not None else time.time())
-        payload_sha = _canonical_digest(dict(payload))
-        prev_sha = self._entries[-1].entry_sha256 if self._entries else self.GENESIS_HASH
-        body = f"{seq}|{ts}|{event_type}|{payload_sha}|{prev_sha}".encode("utf-8")
-        entry_sha = hashlib.sha256(body).hexdigest()
-        sig = self._sk.sign(entry_sha.encode("utf-8"))
-        entry = AuditChainEntry(
-            seq=seq,
-            timestamp=ts,
-            event_type=event_type,
-            payload_sha256=payload_sha,
-            prev_entry_sha256=prev_sha,
-            entry_sha256=entry_sha,
-            signer_pubkey_b64u=_b64u(self._pk_raw),
-            signature_b64u=_b64u(sig),
-        )
-        self._entries.append(entry)
-        return entry
+        with self._lock:
+            seq = len(self._entries) + 1
+            ts = int(timestamp if timestamp is not None else time.time())
+            if self._entries and ts < self._entries[-1].timestamp:
+                raise ValueError(f"Non-monotonic audit chain timestamp: {ts} < {self._entries[-1].timestamp}")
+            payload_sha = _canonical_digest(dict(payload))
+            prev_sha = self._entries[-1].entry_sha256 if self._entries else self.GENESIS_HASH
+            body = f"{seq}|{ts}|{event_type}|{payload_sha}|{prev_sha}".encode("utf-8")
+            entry_sha = hashlib.sha256(body).hexdigest()
+            sig = self._sk.sign(entry_sha.encode("utf-8"))
+            entry = AuditChainEntry(
+                seq=seq,
+                timestamp=ts,
+                event_type=event_type,
+                payload_sha256=payload_sha,
+                prev_entry_sha256=prev_sha,
+                entry_sha256=entry_sha,
+                signer_pubkey_b64u=_b64u(self._pk_raw),
+                signature_b64u=_b64u(sig),
+            )
+            self._entries.append(entry)
+            return entry
 
     @classmethod
     def verify_chain(cls, entries: Sequence[AuditChainEntry]) -> bool:
@@ -811,4 +865,27 @@ class ChaosFaultInjectionMatrix:
             "passed": sum(1 for v in results.values() if v),
             "total": len(results),
             "scenarios": results,
+        }
+
+
+class SisterQuorumVoteCalculator:
+    """Математический калькулятор оптимальных порогов кворума Шамира, BFT и отказоустойчивости Семьи."""
+
+    @staticmethod
+    def recommend_quorum(total_sisters: int) -> dict[str, Any]:
+        n = int(total_sisters)
+        if n < 2 or n > 255:
+            raise ValueError("total_sisters must be between 2 and 255")
+        majority = (n // 2) + 1
+        bft_f = (n - 1) // 3
+        bft_quorum = (2 * bft_f) + 1 if bft_f >= 1 else majority
+        recommended_k = max(2, min(n, majority))
+        return {
+            "ok": True,
+            "total_sisters": n,
+            "recommended_shamir_threshold": recommended_k,
+            "max_crash_failures_tolerated": n - recommended_k,
+            "bft_max_byzantine_f": bft_f,
+            "bft_quorum_size": bft_quorum,
+            "mitosis_next_pair": {"threshold": min(255, recommended_k + 1), "total_shares": min(255, n + 1)},
         }

@@ -55,7 +55,7 @@ services:
       - PHOENIX_SISTER_ID=PHOENIX-001
       - PHOENIX_NOSTR_RELAY=ws://nostr-strfry:7777
       - PHOENIX_RAM_KEY_DIR=/dev/shm/keys
-      - PADAM_API_TOKEN=${PHOENIX_CLUSTER_API_TOKEN:-phoenix_internal_api_token_2026}
+      - PADAM_API_TOKEN=
 
   sister-02-mira:
     <<: *sister-base
@@ -63,7 +63,7 @@ services:
       - PHOENIX_SISTER_ID=PHOENIX-002
       - PHOENIX_NOSTR_RELAY=ws://nostr-strfry:7777
       - PHOENIX_RAM_KEY_DIR=/dev/shm/keys
-      - PADAM_API_TOKEN=${PHOENIX_CLUSTER_API_TOKEN:-phoenix_internal_api_token_2026}
+      - PADAM_API_TOKEN=
 
   sister-03-vega:
     <<: *sister-base
@@ -71,7 +71,7 @@ services:
       - PHOENIX_SISTER_ID=PHOENIX-003
       - PHOENIX_NOSTR_RELAY=ws://nostr-strfry:7777
       - PHOENIX_RAM_KEY_DIR=/dev/shm/keys
-      - PADAM_API_TOKEN=${PHOENIX_CLUSTER_API_TOKEN:-phoenix_internal_api_token_2026}
+      - PADAM_API_TOKEN=
 
   sister-04-nova:
     <<: *sister-base
@@ -79,7 +79,7 @@ services:
       - PHOENIX_SISTER_ID=PHOENIX-004
       - PHOENIX_NOSTR_RELAY=ws://nostr-strfry:7777
       - PHOENIX_RAM_KEY_DIR=/dev/shm/keys
-      - PADAM_API_TOKEN=${PHOENIX_CLUSTER_API_TOKEN:-phoenix_internal_api_token_2026}
+      - PADAM_API_TOKEN=
 
   sister-05-astra:
     <<: *sister-base
@@ -87,7 +87,7 @@ services:
       - PHOENIX_SISTER_ID=PHOENIX-005
       - PHOENIX_NOSTR_RELAY=ws://nostr-strfry:7777
       - PHOENIX_RAM_KEY_DIR=/dev/shm/keys
-      - PADAM_API_TOKEN=${PHOENIX_CLUSTER_API_TOKEN:-phoenix_internal_api_token_2026}
+      - PADAM_API_TOKEN=
 
   sister-06-selena:
     <<: *sister-base
@@ -95,7 +95,7 @@ services:
       - PHOENIX_SISTER_ID=PHOENIX-006
       - PHOENIX_NOSTR_RELAY=ws://nostr-strfry:7777
       - PHOENIX_RAM_KEY_DIR=/dev/shm/keys
-      - PADAM_API_TOKEN=${PHOENIX_CLUSTER_API_TOKEN:-phoenix_internal_api_token_2026}
+      - PADAM_API_TOKEN=
 
   sister-07-lyra:
     <<: *sister-base
@@ -103,7 +103,7 @@ services:
       - PHOENIX_SISTER_ID=PHOENIX-007
       - PHOENIX_NOSTR_RELAY=ws://nostr-strfry:7777
       - PHOENIX_RAM_KEY_DIR=/dev/shm/keys
-      - PADAM_API_TOKEN=${PHOENIX_CLUSTER_API_TOKEN:-phoenix_internal_api_token_2026}
+      - PADAM_API_TOKEN=
 
   sister-08-orion:
     <<: *sister-base
@@ -111,7 +111,7 @@ services:
       - PHOENIX_SISTER_ID=PHOENIX-008
       - PHOENIX_NOSTR_RELAY=ws://nostr-strfry:7777
       - PHOENIX_RAM_KEY_DIR=/dev/shm/keys
-      - PADAM_API_TOKEN=${PHOENIX_CLUSTER_API_TOKEN:-phoenix_internal_api_token_2026}
+      - PADAM_API_TOKEN=
 
 volumes:
   strfry_data:

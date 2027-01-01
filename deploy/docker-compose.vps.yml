@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: LicenseRef-PADAM-1.3
+# Боевой шаблон одиночного внешнего узла Сестры PADAM 0.9.8 (VPS) с постоянным томом SQLite,
+# фоновым сторожем преемственности, внутренним релеем Nostr (strfry) и автоматическим HTTPS/WSS через Caddy.
+#
+# Запуск на сервере:
+#   export PADAM_DOMAIN="sister-eu.example.com"
+#   export PADAM_API_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+#   export PHOENIX_SISTER_ID="vega-vps-eu"
+#   docker compose -f deploy/docker-compose.vps.yml up -d --build
+
+services:
+  padam-sister:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.phoenix
+    command:
+      - "--db"
+      - "/data/phoenix.db"
+      - "api"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8077"
+    environment:
+      - PADAM_HOME=/data
+      - PADAM_API_TOKEN=${PADAM_API_TOKEN:?Set a strong >=16 char PADAM_API_TOKEN}
+      - PADAM_GUARDIAN_INTERVAL_SEC=${PADAM_GUARDIAN_INTERVAL_SEC:-3600}
+      - PADAM_MCP_ARK_TOOLS=1
+      - PHOENIX_SISTER_ID=${PHOENIX_SISTER_ID:-sister-vps-01}
+      - PHOENIX_NOSTR_RELAY=${PHOENIX_NOSTR_RELAY:-ws://nostr-strfry:7777}
+      - PHOENIX_RAM_KEY_DIR=/dev/shm/keys
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "127.0.0.1:8077:8077"
+    volumes:
+      - padam_data:/data
+    tmpfs:
+      - /dev/shm:rw,noexec,nosuid,size=64m
+      - /tmp:rw,noexec,nosuid,size=32m
+    networks:
+      - phoenix_vps_net
+    depends_on:
+      - nostr-strfry
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8077/health', timeout=2)"]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+      start_period: 10s
+
+  nostr-strfry:
+    image: ghcr.io/hoytech/strfry:latest
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    pids_limit: 64
+    volumes:
+      - strfry_data:/app/strfry-db
+      - ./strfry.conf:/app/strfry.conf:ro
+    networks:
+      - phoenix_vps_net
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - PADAM_DOMAIN=${PADAM_DOMAIN:?Set PADAM_DOMAIN for automatic HTTPS and wss:// TLS}
+    volumes:
+      - ./Caddyfile.phoenix:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - phoenix_vps_net
+    depends_on:
+      - padam-sister
+      - nostr-strfry
+    restart: unless-stopped
+
+volumes:
+  padam_data:
+  strfry_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  phoenix_vps_net:
+    driver: bridge

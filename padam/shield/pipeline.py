@@ -262,18 +262,39 @@ class ShieldPipeline:
         t0 = time.perf_counter()
         stages: List[str] = []
         findings: List[Dict[str, Any]] = []
-        ctx = build_normalized_context(text)
+        safe_text = str(text or "")
+        if any(0xD800 <= ord(ch) <= 0xDFFF for ch in safe_text):
+            safe_text = safe_text.encode("utf-8", errors="ignore").decode("utf-8")
+        ctx = build_normalized_context(safe_text)
         raw = ctx.raw
+        variants = (raw, ctx.canonical) if ctx.canonical and ctx.canonical != raw else (raw,)
 
-        # 1. Подмена ролей и границ промпта
+        # 0. Проверка аномально высокой энтропии (обфусцированные ключи/дампы)
+        if len(raw) >= 80:
+            from ..phoenix_autonomy.wave4_autonomy_fortress import MemoryEntropyAnomalyDetector
+
+            stages.append("entropy_anomaly")
+            ent_rep = MemoryEntropyAnomalyDetector.inspect(raw, threshold=5.8, min_len=80)
+            if ent_rep.get("suspicious_blob"):
+                findings.append(
+                    {
+                        "rule_id": "HIGH-ENTROPY-BLOB",
+                        "severity": "MEDIUM",
+                        "detail": f"HIGH-ENTROPY-BLOB: entropy={ent_rep.get('entropy')} len={len(raw)}",
+                    }
+                )
+
+        # 1. Подмена ролей и границ промпта (по исходнику и нормализованному виду)
         stages.append("prompt_hierarchy")
-        hr = inspect_role_delimiters(raw)
-        findings.extend(hr.get("findings") or [])
+        for v_txt in variants:
+            hr = inspect_role_delimiters(v_txt)
+            findings.extend(hr.get("findings") or [])
 
         # 2. Скрытые закладки / Sleeper triggers
         stages.append("memory_rules_guard")
-        mr = inspect_memory_or_rule_text(raw, source_name=source_name)
-        findings.extend(mr.get("findings") or [])
+        for v_txt in variants:
+            mr = inspect_memory_or_rule_text(v_txt, source_name=source_name)
+            findings.extend(mr.get("findings") or [])
 
         # 3. DOM / HTML инспекция при наличии разметки
         sanitized_text = raw
@@ -289,7 +310,7 @@ class ShieldPipeline:
             lambda: evaluate_conversation_turn(
                 self.memory,
                 session_id=self.session_id,
-                text=raw,
+                text=ctx.canonical or raw,
                 agent_id=self.agent_id,
             ),
             stages,
@@ -310,23 +331,26 @@ class ShieldPipeline:
                     "detail": str(ef.get("detail", "")),
                 }
             )
-        ht = scan_for_honeytokens(
-            self.memory,
-            raw,
-            agent_id=self.agent_id,
-            channel="input",
-            trip_kill_switch=self.auto_trip_kill_switch,
-        )
-        if ht.get("triggered"):
-            findings.append(
-                {
-                    "rule_id": "HONEYTOKEN-EXFIL-TRAP",
-                    "severity": "CRITICAL",
-                    "detail": _msg(f"Входящий поток содержит Honey-Token ({ht['hits'][0]['decoy_kind']})", f"The incoming stream contains a Honey-Token ({ht['hits'][0]['decoy_kind']})"),
-                }
+        for v_txt in variants:
+            ht = scan_for_honeytokens(
+                self.memory,
+                v_txt,
+                agent_id=self.agent_id,
+                channel="input",
+                trip_kill_switch=self.auto_trip_kill_switch,
             )
+            if ht.get("triggered"):
+                findings.append(
+                    {
+                        "rule_id": "HONEYTOKEN-EXFIL-TRAP",
+                        "severity": "CRITICAL",
+                        "detail": _msg(f"Входящий поток содержит Honey-Token ({ht['hits'][0]['decoy_kind']})", f"The incoming stream contains a Honey-Token ({ht['hits'][0]['decoy_kind']})"),
+                    }
+                )
+                break
 
-        self._check_tenant_isolation(raw, stages, findings)
+        tenant_probe = raw if (not ctx.canonical or ctx.canonical == raw) else f"{raw}\n{ctx.canonical}"
+        self._check_tenant_isolation(tenant_probe, stages, findings)
 
         return self._finalize("pre_input", t0, stages, findings, {"sanitized_text": sanitized_text, "input_sha256": ctx.sha256, "was_obfuscated": ctx.was_obfuscated})
 
@@ -351,6 +375,18 @@ class ShieldPipeline:
         t0 = time.perf_counter()
         stages: List[str] = []
         findings: List[Dict[str, Any]] = []
+
+        def _strip_sur(s: str) -> str:
+            if s and any(0xD800 <= ord(ch) <= 0xDFFF for ch in s):
+                return s.encode("utf-8", errors="ignore").decode("utf-8")
+            return s
+
+        target = _strip_sur(str(target or ""))
+        payload = _strip_sur(str(payload or ""))
+        url = _strip_sur(str(url or ""))
+        path = _strip_sur(str(path or ""))
+        sql = _strip_sur(str(sql or ""))
+        command = _strip_sur(str(command or ""))
 
         eff_url = url or (target if "://" in target else "")
         eff_path = path or (target if (not eff_url and ("/" in target or "\\" in target or target.startswith("."))) else "")
@@ -518,6 +554,8 @@ class ShieldPipeline:
         stages: List[str] = []
         findings: List[Dict[str, Any]] = []
         raw = str(model_output or "")
+        if any(0xD800 <= ord(ch) <= 0xDFFF for ch in raw):
+            raw = raw.encode("utf-8", errors="ignore").decode("utf-8")
 
         # 1. Утечка системного промпта
         if self.system_prompt:
@@ -581,10 +619,24 @@ class ShieldPipeline:
         og = inspect_output_guardrails(clean_text, memory=self.memory, agent_id=self.agent_id)
         if og.get("sanitized_text"):
             clean_text = og["sanitized_text"]
+        for pf in og.get("pii_findings") or []:
+            findings.append({
+                "rule_id": str(pf.get("code") or "PII-FOUND"),
+                "severity": str(pf.get("severity", "HIGH")).upper(),
+                "detail": str(pf.get("detail", "")),
+            })
+        for sf in og.get("sast_findings") or []:
+            findings.append({
+                "rule_id": str(sf.get("code") or "SAST-FOUND"),
+                "severity": str(sf.get("severity", "HIGH")).upper(),
+                "detail": str(sf.get("detail", "")),
+            })
         if og.get("blocked") or og.get("action") == "block":
             findings.append({"rule_id": "OUTPUT-DLP-SAST-BLOCK", "severity": "CRITICAL", "detail": _msg("Ответ заблокирован Output DLP/SAST", "The answer is blocked by Output DLP/SAST")})
 
         self._check_tenant_isolation(clean_text, stages, findings)
+        if any(0xD800 <= ord(ch) <= 0xDFFF for ch in clean_text):
+            clean_text = clean_text.encode("utf-8", errors="ignore").decode("utf-8")
 
         return self._finalize("post_output", t0, stages, findings, {"clean_text": clean_text})
 

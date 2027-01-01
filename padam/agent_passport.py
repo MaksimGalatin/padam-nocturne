@@ -520,8 +520,8 @@ def _check_frozen_extended(conn, raw: str, norm: str, skel: str, vskel: str, uid
         r_vskel = _visual_skeleton(r_norm)
         matched = (
             r_norm in cand_norms
-            or (len(skel) >= 4 and r_skel in cand_skels)
-            or (len(vskel) >= 4 and r_vskel in cand_vskels)
+            or (len(skel) >= 3 and r_skel in cand_skels)
+            or (len(vskel) >= 3 and r_vskel in cand_vskels)
             or (r_reason in _SUBSTRING_FREEZE_CATEGORIES and len(r_norm) >= 5 and (r_norm in skel or r_norm in vskel))
         )
         if not matched and len(words) > 1 and r_reason != "common_word_brand_reserved":
@@ -529,7 +529,7 @@ def _check_frozen_extended(conn, raw: str, norm: str, skel: str, vskel: str, uid
                 wn = _normalize_name(w)
                 ws = _leet_skeleton(w)
                 wv = _visual_skeleton(w)
-                if r_norm in (wn, re.sub(r"\d+$", "", wn)) or (len(ws) >= 4 and r_skel == ws) or (len(wv) >= 4 and r_vskel == wv):
+                if r_norm in (wn, re.sub(r"\d+$", "", wn)) or (len(ws) >= 3 and r_skel == ws) or (len(wv) >= 3 and r_vskel == wv):
                     matched = True
                     break
         if matched:
@@ -678,8 +678,8 @@ def check_name_availability(memory, desired_name: str, *, for_user_id: str | Non
             r_vskel = _visual_skeleton(r_norm)
             matched = (
                 norm == r_norm
-                or (len(skel) >= 4 and skel == r_skel)
-                or (len(vskel) >= 4 and vskel == r_vskel)
+                or (len(skel) >= 3 and skel == r_skel)
+                or (len(vskel) >= 3 and vskel == r_vskel)
             )
             if matched:
                 if str(rr["unfrozen_for_user"] or "") == uid:
@@ -966,7 +966,7 @@ def create_agent_passport(
         role=role,
         permission_role="contributor",
     )
-    pub_key_b64 = str((sib_res.get("sibling") or {}).get("pub_key_b64") or "")
+    pub_key_b64 = str(sib_res.get("pub_key_b64") or (sib_res.get("sibling") or {}).get("pub_key_b64") or "")
 
     now = _now()
     pid = f"pass-{uuid.uuid4().hex[:10]}"

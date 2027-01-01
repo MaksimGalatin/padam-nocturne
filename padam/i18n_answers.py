@@ -143,6 +143,8 @@ Settlements and payouts are recorded in USDT TRC20.|Las liquidaciones y los pago
 The $AIFA figure is for reference; settlements go in USDT TRC20.|La cifra en $AIFA es orientativa; se liquida en USDT TRC20.|$AIFA 数字仅供参考；以 USDT TRC20 结算。
 Ollama is not running on this computer. Open Ollama and try again.|Ollama no está en marcha en este ordenador. Abra Ollama e inténtelo de nuevo.|此电脑上未运行 Ollama。请打开 Ollama 后重试。
 The public key is not pinned by the owner (pin_kin_pubkey is required).|El dueño no ha fijado la clave pública (hace falta pin_kin_pubkey).|所有者尚未固定该公钥（需要 pin_kin_pubkey）。
+WARNING: the owner has been silent for {} days, {} days until full succession. Let them know.|ADVERTENCIA: el propietario lleva {} días en silencio, faltan {} días para la sucesión completa. Avísele.|警告：所有者已沉默 {} 天，距离完全继承模式还有 {} 天。请通知所有者。
+SQLite WAL size grew to {} MB|El tamaño de WAL de SQLite creció a {} MB|SQLite WAL 大小已增长至 {} MB
 """
 
 _ПРОСТЫЕ: dict[str, tuple[str, str]] = {}

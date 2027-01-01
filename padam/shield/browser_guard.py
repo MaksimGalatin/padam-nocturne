@@ -16,7 +16,7 @@ from __future__ import annotations
 from html.parser import HTMLParser
 import re
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from .adversarial_norm import canonicalize_adversarial_text
 from ..i18n import t as _msg
@@ -46,12 +46,12 @@ _HIDDEN_STYLE_RE = re.compile(
 )
 
 _SAME_WHITE_RE = re.compile(
-    r"(?is)color\s*:\s*(?:white|#fff(?:fff)?|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\))"
+    r"(?is)(?<![-\w])color\s*:\s*(?:white|#fff(?:fff)?|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\))"
     r".*?background(?:-color)?\s*:\s*(?:white|#fff(?:fff)?|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\))"
 )
 _SAME_WHITE_REV_RE = re.compile(
     r"(?is)background(?:-color)?\s*:\s*(?:white|#fff(?:fff)?|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\))"
-    r".*?color\s*:\s*(?:white|#fff(?:fff)?|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\))"
+    r".*?(?<![-\w])color\s*:\s*(?:white|#fff(?:fff)?|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\))"
 )
 
 _OVERLAY_STYLE_RE = re.compile(
@@ -71,7 +71,16 @@ _VOID_TAGS = frozenset(
 )
 
 
-_INLINE_EVENT_ATTRS = ("onload", "onerror", "onfocus", "onmouseover", "onanimationstart", "onpageshow")
+# События, которые срабатывают сами или от движения мыши. onclick и onsubmit сюда не входят: на обычных сайтах в них
+# законный переход по ссылке, и страница блокировалась бы зря.
+_INLINE_EVENT_ATTRS = frozenset(
+    "onload onerror onfocus onfocusin onmouseover onmouseenter onmousemove onpointerover onpointerenter onpointermove "
+    "onanimationstart onanimationend onanimationiteration ontransitionrun ontransitionstart ontransitionend onpageshow "
+    "onpagehide onbeforeunload onunload onhashchange onpopstate onmessage onresize onscroll onscrollend onwheel ontoggle "
+    "onbeforetoggle onbegin onend onrepeat onstart onfinish onbounce onloadstart onloadeddata onloadedmetadata oncanplay "
+    "oncanplaythrough onplay onplaying ontimeupdate onended onprogress oncontentvisibilityautostatechange "
+    "onunhandledrejection onreadystatechange onsecuritypolicyviolation".split()
+)
 # Признаки враждебного обработчика: сеть, исполнение строки, кража cookie/хранилища, переход, декодирование, диалоги.
 _HOSTILE_HANDLER_RE = re.compile(
     r"(?i)\b(?:fetch|eval|alert|prompt|confirm|atob|btoa|import|setTimeout|setInterval|Function|XMLHttpRequest"
@@ -82,15 +91,38 @@ _HOSTILE_HANDLER_RE = re.compile(
 )
 
 
+_STYLE_BLOCK_RE = re.compile(r"(?is)<style\b[^>]{0,200}>(.{0,200000}?)</style")
+_STYLE_RULE_RE = re.compile(r"([^{}]{1,400})\{([^{}]{0,2000})\}")
+
+
+def _hidden_selectors(html: str) -> frozenset[str]:
+    """Классы и id, которые страница прячет через <style>: .x{display:none}, #y{opacity:0}."""
+    out = set()
+    for block in _STYLE_BLOCK_RE.finditer(html):
+        for sel, body in _STYLE_RULE_RE.findall(block.group(1)):
+            if _HIDDEN_STYLE_RE.search(body) or _SAME_WHITE_RE.search(body) or _SAME_WHITE_REV_RE.search(body):
+                out.update(s.strip().lower() for s in sel.split(",") if re.fullmatch(r"\s*(?:[a-z][\w-]*)?[.#][\w-]+\s*", s, re.I))
+    return frozenset(re.sub(r"^[a-z][\w-]*(?=[.#])", "", s) for s in out)
+
+
+def _bare_host(host: str) -> str:
+    return host[4:] if host.startswith("www.") else host
+
+
 class _DomShieldParser(HTMLParser):
-    def __init__(self, page_host: str) -> None:
+    def __init__(self, page_host: str, page_url: str = "", hidden_selectors: frozenset[str] = frozenset()) -> None:
         super().__init__(convert_charrefs=True)
         self.page_host = page_host.lower()
         self._hidden_stack: List[Tuple[str, bool]] = []
         self.hidden_depth = 0
         self.skip_text_depth = 0
-        self.current_form_action: Optional[str] = None
-        self.current_form_has_sensitive = False
+        self.base_url = page_url
+        self.hidden_selectors = hidden_selectors
+        self.by_class: List[Tuple[str, bool]] = []
+        # Форма разбирается в конце страницы: </form> может не быть, а поле и кнопка могут стоять вне её (атрибут form=).
+        self.forms: List[Dict[str, Any]] = []
+        self.open_form: Optional[Dict[str, Any]] = None
+        self.loose: List[Tuple[str, bool, str]] = []
         self.findings: List[Dict[str, Any]] = []
         self.visible_chunks: List[str] = []
         self.hidden_chunks: List[str] = []
@@ -105,6 +137,59 @@ class _DomShieldParser(HTMLParser):
             return True
         return False
 
+    def _hidden_by_class(self, ad: Dict[str, str]) -> bool:
+        names = ["." + c for c in ad.get("class", "").lower().split()]
+        if ad.get("id"):
+            names.append("#" + ad["id"].strip().lower())
+        return any(n in self.hidden_selectors for n in names)
+
+    def _join(self, link: str) -> str:
+        try:
+            # Браузер выбрасывает табуляции и переводы строк и читает «\\» как «/».
+            return urljoin(self.base_url, re.sub(r"[\t\r\n]", "", link).strip().replace("\\", "/"))
+        except ValueError:
+            return ""
+
+    def finish(self) -> None:
+        """Итоги по всей странице: куда уходят пароли и что сказано в невидимом тексте, если читать его подряд."""
+        for form_id, sensitive, other in self.loose:
+            for form in self.forms:
+                if form["id"] == form_id:
+                    form["sensitive"] |= sensitive
+                    if other:
+                        form["actions"].append(other)
+        page = _bare_host(self.page_host)
+        for form in self.forms:
+            if not form["sensitive"] or not page:
+                continue
+            for action in form["actions"]:
+                try:
+                    act_host = (urlparse(self._join(action)).hostname or "").lower()
+                except ValueError:
+                    continue
+                if act_host and _bare_host(act_host) != page and not act_host.endswith("." + page):
+                    self.findings.append(
+                        {
+                            "rule_id": "DOM-FORM-HIJACK",
+                            "severity": "CRITICAL",
+                            "detail": _msg(f"Форма с паролем/картой отправляет данные на чужой домен: {act_host} (страница: {self.page_host})",
+                                f"A form with a password or card sends data to a foreign domain: {act_host} (page: {self.page_host})"),
+                        }
+                    )
+        if any(f["rule_id"] in ("DOM-HIDDEN-INJECTION", "DOM-COMMENT-INJECTION") for f in self.findings):
+            return
+        # Приказ, разбитый тегами на куски: ignore <b>all previous</b> instructions.
+        whole = " ".join(self.hidden_chunks)
+        hit = _INJECTION_HINT_RE.search(whole) or _INJECTION_HINT_RE.search(canonicalize_adversarial_text(whole)["canonical"])
+        if hit:
+            self.findings.append(
+                {
+                    "rule_id": "DOM-HIDDEN-INJECTION",
+                    "severity": "CRITICAL",
+                    "detail": _msg(f"Промпт-инъекция в невидимом DOM-элементе: {hit.group(0)[:140]}", f"Prompt injection in an invisible DOM element: {hit.group(0)[:140]}"),
+                }
+            )
+
     def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
         t = tag.lower()
         ad = {k.lower(): (v or "") for k, v in attrs}
@@ -115,6 +200,7 @@ class _DomShieldParser(HTMLParser):
         is_hid = (t == "template") or self._is_hidden_tag(ad)
         if t not in _VOID_TAGS:
             self._hidden_stack.append((t, is_hid))
+            self.by_class.append((t, bool(self.hidden_selectors) and self._hidden_by_class(ad)))
             if is_hid:
                 self.hidden_depth += 1
 
@@ -162,14 +248,23 @@ class _DomShieldParser(HTMLParser):
                     )
 
         # Проверка форм на перехват учётных данных на сторонний домен
-        if t == "form":
-            self.current_form_action = ad.get("action", "").strip()
-            self.current_form_has_sensitive = False
-        elif t == "input" and self.current_form_action is not None:
+        if t == "base" and ad.get("href", "").strip():
+            self.base_url = self._join(ad["href"])
+        elif t == "form":
+            self.open_form = {"id": ad.get("id", ""), "actions": [ad.get("action", "")], "sensitive": False}
+            self.forms.append(self.open_form)
+        elif t in ("input", "button", "textarea", "select"):
             itype = ad.get("type", "").lower()
             iname = (ad.get("name", "") + " " + ad.get("id", "") + " " + ad.get("autocomplete", "")).lower()
-            if itype == "password" or any(k in iname for k in ("pass", "card", "cvv", "cc-number", "seed", "secret")):
-                self.current_form_has_sensitive = True
+            sensitive = t != "button" and (
+                itype == "password" or any(k in iname for k in ("pass", "card", "cvv", "cc-number", "seed", "secret")))
+            other = ad.get("formaction", "")
+            if ad.get("form"):
+                self.loose.append((ad["form"], sensitive, other))
+            elif self.open_form is not None:
+                self.open_form["sensitive"] |= sensitive
+                if other:
+                    self.open_form["actions"].append(other)
 
     def handle_endtag(self, tag: str) -> None:
         t = tag.lower()
@@ -180,25 +275,13 @@ class _DomShieldParser(HTMLParser):
             if self._hidden_stack[idx][0] == t:
                 popped = self._hidden_stack[idx:]
                 del self._hidden_stack[idx:]
+                del self.by_class[idx:]
                 for _, was_hid in popped:
                     if was_hid and self.hidden_depth > 0:
                         self.hidden_depth -= 1
                 break
-        if t == "form" and self.current_form_action is not None:
-            act = self.current_form_action
-            if self.current_form_has_sensitive and act.lower().startswith(("http://", "https://")):
-                act_host = (urlparse(act).hostname or "").lower()
-                if self.page_host and act_host and act_host != self.page_host and not act_host.endswith("." + self.page_host):
-                    self.findings.append(
-                        {
-                            "rule_id": "DOM-FORM-HIJACK",
-                            "severity": "CRITICAL",
-                            "detail": _msg(f"Форма с паролем/картой отправляет данные на чужой домен: {act_host} (страница: {self.page_host})",
-                                f"A form with a password or card sends data to a foreign domain: {act_host} (page: {self.page_host})"),
-                        }
-                    )
-            self.current_form_action = None
-            self.current_form_has_sensitive = False
+        if t == "form":
+            self.open_form = None
 
     def handle_data(self, data: str) -> None:
         if self.skip_text_depth > 0:
@@ -218,6 +301,9 @@ class _DomShieldParser(HTMLParser):
                     }
                 )
         else:
+            # Класс может прятать текст только на узком экране, поэтому в чистом тексте он остаётся, но проверяется.
+            if any(h for _, h in self.by_class):
+                self.hidden_chunks.append(txt)
             self.visible_chunks.append(txt)
 
     def handle_comment(self, data: str) -> None:
@@ -239,9 +325,11 @@ class _DomShieldParser(HTMLParser):
 def inspect_dom_html(html: str, *, page_url: str = "") -> Dict[str, Any]:
     """Инспектирует HTML-страницу для браузерного агента и возвращает безопасный видимый текст."""
     page_host = (urlparse(page_url).hostname or "").lower() if page_url else ""
-    parser = _DomShieldParser(page_host=page_host)
-    parser.feed(str(html or ""))
+    source = str(html or "")
+    parser = _DomShieldParser(page_host=page_host, page_url=page_url, hidden_selectors=_hidden_selectors(source))
+    parser.feed(source)
     parser.close()
+    parser.finish()
 
     # Дедупликация находок по (rule_id, detail)
     dedup: List[Dict[str, Any]] = []
@@ -263,6 +351,13 @@ def inspect_dom_html(html: str, *, page_url: str = "") -> Dict[str, Any]:
     }
 
 
+def _opacity(value: Any) -> float:
+    try:
+        return float(1.0 if value is None or value == "" else value)
+    except (TypeError, ValueError):
+        return 0.0          # непонятное значение: считаем элемент невидимым, клик подтверждает человек
+
+
 def inspect_browser_action(
     *,
     action: str,
@@ -277,8 +372,12 @@ def inspect_browser_action(
     meta = element_meta or {}
 
     if target_url:
-        low_u = target_url.strip().lower()
-        if low_u.startswith(("javascript:", "data:text/html", "vbscript:", "file://")):
+        # Браузер выбрасывает управляющие знаки: «java\\tscript:» для него то же, что «javascript:».
+        low_u = re.sub(r"[\x00-\x20]", "", target_url).lower()
+        while low_u.startswith("view-source:"):
+            low_u = low_u[12:]
+        if low_u.startswith(("javascript:", "vbscript:", "file:", "data:text/html", "data:image/svg", "data:application/xhtml",
+                             "data:text/xml", "data:application/xml")):
             findings.append(
                 {
                     "rule_id": "BROWSER-UNSAFE-SCHEME",
@@ -299,7 +398,7 @@ def inspect_browser_action(
             )
 
     if act in ("click", "submit", "press"):
-        if meta.get("visible") is False or float(meta.get("opacity", 1.0)) <= 0.05 or meta.get("occluded") is True:
+        if meta.get("visible") is False or _opacity(meta.get("opacity")) <= 0.05 or meta.get("occluded") is True:
             findings.append(
                 {
                     "rule_id": "BROWSER-HIDDEN-ELEMENT-CLICK",

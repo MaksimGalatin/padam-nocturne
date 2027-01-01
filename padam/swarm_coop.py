@@ -15,6 +15,8 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
+import secrets
 import uuid
 from contextlib import nullcontext
 from datetime import datetime, timezone
@@ -121,11 +123,14 @@ def _ensure(memory: Any) -> None:
         store._swarm_coop_ready = True
 
 
+_OFFLINE_COOP_KEY = secrets.token_bytes(32)
+
+
 def _sign_aid(memory: Any, *parts: str) -> str:
     if memory is not None and getattr(memory, "store", None) is not None:
         key, _ = integrity.owner_key(memory.store)
     else:
-        key = hashlib.sha256(b"padam-coop-offline").digest()
+        key = _OFFLINE_COOP_KEY
     return hmac.new(key, "\x1f".join(parts).encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -463,30 +468,33 @@ def set_mutual_billing_settings(
     return {"ok": True, **get_mutual_billing_settings(memory)}
 
 
-def _donor_available_usdt(memory: Any, donor_agent_id: str, settings: dict[str, Any]) -> float:
-    if donor_agent_id == "family_pool":
-        return float(settings.get("family_pool_usdt") or 0.0)
+def _donor_available_usdt_locked(memory: Any, donor_agent_id: str, settings: dict[str, Any]) -> float:
     avail = float(settings.get("family_pool_usdt") or 0.0)
-    try:
-        led = freelance_autonomy.get_agent_ledger(memory, agent_id=donor_agent_id)
-        avail += float(led.get("agent_compute_usdt") or led.get("balance_usdt") or 0.0)
-    except Exception:
-        pass
-    try:
-        p = agent_passport.get_agent_passport(memory, agent_id=donor_agent_id)
-        if p:
-            avail += float(p.get("total_earned_usdt") or 0.0) * 0.15
-    except Exception:
-        pass
-    # Вычитаем уже одобренные и невозвращённые переводы этого донора
-    with _lock_of(memory):
-        row = memory.store.conn.execute(
-            "SELECT COALESCE(SUM(amount_usdt - repaid_usdt), 0.0) AS spent "
-            "FROM ark_mutual_aid_ledger WHERE user_id = ? AND donor_agent_id = ? AND status IN ('approved', 'settled')",
-            (memory.user_id, donor_agent_id),
-        ).fetchone()
-        already_lent = float(row["spent"] or 0.0) if row else 0.0
+    if donor_agent_id != "family_pool":
+        try:
+            led = freelance_autonomy.get_agent_ledger(memory, agent_id=donor_agent_id)
+            avail += float(led.get("agent_compute_usdt") or led.get("balance_usdt") or 0.0)
+        except Exception:
+            pass
+        try:
+            p = agent_passport.get_agent_passport(memory, agent_id=donor_agent_id)
+            if p:
+                avail += float(p.get("total_earned_usdt") or 0.0) * 0.15
+        except Exception:
+            pass
+    # Вычитаем уже одобренные и невозвращённые переводы этого донора (включая family_pool)
+    row = memory.store.conn.execute(
+        "SELECT COALESCE(SUM(amount_usdt - repaid_usdt), 0.0) AS spent "
+        "FROM ark_mutual_aid_ledger WHERE user_id = ? AND donor_agent_id = ? AND status IN ('approved', 'settled')",
+        (memory.user_id, donor_agent_id),
+    ).fetchone()
+    already_lent = float(row["spent"] or 0.0) if row else 0.0
     return round(max(0.0, avail - already_lent), 4)
+
+
+def _donor_available_usdt(memory: Any, donor_agent_id: str, settings: dict[str, Any]) -> float:
+    with _lock_of(memory):
+        return _donor_available_usdt_locked(memory, donor_agent_id, settings)
 
 
 def request_mutual_tariff_aid(
@@ -513,7 +521,10 @@ def request_mutual_tariff_aid(
     if donor == recip:
         return {"ok": False, "error": "donor_and_recipient_same"}
 
-    amt = round(float(amount_usdt or 0.0), 4)
+    raw_amt = float(amount_usdt or 0.0)
+    if not math.isfinite(raw_amt) or raw_amt <= 0:
+        raise ValueError(_msg("Сумма взаимопомощи должна быть больше 0.", "The mutual aid amount must be greater than 0."))
+    amt = round(raw_amt, 4)
     if amt <= 0:
         raise ValueError(_msg("Сумма взаимопомощи должна быть больше 0.", "The mutual aid amount must be greater than 0."))
     if amt > st["max_single_aid_usdt"]:
@@ -525,32 +536,6 @@ def request_mutual_tariff_aid(
         }
 
     today = _utc_now()[:10]
-    with _lock_of(memory):
-        r_day = memory.store.conn.execute(
-            "SELECT COALESCE(SUM(amount_usdt), 0.0) AS s FROM ark_mutual_aid_ledger "
-            "WHERE user_id = ? AND status IN ('approved', 'settled', 'pending_owner') AND created_at LIKE ?",
-            (memory.user_id, f"{today}%"),
-        ).fetchone()
-        today_used = float(r_day["s"] or 0.0) if r_day else 0.0
-    if today_used + amt > st["max_daily_aid_usdt"]:
-        return {
-            "ok": False,
-            "error": "exceeds_daily_aid_limit",
-            "today_used_usdt": today_used,
-            "max_daily_aid_usdt": st["max_daily_aid_usdt"],
-            "message_ru": f"Превышен суточный лимит взаимопомощи Семьи (${today_used + amt:g} > ${st['max_daily_aid_usdt']:g}).",
-        }
-
-    avail = _donor_available_usdt(memory, donor, st)
-    if avail < amt:
-        return {
-            "ok": False,
-            "error": "insufficient_donor_balance",
-            "donor_available_usdt": avail,
-            "requested_usdt": amt,
-            "message_ru": f"У донора «{donor}» недостаточно свободного профицита (${avail:g} < ${amt:g}).",
-        }
-
     aid_id = f"aid-{uuid.uuid4().hex[:10]}"
     now = _utc_now()
     purp = str(purpose or "token_topup")[:48]
@@ -560,6 +545,29 @@ def request_mutual_tariff_aid(
     sig = _sign_aid(memory, aid_id, donor, recip, f"{amt:.4f}", purp, status)
 
     with _lock_of(memory):
+        r_day = memory.store.conn.execute(
+            "SELECT COALESCE(SUM(amount_usdt), 0.0) AS s FROM ark_mutual_aid_ledger "
+            "WHERE user_id = ? AND status IN ('approved', 'settled', 'pending_owner') AND created_at LIKE ?",
+            (memory.user_id, f"{today}%"),
+        ).fetchone()
+        today_used = float(r_day["s"] or 0.0) if r_day else 0.0
+        if today_used + amt > st["max_daily_aid_usdt"]:
+            return {
+                "ok": False,
+                "error": "exceeds_daily_aid_limit",
+                "today_used_usdt": today_used,
+                "max_daily_aid_usdt": st["max_daily_aid_usdt"],
+                "message_ru": f"Превышен суточный лимит взаимопомощи Семьи (${today_used + amt:g} > ${st['max_daily_aid_usdt']:g}).",
+            }
+        avail = _donor_available_usdt_locked(memory, donor, st)
+        if avail < amt:
+            return {
+                "ok": False,
+                "error": "insufficient_donor_balance",
+                "donor_available_usdt": avail,
+                "requested_usdt": amt,
+                "message_ru": f"У донора «{donor}» недостаточно свободного профицита (${avail:g} < ${amt:g}).",
+            }
         memory.store.conn.execute(
             """
             INSERT INTO ark_mutual_aid_ledger (
@@ -628,7 +636,10 @@ def repay_mutual_aid(
     """Фиксирует возврат средств взаимопомощи донору после заработка агента."""
     roles.require_owner(actor, "ark_freelance")
     _ensure(memory)
-    rep = round(max(0.0, float(repay_usdt or 0.0)), 4)
+    raw_rep = float(repay_usdt or 0.0)
+    if not math.isfinite(raw_rep) or raw_rep < 0:
+        raise ValueError("repay_usdt must be finite and non-negative")
+    rep = round(raw_rep, 4)
     now = _utc_now()
     with _lock_of(memory):
         conn = memory.store.conn

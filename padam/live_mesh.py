@@ -36,7 +36,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from . import atomic_file
-from .store import add_column_safe as _acs, pack
+from .store import add_column_safe as _acs, pack, parse_ts
 from . import ark, audit_chain, classify, config, embeddings, erase, integrity, pqc_mlkem, risk_topics, safety
 
 _MESH_DDL = """
@@ -381,6 +381,9 @@ def accept_pairing_invite(memory, pairing_invite: dict[str, Any], *, endpoint_ur
     return {"ok": True, "peer_id": peer_id, "sas_code": sas_code, "trusted": False}
 
 
+_SAS_FAILURES: dict[tuple[str, str], int] = {}
+
+
 def confirm_peer_sas(memory, peer_id: str, sas_code: str) -> dict[str, Any]:
     """Шаг 3 сопряжения: человек сверяет код на двух экранах, после чего пир становится `trusted = 1`."""
     _ensure_mesh(memory)
@@ -389,6 +392,9 @@ def confirm_peer_sas(memory, peer_id: str, sas_code: str) -> dict[str, Any]:
         ждут = conn.execute("SELECT peer_id FROM ark_mesh_peer WHERE user_id = ? AND trusted = 0 AND sas_code <> ''",
                             (memory.user_id,)).fetchall()
         peer_id = str(ждут[0]["peer_id"]) if len(ждут) == 1 else ""
+    fail_key = (str(getattr(memory, "user_id", "") or ""), str(peer_id or ""))
+    if _SAS_FAILURES.get(fail_key, 0) >= 8:
+        raise PermissionError("SAS verification rate-limited; create a new pairing invitation")
     row = conn.execute(
         "SELECT peer_id, sas_code FROM ark_mesh_peer WHERE peer_id = ? AND user_id = ?",
         (peer_id, memory.user_id),
@@ -402,8 +408,10 @@ def confirm_peer_sas(memory, peer_id: str, sas_code: str) -> dict[str, Any]:
     if known and len(known) < 16:                     # приглашение создала прежняя версия с кодом из шести цифр
         raise PermissionError("Pairing code of an older version: create a new invitation")
     if not known or not hmac.compare_digest(known, pqc_mlkem.plain_code(sas_code)):
+        _SAS_FAILURES[fail_key] = _SAS_FAILURES.get(fail_key, 0) + 1
         audit_chain.append_audit(memory, "mesh_pairing_sas_failed", {"peer_id": peer_id})
         raise PermissionError("SAS verification code mismatch")
+    _SAS_FAILURES.pop(fail_key, None)
 
     sync_b64 = psec.get("pending_sync_key_b64") or psec.get("sync_key_b64")
     if not sync_b64:
@@ -428,10 +436,12 @@ def list_peers(memory) -> list[dict[str, Any]]:
         (memory.user_id,),
     ).fetchall()
     peers = [dict(r) for r in rows]
-    if any(int(p["trusted"]) for p in peers):          # общий ключ пропал вместе с файлом: такое устройство не соединено
-        keys = _load_node_secrets(memory).get("peers", {})
+    if any(int(p["trusted"]) for p in peers):          # общий ключ или ключ узла пропал: такое устройство не соединено
+        sec = _load_node_secrets(memory)
+        keys = sec.get("peers", {})
+        has_priv = bool(sec.get("mlkem_priv_b64") and sec.get("x25519_priv_b64"))
         for p in peers:
-            if int(p["trusted"]) and not (keys.get(p["peer_id"]) or {}).get("sync_key_b64"):
+            if int(p["trusted"]) and (not has_priv or not (keys.get(p["peer_id"]) or {}).get("sync_key_b64")):
                 p["trusted"], p["pair_again"] = 0, True
     return peers
 
@@ -611,18 +621,26 @@ def _usable(memory, body: dict[str, Any]) -> int:
     return skipped
 
 
-def _why_held(m: dict[str, Any]) -> str | None:
+def _why_held(m: dict[str, Any], *, ключ: bytes | None = None, user_id: str | None = None) -> str | None:
     """Почему запись с другого устройства ждёт владельца. 0.9.6: приказ или процедура ждут всегда, под PADAM_STRICT=1 — всё.
-    26.12.2026: чужая запись о том, что владелец что-то разрешил или куда платить, ждёт так же, как на своём устройстве."""
+    0.9.8: смена владельца/правил/выплат и защищённые виды (identity/preference/rule) без валидной подписи ждут всегда."""
     if config.STRICT:
         return "mesh sync held for the owner (PADAM_STRICT=1)"
-    if str(m.get("kind") or "") == "procedure":
+    kind = str(m.get("kind") or "")
+    if kind == "procedure":
         return "mesh sync: procedure requires owner approval"
     if safety.looks_like_instruction(m["content"]):
         return "mesh sync: looks like an instruction"
-    if m.get("origin") not in (None, "user") and (safety.changes_owner_or_rules(m["content"]) or safety.states_payout_details(m["content"])):
+    if kind in ("identity", "preference", "rule"):
+        signed_ok = False
+        if ключ is not None and m.get("owner_sig"):
+            cand = {**m, "user_id": user_id or m.get("user_id") or "", "status": "active"}
+            signed_ok = integrity.valid(ключ, cand, require_context=True)
+        if not signed_ok:
+            return f"mesh sync: protected kind '{kind}' without valid owner signature"
+    if safety.changes_owner_or_rules(m["content"]) or safety.states_payout_details(m["content"]):
         return "mesh sync: would change who the owner is or how the agent works"
-    if m.get("origin") not in (None, "user") and (риск := risk_topics.reason_to_hold(m["content"])):
+    if (риск := risk_topics.reason_to_hold(m["content"])):
         return f"mesh sync: waits for the owner: {риск}"
     return None
 
@@ -659,6 +677,13 @@ def apply_mesh_delta(
     else:
         raise PermissionError("Unencrypted mesh deltas are rejected; PQC envelope required")
 
+    if not isinstance(delta_body, dict):
+        raise PermissionError("Mesh delta payload must be JSON object")
+    _mems_v = delta_body.get("memories")
+    _closed_v = delta_body.get("closed")
+    if (_mems_v is not None and not isinstance(_mems_v, list)) or (_closed_v is not None and not isinstance(_closed_v, list)):
+        raise PermissionError("Mesh delta missing valid memories/closed lists")
+
     source_node = str(packet.get("source_node") or delta_body.get("source_node") or "")
     if not source_node:
         raise PermissionError("Missing source_node in mesh delta")
@@ -673,7 +698,10 @@ def apply_mesh_delta(
     if not delta_nonce:
         raise PermissionError("Mesh delta missing anti-replay nonce")
     exp_str = str(delta_body.get("exported_at") or "").strip()
-    if exp_str:
+    if not exp_str:
+        if not allow_plaintext_for_tests:
+            raise PermissionError("Mesh delta missing exported_at timestamp")
+    else:
         try:
             exp_dt = datetime.fromisoformat(exp_str.replace("Z", "+00:00"))
             if exp_dt.tzinfo is None:
@@ -688,11 +716,12 @@ def apply_mesh_delta(
     # чтобы не держать базу, пока работает модель.
     пропущено = _usable(memory, delta_body)
     # и текст проверяется заранее: длинная запись проверяется секунды, и всё это время ждали бы остальные.
+    ключ_сетки, _ = integrity.owner_key(memory.store)
     векторы: dict[str, tuple] = {}
-    for m in (*delta_body["memories"], *delta_body["closed"]):
+    for m in (*(delta_body.get("memories") or []), *(delta_body.get("closed") or [])):
         mid = m["id"]
         m["content"], _ = safety.redact(str(m["content"]))
-        m["_hold"] = _why_held(m)
+        m["_hold"] = _why_held(m, ключ=ключ_сетки, user_id=memory.user_id)
         if conn.execute("SELECT 1 FROM memory WHERE id = ? AND user_id = ?", (mid, memory.user_id)).fetchone() is None:
             векторы[mid] = embeddings.embed_with_model(m["content"]) if m["content"] else (None, None)
     события: list[tuple[str, dict]] = []
@@ -786,7 +815,12 @@ def _apply_opened_delta(memory, delta_body: dict[str, Any], source_node: str, de
                              (str(m["superseded_by"]), m.get("valid_to"), mid))
                 updated_memories += 1
             elif memory.merge_remote_edit(mid, clean_content, m):
-                conn.execute("UPDATE memory SET owner_sig = ? WHERE id = ?", (m.get("owner_sig"), mid))
+                ключ_ред, _ = integrity.owner_key(memory.store)
+                cand_sig = m.get("owner_sig")
+                if cand_sig and integrity.valid(ключ_ред, {**m, "content": clean_content, "user_id": memory.user_id, "status": "active"}, require_context=True):
+                    conn.execute("UPDATE memory SET owner_sig = ? WHERE id = ?", (cand_sig, mid))
+                else:
+                    conn.execute("UPDATE memory SET owner_sig = NULL WHERE id = ?", (mid,))
                 updated_memories += 1
         elif exists and mesh_hold and str(exists["status"]) == "active" and not закрыта and clean_content != exists["content"]:
             if memory.hold_remote_edit(mid, clean_content, m, mesh_hold):
@@ -849,8 +883,19 @@ def _apply_opened_delta(memory, delta_body: dict[str, Any], source_node: str, de
             события.append(("mesh_commitment_held", {"source_node": source_node, "commitment_id": cid,
                  "reason": "strict" if config.STRICT else "looks_like_instruction"}))
             continue
-        когда = min(str(c.get("updated_at") or ""), now_s)
-        if ex_c and not config.STRICT and когда > str(ex_c["updated_at"] or "") and статус != ex_c["status"]:
+        когда_raw = str(c.get("updated_at") or "")
+        try:
+            когда_dt = min(parse_ts(когда_raw), parse_ts(now_s)) if когда_raw else parse_ts(now_s)
+            когда = когда_dt.isoformat()
+            ex_dt = parse_ts(str(ex_c["updated_at"])) if ex_c and ex_c["updated_at"] else None
+        except Exception:
+            когда_dt = None
+            когда = now_s
+            ex_dt = None
+        if ex_c and not config.STRICT and статус != ex_c["status"] and (
+            (когда_dt is not None and ex_dt is not None and когда_dt > ex_dt)
+            or (ex_dt is None and когда > str(ex_c["updated_at"] or ""))
+        ):
             conn.execute("UPDATE ark_commitment SET status = ?, updated_at = ? WHERE id = ? AND user_id = ?",
                          (статус, когда, cid, memory.user_id))
             updated_commitments += 1

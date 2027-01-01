@@ -21,8 +21,10 @@ import hmac
 import json
 import os
 import platform
+import secrets
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -154,9 +156,34 @@ def get_key_vault_status() -> Dict[str, Any]:
     }
 
 
+_FALLBACK_LOCK = threading.Lock()
+_FALLBACK_MASTER_KEY: bytes | None = None
+
+
+def _get_or_create_fallback_master_key() -> bytes:
+    global _FALLBACK_MASTER_KEY
+    with _FALLBACK_LOCK:
+        if _FALLBACK_MASTER_KEY is not None:
+            return _FALLBACK_MASTER_KEY
+        key_file = Path(os.environ.get("PADAM_SHIELD_VAULT_KEY") or (Path.home() / ".padam" / "shield_vault.key"))
+        key_file.parent.mkdir(parents=True, exist_ok=True)
+        if key_file.is_file() and not key_file.is_symlink():
+            raw_hex = key_file.read_text(encoding="ascii").strip()
+            if len(raw_hex) == 64:
+                _FALLBACK_MASTER_KEY = bytes.fromhex(raw_hex)
+                return _FALLBACK_MASTER_KEY
+        gen = secrets.token_bytes(32)
+        atomic_file.write(key_file, gen.hex(), encoding="ascii", private=True, only_new=True)
+        try:
+            _FALLBACK_MASTER_KEY = bytes.fromhex(key_file.read_text(encoding="ascii").strip())
+        except Exception:
+            _FALLBACK_MASTER_KEY = gen
+        return _FALLBACK_MASTER_KEY
+
+
 def _machine_fallback_key(purpose: str) -> bytes:
-    seed = f"{platform.node()}|{os.environ.get('USER', os.environ.get('USERNAME', 'padam'))}|{purpose}|PADAM-VAULT".encode("utf-8")
-    return hashlib.sha256(seed).digest()
+    master = _get_or_create_fallback_master_key()
+    return hmac.new(master, f"{purpose}|PADAM-VAULT-V2".encode("utf-8"), hashlib.sha256).digest()
 
 
 def _xor_stream(data: bytes, key: bytes, nonce: bytes) -> bytes:

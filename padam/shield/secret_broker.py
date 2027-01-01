@@ -32,6 +32,7 @@ from ..i18n import t as _msg
 
 
 _HANDLE_RE = re.compile(r"\{\{PADAM_SECRET:([a-zA-Z0-9_.-]{1,64})\}\}")
+_LONE_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
 
 
 def _ensure_tables(memory: Any) -> None:
@@ -70,20 +71,32 @@ def _keystream(key: bytes, nonce: bytes, length: int) -> bytes:
     return bytes(out[:length])
 
 
+def _subkeys(key: bytes) -> tuple[bytes, bytes]:
+    k_enc = hashlib.sha256(b"broker-enc-v2|" + key).digest()
+    k_mac = hashlib.sha256(b"broker-mac-v2|" + key).digest()
+    return k_enc, k_mac
+
+
 def _encrypt_secret(key: bytes, plaintext: str, aad: bytes) -> tuple[str, str, str]:
+    k_enc, k_mac = _subkeys(key)
     nonce = secrets.token_bytes(16)
     pt = plaintext.encode("utf-8")
-    ks = _keystream(key, nonce, len(pt))
+    ks = _keystream(k_enc, nonce, len(pt))
     ct = bytes(a ^ b for a, b in zip(pt, ks))
-    mac = hmac.new(key, aad + nonce + ct, hashlib.sha256).hexdigest()
+    mac = hmac.new(k_mac, aad + nonce + ct, hashlib.sha256).hexdigest()
     return nonce.hex(), base64.b64encode(ct).decode("ascii"), mac
 
 
 def _decrypt_secret(key: bytes, nonce_hex: str, ct_b64: str, mac_hex: str, aad: bytes) -> Optional[str]:
     nonce = bytes.fromhex(nonce_hex)
     ct = base64.b64decode(ct_b64)
-    expected = hmac.new(key, aad + nonce + ct, hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expected, mac_hex):
+    k_enc, k_mac = _subkeys(key)
+    expected_v2 = hmac.new(k_mac, aad + nonce + ct, hashlib.sha256).hexdigest()
+    if hmac.compare_digest(expected_v2, mac_hex):
+        ks = _keystream(k_enc, nonce, len(ct))
+        return bytes(a ^ b for a, b in zip(ct, ks)).decode("utf-8")
+    expected_v1 = hmac.new(key, aad + nonce + ct, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected_v1, mac_hex):
         return None
     ks = _keystream(key, nonce, len(ct))
     pt = bytes(a ^ b for a, b in zip(ct, ks))
@@ -112,13 +125,14 @@ def register_broker_secret(
 ) -> Dict[str, Any]:
     """Регистрирует секрет в локальном брокере и возвращает безопасный дескриптор для LLM."""
     _ensure_tables(memory)
-    clean_name = re.sub(r"[^a-zA-Z0-9_.-]", "_", str(name or "").strip())[:64]
+    clean_name = re.sub(r"[^a-zA-Z0-9_.-]", "_", _LONE_SURROGATE_RE.sub("", str(name or "").strip()))[:64]
     if not clean_name:
         return {"ok": False, "error": _msg("Имя секрета не может быть пустым", "The secret name cannot be empty")}
     hosts = sorted({str(h).strip().lower() for h in (allowed_hosts or []) if str(h).strip()})
     if not hosts:
         return {"ok": False, "error": _msg("Необходимо указать хотя бы один разрешённый хост (allowed_hosts)", "At least one allowed host is required (allowed_hosts)")}
-    if not secret_value:
+    raw_secret = str(secret_value or "")
+    if not raw_secret or _LONE_SURROGATE_RE.search(raw_secret):
         return {"ok": False, "error": _msg("Значение секрета не может быть пустым", "The secret value cannot be empty")}
 
     uid = str(getattr(memory, "user_id", "") or "")
@@ -164,7 +178,24 @@ def resolve_outbound_headers(
             "reason": sr["findings"][0]["detail"],
         }
 
-    host = (urlparse(target_url).hostname or "").strip().lower()
+    parsed_u = urlparse(target_url)
+    if parsed_u.scheme.lower() != "https":
+        return {
+            "ok": False,
+            "allowed": False,
+            "blocked": True,
+            "rule_id": "BROKER-INSECURE-SCHEME",
+            "reason": "The secret broker requires HTTPS",
+        }
+    if parsed_u.port is not None and parsed_u.port != 443:
+        return {
+            "ok": False,
+            "allowed": False,
+            "blocked": True,
+            "rule_id": "BROKER-NONSTANDARD-PORT",
+            "reason": "Non-standard ports are forbidden for secret injection",
+        }
+    host = (parsed_u.hostname or "").strip().lower()
     uid = str(getattr(memory, "user_id", "") or "")
     key = _owner_key(memory)
     resolved_headers: Dict[str, str] = {}
@@ -232,7 +263,7 @@ def scrub_response_secrets(memory: Any, text: str) -> Dict[str, Any]:
     _ensure_tables(memory)
     uid = str(getattr(memory, "user_id", "") or "")
     key = _owner_key(memory)
-    raw = str(text or "")
+    raw = _LONE_SURROGATE_RE.sub("", str(text or ""))
     scrubbed = raw
     redacted_names: List[str] = []
 
@@ -245,9 +276,20 @@ def scrub_response_secrets(memory: Any, text: str) -> Dict[str, Any]:
     for name, nonce_hex, ct_b64, mac_hex in rows:
         aad = f"padam-broker-v1|{uid}|{name}".encode("utf-8")
         plain = _decrypt_secret(key, str(nonce_hex), str(ct_b64), str(mac_hex), aad)
-        if plain and len(plain) >= 6 and plain in scrubbed:
-            scrubbed = scrubbed.replace(plain, f"[SCRUBBED_SECRET:{name}]")
-            redacted_names.append(str(name))
+        if plain and len(plain) >= 6:
+            from urllib.parse import quote as _q
+            variants = {
+                plain,
+                _q(plain, safe=""),
+                base64.b64encode(plain.encode("utf-8")).decode("ascii"),
+            }
+            matched = False
+            for var in sorted(variants, key=len, reverse=True):
+                if len(var) >= 6 and var in scrubbed:
+                    scrubbed = scrubbed.replace(var, f"[SCRUBBED_SECRET:{name}]")
+                    matched = True
+            if matched:
+                redacted_names.append(str(name))
 
     return {
         "ok": True,

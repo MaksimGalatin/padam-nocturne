@@ -76,7 +76,8 @@ def _collect_deadlines(memory, *, today: date, horizon_days: int, include_person
             for dt in _extract_dates(f"{title} {due_at}"):
                 delta = (dt - today).days
                 if -7 <= delta <= horizon_days:
-                    clean_t, _ = safety.redact(title[:160])
+                    clean_full, _ = safety.redact(title)
+                    clean_t = clean_full[:160]
                     key = f"{dt.isoformat()}|{clean_t}"
                     if key not in seen_texts:
                         seen_texts.add(key)
@@ -102,7 +103,8 @@ def _collect_deadlines(memory, *, today: date, horizon_days: int, include_person
         for dt in _extract_dates(content):
             delta = (dt - today).days
             if 0 <= delta <= horizon_days:
-                clean_c, _ = safety.redact(content[:160])
+                clean_full, _ = safety.redact(content)
+                clean_c = clean_full[:160]
                 key = f"{dt.isoformat()}|{clean_c}"
                 if key not in seen_texts:
                     seen_texts.add(key)
@@ -119,13 +121,22 @@ def _collect_deadlines(memory, *, today: date, horizon_days: int, include_person
     return items[:12]
 
 
+_GIT_COMMITS_CACHE: dict[tuple[str, int], tuple[float, list[str]]] = {}
+
+
 def _recent_git_commits(workspace_path: str | Path | None, *, limit: int = 5) -> list[str]:
-    """Читает последние локальные коммиты git без сетевых операций."""
+    """Читает последние локальные коммиты git без сетевых операций (с 30-секундным кэшем)."""
     if not workspace_path:
         return []
+    import time as _time
     root = Path(workspace_path)
     if not (root / ".git").exists():
         return []
+    ck = (str(root.resolve()), int(limit))
+    now_m = _time.monotonic()
+    cached = _GIT_COMMITS_CACHE.get(ck)
+    if cached and (now_m - cached[0]) < 30.0:
+        return list(cached[1])
     try:
         out = subprocess.check_output(
             ["git", "-C", str(root), "log", f"-{int(limit)}", "--oneline"],
@@ -140,7 +151,10 @@ def _recent_git_commits(workspace_path: str | Path | None, *, limit: int = 5) ->
             clean_l, _ = safety.redact(line.strip())
             if clean_l:
                 commits.append(safety.clean(clean_l[:180]))
-        return commits
+        if len(_GIT_COMMITS_CACHE) > 32:
+            _GIT_COMMITS_CACHE.clear()
+        _GIT_COMMITS_CACHE[ck] = (now_m, commits)
+        return list(commits)
     except Exception:
         return []
 

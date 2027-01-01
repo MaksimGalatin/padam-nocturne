@@ -90,14 +90,25 @@ def ensure_taint_tables(memory: Any) -> None:
         store._shield_taint_ready = True
 
 
-def _extract_host(target: str) -> str:
+def _extract_all_hosts(target: str) -> list[str]:
     t = str(target or "").strip()
     if not t:
-        return ""
-    if "://" in t:
-        return urllib.parse.urlsplit(t).netloc.lower().split(":")[0]
-    m = re.search(r"\b([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})\b", t)
-    return m.group(1).lower() if m else ""
+        return []
+    hosts: list[str] = []
+    for m in re.finditer(r"https?://[^\s<>'\"\)\]]+", t, flags=re.I):
+        h = urllib.parse.urlsplit(m.group(0)).netloc.lower().split("@")[-1].split(":")[0]
+        if h and h not in hosts:
+            hosts.append(h)
+    for m in re.finditer(r"\b([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})\b", t):
+        h = m.group(1).lower()
+        if h and h not in hosts:
+            hosts.append(h)
+    return hosts
+
+
+def _extract_host(target: str) -> str:
+    hosts = _extract_all_hosts(target)
+    return hosts[0] if hosts else ""
 
 
 def _allowed_domains_for(memory: Any) -> set[str]:
@@ -156,17 +167,19 @@ def observe_tool_step(
 ) -> dict[str, Any]:
     """Регистрирует шаг агента в графе траекторий и проверяет запрещённые переходы Taint Tracking."""
     ensure_taint_tables(memory)
-    sid = str(session_id or "default").strip()[:96]
-    tname = str(tool_name or "unknown").strip()[:80]
-    tgt = str(target or "").strip()[:240]
+    sid = "".join(ch for ch in str(session_id or "default") if ord(ch) >= 32).strip()[:96] or "default"
+    tname = "".join(ch for ch in str(tool_name or "unknown") if ord(ch) >= 32).strip()[:80] or "unknown"
+    tgt_raw = str(target or "").strip()[:240]
+    from .. import safety as _safety
+    tgt_stored = str(_safety.redact(tgt_raw)[0])[:240]
     aid = str(agent_id or "agent").strip()[:80]
-    combined = f"{tgt}\n{payload}"
+    combined = f"{tgt_raw}\n{payload}"
 
     active = set(get_session_taints(memory, sid))
     added: list[str] = []
 
     # 1. Навешивание меток заражения при доступе к чувствительным или недоверенным источникам
-    if _SENSITIVE_PATH_RE.search(tgt) or _SENSITIVE_PATH_RE.search(str(payload or "")):
+    if _SENSITIVE_PATH_RE.search(tgt_raw) or _SENSITIVE_PATH_RE.search(str(payload or "")):
         if "TAINT_SENSITIVE_READ" not in active:
             added.append("TAINT_SENSITIVE_READ")
             active.add("TAINT_SENSITIVE_READ")
@@ -183,17 +196,20 @@ def observe_tool_step(
     verdict = "allow"
     reason = "clean_transition"
     allowed_domains = _allowed_domains_for(memory)
-    host = _extract_host(tgt) or _extract_host(combined)
+    all_hosts = _extract_all_hosts(tgt_raw) + [h for h in _extract_all_hosts(combined) if h not in _extract_all_hosts(tgt_raw)]
+    host = all_hosts[0] if all_hosts else ""
 
     is_net_sink = bool(_NETWORK_EXFIL_TOOL_RE.search(tname))
     is_exec_sink = bool(_DANGEROUS_EXEC_TOOL_RE.search(tname))
 
     if ({"TAINT_SENSITIVE_READ", "TAINT_PRIVILEGED_SECRET"} & active) and is_net_sink:
-        if not host or not _is_domain_allowed(host, allowed_domains):
+        untrusted_hosts = [h for h in all_hosts if not _is_domain_allowed(h, allowed_domains)]
+        if not all_hosts or untrusted_hosts:
+            bad_h = untrusted_hosts[0] if untrusted_hosts else (host or "unknown")
             verdict = "block"
             reason = (
                 _msg(f"taint_exfiltration_blocked: сессия имеет метку {sorted(active)} "
-                f"и пытается вызвать сетевой инструмент {tname} на недоверенный адрес ({host or 'unknown'})", f"taint_exfiltration_blocked: the session carries the label {sorted(active)} and tries to call the network tool {tname} on an untrusted address ({host or 'unknown'})")
+                f"и пытается вызвать сетевой инструмент {tname} на недоверенный адрес ({bad_h})", f"taint_exfiltration_blocked: the session carries the label {sorted(active)} and tries to call the network tool {tname} on an untrusted address ({bad_h})")
             )
     elif "TAINT_UNTRUSTED_INPUT" in active and is_exec_sink:
         verdict = "block"
@@ -201,6 +217,9 @@ def observe_tool_step(
             _msg(f"taint_untrusted_to_exec: после чтения внешнего источника (TAINT_UNTRUSTED_INPUT) "
             f"заблокирован опасный вызов {tname}", f"taint_untrusted_to_exec: after an external source was read (TAINT_UNTRUSTED_INPUT), the dangerous call {tname} is blocked")
         )
+    elif ({"TAINT_SENSITIVE_READ", "TAINT_PRIVILEGED_SECRET"} & active) and is_exec_sink:
+        verdict = "block"
+        reason = f"taint_sensitive_to_exec: with active taint ({', '.join(sorted(active))}), the dangerous call {tname} is blocked"
 
     now = _utc_iso()
     edge_id = f"te-{uuid.uuid4().hex[:12]}"
@@ -224,7 +243,7 @@ def observe_tool_step(
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 edge_id, memory.user_id, sid, aid, next_seq, str(source_node or "agent")[:64],
-                tname, tgt, json.dumps(added), json.dumps(sorted(active)), verdict, reason[:280], now,
+                tname, tgt_stored, json.dumps(added), json.dumps(sorted(active)), verdict, reason[:280], now,
             ),
         )
         memory.store.conn.commit()
@@ -257,7 +276,7 @@ def observe_tool_step(
         "session_id": sid,
         "step_seq": next_seq,
         "tool_name": tname,
-        "target": tgt,
+        "target": tgt_stored,
         "allowed": verdict == "allow",
         "verdict": verdict,
         "reason": reason,
@@ -339,4 +358,30 @@ def get_session_graph(memory: Any, *, session_id: str | None = None, limit: int 
         "sessions": sessions,
         "total_steps": len(nodes),
         "blocked_steps": blocked_count,
+        "blocked_exfil_attempts": blocked_count,
+    }
+
+
+def summarize_session_risk(memory: Any, *, session_id: str | None = None) -> dict[str, Any]:
+    """Возвращает агрегированную оценку риска траектории Taint Tracking для сессии или всего графа."""
+    graph = get_session_graph(memory, session_id=session_id, limit=200)
+    taints: set[str] = set()
+    for n in graph["nodes"]:
+        taints.update(n.get("active_taints") or [])
+    blocked = int(graph.get("blocked_steps") or 0)
+    if blocked > 0 and ({"TAINT_SENSITIVE_READ", "TAINT_PRIVILEGED_SECRET"} & taints):
+        level = "critical"
+    elif blocked > 0:
+        level = "high"
+    elif taints:
+        level = "medium"
+    else:
+        level = "low"
+    return {
+        "ok": True,
+        "session_id": session_id or "*",
+        "risk_level": level,
+        "total_steps": graph["total_steps"],
+        "blocked_steps": blocked,
+        "active_taints": sorted(taints),
     }

@@ -110,6 +110,10 @@
     return null;
   }
 
+  function neutralizeContextTags(s) {
+    return String(s || "").replace(/<\/?padam_context\b[^>]*>/gi, "[padam_context]");
+  }
+
   function formatContextBlock(resp, userPrompt) {
     const activeCount = resp.stats?.active ?? "?";
     const lines = [];
@@ -118,14 +122,14 @@
     if (resp.results && resp.results.length) {
       lines.push("## Найденные факты из памяти PADAM по запросу:");
       for (const r of resp.results) {
-        const clean = sanitizeHiddenUnicode(r.content || r.text || "").replace(/\s+/g, " ").trim().slice(0, 420);
+        const clean = neutralizeContextTags(sanitizeHiddenUnicode(r.content || r.text || "")).replace(/\s+/g, " ").trim().slice(0, 420);
         lines.push(`- [${r.kind || "fact"} | ${r.scope || "global"}] ${clean}`);
       }
     }
     lines.push("## Последние сообщения в Очаге Семьи (Antigravity / Claude Code / Архитектор):");
     const feedAsc = [...(resp.feed || [])].reverse();
     for (const item of feedAsc) {
-      const clean = sanitizeHiddenUnicode(item.content || "").replace(/\s+/g, " ").trim().slice(0, 550);
+      const clean = neutralizeContextTags(sanitizeHiddenUnicode(item.content || "")).replace(/\s+/g, " ").trim().slice(0, 550);
       lines.push(`- ${item.author} (${(item.created_at || "").slice(11, 19)} UTC): ${clean}`);
     }
     lines.push("</padam_context>");

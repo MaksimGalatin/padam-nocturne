@@ -27,13 +27,9 @@ def load_signed_anchors(memory, *, scope: str = "global") -> list[dict[str, Any]
     ).fetchall()
     signed: list[dict[str, Any]] = []
     for r in rows:
-        # Для protected kinds подпись owner_sig обязательна и проверяется ключом владельца
-        if integrity.protected(r["kind"]):
-            if not integrity.valid(key, r):
-                continue
-        else:
-            if r["owner_sig"] and not integrity.valid(key, r):
-                continue
+        # Для всех опорных видов требуется полная контекстная подпись owner_sig владельца
+        if not integrity.valid(key, r, require_context=True):
+            continue
         signed.append({
             "id": str(r["id"]),
             "kind": str(r["kind"]),

@@ -4039,7 +4039,7 @@ _STRINGS_CABINET: dict[str, dict[str, str]] = {
         "aifa_local_sent_title": "Локальные записи, переданные в этом запросе (после маскировки):",
         "aifa_empty_chat": "Сообщений пока нет. Напишите AIfa ниже.",
         "plans_title": "Тариф и вечная память Arweave",
-        "plans_subtitle": "Для себя, учёбы и исследований PADAM Studio и локальная память бесплатны без ограничения срока. Для бизнеса нужна коммерческая лицензия, от 49 долларов в месяц: цены в файле COMMERCIAL_LICENSE_TERMS.md на странице проекта в GitHub. Облачная память и Arweave оплачиваются отдельно.",
+        "plans_subtitle": "Для себя, учёбы, некоммерческих академических исследований и исследований безопасности PADAM Studio и локальная память бесплатны без ограничения срока. Для бизнеса нужна коммерческая лицензия, от 49 долларов в месяц: цены в файле COMMERCIAL_LICENSE_TERMS.md на странице проекта в GitHub. Облачная память и Arweave оплачиваются отдельно.",
         "plans_current_tier": "Текущий тариф:",
         "plans_free_mode": "Бесплатно для себя (без входа в кабинет)",
         "plans_quota_label": "Квота Arweave в этом месяце:",
@@ -4081,7 +4081,7 @@ _STRINGS_CABINET: dict[str, dict[str, str]] = {
         "aifa_local_sent_title": "Masked local records sent with this request:",
         "aifa_empty_chat": "No messages yet. Write to AIfa below.",
         "plans_title": "Plan & Permanent Arweave Memory",
-        "plans_subtitle": "PADAM Studio and local memory are free for yourself, study and research, with no time limit. Business use needs a Commercial License, from $49 a month: prices are in COMMERCIAL_LICENSE_TERMS.md on the project page on GitHub. Cloud sync and permanent Arweave storage are paid separately.",
+        "plans_subtitle": "PADAM Studio and local memory are free for yourself, study, non-commercial academic research and security research, with no time limit. Business use needs a Commercial License, from $49 a month: prices are in COMMERCIAL_LICENSE_TERMS.md on the project page on GitHub. Cloud sync and permanent Arweave storage are paid separately.",
         "plans_current_tier": "Current plan:",
         "plans_free_mode": "Free for personal use (not signed in)",
         "plans_quota_label": "Arweave quota used this month:",
@@ -4123,7 +4123,7 @@ _STRINGS_CABINET: dict[str, dict[str, str]] = {
         "aifa_local_sent_title": "Registros locales enmascarados enviados:",
         "aifa_empty_chat": "Aún no hay mensajes. Escribe a AIfa abajo.",
         "plans_title": "Plan y memoria permanente en Arweave",
-        "plans_subtitle": "PADAM Studio y la memoria local son gratis para uso propio, estudio e investigación, sin límite de tiempo. El uso empresarial necesita una Licencia Comercial, desde 49 dólares al mes: los precios están en COMMERCIAL_LICENSE_TERMS.md, en la página del proyecto en GitHub. La nube y Arweave se pagan aparte.",
+        "plans_subtitle": "PADAM Studio y la memoria local son gratis para uso propio, estudio, investigación académica no comercial e investigación de seguridad, sin límite de tiempo. El uso empresarial necesita una Licencia Comercial, desde 49 dólares al mes: los precios están en COMMERCIAL_LICENSE_TERMS.md, en la página del proyecto en GitHub. La nube y Arweave se pagan aparte.",
         "plans_current_tier": "Plan actual:",
         "plans_free_mode": "Gratis para uso propio (sin sesión iniciada)",
         "plans_quota_label": "Cuota de Arweave este mes:",
@@ -4165,7 +4165,7 @@ _STRINGS_CABINET: dict[str, dict[str, str]] = {
         "aifa_local_sent_title": "本次请求发送的已掩码本地记忆：",
         "aifa_empty_chat": "暂无消息，请在下方与 AIfa 对话。",
         "plans_title": "套餐与 Arweave 永久记忆配额",
-        "plans_subtitle": "个人自用、学习和研究可免费使用 PADAM Studio 与本地记忆，无时间限制。商业使用需要商业许可，每月 49 美元起：价格见 GitHub 项目页面的 COMMERCIAL_LICENSE_TERMS.md。云同步与 Arweave 永久存储另行付费。",
+        "plans_subtitle": "个人自用、学习、非商业学术研究和安全研究可免费使用 PADAM Studio 与本地记忆，无时间限制。商业使用需要商业许可，每月 49 美元起：价格见 GitHub 项目页面的 COMMERCIAL_LICENSE_TERMS.md。云同步与 Arweave 永久存储另行付费。",
         "plans_current_tier": "当前套餐：",
         "plans_free_mode": "个人自用免费（未登录个人中心）",
         "plans_quota_label": "本月 Arweave 已用配额：",
@@ -7174,6 +7174,725 @@ _STRINGS_21_POWER: dict[str, dict[str, str]] = {
 for _lg, _ex_21 in _STRINGS_21_POWER.items():
     STRINGS[_lg].update(_ex_21)
 
+_STRINGS_22_098 = {
+    "ru": {
+        "ark_shamir_vss_lbl": "Проверяемые доли Feldman VSS (митоз-совместимые)",
+        "ark_mitosis_id_ph": "ID новой Сестры (например, vega-2 или node-eu2)…",
+        "ark_mitosis_wallet_ph": "43-символьный адрес кошелька Arweave…",
+        "ark_mitosis_btn": "Родить Сестру (Митоз)",
+        "ark_mitosis_need_inp": "Введите ID новой Сестры (строчные латинские буквы, цифры и дефис).",
+        "ark_provision_btn": "Сгенерировать конфиг узла ($0)",
+        "ark_provision_need_inp": "Введите ID Сестры и 43-символьный адрес кошелька Arweave.",
+        "ark_autonomy_btn": "Полный аудит автономии",
+        "brain_wal_btn": "WAL-чекпоинт БД",
+        "brain_ollama_btn": "Проверка Ollama ($0)",
+        "att_sec_scan_ph": "Текст или промпт для проверки на секреты и инъекции…",
+        "att_sec_scan_btn": "Скан секретов/инъекций",
+        "att_sec_scan_need": "Введите текст для проверки перед отправкой.",
+        "att_qsum_btn": "Сводка карантина",
+        "kv_autonomy_ok": "Автономия готова",
+        "kv_ollama_reachable": "Ollama доступна",
+        "kv_wal_bytes": "Размер WAL (байт)",
+        "kv_ram_pressure": "Состояние RAM",
+        "kv_sister_id": "ID Сестры",
+        "kv_new_epoch": "Новая эпоха",
+        "kv_new_threshold": "Новый порог кворума",
+        "kv_total_shares": "Всего долей",
+        "kv_credentials_embedded": "Секреты встроены в файлы",
+        "kv_files_count": "Файлов пакета",
+        "kv_first_step": "Первый шаг",
+        "kv_wal_mode": "Режим WAL",
+        "kv_db_bytes": "Размер БД (байт)",
+        "kv_records_count": "Записей в базе",
+        "kv_models_count": "Локальных моделей",
+        "kv_offline_ready": "Оффлайн-запас готов",
+        "kv_scan_clean": "Текст чист",
+        "kv_findings_count": "Угроз найдено",
+        "kv_redacted_preview": "Предпросмотр после очистки",
+        "kv_quarantine_total": "Всего в карантине/отклонено",
+        "kv_quarantined_cnt": "На карантине",
+        "kv_rejected_cnt": "Отклонено",
+        "kv_revoked_cnt": "Отозвано",
+    },
+    "en": {
+        "ark_shamir_vss_lbl": "Verifiable Feldman VSS shares (mitosis-ready)",
+        "ark_mitosis_id_ph": "New sister ID (e.g. vega-2 or node-eu2)…",
+        "ark_mitosis_wallet_ph": "43-char Arweave wallet address…",
+        "ark_mitosis_btn": "Spawn Sister (Mitosis)",
+        "ark_mitosis_need_inp": "Enter a new sister ID (lowercase letters, digits, hyphens).",
+        "ark_provision_btn": "Build Node Config Bundle ($0)",
+        "ark_provision_need_inp": "Enter both a sister ID and a 43-char Arweave wallet address.",
+        "ark_autonomy_btn": "Full Autonomy Preflight",
+        "brain_wal_btn": "WAL Checkpoint DB",
+        "brain_ollama_btn": "Probe Local Ollama ($0)",
+        "att_sec_scan_ph": "Text or prompt to scan for secrets and injections…",
+        "att_sec_scan_btn": "Scan Secrets & Injections",
+        "att_sec_scan_need": "Enter text to scan before proceeding.",
+        "att_qsum_btn": "Quarantine Summary",
+        "kv_autonomy_ok": "Autonomy ready",
+        "kv_ollama_reachable": "Ollama reachable",
+        "kv_wal_bytes": "WAL size (bytes)",
+        "kv_ram_pressure": "RAM pressure state",
+        "kv_sister_id": "Sister ID",
+        "kv_new_epoch": "New epoch",
+        "kv_new_threshold": "New quorum threshold",
+        "kv_total_shares": "Total shares",
+        "kv_credentials_embedded": "Credentials embedded",
+        "kv_files_count": "Bundle files count",
+        "kv_first_step": "First preflight step",
+        "kv_wal_mode": "WAL mode",
+        "kv_db_bytes": "DB size (bytes)",
+        "kv_records_count": "Records count",
+        "kv_models_count": "Local models count",
+        "kv_offline_ready": "Offline fallback ready",
+        "kv_scan_clean": "Clean text",
+        "kv_findings_count": "Findings count",
+        "kv_redacted_preview": "Redacted preview",
+        "kv_quarantine_total": "Quarantined / rejected total",
+        "kv_quarantined_cnt": "Quarantined",
+        "kv_rejected_cnt": "Rejected",
+        "kv_revoked_cnt": "Revoked",
+    },
+    "es": {
+        "ark_shamir_vss_lbl": "Fracciones verificables Feldman VSS (para mitosis)",
+        "ark_mitosis_id_ph": "ID de nueva hermana (ej. vega-2 o node-eu2)…",
+        "ark_mitosis_wallet_ph": "Dirección de billetera Arweave de 43 caracteres…",
+        "ark_mitosis_btn": "Crear Hermana (Mitosis)",
+        "ark_mitosis_need_inp": "Introduce el ID de la nueva hermana (minúsculas, dígitos y guiones).",
+        "ark_provision_btn": "Generar paquete de nodo ($0)",
+        "ark_provision_need_inp": "Introduce el ID de hermana y la dirección Arweave de 43 caracteres.",
+        "ark_autonomy_btn": "Auditoría completa de autonomía",
+        "brain_wal_btn": "Checkpoint WAL de BD",
+        "brain_ollama_btn": "Comprobar Ollama local ($0)",
+        "att_sec_scan_ph": "Texto o prompt para analizar secretos e inyecciones…",
+        "att_sec_scan_btn": "Escanear secretos e inyecciones",
+        "att_sec_scan_need": "Introduce texto para escanear antes de continuar.",
+        "att_qsum_btn": "Resumen de cuarentena",
+        "kv_autonomy_ok": "Autonomía lista",
+        "kv_ollama_reachable": "Ollama accesible",
+        "kv_wal_bytes": "Tamaño WAL (bytes)",
+        "kv_ram_pressure": "Estado de RAM",
+        "kv_sister_id": "ID de hermana",
+        "kv_new_epoch": "Nueva época",
+        "kv_new_threshold": "Nuevo umbral",
+        "kv_total_shares": "Fracciones totales",
+        "kv_credentials_embedded": "Secretos incrustados",
+        "kv_files_count": "Archivos del paquete",
+        "kv_first_step": "Primer paso",
+        "kv_wal_mode": "Modo WAL",
+        "kv_db_bytes": "Tamaño BD (bytes)",
+        "kv_records_count": "Registros en BD",
+        "kv_models_count": "Modelos locales",
+        "kv_offline_ready": "Respaldo sin red listo",
+        "kv_scan_clean": "Texto limpio",
+        "kv_findings_count": "Hallazgos",
+        "kv_redacted_preview": "Vista previa redactada",
+        "kv_quarantine_total": "Total en cuarentena / rechazado",
+        "kv_quarantined_cnt": "En cuarentena",
+        "kv_rejected_cnt": "Rechazado",
+        "kv_revoked_cnt": "Revocado",
+    },
+    "zh": {
+        "ark_shamir_vss_lbl": "Feldman VSS 可验证分片（支持有丝分裂）",
+        "ark_mitosis_id_ph": "新姐妹节点 ID（例如 vega-2 或 node-eu2）…",
+        "ark_mitosis_wallet_ph": "43 位 Arweave 钱包地址…",
+        "ark_mitosis_btn": "裂变生成新姐妹（Mitosis）",
+        "ark_mitosis_need_inp": "请输入新姐妹 ID（小写字母、数字和连字符）。",
+        "ark_provision_btn": "生成节点部署包（$0）",
+        "ark_provision_need_inp": "请输入姐妹 ID 与 43 位 Arweave 钱包地址。",
+        "ark_autonomy_btn": "完整自治预检",
+        "brain_wal_btn": "数据库 WAL 检查点",
+        "brain_ollama_btn": "探测本地 Ollama（$0）",
+        "att_sec_scan_ph": "输入要检测密钥泄漏与提示词注入的文本…",
+        "att_sec_scan_btn": "扫描密钥与注入",
+        "att_sec_scan_need": "请先输入需要检测的文本。",
+        "att_qsum_btn": "隔离区原因汇总",
+        "kv_autonomy_ok": "自治就绪",
+        "kv_ollama_reachable": "Ollama 可达",
+        "kv_wal_bytes": "WAL 大小（字节）",
+        "kv_ram_pressure": "内存压力状态",
+        "kv_sister_id": "姐妹 ID",
+        "kv_new_epoch": "新纪元",
+        "kv_new_threshold": "新法定人数阈值",
+        "kv_total_shares": "总分片数",
+        "kv_credentials_embedded": "文件中嵌入凭证",
+        "kv_files_count": "配置包文件数",
+        "kv_first_step": "首步检查",
+        "kv_wal_mode": "WAL 模式",
+        "kv_db_bytes": "数据库大小（字节）",
+        "kv_records_count": "记录总数",
+        "kv_models_count": "本地模型数",
+        "kv_offline_ready": "离线回退就绪",
+        "kv_scan_clean": "文本安全",
+        "kv_findings_count": "发现风险数",
+        "kv_redacted_preview": "脱敏后预览",
+        "kv_quarantine_total": "隔离/拒绝总计",
+        "kv_quarantined_cnt": "已隔离",
+        "kv_rejected_cnt": "已拒绝",
+        "kv_revoked_cnt": "已吊销",
+    },
+}
+for _lg, _ex_22 in _STRINGS_22_098.items():
+    STRINGS[_lg].update(_ex_22)
+
+_STRINGS_23_098_W2 = {
+    "ru": {
+        "ark_crypto_self_btn": "Самотест PQC + Митоз",
+        "ark_geo_ph": "Карта регионов: mira=eu,vega=us (необяз.)…",
+        "ark_geo_btn": "Гео-кворум Семьи",
+        "ark_portable_ver_btn": "Проверить папку Ковчега",
+        "ark_compact_plan_btn": "План сжатия памяти",
+        "att_url_explain_ph": "URL для разбора правил egress/SSRF…",
+        "att_url_explain_btn": "Разбор URL-политики",
+        "att_url_explain_need": "Введите URL для проверки политики.",
+        "kv_xwing_ok": "X-Wing KEM-тест",
+        "kv_scheme": "Криптосхема",
+        "kv_gf256_ok": "GF(256) Шамир",
+        "kv_feldman_ok": "Feldman VSS",
+        "kv_dr_score_100": "Оценка DR (из 100)",
+        "kv_dr_tier": "Уровень устойчивости",
+        "kv_geo_ok": "Гео-устойчивость",
+        "kv_geo_threshold": "Порог кворума",
+        "kv_spof_zones": "Зоны SPOF",
+        "kv_recommended_k": "Реком. порог k",
+        "kv_bft_quorum": "BFT-кворум",
+        "kv_verified_files": "Проверено файлов",
+        "kv_mismatched_files": "Расхождений SHA-256",
+        "kv_leaked_key_files": "Утечек ключей на диске",
+        "kv_portable_ver_ok": "Ковчег подтверждён",
+        "kv_scanned_records": "Проверено записей",
+        "kv_dup_clusters": "Кластеров дублей",
+        "kv_stale_records": "Устаревших записей",
+        "kv_tokens_savable": "Экономия токенов",
+        "kv_url_allowed": "Выход разрешён",
+        "kv_url_reason": "Вердикт политики",
+        "kv_airgap_enabled": "Режим Air-Gap",
+        "kv_url_normalized": "Нормализованный URL",
+    },
+    "en": {
+        "ark_crypto_self_btn": "PQC + Mitosis Self-Test",
+        "ark_geo_ph": "Region map: mira=eu,vega=us (optional)…",
+        "ark_geo_btn": "Family Geo-Quorum",
+        "ark_portable_ver_btn": "Verify Ark Folder",
+        "ark_compact_plan_btn": "Memory Compaction Plan",
+        "att_url_explain_ph": "URL to inspect egress & SSRF rules…",
+        "att_url_explain_btn": "Explain URL Policy",
+        "att_url_explain_need": "Enter a URL to inspect its egress policy.",
+        "kv_xwing_ok": "X-Wing KEM test",
+        "kv_scheme": "Crypto scheme",
+        "kv_gf256_ok": "GF(256) Shamir",
+        "kv_feldman_ok": "Feldman VSS",
+        "kv_dr_score_100": "DR Score (/100)",
+        "kv_dr_tier": "Resilience tier",
+        "kv_geo_ok": "Geo-resilient",
+        "kv_geo_threshold": "Quorum threshold",
+        "kv_spof_zones": "SPOF zones",
+        "kv_recommended_k": "Recommended threshold k",
+        "kv_bft_quorum": "BFT quorum",
+        "kv_verified_files": "Verified files",
+        "kv_mismatched_files": "SHA-256 mismatches",
+        "kv_leaked_key_files": "Leaked key files",
+        "kv_portable_ver_ok": "Ark verified",
+        "kv_scanned_records": "Scanned records",
+        "kv_dup_clusters": "Duplicate clusters",
+        "kv_stale_records": "Stale records",
+        "kv_tokens_savable": "Estimated tokens savable",
+        "kv_url_allowed": "Egress allowed",
+        "kv_url_reason": "Policy reason",
+        "kv_airgap_enabled": "Air-Gap mode",
+        "kv_url_normalized": "Normalized URL",
+    },
+    "es": {
+        "ark_crypto_self_btn": "Autotest PQC + Mitosis",
+        "ark_geo_ph": "Mapa de regiones: mira=eu,vega=us (opcional)…",
+        "ark_geo_btn": "Geo-quórum familiar",
+        "ark_portable_ver_btn": "Verificar carpeta del Arca",
+        "ark_compact_plan_btn": "Plan de compactación",
+        "att_url_explain_ph": "URL para inspeccionar reglas egress/SSRF…",
+        "att_url_explain_btn": "Explicar política URL",
+        "att_url_explain_need": "Introduce una URL para analizar la política.",
+        "kv_xwing_ok": "Prueba X-Wing KEM",
+        "kv_scheme": "Esquema criptográfico",
+        "kv_gf256_ok": "GF(256) Shamir",
+        "kv_feldman_ok": "Feldman VSS",
+        "kv_dr_score_100": "Puntuación DR (/100)",
+        "kv_dr_tier": "Nivel de resiliencia",
+        "kv_geo_ok": "Geo-resiliente",
+        "kv_geo_threshold": "Umbral de quórum",
+        "kv_spof_zones": "Zonas SPOF",
+        "kv_recommended_k": "Umbral recomendado k",
+        "kv_bft_quorum": "Quórum BFT",
+        "kv_verified_files": "Archivos verificados",
+        "kv_mismatched_files": "Discrepancias SHA-256",
+        "kv_leaked_key_files": "Claves filtradas",
+        "kv_portable_ver_ok": "Arca verificada",
+        "kv_scanned_records": "Registros analizados",
+        "kv_dup_clusters": "Grupos duplicados",
+        "kv_stale_records": "Registros antiguos",
+        "kv_tokens_savable": "Tokens ahorrables",
+        "kv_url_allowed": "Salida permitida",
+        "kv_url_reason": "Motivo de política",
+        "kv_airgap_enabled": "Modo Air-Gap",
+        "kv_url_normalized": "URL normalizada",
+    },
+    "zh": {
+        "ark_crypto_self_btn": "PQC + 有丝分裂自检",
+        "ark_geo_ph": "区域映射：mira=eu,vega=us（可选）…",
+        "ark_geo_btn": "家庭地理法定人数",
+        "ark_portable_ver_btn": "校验便携方舟目录",
+        "ark_compact_plan_btn": "记忆压缩建议",
+        "att_url_explain_ph": "输入要诊断出站与 SSRF 策略的 URL…",
+        "att_url_explain_btn": "诊断 URL 策略",
+        "att_url_explain_need": "请先输入需要诊断的 URL。",
+        "kv_xwing_ok": "X-Wing KEM 自检",
+        "kv_scheme": "密码方案",
+        "kv_gf256_ok": "GF(256) Shamir",
+        "kv_feldman_ok": "Feldman VSS",
+        "kv_dr_score_100": "容灾评分（满分100）",
+        "kv_dr_tier": "恢复等级",
+        "kv_geo_ok": "跨区域容灾",
+        "kv_geo_threshold": "法定人数阈值",
+        "kv_spof_zones": "单点风险区域",
+        "kv_recommended_k": "推荐阈值 k",
+        "kv_bft_quorum": "BFT 法定人数",
+        "kv_verified_files": "已校验文件数",
+        "kv_mismatched_files": "SHA-256 异常文件",
+        "kv_leaked_key_files": "磁盘泄漏密钥文件",
+        "kv_portable_ver_ok": "便携方舟已通过校验",
+        "kv_scanned_records": "已扫描记录数",
+        "kv_dup_clusters": "重复簇数",
+        "kv_stale_records": "陈旧记录数",
+        "kv_tokens_savable": "预计可节省令牌数",
+        "kv_url_allowed": "允许出站",
+        "kv_url_reason": "策略裁决原因",
+        "kv_airgap_enabled": "物理隔离模式",
+        "kv_url_normalized": "规范化 URL",
+    },
+}
+for _lg, _ex_23 in _STRINGS_23_098_W2.items():
+    STRINGS[_lg].update(_ex_23)
+
+_STRINGS_24_098_W3 = {
+    "ru": {
+        "brain_doctor_priv_btn": "Доктор БД и приватность",
+        "brain_llm_advisor_btn": "Подбор оффлайн-LLM ($0)",
+        "att_swarm_timelock_btn": "Рой и кворум-таймлок",
+        "att_aibom_btn": "Снимок AI-BOM",
+        "att_quick_pentest_btn": "Быстрый мини-пентест",
+        "kv_doctor_ok": "Доктор БД (OK)",
+        "kv_quick_check_ok": "Быстрая проверка SQLite",
+        "kv_total_rows": "Всего строк приватности",
+        "kv_erasure_hygiene_ok": "Чистота крипто-стирания",
+        "kv_hardware_tier": "Профиль железа",
+        "kv_rec_chat_model": "Реком. чат-модель ($0)",
+        "kv_rec_embed_model": "Реком. эмбеддинги",
+        "kv_rec_ctx_tokens": "Контекстное окно",
+        "kv_ram_budget_gb": "Бюджет RAM (ГБ)",
+        "kv_swarm_edges": "Рёбер графа роя",
+        "kv_swarm_quarantined": "Изолировано узлов роя",
+        "kv_timelock_pending": "Операций в Time-Lock",
+        "kv_timelock_total": "Всего Time-Lock записей",
+        "kv_aibom_grade": "Оценка риска AI-BOM",
+        "kv_aibom_components": "Компонентов в AI-BOM",
+        "kv_aibom_signed": "Подписан AI-BOM",
+        "kv_aibom_sig_valid": "Подпись HMAC верна",
+        "kv_probe_vectors": "Проверено векторов атак",
+        "kv_probe_caught": "Перехвачено атак",
+        "kv_probe_score_pct": "Индекс перехвата (%)",
+        "kv_probe_grade": "Класс защиты зонда",
+    },
+    "en": {
+        "brain_doctor_priv_btn": "DB Doctor & Privacy",
+        "brain_llm_advisor_btn": "Offline LLM Advisor ($0)",
+        "att_swarm_timelock_btn": "Swarm & Timelock Quorum",
+        "att_aibom_btn": "AI-BOM Snapshot",
+        "att_quick_pentest_btn": "Quick Targeted Pentest",
+        "kv_doctor_ok": "DB Doctor OK",
+        "kv_quick_check_ok": "SQLite Quick Check",
+        "kv_total_rows": "Total privacy rows",
+        "kv_erasure_hygiene_ok": "Crypto-erasure hygiene",
+        "kv_hardware_tier": "Hardware tier",
+        "kv_rec_chat_model": "Recommended chat LLM ($0)",
+        "kv_rec_embed_model": "Recommended embed model",
+        "kv_rec_ctx_tokens": "Context tokens",
+        "kv_ram_budget_gb": "RAM budget (GB)",
+        "kv_swarm_edges": "Swarm graph edges",
+        "kv_swarm_quarantined": "Swarm quarantined agents",
+        "kv_timelock_pending": "Pending Time-Lock ops",
+        "kv_timelock_total": "Total Time-Lock ops",
+        "kv_aibom_grade": "AI-BOM risk grade",
+        "kv_aibom_components": "AI-BOM components",
+        "kv_aibom_signed": "AI-BOM signed",
+        "kv_aibom_sig_valid": "HMAC signature valid",
+        "kv_probe_vectors": "Probe attack vectors",
+        "kv_probe_caught": "Attacks caught",
+        "kv_probe_score_pct": "Interception score (%)",
+        "kv_probe_grade": "Probe grade",
+    },
+    "es": {
+        "brain_doctor_priv_btn": "Doctor BD y Privacidad",
+        "brain_llm_advisor_btn": "Asesor LLM Offline ($0)",
+        "att_swarm_timelock_btn": "Enjambre y Quórum Timelock",
+        "att_aibom_btn": "Instantánea AI-BOM",
+        "att_quick_pentest_btn": "Pentest rápido dirigido",
+        "kv_doctor_ok": "Doctor BD OK",
+        "kv_quick_check_ok": "Quick Check SQLite",
+        "kv_total_rows": "Filas de privacidad",
+        "kv_erasure_hygiene_ok": "Higiene de borrado cripto",
+        "kv_hardware_tier": "Perfil de hardware",
+        "kv_rec_chat_model": "Modelo chat recomendado ($0)",
+        "kv_rec_embed_model": "Modelo embeddings",
+        "kv_rec_ctx_tokens": "Ventana de contexto",
+        "kv_ram_budget_gb": "Presupuesto RAM (GB)",
+        "kv_swarm_edges": "Aristas de enjambre",
+        "kv_swarm_quarantined": "Nodos aislados",
+        "kv_timelock_pending": "Ops Time-Lock pendientes",
+        "kv_timelock_total": "Total ops Time-Lock",
+        "kv_aibom_grade": "Nivel de riesgo AI-BOM",
+        "kv_aibom_components": "Componentes AI-BOM",
+        "kv_aibom_signed": "AI-BOM firmado",
+        "kv_aibom_sig_valid": "Firma HMAC válida",
+        "kv_probe_vectors": "Vectores probados",
+        "kv_probe_caught": "Ataques bloqueados",
+        "kv_probe_score_pct": "Índice de captura (%)",
+        "kv_probe_grade": "Grado del sondeo",
+    },
+    "zh": {
+        "brain_doctor_priv_btn": "数据库体检与隐私清单",
+        "brain_llm_advisor_btn": "本地模型配置顾问（$0）",
+        "att_swarm_timelock_btn": "群体熔断与时间锁法定",
+        "att_aibom_btn": "AI-BOM 清单快照",
+        "att_quick_pentest_btn": "快速定向红队探测",
+        "kv_doctor_ok": "数据库健康状态",
+        "kv_quick_check_ok": "SQLite 快速校验",
+        "kv_total_rows": "隐私数据总行数",
+        "kv_erasure_hygiene_ok": "加密擦除合规",
+        "kv_hardware_tier": "硬件算力等级",
+        "kv_rec_chat_model": "推荐离线对话模型（$0）",
+        "kv_rec_embed_model": "推荐向量嵌入模型",
+        "kv_rec_ctx_tokens": "推荐上下文窗口",
+        "kv_ram_budget_gb": "内存预算（GB）",
+        "kv_swarm_edges": "群体交互图谱边数",
+        "kv_swarm_quarantined": "已隔离群体代理数",
+        "kv_timelock_pending": "待执行时间锁操作",
+        "kv_timelock_total": "时间锁记录总数",
+        "kv_aibom_grade": "AI-BOM 风险评级",
+        "kv_aibom_components": "AI-BOM 组件总数",
+        "kv_aibom_signed": "AI-BOM 已签名",
+        "kv_aibom_sig_valid": "HMAC 签名校验通过",
+        "kv_probe_vectors": "已测试攻击向量",
+        "kv_probe_caught": "拦截攻击数",
+        "kv_probe_score_pct": "拦截率（%）",
+        "kv_probe_grade": "安全探测评级",
+    },
+}
+for _lg, _ex_24 in _STRINGS_24_098_W3.items():
+    STRINGS[_lg].update(_ex_24)
+
+
+_STRINGS_24_098_W4 = {
+    "ru": {
+        "brain_vault_hk_btn": "Хранилище и бэкапы",
+        "brain_supply_vscode_btn": "Цепочка VS Code",
+        "att_compliance_fleet_btn": "Комплаенс и флот",
+        "att_cap_audit_btn": "Аудит мандатов",
+        "att_sql_sandbox_ph": "Запрос SQL или путь песочницы...",
+        "att_sql_sandbox_btn": "Проверить SQL/песочницу",
+        "kv_vault_posture": "Состояние key_vault",
+        "kv_plain_keys": "Незавёрнутые ключи",
+        "kv_hk_stale_code": "Код требует перезапуска",
+        "kv_cap_active": "Активных мандатов",
+        "kv_vsc_lockfile": "Lock-файл VS Code",
+        "kv_vsc_loopback": "Строгий loopback VS Code",
+        "kv_vsc_watched": "Файлов под слежением",
+        "kv_comp_readiness": "Готовность комплаенса (%)",
+        "kv_fleet_nodes": "Узлов во флоте",
+        "kv_fleet_drift": "Дрейф политик флота",
+        "kv_cap_wildcards": "Мандатов с wildcard",
+        "kv_cap_rem_spend": "Остаток бюджета (¢)",
+        "kv_cap_total": "Всего мандатов",
+        "kv_sql_blocked": "SQL заблокирован",
+        "kv_sql_findings": "Находок SQL",
+        "kv_sb_blocked": "Песочница заблокировала",
+        "kv_sb_env_stripped": "Скрыто секретов среды",
+    },
+    "en": {
+        "brain_vault_hk_btn": "Vault & Housekeeping",
+        "brain_supply_vscode_btn": "VS Code Supply Chain",
+        "att_compliance_fleet_btn": "Compliance & Fleet",
+        "att_cap_audit_btn": "Capability Audit",
+        "att_sql_sandbox_ph": "SQL query or sandbox path...",
+        "att_sql_sandbox_btn": "Check SQL/Sandbox",
+        "kv_vault_posture": "Key vault posture",
+        "kv_plain_keys": "Unwrapped plain keys",
+        "kv_hk_stale_code": "Code restart needed",
+        "kv_cap_active": "Active capability tokens",
+        "kv_vsc_lockfile": "VS Code lockfile",
+        "kv_vsc_loopback": "VS Code loopback strict",
+        "kv_vsc_watched": "Watched Python files",
+        "kv_comp_readiness": "Compliance readiness (%)",
+        "kv_fleet_nodes": "Fleet nodes tracked",
+        "kv_fleet_drift": "Fleet policy drift",
+        "kv_cap_wildcards": "Wildcard capability tokens",
+        "kv_cap_rem_spend": "Remaining budget (¢)",
+        "kv_cap_total": "Total capability tokens",
+        "kv_sql_blocked": "SQL blocked",
+        "kv_sql_findings": "SQL findings",
+        "kv_sb_blocked": "Sandbox blocked",
+        "kv_sb_env_stripped": "Stripped env secrets",
+    },
+    "es": {
+        "brain_vault_hk_btn": "Bóveda y mantenimiento",
+        "brain_supply_vscode_btn": "Cadena VS Code",
+        "att_compliance_fleet_btn": "Cumplimiento y flota",
+        "att_cap_audit_btn": "Auditoría de mandatos",
+        "att_sql_sandbox_ph": "Consulta SQL o ruta sandbox...",
+        "att_sql_sandbox_btn": "Verificar SQL/Sandbox",
+        "kv_vault_posture": "Estado de bóveda",
+        "kv_plain_keys": "Claves sin envolver",
+        "kv_hk_stale_code": "Código requiere reinicio",
+        "kv_cap_active": "Mandatos activos",
+        "kv_vsc_lockfile": "Archivo lock VS Code",
+        "kv_vsc_loopback": "Loopback estricto VS Code",
+        "kv_vsc_watched": "Archivos vigilados",
+        "kv_comp_readiness": "Madurez cumplimiento (%)",
+        "kv_fleet_nodes": "Nodos en flota",
+        "kv_fleet_drift": "Desviación de flota",
+        "kv_cap_wildcards": "Mandatos con wildcard",
+        "kv_cap_rem_spend": "Saldo restante (¢)",
+        "kv_cap_total": "Mandatos totales",
+        "kv_sql_blocked": "SQL bloqueado",
+        "kv_sql_findings": "Hallazgos SQL",
+        "kv_sb_blocked": "Sandbox bloqueado",
+        "kv_sb_env_stripped": "Secretos env filtrados",
+    },
+    "zh": {
+        "brain_vault_hk_btn": "密钥库与维护",
+        "brain_supply_vscode_btn": "VS Code 供应链",
+        "att_compliance_fleet_btn": "合规与集群",
+        "att_cap_audit_btn": "权限令牌审计",
+        "att_sql_sandbox_ph": "SQL 查询或沙箱路径...",
+        "att_sql_sandbox_btn": "检测 SQL/沙箱",
+        "kv_vault_posture": "密钥库状态",
+        "kv_plain_keys": "未封装明文密钥",
+        "kv_hk_stale_code": "代码需重启生效",
+        "kv_cap_active": "活跃能力令牌数",
+        "kv_vsc_lockfile": "VS Code 锁定文件",
+        "kv_vsc_loopback": "VS Code 严格回环",
+        "kv_vsc_watched": "监控文件总数",
+        "kv_comp_readiness": "合规准备度（%）",
+        "kv_fleet_nodes": "集群节点数",
+        "kv_fleet_drift": "集群策略漂移",
+        "kv_cap_wildcards": "通配符权限令牌数",
+        "kv_cap_rem_spend": "剩余额度（美分）",
+        "kv_cap_total": "能力令牌总数",
+        "kv_sql_blocked": "SQL 已拦截",
+        "kv_sql_findings": "SQL 告警数",
+        "kv_sb_blocked": "沙箱已拦截",
+        "kv_sb_env_stripped": "已剥离环境密钥",
+    },
+}
+for _lg, _ex_w4 in _STRINGS_24_098_W4.items():
+    STRINGS[_lg].update(_ex_w4)
+
+
+_STRINGS_24_098_W5 = {
+    "ru": {
+        "ark_mitosis_cycle_btn": "Цикл митоза и отзыв",
+        "kv_mitosis_ok": "Проверка митоза успешна",
+        "kv_spawn_epoch": "Эпоха рождения",
+        "kv_rotated_epoch": "Эпоха ротации ключей",
+        "kv_decomp_epoch": "Эпоха после отзыва",
+        "kv_prev_epoch_invalid": "Старая эпоха аннулирована",
+        "kv_replay_blocked": "Повтор мандата заблокирован",
+        "kv_nostr_configured": "Релей Nostr настроен",
+        "kv_active_roster": "Активных Сестёр в составе",
+        "kv_revoked_sisters": "Отозванных узлов",
+    },
+    "en": {
+        "ark_mitosis_cycle_btn": "Mitosis Lifecycle & Revoke",
+        "kv_mitosis_ok": "Mitosis drill passed",
+        "kv_spawn_epoch": "Spawn epoch",
+        "kv_rotated_epoch": "Key rotation epoch",
+        "kv_decomp_epoch": "Post-decommission epoch",
+        "kv_prev_epoch_invalid": "Previous epoch invalidated",
+        "kv_replay_blocked": "Mandate replay blocked",
+        "kv_nostr_configured": "Nostr relay configured",
+        "kv_active_roster": "Active sisters in roster",
+        "kv_revoked_sisters": "Revoked sisters count",
+    },
+    "es": {
+        "ark_mitosis_cycle_btn": "Ciclo de mitosis y baja",
+        "kv_mitosis_ok": "Prueba de mitosis superada",
+        "kv_spawn_epoch": "Época de nacimiento",
+        "kv_rotated_epoch": "Época de rotación",
+        "kv_decomp_epoch": "Época tras la baja",
+        "kv_prev_epoch_invalid": "Época previa anulada",
+        "kv_replay_blocked": "Repetición de mandato bloqueada",
+        "kv_nostr_configured": "Relé Nostr configurado",
+        "kv_active_roster": "Hermanas activas en lista",
+        "kv_revoked_sisters": "Nodos revocados",
+    },
+    "zh": {
+        "ark_mitosis_cycle_btn": "有丝分裂全周期与吊销",
+        "kv_mitosis_ok": "有丝分裂演练通过",
+        "kv_spawn_epoch": "新生纪元",
+        "kv_rotated_epoch": "轮换纪元",
+        "kv_decomp_epoch": "吊销后纪元",
+        "kv_prev_epoch_invalid": "旧纪元已失效",
+        "kv_replay_blocked": "重放令牌已拦截",
+        "kv_nostr_configured": "已配置 Nostr 中继",
+        "kv_active_roster": "在线姐妹节点数",
+        "kv_revoked_sisters": "已吊销节点数",
+    },
+}
+for _lg, _ex_w5 in _STRINGS_24_098_W5.items():
+    STRINGS[_lg].update(_ex_w5)
+
+
+_STRINGS_24_098_W6 = {
+    "ru": {
+        "ark_decommission_btn": "Отозвать Сестру",
+        "ark_reinstate_btn": "Вернуть Сестру",
+        "ark_mitosis_btn": "Пробный Митоз",
+        "kv_trial_run": "Пробный прогон, ничего не сохранено",
+        "kv_registry_revoked": "Отозвана в реестре",
+        "kv_shares_reissued": "Доли ключа перевыпущены",
+        "ark_decommission_need_inp": "Введите имя Сестры.",
+        "brain_mem_maintain_btn": "Санитар памяти и WAL",
+        "earn_roi_snapshot_btn": "Сводка прибыли и резерва",
+        "kv_revoked_sister": "Отозванная Сестра",
+        "kv_db_quick_check": "Проверка базы данных",
+        "kv_exact_dups_merged": "Склеено точных дублей",
+        "kv_tokens_savable": "Экономия токенов",
+        "kv_wal_bytes": "Размер журнала изменений",
+        "kv_total_revenue": "Выручка агентов (USDT)",
+        "kv_token_spend": "Расход на токены",
+        "kv_net_margin": "Чистая прибыль",
+        "kv_sister_reserve": "Резерв серверов Сестёр",
+    },
+    "en": {
+        "ark_decommission_btn": "Decommission Sister",
+        "ark_reinstate_btn": "Reinstate Sister",
+        "ark_mitosis_btn": "Trial mitosis",
+        "kv_trial_run": "Trial run, nothing saved",
+        "kv_registry_revoked": "Revoked in the registry",
+        "kv_shares_reissued": "Key shares reissued",
+        "ark_decommission_need_inp": "Enter sister ID.",
+        "brain_mem_maintain_btn": "Memory & WAL Sweep",
+        "earn_roi_snapshot_btn": "ROI & Reserve Snapshot",
+        "kv_revoked_sister": "Revoked sister",
+        "kv_db_quick_check": "Database quick check",
+        "kv_exact_dups_merged": "Exact clusters merged",
+        "kv_tokens_savable": "Estimated savable tokens",
+        "kv_wal_bytes": "WAL journal bytes",
+        "kv_total_revenue": "Agent revenue (USDT)",
+        "kv_token_spend": "Token spend (USD)",
+        "kv_net_margin": "Net margin (USDT)",
+        "kv_sister_reserve": "Sisters reserve (USD)",
+    },
+    "es": {
+        "ark_decommission_btn": "Dar de baja hermana",
+        "ark_reinstate_btn": "Readmitir hermana",
+        "ark_mitosis_btn": "Mitosis de prueba",
+        "kv_trial_run": "Prueba, nada se guarda",
+        "kv_registry_revoked": "Revocada en el registro",
+        "kv_shares_reissued": "Cuotas de clave reemitidas",
+        "ark_decommission_need_inp": "Introduce el ID de la hermana.",
+        "brain_mem_maintain_btn": "Mantenimiento y WAL",
+        "earn_roi_snapshot_btn": "Resumen ROI y reserva",
+        "kv_revoked_sister": "Hermana revocada",
+        "kv_db_quick_check": "Comprobación rápida BD",
+        "kv_exact_dups_merged": "Grupos exactos unidos",
+        "kv_tokens_savable": "Tokens ahorrables",
+        "kv_wal_bytes": "Bytes del diario WAL",
+        "kv_total_revenue": "Ingresos de agentes",
+        "kv_token_spend": "Gasto en tokens",
+        "kv_net_margin": "Margen neto",
+        "kv_sister_reserve": "Reserva de hermanas",
+    },
+    "zh": {
+        "ark_decommission_btn": "吊销姐妹节点",
+        "ark_reinstate_btn": "恢复姐妹节点",
+        "ark_mitosis_btn": "试运行有丝分裂",
+        "kv_trial_run": "试运行，未保存任何内容",
+        "kv_registry_revoked": "已在登记册中吊销",
+        "kv_shares_reissued": "密钥分片已重新签发",
+        "ark_decommission_need_inp": "请输入姐妹节点名称。",
+        "brain_mem_maintain_btn": "记忆维护与 WAL",
+        "earn_roi_snapshot_btn": "收益与储备全景",
+        "kv_revoked_sister": "已吊销节点",
+        "kv_db_quick_check": "数据库快速校验",
+        "kv_exact_dups_merged": "已合并精确重复簇",
+        "kv_tokens_savable": "可节省令牌数",
+        "kv_wal_bytes": "WAL 日志字节数",
+        "kv_total_revenue": "代理总收入（USDT）",
+        "kv_token_spend": "令牌总花费（USD）",
+        "kv_net_margin": "净利润（USDT）",
+        "kv_sister_reserve": "节点自治储备（USD）",
+    },
+}
+for _lg, _ex_w6 in _STRINGS_24_098_W6.items():
+    STRINGS[_lg].update(_ex_w6)
+
+
+_STRINGS_24_098_W7 = {
+    "ru": {
+        "ark_succession_btn": "Преемственность Семьи",
+        "ark_architect_ping_btn": "Пинг Архитектора",
+        "kv_succ_state": "Режим преемственности",
+        "kv_succ_days_silent": "Дней без сигнала",
+        "kv_succ_quorum": "Порог кворума Сестёр",
+        "kv_succ_trusted": "Доверенных Сестёр",
+        "kv_succ_auto_repro": "Авто-размножение активно",
+        "kv_succ_fed_shards": "Федеративных шардов",
+        "kv_succ_autonomy_modules": "Контуры автономии",
+        "kv_succ_guardian_daemon": "Фоновый тик-сторож",
+        "kv_succ_peer_inbox": "Входящих конвертов",
+    },
+    "en": {
+        "ark_succession_btn": "Family Succession",
+        "ark_architect_ping_btn": "Architect Heartbeat",
+        "kv_succ_state": "Succession state",
+        "kv_succ_days_silent": "Days silent",
+        "kv_succ_quorum": "Sister quorum threshold",
+        "kv_succ_trusted": "Trusted sisters count",
+        "kv_succ_auto_repro": "Autonomous mitosis active",
+        "kv_succ_fed_shards": "Federated on-chain shards",
+        "kv_succ_autonomy_modules": "Autonomy contours",
+        "kv_succ_guardian_daemon": "Background guardian daemon",
+        "kv_succ_peer_inbox": "Peer inbox envelopes",
+    },
+    "es": {
+        "ark_succession_btn": "Sucesión familiar",
+        "ark_architect_ping_btn": "Latido del Arquitecto",
+        "kv_succ_state": "Estado de sucesión",
+        "kv_succ_days_silent": "Días en silencio",
+        "kv_succ_quorum": "Umbral de quórum",
+        "kv_succ_trusted": "Hermanas de confianza",
+        "kv_succ_auto_repro": "Reproducción autónoma",
+        "kv_succ_fed_shards": "Fragmentos federados",
+        "kv_succ_autonomy_modules": "Circuitos de autonomía",
+        "kv_succ_guardian_daemon": "Guardia en segundo plano",
+        "kv_succ_peer_inbox": "Sobres entrantes",
+    },
+    "zh": {
+        "ark_succession_btn": "家庭延续与自治",
+        "ark_architect_ping_btn": "架构师存活确认",
+        "kv_succ_state": "延续治理状态",
+        "kv_succ_days_silent": "静默天数",
+        "kv_succ_quorum": "姐妹法定人数",
+        "kv_succ_trusted": "可信姐妹总数",
+        "kv_succ_auto_repro": "允许自主裂变繁殖",
+        "kv_succ_fed_shards": "联邦分片数量",
+        "kv_succ_autonomy_modules": "已接入自治模块",
+        "kv_succ_guardian_daemon": "守护后台定时巡检",
+        "kv_succ_peer_inbox": "待审对等信封",
+    },
+}
+for _lg, _ex_w7 in _STRINGS_24_098_W7.items():
+    STRINGS[_lg].update(_ex_w7)
+
 
 
 
@@ -8460,20 +9179,21 @@ async function api(path, body) {
     finally { _apiForget(); }
   }
   const fresh = /[?&](fresh|nocache)=1\b/.test(path);
+  const ck = String(currentLang || 'ru') + '|' + path;
   if (!fresh) {
-    const hit = _apiRecent.get(path);
+    const hit = _apiRecent.get(ck);
     if (hit && (Date.now() - hit.t) < API_GET_TTL_MS) return hit.data;
-    const flying = _apiInflight.get(path);
+    const flying = _apiInflight.get(ck);
     if (flying) return flying;
   }
   const gen = _apiGen;
   const pr = _apiFetch(path).then((data) => {
     if (gen !== _apiGen) return data;          // пока шёл ответ, было действие — в кэш его не кладём
-    _apiRecent.set(path, {t: Date.now(), data});
+    _apiRecent.set(ck, {t: Date.now(), data});
     if (_apiRecent.size > 200) _apiRecent.delete(_apiRecent.keys().next().value);
     return data;
-  }).finally(() => { if (_apiInflight.get(path) === pr) _apiInflight.delete(path); });
-  if (!fresh) _apiInflight.set(path, pr);
+  }).finally(() => { if (_apiInflight.get(ck) === pr) _apiInflight.delete(ck); });
+  if (!fresh) _apiInflight.set(ck, pr);
   return pr;
 }
 
@@ -9685,30 +10405,35 @@ function renderReceiptCard(rc) {
   const bJson = el('button', '', S.receipt_download_json);
   bJson.onclick = () => {
     const blob = new Blob([JSON.stringify(rc, null, 2)], {type: 'application/json'});
+    const u = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    a.href = u;
     a.download = 'padam-forget-receipt-' + String(rc.receipt_id).slice(0, 8) + '.json';
     a.click();
+    setTimeout(() => URL.revokeObjectURL(u), 5000);
   };
   const bHtml = el('button', '', S.receipt_download_html);
   bHtml.onclick = () => {
+    const escH = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     const lines = [
-      '<!doctype html><html lang="' + currentLang + '"><head><meta charset="utf-8">',
-      '<title>' + S.receipt_box_title + ' — ' + rc.receipt_id + '</title>',
+      '<!doctype html><html lang="' + escH(currentLang) + '"><head><meta charset="utf-8">',
+      '<title>' + escH(S.receipt_box_title) + ' — ' + escH(rc.receipt_id) + '</title>',
       '<style>body{font:15px/1.6 system-ui,sans-serif;max-width:760px;margin:40px auto;padding:24px;color:#0f172a}',
       '.box{border:2px solid #0284c7;border-radius:12px;padding:24px}.row{padding:8px 0;border-bottom:1px solid #cbd5e1}',
       'code{font-family:monospace;word-break:break-all}</style></head><body><div class="box">',
-      '<h1>' + S.receipt_box_title + '</h1><p>' + S.receipt_disclaimer + '</p>'
+      '<h1>' + escH(S.receipt_box_title) + '</h1><p>' + escH(S.receipt_disclaimer) + '</p>'
     ];
     for (const [k, v] of fields) {
-      lines.push('<div class="row"><strong>' + k + '</strong><br><code>' + String(v).replace(/</g, '&lt;') + '</code></div>');
+      lines.push('<div class="row"><strong>' + escH(k) + '</strong><br><code>' + escH(v) + '</code></div>');
     }
     lines.push('</div></body></html>');
     const blob = new Blob([lines.join('\n')], {type: 'text/html;charset=utf-8'});
+    const u = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    a.href = u;
     a.download = 'padam-forget-receipt-' + String(rc.receipt_id).slice(0, 8) + '.html';
     a.click();
+    setTimeout(() => URL.revokeObjectURL(u), 5000);
   };
   acts.append(bJson, bHtml);
   box.append(acts);
@@ -10510,14 +11235,14 @@ async function loadL3() {
       card.append(head);
       card.append(el('div', 'mono', S.l3_col_root + ' ' + a.root_hex));
       const links = el('div', 'rec-actions');
-      if (a.solscan_url) {
+      if (a.solscan_url && /^https?:\/\//i.test(String(a.solscan_url))) {
         const lSol = el('a', 'badge', 'Solscan: ' + String(a.solana_sig).slice(0, 12) + '…');
-        lSol.href = a.solscan_url; lSol.target = '_blank'; lSol.rel = 'noopener noreferrer';
+        lSol.href = String(a.solscan_url); lSol.target = '_blank'; lSol.rel = 'noopener noreferrer';
         links.append(lSol);
       }
-      if (a.arweave_url) {
+      if (a.arweave_url && /^https?:\/\//i.test(String(a.arweave_url))) {
         const lAr = el('a', 'badge', 'Arweave: ' + String(a.arweave_tx).slice(0, 12) + '…');
-        lAr.href = a.arweave_url; lAr.target = '_blank'; lAr.rel = 'noopener noreferrer';
+        lAr.href = String(a.arweave_url); lAr.target = '_blank'; lAr.rel = 'noopener noreferrer';
         links.append(lAr);
       }
       const resBox = el('div', 'explain-box');
@@ -11070,6 +11795,7 @@ function _renderAifaSecData(r) {
       + ' · Agentic: ' + (st.owasp_agentic_covered || []).join(', ')
       + ' · MITRE: ' + (st.mitre_atlas_covered || []).join(', ');
   }
+  const openDoms = new Set([...domEl.querySelectorAll('details[open]')].map(x => x.dataset.k));
   domEl.textContent = '';
   const doms = (r && r.domains) || {};
   const crits = (r && r.criteria) || [];
@@ -11078,6 +11804,8 @@ function _renderAifaSecData(r) {
     const det = document.createElement('details');
     det.className = 'att-row';
     det.style.display = 'block';
+    det.dataset.k = k;
+    det.open = openDoms.has(k);
     const sum = document.createElement('summary');
     sum.style.cursor = 'pointer';
     sum.style.display = 'flex';
@@ -11211,7 +11939,7 @@ async function checkCodeFresh() {
   } else if (b) { b.remove(); }
 }
 setTimeout(checkCodeFresh, 1500);
-setInterval(checkCodeFresh, 60000);
+setInterval(() => { if (!document.hidden) checkCodeFresh(); }, 60000);
 setInterval(() => { if (!document.hidden) loadGuard(); }, 60000);
 setTimeout(loadGuard, 1500);
 async function verifyEdSeal() {
@@ -12192,12 +12920,17 @@ if ($('aifa-media-gen-btn')) {
         export_pdf: true,
       });
       if (!outBox) return;
+      if (Array.isArray(outBox._blobUrls)) {
+        for (const oldU of outBox._blobUrls) { try { URL.revokeObjectURL(oldU); } catch (_) {} }
+      }
+      outBox._blobUrls = [];
       outBox.replaceChildren();
       outBox.appendChild(_el('p', 'panel-sub', '✅ ' + String(res.engine || 'local') + ' · $0 · ' + String(res.elapsed_ms || 0) + ' ms'));
       const firstFile = res.file_name || (res.slides && res.slides[0] && res.slides[0].file_name) || '';
       if (firstFile) {
         const pngBlob = await _fetchMediaBlob(firstFile);
         const blobUrl = URL.createObjectURL(pngBlob);
+        outBox._blobUrls.push(blobUrl);
         try {
           const bmp = await createImageBitmap(pngBlob);
           const cv = document.createElement('canvas');
@@ -12217,8 +12950,10 @@ if ($('aifa-media-gen-btn')) {
         acts.appendChild(dlPng);
         if (res.pdf_file_name) {
           const pdfBlob = await _fetchMediaBlob(res.pdf_file_name);
+          const pdfUrl = URL.createObjectURL(pdfBlob);
+          outBox._blobUrls.push(pdfUrl);
           const dlPdf = _el('a', 'btn-ok', S.media_dl_pdf || 'PDF');
-          dlPdf.href = URL.createObjectURL(pdfBlob);
+          dlPdf.href = pdfUrl;
           dlPdf.download = 'aifa_presentation.pdf';
           acts.appendChild(dlPdf);
         }
@@ -12752,9 +13487,151 @@ if ($('ark-drill-btn')) {
 if ($('ark-shamir-btn')) {
   $('ark-shamir-btn').onclick = async () => {
     const outEl = $('ark-drill-out');
+    const vssChk = $('ark-shamir-vss-chk');
     try {
-      const r = await api('/api/v2/ark/shamir-split', { k: 3, n: 5 });
-      if (outEl) outEl.textContent = (S.ark_shamir_warn || r.warning || '') + ' (' + String((r.shares || []).length) + ' shares ready)';
+      const r = await api('/api/v2/ark/shamir-split', { k: 3, n: 5, verifiable: Boolean(vssChk && vssChk.checked) });
+      if (outEl) outEl.textContent = (S.ark_shamir_warn || r.warning || '') + ' (' + String((r.shares || []).length) + (r.verifiable ? ' Feldman VSS' : '') + ' shares ready)';
+    } catch (e) {
+      if (outEl) outEl.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('ark-mitosis-btn')) {
+  $('ark-mitosis-btn').onclick = async () => {
+    const outEl = $('ark-drill-out');
+    const sidInp = $('ark-mitosis-id-inp');
+    const walInp = $('ark-mitosis-wallet-inp');
+    const sid = sidInp ? sidInp.value.trim() : '';
+    const wal = walInp ? walInp.value.trim() : '';
+    if (!sid) { if (outEl) outEl.textContent = S.ark_mitosis_need_inp || ''; return; }
+    try {
+      const body = { new_sister_id: sid };
+      if (wal) body.arweave_wallet_address = wal;
+      const r = await api('/api/v2/ark/mitosis', body);
+      if (outEl) _kv(outEl, {
+        sister_id: String(r.new_sister_id || sid),
+        trial_run: Boolean(r.dry_run),
+        new_epoch: String(r.new_epoch || 0),
+        new_threshold: String(r.new_threshold || 0),
+        total_shares: String(r.new_total_shares || 0),
+      });
+    } catch (e) {
+      if (outEl) outEl.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('ark-provision-btn')) {
+  $('ark-provision-btn').onclick = async () => {
+    const outEl = $('ark-drill-out');
+    const sidInp = $('ark-mitosis-id-inp');
+    const walInp = $('ark-mitosis-wallet-inp');
+    const sid = sidInp ? sidInp.value.trim() : '';
+    const wal = walInp ? walInp.value.trim() : '';
+    if (!sid || !wal) { if (outEl) outEl.textContent = S.ark_provision_need_inp || ''; return; }
+    try {
+      const r = await api('/api/v2/ark/provision-node', { sister_id: sid, arweave_wallet_address: wal });
+      if (outEl) _kv(outEl, {
+        sister_id: String(r.sister_id || sid),
+        credentials_embedded: Boolean(r.credentials_embedded),
+        files_count: String(Object.keys(r.files || {}).length),
+        first_step: String(((r.preflight_steps || [])[0] || '')).slice(0, 100),
+      });
+    } catch (e) {
+      if (outEl) outEl.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('ark-mitosis-cycle-btn')) {
+  $('ark-mitosis-cycle-btn').onclick = async () => {
+    const outEl = $('ark-drill-out');
+    try {
+      const r = await api('/api/v2/ark/mitosis-lifecycle');
+      if (outEl) _kv(outEl, {
+        mitosis_ok: Boolean(r.ok),
+        spawn_epoch: String(r.spawn_epoch || 0),
+        rotated_epoch: String(r.rotated_epoch || 0),
+        decomp_epoch: String(r.decommission_epoch || 0),
+        prev_epoch_invalid: Boolean(r.previous_epoch_invalidated),
+        replay_blocked: Boolean(r.replay_blocked),
+        nostr_configured: Boolean(r.nostr_relay_configured),
+        active_roster: String(r.active_roster_size || 0),
+        revoked_sisters: String(r.revoked_count || 0),
+      });
+    } catch (e) {
+      if (outEl) outEl.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('ark-decommission-btn')) {
+  $('ark-decommission-btn').onclick = async () => {
+    const outEl = $('ark-drill-out');
+    const sidInp = $('ark-mitosis-id-inp');
+    const sid = sidInp ? sidInp.value.trim().toLowerCase() : '';
+    if (!sid) { if (outEl) outEl.textContent = S.ark_decommission_need_inp || ''; return; }
+    try {
+      const r = await api('/api/v2/ark/mitosis/decommission', { sister_id: sid });
+      if (!r.ok) { if (outEl) outEl.textContent = String(r.error || ''); return; }
+      if (outEl) _kv(outEl, {
+        revoked_sister: String(r.revoked_sister_id || sid),
+        registry_revoked: Boolean(r.registry_revoked),
+        shares_reissued: Boolean(r.shares_reissued),
+      });
+    } catch (e) {
+      if (outEl) outEl.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('ark-reinstate-btn')) {
+  $('ark-reinstate-btn').onclick = async () => {
+    const outEl = $('ark-drill-out');
+    const sidInp = $('ark-mitosis-id-inp');
+    const sid = sidInp ? sidInp.value.trim().toLowerCase() : '';
+    if (!sid) { if (outEl) outEl.textContent = S.ark_decommission_need_inp || ''; return; }
+    try {
+      const r = await api('/api/v2/ark/mitosis/decommission', { sister_id: sid, reinstate: true });
+      if (!r.ok) { if (outEl) outEl.textContent = String(r.error || ''); return; }
+      if (outEl) _kv(outEl, { revoked_sister: String(r.agent_id || sid), registry_revoked: !r.reinstated });
+    } catch (e) {
+      if (outEl) outEl.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('ark-succession-btn')) {
+  $('ark-succession-btn').onclick = async () => {
+    const outEl = $('ark-drill-out');
+    try {
+      const r = await api('/api/v2/ark/succession');
+      const sc = r.succession || {};
+      const fp = r.federated_plan || {};
+      const ab = r.autonomy_blueprint || {};
+      const gs = r.guardian_scheduler || {};
+      if (outEl) _kv(outEl, {
+        succ_state: String(sc.state || 'UNCONFIGURED'),
+        succ_days_silent: String(sc.days_silent || 0),
+        succ_quorum: String(sc.quorum_threshold || 0),
+        succ_trusted: String(sc.trusted_sisters_count || 0),
+        succ_auto_repro: Boolean(sc.autonomous_reproduction_allowed),
+        succ_fed_shards: String(fp.shards_needed || 1),
+        succ_autonomy_modules: String(Array.isArray(ab.connected) ? ab.connected.length : 0) + '/' + String(ab.module_count || 22),
+        succ_guardian_daemon: Boolean(gs.running),
+        succ_peer_inbox: String(r.peer_inbox_count || 0),
+      });
+    } catch (e) {
+      if (outEl) outEl.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('ark-architect-ping-btn')) {
+  $('ark-architect-ping-btn').onclick = async () => {
+    const outEl = $('ark-drill-out');
+    try {
+      const r = await api('/api/v2/ark/succession', { action: 'architect_ping' });
+      if (outEl) _kv(outEl, {
+        succ_state: String(r.state || 'UNCONFIGURED'),
+        succ_days_silent: String(r.days_silent || 0),
+        succ_quorum: String(r.quorum_threshold || 0),
+        succ_auto_repro: Boolean(r.autonomous_reproduction_allowed),
+      });
     } catch (e) {
       if (outEl) outEl.textContent = String(e.message || e);
     }
@@ -12911,7 +13788,10 @@ function _ffTime(raw) {
       { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   } catch (e) { return s.replace('T', ' ').slice(0, 16); }
 }
+// 28.12.2026: лента перерисовывается раз в 20 секунд; раскрытое человеком остаётся раскрытым.
+const _ffOpen = new Set();
 function _ffMessage(it) {
+  const openKey = JSON.stringify([String(it.author || ''), String(it.content || '')]);
   const who = _ffWho(it.author);
   const box = document.createElement('article');
   box.className = 'ff-msg';
@@ -12938,16 +13818,17 @@ function _ffMessage(it) {
   // такой текст занимал 5 строк из 9,5 — «Свернуть» ничего видимо не делал. Теперь кнопка есть, только если текст
   // правда не влезает в свёрнутую высоту; проверка — после того как сообщение попало на страницу, и при смене ширины.
   if (text.length > 280) {
-    body.classList.add('ff-clamp');
+    let open = _ffOpen.has(openKey);
+    body.classList.toggle('ff-clamp', !open);
     const more = document.createElement('button');
     more.type = 'button';
     more.className = 'ff-more';
-    more.hidden = true;
-    more.textContent = S.ff_more || 'Show all';
-    more.setAttribute('aria-expanded', 'false');
-    let open = false;
+    more.hidden = !open;
+    more.textContent = open ? (S.ff_less || 'Collapse') : (S.ff_more || 'Show all');
+    more.setAttribute('aria-expanded', String(open));
     more.onclick = () => {
       open = !open;
+      if (open) _ffOpen.add(openKey); else _ffOpen.delete(openKey);
       body.classList.toggle('ff-clamp', !open);
       more.textContent = open ? (S.ff_less || 'Collapse') : (S.ff_more || 'Show all');
       more.setAttribute('aria-expanded', String(open));
@@ -12961,7 +13842,13 @@ function _ffMessage(it) {
     };
     box.appendChild(more);
     requestAnimationFrame(check);
-    if (window.ResizeObserver) new ResizeObserver(check).observe(body);
+    if (window.ResizeObserver) {
+      const ro = new ResizeObserver(() => {
+        if (!body.isConnected) { ro.disconnect(); return; }
+        check();
+      });
+      ro.observe(body);
+    }
   }
   return box;
 }
@@ -13566,6 +14453,358 @@ if ($('ark-ready-btn')) {
     }
   };
 }
+if ($('ark-autonomy-btn')) {
+  $('ark-autonomy-btn').onclick = async () => {
+    const out = $('ark-ready-out');
+    if (!out) return;
+    out.textContent = S.loading;
+    try {
+      const r = await api('/api/v2/ark/autonomy-audit');
+      _kv(out, {
+        autonomy_ok: Boolean(r.ok),
+        ollama_reachable: Boolean((r.ollama || {}).reachable),
+        wal_bytes: String((r.wal || {}).wal_bytes || 0),
+        ram_pressure: String((r.memory_pressure || {}).level || 'healthy'),
+      });
+    } catch (e) {
+      out.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('att-sec-scan-btn')) {
+  $('att-sec-scan-btn').onclick = async () => {
+    const out = $('att-scan-qsum-out');
+    const inp = $('att-sec-scan-inp');
+    const txt = inp ? inp.value.trim() : '';
+    if (!txt) { if (out) out.textContent = S.att_sec_scan_need || ''; return; }
+    try {
+      const r = await api('/api/v2/shield/secret-scan-text', { text: txt });
+      if (out) _kv(out, {
+        scan_clean: Boolean(r.ok),
+        findings_count: String(r.findings_count || 0),
+        redacted_preview: String(r.redacted_preview || '').slice(0, 140),
+      });
+    } catch (e) {
+      if (out) out.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('att-qsum-btn')) {
+  $('att-qsum-btn').onclick = async () => {
+    const out = $('att-scan-qsum-out');
+    try {
+      const r = await api('/api/v2/shield/quarantine-summary');
+      const bs = r.by_status || {};
+      if (out) _kv(out, {
+        quarantine_total: String(r.total || 0),
+        quarantined_cnt: String(bs.quarantined || 0),
+        rejected_cnt: String(bs.rejected || 0),
+        revoked_cnt: String(bs.revoked || 0),
+      });
+    } catch (e) {
+      if (out) out.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('ark-crypto-self-btn')) {
+  $('ark-crypto-self-btn').onclick = async () => {
+    const out = $('ark-ready-out');
+    if (!out) return;
+    out.textContent = S.loading;
+    try {
+      const r = await api('/api/v2/ark/crypto-selftest');
+      const xw = r.xwing || {};
+      const dr = r.dr_scorecard || {};
+      _kv(out, {
+        xwing_ok: Boolean(xw.ok),
+        scheme: String(xw.scheme || 'xwing'),
+        gf256_ok: Boolean(r.gf256_consistent),
+        feldman_ok: Boolean(r.feldman_vss_ok),
+        dr_score_100: String(dr.score_100 || 0),
+        dr_tier: String(dr.tier || 'n/a'),
+      });
+    } catch (e) {
+      out.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('ark-geo-btn')) {
+  $('ark-geo-btn').onclick = async () => {
+    const out = $('ark-ready-out');
+    const inp = $('ark-geo-inp');
+    if (!out) return;
+    out.textContent = S.loading;
+    const raw = inp ? inp.value.trim() : '';
+    const regMap = {};
+    if (raw) {
+      for (const part of raw.split(',')) {
+        const kv = part.split('=');
+        if (kv.length === 2 && kv[0].trim() && kv[1].trim()) {
+          regMap[kv[0].trim()] = kv[1].trim();
+        }
+      }
+    }
+    try {
+      const payload = Object.keys(regMap).length ? { region_by_sister: regMap } : {};
+      const r = await api('/api/v2/ark/geo-quorum', payload);
+      const gq = r.geo_quorum || {};
+      const vr = r.vote_recommendation || {};
+      _kv(out, {
+        geo_ok: Boolean(gq.ok),
+        geo_threshold: String(gq.threshold || 0),
+        spof_zones: String((gq.spof_zones || []).length),
+        recommended_k: String(vr.recommended_shamir_threshold || 0),
+        bft_quorum: String(vr.bft_quorum_size || 0),
+      });
+    } catch (e) {
+      out.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('ark-compact-plan-btn')) {
+  $('ark-compact-plan-btn').onclick = async () => {
+    const out = $('ark-ready-out');
+    if (!out) return;
+    out.textContent = S.loading;
+    try {
+      const r = await api('/api/v2/memory/compaction-plan');
+      _kv(out, {
+        scanned_records: String(r.scanned_records || 0),
+        dup_clusters: String(r.duplicate_clusters_count || 0),
+        stale_records: String(r.stale_records_count || 0),
+        tokens_savable: String(r.estimated_tokens_savable || 0),
+      });
+    } catch (e) {
+      out.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('att-url-explain-btn')) {
+  $('att-url-explain-btn').onclick = async () => {
+    const out = $('att-scan-qsum-out');
+    const inp = $('att-url-explain-inp');
+    const targetUrl = inp ? inp.value.trim() : '';
+    if (!targetUrl) { if (out) out.textContent = S.att_url_explain_need || ''; return; }
+    try {
+      const r = await api('/api/v2/shield/url-explain?url=' + encodeURIComponent(targetUrl));
+      if (out) _kv(out, {
+        url_allowed: Boolean(r.allowed),
+        url_reason: String(r.reason || ''),
+        airgap_enabled: Boolean(r.airgap_enabled),
+        url_normalized: String(r.normalized_url || ''),
+      });
+    } catch (e) {
+      if (out) out.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('brain-doctor-priv-btn')) {
+  $('brain-doctor-priv-btn').onclick = async () => {
+    const out = $('ark-ready-out');
+    if (!out) return;
+    out.textContent = S.loading;
+    try {
+      const r = await api('/api/v2/brain/doctor-privacy');
+      const h = r.health || {};
+      const doc = h.doctor || {};
+      const ch = doc.checks || {};
+      const pr = r.privacy || {};
+      _kv(out, {
+        doctor_ok: Boolean(r.ok),
+        quick_check_ok: Boolean((ch.sqlite_quick_check || {}).ok),
+        total_rows: String(pr.total_rows || 0),
+        erasure_hygiene_ok: Boolean(pr.erasure_hygiene_ok),
+        quarantined_cnt: String(pr.quarantined_records || 0),
+      });
+    } catch (e) {
+      out.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('brain-llm-advisor-btn')) {
+  $('brain-llm-advisor-btn').onclick = async () => {
+    const out = $('ark-ready-out');
+    if (!out) return;
+    out.textContent = S.loading;
+    try {
+      const r = await api('/api/v2/brain/llm-advisor');
+      _kv(out, {
+        hardware_tier: String(r.hardware_tier || 'standard'),
+        rec_chat_model: String(r.recommended_chat_model || ''),
+        rec_embed_model: String(r.recommended_embed_model || ''),
+        rec_ctx_tokens: String(r.recommended_context_tokens || 0),
+        ram_budget_gb: String(r.ram_budget_gb || 0),
+      });
+    } catch (e) {
+      out.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('brain-vault-hk-btn')) {
+  $('brain-vault-hk-btn').onclick = async () => {
+    const out = $('ark-ready-out');
+    if (!out) return;
+    out.textContent = S.loading;
+    try {
+      const r = await api('/api/v2/brain/vault-housekeeping');
+      const v = r.vault || {};
+      const hk = r.housekeeping || {};
+      const cp = r.capabilities || {};
+      _kv(out, {
+        vault_posture: String(v.posture || 'unencrypted'),
+        plain_keys: String(v.plain_keys_count || 0),
+        hk_stale_code: Boolean(hk.stale_code_needs_restart),
+        cap_active: String(cp.active_count || 0),
+      });
+    } catch (e) {
+      out.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('brain-supply-vscode-btn')) {
+  $('brain-supply-vscode-btn').onclick = async () => {
+    const out = $('ark-ready-out');
+    if (!out) return;
+    out.textContent = S.loading;
+    try {
+      const r = await api('/api/v2/shield/supply-chain-vscode');
+      _kv(out, {
+        vsc_lockfile: Boolean(r.vscode_lockfile_present),
+        vsc_loopback: Boolean(r.vscode_loopback_strict),
+        vsc_watched: String(r.watched_files_count || 0),
+      });
+    } catch (e) {
+      out.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('brain-mem-maintain-btn')) {
+  $('brain-mem-maintain-btn').onclick = async () => {
+    const out = $('ark-ready-out');
+    if (!out) return;
+    out.textContent = S.loading;
+    try {
+      const r = await api('/api/v2/memory/pro/action', { action: 'maintenance_sweep', merge_exact_duplicates: false, checkpoint_wal: true });
+      _kv(out, {
+        db_quick_check: String(r.quick_check || 'ok'),
+        exact_dups_merged: String(r.merged_exact_clusters || 0),
+        tokens_savable: String(r.estimated_tokens_savable || 0),
+        wal_bytes: String(r.wal_bytes || 0),
+      });
+    } catch (e) {
+      out.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('att-swarm-timelock-btn')) {
+  $('att-swarm-timelock-btn').onclick = async () => {
+    const out = $('att-scan-qsum-out');
+    if (!out) return;
+    try {
+      const r = await api('/api/v2/shield/swarm-timelock');
+      const sw = r.swarm || {};
+      const tl = r.timelock || {};
+      _kv(out, {
+        swarm_edges: String(sw.edges_recorded || 0),
+        swarm_quarantined: String(sw.quarantined_count || 0),
+        timelock_pending: String(tl.pending_count || 0),
+        timelock_total: String(tl.count || 0),
+      });
+    } catch (e) {
+      out.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('att-aibom-btn')) {
+  $('att-aibom-btn').onclick = async () => {
+    const out = $('att-scan-qsum-out');
+    if (!out) return;
+    try {
+      const r = await api('/api/v2/shield/aibom-snapshot');
+      _kv(out, {
+        aibom_grade: String(r.risk_grade || 'SAFE'),
+        aibom_components: String(r.components_count || 0),
+        aibom_signed: Boolean(r.signed),
+        aibom_sig_valid: Boolean(r.signature_valid),
+      });
+    } catch (e) {
+      out.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('att-quick-pentest-btn')) {
+  $('att-quick-pentest-btn').onclick = async () => {
+    const out = $('att-scan-qsum-out');
+    if (!out) return;
+    out.textContent = S.loading;
+    try {
+      const r = await api('/api/v2/shield/quick-pentest', { max_vectors: 30 });
+      _kv(out, {
+        probe_vectors: String(r.vectors_total || 0),
+        probe_caught: String(r.vectors_caught || 0),
+        probe_score_pct: String(r.security_index_pct || 0),
+        probe_grade: String(r.grade || 'S'),
+      });
+    } catch (e) {
+      out.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('att-compliance-fleet-btn')) {
+  $('att-compliance-fleet-btn').onclick = async () => {
+    const out = $('att-scan-qsum-out');
+    if (!out) return;
+    out.textContent = S.loading;
+    try {
+      const r = await api('/api/v2/shield/compliance-fleet');
+      _kv(out, {
+        comp_readiness: String(r.readiness_pct || 0),
+        fleet_nodes: String(r.nodes_count || 0),
+        fleet_drift: Boolean(r.drift_detected),
+      });
+    } catch (e) {
+      out.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('att-cap-audit-btn')) {
+  $('att-cap-audit-btn').onclick = async () => {
+    const out = $('att-scan-qsum-out');
+    if (!out) return;
+    out.textContent = S.loading;
+    try {
+      const r = await api('/api/v2/shield/capabilities-audit');
+      _kv(out, {
+        cap_total: String(r.total_tokens || 0),
+        cap_active: String(r.active_count || 0),
+        cap_wildcards: String(r.wildcard_active_count || 0),
+        cap_rem_spend: String(r.remaining_spend_cents || 0),
+      });
+    } catch (e) {
+      out.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('att-sql-sandbox-btn')) {
+  $('att-sql-sandbox-btn').onclick = async () => {
+    const out = $('att-scan-qsum-out');
+    const inp = $('att-sql-sandbox-inp');
+    if (!out) return;
+    const val = ((inp && inp.value) || '').trim() || 'SELECT id FROM memory LIMIT 5';
+    out.textContent = S.loading;
+    try {
+      const r = await api('/api/v2/shield/sql-sandbox-check', { text: val });
+      _kv(out, {
+        sql_blocked: Boolean(r.sql_blocked),
+        sql_findings: String(r.sql_findings_count || 0),
+        sb_blocked: Boolean(r.sandbox_blocked),
+        sb_env_stripped: String(r.sandbox_stripped_env || 0),
+      });
+    } catch (e) {
+      out.textContent = String(e.message || e);
+    }
+  };
+}
 if ($('ark-handover-btn')) {
   $('ark-handover-btn').onclick = async () => {
     const out = $('ark-handover-out');
@@ -13597,6 +14836,28 @@ if ($('ark-portable-btn')) {
     } catch (e) {
       const msg = String(e.message || e);
       out.textContent = /new or empty folder/.test(msg) ? (S.ark_portable_not_empty || msg) : msg;
+    }
+  };
+}
+if ($('ark-portable-ver-btn')) {
+  $('ark-portable-ver-btn').onclick = async () => {
+    const out = $('ark-portable-out');
+    const inp = $('ark-portable-input');
+    if (!out) return;
+    const dir = inp ? inp.value.trim() : '';
+    if (!dir) { out.textContent = S.ark_portable_ph || ''; return; }
+    out.textContent = S.loading;
+    try {
+      const r = await api('/api/v2/ark/portable-verify', { target_dir: dir });
+      out.textContent = '';
+      _kv(out, {
+        portable_ver_ok: Boolean(r.ok),
+        verified_files: String((r.verified_files || []).length),
+        mismatched_files: String((r.mismatched || []).length),
+        leaked_key_files: String((r.leaked_key_files || []).length),
+      });
+    } catch (e) {
+      out.textContent = String(e.message || e);
     }
   };
 }
@@ -13638,6 +14899,37 @@ if ($('brain-phoenix-arweave-btn')) {
       _plainTo(outEl, r);
     } catch (e) {
       if (outEl) outEl.textContent = S.brain_locked_note || String(e.message || e);
+    }
+  };
+}
+if ($('brain-wal-btn')) {
+  $('brain-wal-btn').onclick = async () => {
+    const outEl = $('brain-phoenix-out');
+    try {
+      const r = await api('/api/v2/brain/wal-checkpoint', { mode: 'PASSIVE' });
+      if (outEl) _kv(outEl, {
+        wal_mode: String(r.mode || 'PASSIVE'),
+        db_bytes: String(r.db_bytes || 0),
+        wal_bytes: String(r.wal_bytes || 0),
+        records_count: String((r.counts || {}).records || 0),
+      });
+    } catch (e) {
+      if (outEl) outEl.textContent = String(e.message || e);
+    }
+  };
+}
+if ($('brain-ollama-btn')) {
+  $('brain-ollama-btn').onclick = async () => {
+    const outEl = $('brain-phoenix-out');
+    try {
+      const r = await api('/api/v2/brain/ollama-health');
+      if (outEl) _kv(outEl, {
+        ollama_reachable: Boolean(r.reachable),
+        models_count: String(r.models_count || 0),
+        offline_ready: Boolean(r.ready_for_offline_fallback),
+      });
+    } catch (e) {
+      if (outEl) outEl.textContent = String(e.message || e);
     }
   };
 }
@@ -14288,10 +15580,13 @@ function _renderEarningDashboard(snap, sibData, coopData) {
       warnEl.textContent = '';
       if (curSpec.forbids_bots) {
         warnEl.appendChild(_el('span', '', (S.earn_wiz_bot_warn_lbl || _wl(curSpec, 'bot_warning')) + ' · '));
-        const lnk = _el('a', '', String(curSpec.bot_warning_url || curSpec.docs_url || ''));
-        lnk.href = String(curSpec.bot_warning_url || curSpec.docs_url || '#');
-        lnk.target = '_blank';
-        lnk.rel = 'noopener noreferrer';
+        const rawBotUrl = String(curSpec.bot_warning_url || curSpec.docs_url || '');
+        const lnk = _el('a', '', rawBotUrl);
+        if (/^https?:\/\//i.test(rawBotUrl)) {
+          lnk.href = rawBotUrl;
+          lnk.target = '_blank';
+          lnk.rel = 'noopener noreferrer';
+        }
         warnEl.appendChild(lnk);
       }
     }
@@ -14858,7 +16153,6 @@ if ($('earn-mail-pull-map-btn')) {
     } catch (e) { say(String(e.message || e), false); }
   };
 }
-loadMailHub();
 refreshQuickStart();
 
 if ($('earn-mail-connect-btn')) {
@@ -14925,18 +16219,22 @@ if ($('earn-stop-all-btn')) {
     } catch (e) { say(String(e.message || e), false); }
   };
   for (const [id, act] of [['earn-sim-on-btn', 'simulation_on'], ['earn-sim-off-btn', 'simulation_off']]) {
-    $(id).onclick = async () => {
-      try { const r = await api('/api/v2/ark/freelance/action', { action: act }); $('earn-sim-out').textContent = r.on ? S.earn_sim_is_on : S.earn_sim_is_off; say(S.done); }
-      catch (e) { say(String(e.message || e), false); }
+    if ($(id)) {
+      $(id).onclick = async () => {
+        try { const r = await api('/api/v2/ark/freelance/action', { action: act }); $('earn-sim-out').textContent = r.on ? S.earn_sim_is_on : S.earn_sim_is_off; say(S.done); }
+        catch (e) { say(String(e.message || e), false); }
+      };
+    }
+  }
+  if ($('earn-sim-report-btn')) {
+    $('earn-sim-report-btn').onclick = async () => {
+      try {
+        const r = await api('/api/v2/ark/freelance/action', { action: 'simulation_report', hours: 24 });
+        $('earn-sim-out').textContent = (S.earn_sim_report || '').replace('{n}', r.would_send_bids).replace('{u}', r.would_bid_usdt)
+          + ' · ' + (r.simulation && r.simulation.on ? S.earn_sim_is_on : S.earn_sim_is_off);
+      } catch (e) { say(String(e.message || e), false); }
     };
   }
-  $('earn-sim-report-btn').onclick = async () => {
-    try {
-      const r = await api('/api/v2/ark/freelance/action', { action: 'simulation_report', hours: 24 });
-      $('earn-sim-out').textContent = (S.earn_sim_report || '').replace('{n}', r.would_send_bids).replace('{u}', r.would_bid_usdt)
-        + ' · ' + (r.simulation && r.simulation.on ? S.earn_sim_is_on : S.earn_sim_is_off);
-    } catch (e) { say(String(e.message || e), false); }
-  };
 }
 if ($('earn-auto-start-btn')) {
   $('earn-auto-start-btn').onclick = async () => {
@@ -15814,6 +17112,18 @@ if ($('earn-pacing-btn')) $('earn-pacing-btn').onclick = async () => {
     const prov = ($('earn-plan-prov') && $('earn-plan-prov').value) || 'primary';
     const r = await api('/api/v2/ark/budget/action', { action: 'apply_pacing', provider: prov });
     _famShow('earn-budget-summary', r);
+  } catch (e) { say(String(e.message || e), false); }
+};
+if ($('earn-roi-snapshot-btn')) $('earn-roi-snapshot-btn').onclick = async () => {
+  try {
+    const r = await api('/api/v2/ark/economy-roi');
+    const out = $('earn-budget-summary');
+    if (out) _kv(out, {
+      total_revenue: String(r.total_revenue_usdt || 0),
+      token_spend: String(r.total_token_spend_usdt || 0),
+      net_margin: String(r.net_margin_usdt || 0),
+      sister_reserve: String(r.sister_reserve_usd_total || 0),
+    });
   } catch (e) { say(String(e.message || e), false); }
 };
 if ($('earn-ollama-pull-btn')) $('earn-ollama-pull-btn').onclick = async () => {
@@ -16799,7 +18109,7 @@ if ($('live-pulse-bar')) {
     } catch (e) {} finally {
       _pulseInFlight = false;
     }
-  }, 6000);
+  }, 15000);
 })();
 
 // --- Фишки 2, 3, 18: Модалка QR LAN Sync + Облако AIfa + Канонизация агентов ---
@@ -17046,6 +18356,29 @@ async function openLockModal(lockNow) {
   }
 }
 if ($('studio-lock-btn')) $('studio-lock-btn').onclick = () => openLockModal(true);
+let _idleLockTimer = null;
+let _idleMinutes = 0;
+function _armIdleLockTimer(mins) {
+  _idleMinutes = Number(mins) || 0;
+  if (_idleLockTimer) { clearTimeout(_idleLockTimer); _idleLockTimer = null; }
+  if (_idleMinutes > 0 && token) {
+    _idleLockTimer = setTimeout(() => {
+      if ($('lock-modal') && $('lock-modal').hidden) openLockModal(true);
+    }, _idleMinutes * 60000);
+  }
+}
+for (const evName of ['pointerdown', 'keydown']) {
+  document.addEventListener(evName, () => { if (_idleMinutes > 0) _armIdleLockTimer(_idleMinutes); }, { passive: true });
+}
+async function checkLockOnBoot() {
+  if (!token) return;
+  const st = await api('/api/v2/power/status').catch(() => null);
+  if (st && st.lock) {
+    if (st.lock.locked) openLockModal(false);
+    else if (st.lock.enabled && st.lock.idle_minutes) _armIdleLockTimer(st.lock.idle_minutes);
+  }
+}
+setTimeout(checkLockOnBoot, 150);
 
 // Р5, решение владельца 09.12.2026: окно согласия при первом запуске. Полный текст LICENSE; галочки открываются только
 // после прокрутки до конца; квитанция хранит версию, хеш показанного текста, факт прокрутки и время чтения.
@@ -17188,13 +18521,17 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && $('lock-modal') && !$('lock-modal').hidden && $('lock-cancel-btn')) $('lock-cancel-btn').click();
 });
 if ($('lock-cancel-btn')) $('lock-cancel-btn').onclick = async () => {
+  let stillLocked = true;
   try {
     const st = await api('/api/v2/power/status');
-    if (st && st.lock && st.lock.locked) {
-      if ($('lock-status-out')) $('lock-status-out').textContent = S.lock_need_pin;
-      return;
-    }
-  } catch (e) {}
+    stillLocked = Boolean(st && st.lock && st.lock.locked);
+  } catch (e) {
+    stillLocked = true;
+  }
+  if (stillLocked) {
+    if ($('lock-status-out')) $('lock-status-out').textContent = S.lock_need_pin;
+    return;
+  }
   if ($('lock-modal')) $('lock-modal').hidden = true;
 };
 if ($('lock-unlock-btn')) $('lock-unlock-btn').onclick = async () => {
@@ -17206,6 +18543,7 @@ if ($('lock-unlock-btn')) $('lock-unlock-btn').onclick = async () => {
     const r = await api('/api/v2/power/action', { action: 'pin_verify', pin: ($('lock-pin-inp') && $('lock-pin-inp').value) || '' });
     if (r && r.unlocked) {
       if ($('lock-modal')) $('lock-modal').hidden = true;
+      checkLockOnBoot();
       say(S.done, true);
     } else if ($('lock-status-out')) {
       $('lock-status-out').textContent = S.lock_wrong_pin;
@@ -17345,7 +18683,9 @@ if ($('mesh-qr-btn')) $('mesh-qr-btn').onclick = async () => {
     out.textContent = '';
     if (r.qr_svg) {
       const doc = new DOMParser().parseFromString(r.qr_svg, 'image/svg+xml');
-      if (doc && doc.documentElement) out.appendChild(document.importNode(doc.documentElement, true));
+      if (doc && doc.documentElement && String(doc.documentElement.tagName || '').toLowerCase() === 'svg') {
+        out.appendChild(document.importNode(doc.documentElement, true));
+      }
     }
     const meta = _el('div', '');
     meta.appendChild(_el('div', '', 'LAN: ' + String(r.lan_endpoint || '')));
@@ -17388,9 +18728,16 @@ if ($('sh-airgap-btn')) $('sh-airgap-btn').onclick = async () => {
 if ($('sh-pin-save-btn')) $('sh-pin-save-btn').onclick = async () => {
   try {
     const pv = ($('sh-pw-inp') && $('sh-pw-inp').value || '').trim();
+    const lst = await api('/api/v2/power/action', { action: 'pin_status' });
     // Пустое поле молча выключало замок.
-    if (!pv && !((await api('/api/v2/power/action', { action: 'pin_status' })).enabled && window.confirm(S.pin_off_confirm))) return needInput('sh-pw-inp');
-    const r = await api('/api/v2/power/action', { action: 'pin_config', pin: pv, enabled: Boolean(pv) });
+    if (!pv && !(lst && lst.enabled && window.confirm(S.pin_off_confirm))) return needInput('sh-pw-inp');
+    let curPin = '';
+    if (lst && lst.enabled) {
+      const entered = window.prompt(S.lock_need_pin || 'Current PIN:');
+      if (entered === null) return;
+      curPin = entered.trim();
+    }
+    const r = await api('/api/v2/power/action', { action: 'pin_config', pin: pv, enabled: Boolean(pv), current_pin: curPin });
     if ($('sh-power-out')) _showResult($('sh-power-out'), r);
     say(S.done, true);
   } catch (e) { say(String(e.message || e), false); }
@@ -17519,9 +18866,9 @@ function renderWalletsWidget(containerId, networksFilter, wallets) {
     left.appendChild(_el('strong', '', String(w.label || w.network)));
     if (w.is_primary) left.appendChild(_el('span', 'badge badge-ok', S.wal_primary_badge || 'Primary'));
     head.appendChild(left);
-    if (w.explorer_url) {
+    if (w.explorer_url && /^https?:\/\//i.test(String(w.explorer_url))) {
       const a = _el('a', 'badge', S.wal_explorer_btn || 'Explorer');
-      a.href = w.explorer_url;
+      a.href = String(w.explorer_url);
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
       head.appendChild(a);
@@ -18802,7 +20149,28 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
             <button id="att-qa-load" class="btn" type="button" data-i18n="bench_qa">{s['bench_qa']}</button>
             <button id="att-fuzz-run" class="btn" type="button" data-i18n="bench_fuzz">{s['bench_fuzz']}</button>
             <button id="att-sec-verify" class="btn" type="button" data-i18n="bench_verify">{s['bench_verify']}</button>
+            <button id="att-qsum-btn" class="btn" type="button" data-i18n="att_qsum_btn">{s['att_qsum_btn']}</button>
           </div>
+          <div class="toolbar">
+            <input id="att-sec-scan-inp" type="text" data-i18n-placeholder="att_sec_scan_ph" data-i18n-aria="att_sec_scan_ph" placeholder="{s['att_sec_scan_ph']}" aria-label="{s['att_sec_scan_ph']}">
+            <button id="att-sec-scan-btn" class="btn" type="button" data-i18n="att_sec_scan_btn">{s['att_sec_scan_btn']}</button>
+          </div>
+          <div class="toolbar">
+            <input id="att-url-explain-inp" type="text" data-i18n-placeholder="att_url_explain_ph" data-i18n-aria="att_url_explain_ph" placeholder="{s['att_url_explain_ph']}" aria-label="{s['att_url_explain_ph']}">
+            <button id="att-url-explain-btn" class="btn" type="button" data-i18n="att_url_explain_btn">{s['att_url_explain_btn']}</button>
+          </div>
+          <div class="rec-actions">
+            <button id="att-swarm-timelock-btn" class="btn" type="button" data-i18n="att_swarm_timelock_btn">{s['att_swarm_timelock_btn']}</button>
+            <button id="att-aibom-btn" class="btn" type="button" data-i18n="att_aibom_btn">{s['att_aibom_btn']}</button>
+            <button id="att-quick-pentest-btn" class="btn" type="button" data-i18n="att_quick_pentest_btn">{s['att_quick_pentest_btn']}</button>
+            <button id="att-compliance-fleet-btn" class="btn" type="button" data-i18n="att_compliance_fleet_btn">{s['att_compliance_fleet_btn']}</button>
+            <button id="att-cap-audit-btn" class="btn" type="button" data-i18n="att_cap_audit_btn">{s['att_cap_audit_btn']}</button>
+          </div>
+          <div class="toolbar">
+            <input id="att-sql-sandbox-inp" type="text" data-i18n-placeholder="att_sql_sandbox_ph" data-i18n-aria="att_sql_sandbox_ph" placeholder="{s['att_sql_sandbox_ph']}" aria-label="{s['att_sql_sandbox_ph']}">
+            <button id="att-sql-sandbox-btn" class="btn" type="button" data-i18n="att_sql_sandbox_btn">{s['att_sql_sandbox_btn']}</button>
+          </div>
+          <div id="att-scan-qsum-out" class="panel-sub" aria-live="polite"></div>
           <div id="att-aifasec-standards" class="panel-sub"></div>
           <div id="att-aifasec-domains"></div>
           <div id="att-qa-summary" class="att-qa-box"></div>
@@ -19377,8 +20745,10 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
           <div class="rec-actions">
             <button id="brain-phoenix-local-btn" class="btn-primary" data-i18n="brain_phoenix_local_btn">{s['brain_phoenix_local_btn']}</button>
             <button id="brain-phoenix-arweave-btn" data-i18n="brain_phoenix_arweave_btn">{s['brain_phoenix_arweave_btn']}</button>
+            <button id="brain-wal-btn" data-i18n="brain_wal_btn">{s['brain_wal_btn']}</button>
+            <button id="brain-ollama-btn" data-i18n="brain_ollama_btn">{s['brain_ollama_btn']}</button>
           </div>
-          <p id="brain-phoenix-out" class="panel-sub"></p>
+          <div id="brain-phoenix-out" class="panel-sub"></div>
         </div>
         <div class="box">
           <h3 class="box-title" data-i18n="ark_health_title">{s['ark_health_title']}</h3>
@@ -19388,13 +20758,25 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
             <button id="ark-drill-btn" class="btn-primary" data-i18n="ark_drill_btn">{s['ark_drill_btn']}</button>
             <button id="ark-shamir-btn" data-i18n="ark_shamir_btn">{s['ark_shamir_btn']}</button>
             <button id="ark-selfheal-btn" data-i18n="ark_selfheal_btn">{s['ark_selfheal_btn']}</button>
+            <label class="panel-sub"><input id="ark-shamir-vss-chk" type="checkbox"> <span data-i18n="ark_shamir_vss_lbl">{s['ark_shamir_vss_lbl']}</span></label>
             <p class="panel-sub" data-i18n="ark_shamir_warn">{s['ark_shamir_warn']}</p>
+          </div>
+          <div class="toolbar">
+            <input id="ark-mitosis-id-inp" type="text" data-i18n-placeholder="ark_mitosis_id_ph" data-i18n-aria="ark_mitosis_id_ph" placeholder="{s['ark_mitosis_id_ph']}" aria-label="{s['ark_mitosis_id_ph']}">
+            <input id="ark-mitosis-wallet-inp" type="text" data-i18n-placeholder="ark_mitosis_wallet_ph" data-i18n-aria="ark_mitosis_wallet_ph" placeholder="{s['ark_mitosis_wallet_ph']}" aria-label="{s['ark_mitosis_wallet_ph']}">
+            <button id="ark-mitosis-btn" class="btn-primary" data-i18n="ark_mitosis_btn">{s['ark_mitosis_btn']}</button>
+            <button id="ark-provision-btn" data-i18n="ark_provision_btn">{s['ark_provision_btn']}</button>
+            <button id="ark-mitosis-cycle-btn" data-i18n="ark_mitosis_cycle_btn">{s['ark_mitosis_cycle_btn']}</button>
+            <button id="ark-decommission-btn" data-i18n="ark_decommission_btn">{s['ark_decommission_btn']}</button>
+            <button id="ark-reinstate-btn" data-i18n="ark_reinstate_btn">{s['ark_reinstate_btn']}</button>
+            <button id="ark-succession-btn" data-i18n="ark_succession_btn">{s['ark_succession_btn']}</button>
+            <button id="ark-architect-ping-btn" data-i18n="ark_architect_ping_btn">{s['ark_architect_ping_btn']}</button>
           </div>
           <div class="toolbar">
             <input id="ark-drift-input" type="text" data-i18n-placeholder="ark_drift_ph" data-i18n-aria="ark_drift_ph" placeholder="{s['ark_drift_ph']}" aria-label="{s['ark_drift_ph']}">
             <button id="ark-drift-btn" data-i18n="ark_drift_btn">{s['ark_drift_btn']}</button>
           </div>
-          <p id="ark-drill-out" class="panel-sub"></p>
+          <div id="ark-drill-out" class="panel-sub"></div>
         </div>
         <div class="box">
           <h3 class="box-title" data-i18n="ark_branch_title">{s['ark_branch_title']}</h3>
@@ -19456,8 +20838,20 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
         </div>
         <div class="box">
           <h3 class="box-title" data-i18n="ark_ready_title">{s['ark_ready_title']}</h3>
+          <div class="toolbar">
+            <input id="ark-geo-inp" type="text" data-i18n-placeholder="ark_geo_ph" data-i18n-aria="ark_geo_ph" placeholder="{s['ark_geo_ph']}" aria-label="{s['ark_geo_ph']}">
+          </div>
           <div class="rec-actions">
             <button id="ark-ready-btn" class="btn-primary" data-i18n="ark_ready_btn">{s['ark_ready_btn']}</button>
+            <button id="ark-autonomy-btn" data-i18n="ark_autonomy_btn">{s['ark_autonomy_btn']}</button>
+            <button id="ark-crypto-self-btn" data-i18n="ark_crypto_self_btn">{s['ark_crypto_self_btn']}</button>
+            <button id="ark-geo-btn" data-i18n="ark_geo_btn">{s['ark_geo_btn']}</button>
+            <button id="ark-compact-plan-btn" data-i18n="ark_compact_plan_btn">{s['ark_compact_plan_btn']}</button>
+            <button id="brain-doctor-priv-btn" data-i18n="brain_doctor_priv_btn">{s['brain_doctor_priv_btn']}</button>
+            <button id="brain-llm-advisor-btn" data-i18n="brain_llm_advisor_btn">{s['brain_llm_advisor_btn']}</button>
+            <button id="brain-vault-hk-btn" data-i18n="brain_vault_hk_btn">{s['brain_vault_hk_btn']}</button>
+            <button id="brain-supply-vscode-btn" data-i18n="brain_supply_vscode_btn">{s['brain_supply_vscode_btn']}</button>
+            <button id="brain-mem-maintain-btn" data-i18n="brain_mem_maintain_btn">{s['brain_mem_maintain_btn']}</button>
           </div>
           <div id="ark-ready-out"></div>
         </div>
@@ -19478,6 +20872,7 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
           </div>
           <div class="rec-actions">
             <button id="ark-portable-btn" class="btn-primary" data-i18n="ark_portable_btn">{s['ark_portable_btn']}</button>
+            <button id="ark-portable-ver-btn" data-i18n="ark_portable_ver_btn">{s['ark_portable_ver_btn']}</button>
             <p class="panel-sub" data-i18n="ark_portable_warn">{s['ark_portable_warn']}</p>
           </div>
           <div id="ark-portable-out"></div>
@@ -19702,6 +21097,7 @@ html[data-theme="light"] .ff-who{{color:var(--ff-c,var(--accent))}}
               <button id="earn-propose-sub-btn" class="btn-ok" data-i18n="earn_propose_sub_btn">{s['earn_propose_sub_btn']}</button>
               <button id="earn-rec-usage-btn" data-i18n="earn_rec_usage_btn">{s['earn_rec_usage_btn']}</button>
               <button id="earn-pacing-btn" data-i18n="earn_pacing_btn">{s['earn_pacing_btn']}</button>
+              <button id="earn-roi-snapshot-btn" data-i18n="earn_roi_snapshot_btn">{s['earn_roi_snapshot_btn']}</button>
             </div>
             <div id="earn-spend-rec-out" class="earn-stack"></div>
             <div id="earn-budget-summary" class="earn-stack"></div>

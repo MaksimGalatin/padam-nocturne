@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import erase, safety
+from . import config, erase, safety
 from .memory import agent_aliases_for, canonicalize_agent_id, infer_agent_meta
 from .store import add_column_safe, like_any_case, new_id, now_iso
 from .i18n import t as _msg
@@ -1429,8 +1429,14 @@ def distill_dialogs_to_memory(memory: Any, *, limit: int = 300, pause_s: float =
                                            agent_id=агент_голос[:64], created_at=r["created_at"])
                 ключ = "reports"
             elif роль == "user" and len(текст.strip()) >= 6 and not текст.lstrip().startswith(_НЕ_СЛОВО_ВЛАДЕЛЬЦА):
-                исход, _ = memory.remember(f"[{день} · {канал}] Owner: {_срез(текст)}", kind="event", importance=0.9,
-                                           scope="owner:words", origin="user", agent_id="owner", created_at=r["created_at"])
+                # 0.9.8: реплики при дистилляции всегда проходят базовую проверку безопасности (guarded=True);
+                # в строгом режиме или при карантине всех записей они также принудительно помечаются origin="agent".
+                _strict_distill = bool(config.STRICT or config.MCP_REVIEW_ALL)
+                исход, _ = memory.remember(
+                    f"[{день} · {канал}] Owner: {_срез(текст)}", kind="event", importance=0.9,
+                    scope="owner:words", origin="agent" if _strict_distill else "user",
+                    guarded=True, agent_id="owner", created_at=r["created_at"],
+                )
                 ключ = "owner_words"
             elif роль == "assistant" and len(текст.strip()) >= _МИН_ОТЧЁТ:
                 исход, _ = memory.remember(f"[{день} · {r['agent_id']}] Report: {_срез(текст)}", kind="event", importance=0.6,

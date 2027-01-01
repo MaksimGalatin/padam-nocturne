@@ -61,8 +61,15 @@ def run_doctor(mem: Memory, *, fix: bool = False) -> dict[str, Any]:
     """Выполняет глубокий аудит базы и при fix=True безопасно исправляет найденные дефекты."""
     with mem.store._lock:
         integrity_row = mem.store.conn.execute("PRAGMA integrity_check").fetchone()
+        quick_row = mem.store.conn.execute("PRAGMA quick_check").fetchone()
+        jmode_row = mem.store.conn.execute("PRAGMA journal_mode").fetchone()
+        wal_auto_row = mem.store.conn.execute("PRAGMA wal_autocheckpoint").fetchone()
     integrity_val = str(integrity_row[0]) if integrity_row else "unknown"
     integrity_ok = integrity_val.lower() == "ok"
+    quick_val = str(quick_row[0]) if quick_row else "unknown"
+    quick_ok = quick_val.lower() == "ok"
+    journal_mode = str(jmode_row[0]).lower() if jmode_row else "unknown"
+    wal_autocheckpoint = int(wal_auto_row[0]) if wal_auto_row and wal_auto_row[0] is not None else 0
 
     fts_ok, fts_detail = _check_fts(mem)
 
@@ -113,6 +120,7 @@ def run_doctor(mem: Memory, *, fix: bool = False) -> dict[str, Any]:
 
     issues_found = (
         (0 if integrity_ok else 1)
+        + (0 if quick_ok else 1)
         + (0 if fts_ok else 1)
         + (0 if audit_ok else 1)
         + (1 if dangling_links > 0 else 0)
@@ -126,6 +134,9 @@ def run_doctor(mem: Memory, *, fix: bool = False) -> dict[str, Any]:
         "actions": actions,
         "checks": {
             "sqlite_integrity": {"ok": integrity_ok, "result": integrity_val},
+            "sqlite_quick_check": {"ok": quick_ok, "result": quick_val},
+            "journal_mode": journal_mode,
+            "wal_autocheckpoint": wal_autocheckpoint,
             "fts5": {"ok": fts_ok, "detail": fts_detail},
             "app_access_audit_chain": audit_chain,
             "dangling_links": dangling_links,
@@ -176,4 +187,24 @@ def health_report(mem: Memory, *, truncate_wal: bool = False) -> dict[str, Any]:
         "memory_audit_chain": mem_audit,
         "doctor": deep,
         "stats": stats,
+    }
+
+
+def run_full_doctor_and_privacy_report(
+    mem: Memory,
+    *,
+    fix: bool = False,
+    truncate_wal: bool = False,
+) -> dict[str, Any]:
+    """Объединённый чек-ап: глубокий аудит БД, опциональное автолечение и срез приватности."""
+    from . import privacy_inventory
+
+    doc_after_fix = run_doctor(mem, fix=fix) if fix else None
+    rep = health_report(mem, truncate_wal=truncate_wal)
+    priv = privacy_inventory.export_redacted_summary(mem)
+    return {
+        "ok": bool(rep["ok"] and priv["ok"]),
+        "health": rep,
+        "fix_report": doc_after_fix,
+        "privacy": priv,
     }

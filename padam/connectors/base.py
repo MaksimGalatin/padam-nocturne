@@ -87,6 +87,9 @@ class RateLimiter:
         self.calls += 1
 
 
+_MAX_CONNECTOR_BODY_BYTES = 10 * 1024 * 1024
+
+
 def default_http_call(
     method: str,
     url: str,
@@ -109,10 +112,13 @@ def default_http_call(
         with _ng.safe_urlopen(req, timeout=timeout, allow_localhost=False, require_https=True,
                               max_redirects=5) as resp:
             resp_headers = {k.lower(): v for k, v in resp.headers.items()}
-            return resp.status, resp_headers, resp.read()
+            payload = resp.read(_MAX_CONNECTOR_BODY_BYTES + 1)
+            if len(payload) > _MAX_CONNECTOR_BODY_BYTES:
+                raise ConnectorError(f"connector response exceeded {_MAX_CONNECTOR_BODY_BYTES} bytes")
+            return resp.status, resp_headers, payload
     except urllib.error.HTTPError as e:
         resp_headers = {k.lower(): v for k, v in e.headers.items()} if e.headers else {}
-        return e.code, resp_headers, e.read()
+        return e.code, resp_headers, e.read(1_048_576)
     except urllib.error.URLError as e:
         raise ConnectorError(t(f"сетевая ошибка при обращении к {url}: {e.reason}",
                                f"network error calling {url}: {e.reason}")) from e

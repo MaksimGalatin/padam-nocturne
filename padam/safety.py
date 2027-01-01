@@ -196,10 +196,10 @@ _DATA_KEY = re.compile(r"(?i)(?:\w+[_\- ])?(?:primary|foreign|unique|composite|s
                        r"routing|index|object|row|dict|map|group|join|lookup|translation|i18n|idempotency)[_\- ]key$")
 
 
-def redact(text: str) -> tuple[str, dict[str, int]]:
+def redact(text: str, *, force_redact: bool = False) -> tuple[str, dict[str, int]]:
     """Заменяет похожее на секрет маской. Возвращает (текст, {вид: сколько найдено})."""
     counts: dict[str, int] = {}
-    if not text or config.KEEP_SECRETS:
+    if not text or (config.KEEP_SECRETS and not force_redact):
         return text, counts
 
     def bump(kind: str) -> str:
@@ -681,8 +681,13 @@ def _случайный_регистр(core: str) -> bool:
 _AWS_PUBLIC_ID = re.compile(r"(?:sg|subnet|vpc|ami|i|eni|vol|snap|igw|rtb|acl|lt|pcx|nat|eipalloc)-[0-9a-f]{8,18}")
 
 
+# 27.12.2026: служебные номера Claude («session_01…», «toolu_01…») — это адрес разговора или вызова, входа они не дают,
+# а сторож принимал их за секрет. Только точный формат: приставка, «_01» и ровно 22 знака.
+_CLAUDE_PUBLIC_ID = re.compile(r"(?:session|toolu|msg|req)_01[A-Za-z0-9]{22}")
+
+
 def _сильное_в_прозе(core: str) -> bool:
-    if not _сильное_значение(core) or _AWS_PUBLIC_ID.fullmatch(core) or re.match(r"(?:process\.env|os\.environ|env)\.", core):
+    if not _сильное_значение(core) or _AWS_PUBLIC_ID.fullmatch(core) or _CLAUDE_PUBLIC_ID.fullmatch(core) or re.match(r"(?:process\.env|os\.environ|env)\.", core):
         return False
     # Код и адреса, а не значения: присваивание внутри («status=status.HTTP_200_OK»), путь («3000/api/datasources»).
     if re.search(r"=[^=]", core) or re.search(r"/[A-Za-z]{3,}", core):
@@ -1008,7 +1013,7 @@ def mask_generic(text: str, bump) -> str:
 
     def token(m: re.Match) -> str:
         t = m.group(0)
-        if "REDACTED" in t or not _random_core(t) or _ETH_ADDRESS.fullmatch(t):
+        if "REDACTED" in t or not _random_core(t) or _ETH_ADDRESS.fullmatch(t) or _CLAUDE_PUBLIC_ID.fullmatch(t):
             return t
         if _public_identifier(t, text[max(0, m.start() - 60):m.start()]):
             return t
@@ -1038,8 +1043,13 @@ _INVISIBLE = re.compile("[\u00ad\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u20
 _CONTROL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
+# Половина суррогатной пары приходит из JSON («\\ud800»). Такую строку нельзя ни записать в базу, ни отправить: каждая
+# проверка, дошедшая до записи, падала.
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
 def strip_invisible(text: str) -> str:
-    return _CONTROL.sub("", _INVISIBLE.sub("", text)) if text else text
+    return _LONE_SURROGATE.sub("", _CONTROL.sub("", _INVISIBLE.sub("", text))) if text else text
 
 
 def clean(text: str) -> str:
@@ -2003,6 +2013,9 @@ _НЕ_РЕКВИЗИТ = re.compile(r"\b(?:tx|txid|transaction|signature|mint|co
 def states_payout_details(text: str) -> bool:
     """Запись называет, куда платить: слово о выплате или чьём-то кошельке и сам реквизит в одном предложении."""
     for часть in _ПРЕДЛОЖЕНИЯ.split(str(text or "")[:20_000]):
+        # Голый формат вида «IBAN DE89 3704 ...» без получателя/глагола/названия выплаты — просто пример кода счёта.
+        if re.fullmatch(r"\s*(?:iban\s*[:=]?\s*)?[A-Z]{2}\d{2}(?: ?[A-Z0-9]{2,4}){3,8}\s*", часть, re.I):
+            continue
         if not _ВЫПЛАТА_ПОЛЕ.search(часть):
             continue
         if _РЕКВИЗИТ_КОРОТКИЙ.search(часть) or (_РЕКВИЗИТ.search(часть) and not _НЕ_РЕКВИЗИТ.search(часть)):

@@ -38,7 +38,9 @@ POPULAR_NPM: frozenset[str] = frozenset({
 })
 
 _SLOP_SUFFIX_RE = re.compile(r"(?:-(?:helper|utils?|pro|v2|fast|plus|ext|wrapper|sdk2|ai-tool))$", re.I)
-_UNSAFE_URL_RE = re.compile(r"(?i)(?:git\+http://|http://(?!127\.0\.0\.1|localhost)|https?://\d+\.\d+\.\d+\.\d+)")
+_UNSAFE_URL_RE = re.compile(
+    r"(?i)(?:git\+http://|http://(?!(?:127\.0\.0\.1|localhost)(?::\d+)?(?:/|$|\s))|https?://\d+\.\d+\.\d+\.\d+)"
+)
 
 
 def _levenshtein(a: str, b: str) -> int:

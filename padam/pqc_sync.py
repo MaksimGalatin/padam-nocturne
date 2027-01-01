@@ -178,6 +178,18 @@ def _wrap_secret(memory, label: str, secret_bytes: bytes) -> str:
     return "k1:" + (nonce + ct).hex()
 
 
+def _wrap_ratchet_chain(memory, peer_device_id: str, direction: str, chain_bytes: bytes) -> str:
+    if keyvault.is_enabled(memory):
+        return keyvault.wrap(memory, f"ratchet:{peer_device_id}:{direction}", chain_bytes)
+    return chain_bytes.hex()
+
+
+def _unwrap_ratchet_chain(memory, peer_device_id: str, direction: str, stored: str) -> bytes:
+    if stored.startswith(keyvault.PREFIX) or stored.startswith("k1:"):
+        return _unwrap_secret(memory, f"ratchet:{peer_device_id}:{direction}", stored)
+    return bytes.fromhex(stored)
+
+
 def _unwrap_secret(memory, label: str, wrapped: str) -> bytes:
     if wrapped.startswith(keyvault.PREFIX):
         return keyvault.unwrap(memory, label, wrapped)
@@ -468,6 +480,8 @@ def _forgotten_ids(memory) -> set[str]:
 def seal_sync_packet(memory, peer_device_id: str, *, use_ratchet_v2: bool = False) -> dict[str, Any]:
     """Шифрует и подписывает дельту памяти для доверенного устройства по гибриду X-Wing (+ опционально Ratchet v2)."""
     _require_pqc()
+    if not str(peer_device_id or "").strip():
+        raise PacketVerificationError("peer_device_id must not be empty")
     local_ident = ensure_local_identity(memory)
     peer_row = memory.store.one(
         "SELECT * FROM sync_peer WHERE user_id = ? AND peer_device_id = ?",
@@ -508,18 +522,26 @@ def seal_sync_packet(memory, peer_device_id: str, *, use_ratchet_v2: bool = Fals
             )
             if r_row:
                 send_epoch = int(r_row["send_epoch"]) + 1
-                chain_seed = bytes.fromhex(r_row["send_chain_hex"])
+                chain_seed = _unwrap_ratchet_chain(memory, peer_device_id, "send", r_row["send_chain_hex"])
             else:
                 chain_seed = hashlib.sha3_256(b"init-ratchet|" + local_ident.device_id.encode("ascii") + b"|" + peer_device_id.encode("ascii")).digest()
             next_chain, msg_key = _derive_ratchet_step(chain_seed, ss_xwing, "tx", send_epoch)
+            init_recv = hashlib.sha3_256(b"init-ratchet|" + peer_device_id.encode("ascii") + b"|" + local_ident.device_id.encode("ascii")).digest()
             memory.store.conn.execute(
                 """INSERT INTO sync_ratchet_state (user_id, peer_device_id, send_epoch, recv_epoch, send_chain_hex, recv_chain_hex, updated_at)
-                   VALUES (?, ?, ?, 0, ?, ?, ?)
+                   VALUES (?, ?, ?, -1, ?, ?, ?)
                    ON CONFLICT(user_id, peer_device_id) DO UPDATE SET
                        send_epoch = excluded.send_epoch,
                        send_chain_hex = excluded.send_chain_hex,
                        updated_at = excluded.updated_at""",
-                (memory.user_id, peer_device_id, send_epoch, next_chain.hex(), chain_seed.hex(), issued_at),
+                (
+                    memory.user_id,
+                    peer_device_id,
+                    send_epoch,
+                    _wrap_ratchet_chain(memory, peer_device_id, "send", next_chain),
+                    _wrap_ratchet_chain(memory, peer_device_id, "recv", init_recv),
+                    issued_at,
+                ),
             )
             memory.store.conn.commit()
     else:
@@ -569,6 +591,10 @@ def seal_sync_packet(memory, peer_device_id: str, *, use_ratchet_v2: bool = Fals
 def open_sync_packet(memory, packet: dict[str, Any], *, max_age_s: int = MAX_PACKET_AGE_S, enforce_replay: bool | None = None) -> dict[str, Any]:
     """Проверяет обе подписи (Ed25519 + ML-DSA-65), replay-guard (строго для v2 или enforce_replay=True), TTL и расшифровывает пакет."""
     _require_pqc()
+    if not isinstance(packet, dict):
+        raise PacketVerificationError("packet must be a JSON object")
+    if packet.get("epoch") is not None and int(packet.get("epoch") or 0) < 0:
+        raise PacketVerificationError("negative ratchet epoch rejected")
     local_ident = ensure_local_identity(memory)
     pkt_ver = int(packet.get("version") or 0)
     pkt_scheme = str(packet.get("scheme") or "")
@@ -667,23 +693,34 @@ def open_sync_packet(memory, packet: dict[str, Any], *, max_age_s: int = MAX_PAC
                     (memory.user_id, sender_id),
                 )
                 if r_row:
-                    if pkt_epoch != int(r_row["recv_epoch"]) + (1 if int(r_row["recv_epoch"]) > 0 or pkt_epoch > 0 else 0):
-                        # Строго монотонный шаг эпохи храповика
-                        if pkt_epoch <= int(r_row["recv_epoch"]):
-                            raise PacketVerificationError("ratchet epoch rollback rejected")
-                    chain_seed = bytes.fromhex(r_row["recv_chain_hex"])
+                    expected_epoch = int(r_row["recv_epoch"]) + 1
+                    if pkt_epoch != expected_epoch:
+                        raise PacketVerificationError(
+                            f"ratchet epoch out-of-order: expected {expected_epoch}, got {pkt_epoch}"
+                        )
+                    chain_seed = _unwrap_ratchet_chain(memory, sender_id, "recv", r_row["recv_chain_hex"])
                 else:
+                    if pkt_epoch != 0:
+                        raise PacketVerificationError(f"ratchet initial epoch must be 0, got {pkt_epoch}")
                     chain_seed = hashlib.sha3_256(b"init-ratchet|" + sender_id.encode("ascii") + b"|" + local_ident.device_id.encode("ascii")).digest()
                 next_chain, aes_key = _derive_ratchet_step(chain_seed, ss_xwing, "tx", pkt_epoch)
                 plaintext = AESGCM(aes_key).decrypt(gcm_nonce, ciphertext, transcript)
+                init_send = hashlib.sha3_256(b"init-ratchet|" + local_ident.device_id.encode("ascii") + b"|" + sender_id.encode("ascii")).digest()
                 memory.store.conn.execute(
                     """INSERT INTO sync_ratchet_state (user_id, peer_device_id, send_epoch, recv_epoch, send_chain_hex, recv_chain_hex, updated_at)
-                       VALUES (?, ?, 0, ?, ?, ?, ?)
+                       VALUES (?, ?, -1, ?, ?, ?, ?)
                        ON CONFLICT(user_id, peer_device_id) DO UPDATE SET
                            recv_epoch = excluded.recv_epoch,
                            recv_chain_hex = excluded.recv_chain_hex,
                            updated_at = excluded.updated_at""",
-                    (memory.user_id, sender_id, pkt_epoch, chain_seed.hex(), next_chain.hex(), now_iso()),
+                    (
+                        memory.user_id,
+                        sender_id,
+                        pkt_epoch,
+                        _wrap_ratchet_chain(memory, sender_id, "send", init_send),
+                        _wrap_ratchet_chain(memory, sender_id, "recv", next_chain),
+                        now_iso(),
+                    ),
                 )
                 memory.store.conn.commit()
         else:
@@ -865,4 +902,31 @@ def apply_sync_packet(memory, packet: dict[str, Any]) -> dict[str, int]:
         "wiped_from_receipts": wiped_from_receipts,
         "skipped_forgotten": skipped_forgotten,
         "skipped_existing": skipped_existing,
+    }
+
+
+def inspect_sync_packet_safety(packet: dict[str, Any], *, max_bytes: int = 8 * 1024 * 1024) -> dict[str, Any]:
+    """Быстрая pre-flight проверка структуры, схемы и лимитов PQC-пакета БЕЗ расшифровки и записи в БД."""
+    if not isinstance(packet, dict):
+        return {"ok": False, "reason": "not_a_dict"}
+    raw_bytes = len(json.dumps(packet, ensure_ascii=False, default=str).encode("utf-8"))
+    if raw_bytes > max(1024, int(max_bytes)):
+        return {"ok": False, "reason": "packet_exceeds_size_limit", "bytes": raw_bytes}
+    try:
+        ver = int(packet.get("version") or 0)
+    except (TypeError, ValueError):
+        return {"ok": False, "reason": "invalid_version"}
+    scheme = str(packet.get("scheme") or "")
+    has_nonce = bool(str(packet.get("session_nonce") or "").strip())
+    has_sigs = bool(str(packet.get("sig_ed25519") or "").strip())
+    epoch_val = packet.get("epoch")
+    epoch_ok = epoch_val is None or (isinstance(epoch_val, int) and epoch_val >= 0)
+    ok = (ver in (PROTOCOL_VERSION, PROTOCOL_VERSION_V2)) and (scheme in SUPPORTED_SCHEMES) and has_nonce and has_sigs and epoch_ok
+    return {
+        "ok": ok,
+        "version": ver,
+        "scheme": scheme,
+        "bytes": raw_bytes,
+        "has_mldsa65_signature": bool(str(packet.get("sig_mldsa65") or "").strip()),
+        "ratchet_epoch": epoch_val,
     }

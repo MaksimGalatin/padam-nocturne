@@ -26,6 +26,7 @@ from typing import Any
 from . import live_mesh
 
 DEFAULT_DISCOVERY_PORT = 41877
+_SEEN_BEACONS: dict[tuple[str, str], float] = {}
 
 
 def is_lan_discovery_enabled() -> bool:
@@ -33,17 +34,19 @@ def is_lan_discovery_enabled() -> bool:
 
 
 def is_private_ip(host: str) -> bool:
-    """Возвращает True только для частных, локальных или link-local адресов (не публичный интернет)."""
+    """Возвращает True только для частных, локальных или link-local адресов (не 0.0.0.0/:: и не интернет)."""
     clean = (host or "").strip().split("%")[0]
     try:
         ip = ipaddress.ip_address(clean)
+        if ip.is_unspecified:
+            return False
         return bool(ip.is_private or ip.is_loopback or ip.is_link_local)
     except ValueError:
         return False
 
 
-def _beacon_tag(sync_key: bytes, nonce: str, ts: int) -> str:
-    msg = f"padam-lan-beacon-v2|{nonce}|{int(ts)}".encode("utf-8")
+def _beacon_tag(sync_key: bytes, nonce: str, ts: int, *, port: int = 0, beacon_id: str = "") -> str:
+    msg = f"padam-lan-beacon-v2|{nonce}|{int(ts)}|{int(port)}|{beacon_id}".encode("utf-8")
     return hmac.new(sync_key, msg, hashlib.sha256).hexdigest()[:16]
 
 
@@ -63,9 +66,13 @@ def create_beacon_packet(
     """Формирует анонимный пакет маячка с HMAC-тегом на общем sync_key сопряжённых пиров."""
     if not force and not is_lan_discovery_enabled():
         raise PermissionError("LAN discovery is disabled by default; set PADAM_LAN_DISCOVERY=1 to enable")
+    port_num = int(api_port)
+    if not (1 <= port_num <= 65535):
+        raise ValueError("api_port must be in range 1..65535")
     live_mesh.get_or_create_node_identity(memory)
     nonce = str(challenge_nonce or secrets.token_hex(8))
     ts = int(time.time())
+    beacon_id = secrets.token_hex(12)
 
     tags: list[str] = []
     peers = live_mesh.list_peers(memory)
@@ -77,13 +84,13 @@ def create_beacon_packet(
             continue
         try:
             skey = live_mesh._peer_sync_key(memory, pid)
-            tags.append(_beacon_tag(skey, nonce, ts))
+            tags.append(_beacon_tag(skey, nonce, ts, port=int(api_port), beacon_id=beacon_id))
         except Exception:
             continue
 
     return {
         "schema": "padam-lan-beacon-v2",
-        "beacon_id": secrets.token_hex(12),
+        "beacon_id": beacon_id,
         "nonce": nonce,
         "peer_tag": tags[0] if tags else secrets.token_hex(8),
         "peer_tags": tags,
@@ -122,22 +129,26 @@ def parse_and_match_beacon(
     except Exception:
         return {"accepted": False, "trusted": False, "reason": "invalid_json"}
 
-    if pkt.get("schema") not in ("padam-lan-beacon-v2",):
+    if not isinstance(pkt, dict) or pkt.get("schema") not in ("padam-lan-beacon-v2",):
         return {"accepted": False, "trusted": False, "reason": "unknown_schema"}
 
-    ts = int(pkt.get("ts") or 0)
+    try:
+        ts = int(pkt.get("ts") or 0)
+        port = int(pkt.get("port") or 0)
+    except (ValueError, TypeError):
+        return {"accepted": False, "trusted": False, "reason": "malformed_fields"}
     if abs(int(time.time()) - ts) > max_age_s:
         return {"accepted": False, "trusted": False, "reason": "stale_beacon"}
 
-    nonce = str(pkt.get("nonce") or "")
+    nonce = "".join(ch for ch in str(pkt.get("nonce") or "") if ord(ch) >= 32)[:64]
     if expected_nonce is not None and not hmac.compare_digest(nonce, str(expected_nonce)):
         return {"accepted": False, "trusted": False, "reason": "challenge_nonce_mismatch"}
 
-    offered = [str(t) for t in (pkt.get("peer_tags") or []) if t]
+    offered = [str(t) for t in (pkt.get("peer_tags") or []) if t][:32]
     single = str(pkt.get("peer_tag") or "")
     if single and single not in offered:
         offered.append(single)
-    port = int(pkt.get("port") or 0)
+    beacon_id = "".join(ch for ch in str(pkt.get("beacon_id") or "") if ord(ch) >= 32)[:64]
     if not nonce or not offered or not (1 <= port <= 65535):
         return {"accepted": False, "trusted": False, "reason": "malformed_fields"}
 
@@ -150,7 +161,7 @@ def parse_and_match_beacon(
             skey = live_mesh._peer_sync_key(memory, pid)
         except Exception:
             continue
-        expected_tag = _beacon_tag(skey, nonce, ts)
+        expected_tag = _beacon_tag(skey, nonce, ts, port=port, beacon_id=beacon_id)
         if any(hmac.compare_digest(expected_tag, tok) for tok in offered):
             if not _endpoint_ip_matches(str(p.get("endpoint_url") or ""), sender_ip):
                 return {
@@ -160,6 +171,21 @@ def parse_and_match_beacon(
                     "peer_id": None,
                     "reason": "endpoint_ip_mismatch",
                 }
+            now_mono = time.monotonic()
+            for bk in list(_SEEN_BEACONS.keys()):
+                if now_mono - _SEEN_BEACONS[bk] > max(60, int(max_age_s)):
+                    _SEEN_BEACONS.pop(bk, None)
+            replay_k = (pid, nonce)
+            if replay_k in _SEEN_BEACONS:
+                return {
+                    "accepted": False,
+                    "paired": True,
+                    "trusted": False,
+                    "peer_id": pid,
+                    "reason": "beacon_replay_rejected",
+                }
+            if len(_SEEN_BEACONS) < 4096:
+                _SEEN_BEACONS[replay_k] = now_mono
             return {
                 "accepted": True,
                 "paired": True,
@@ -173,7 +199,7 @@ def parse_and_match_beacon(
         "accepted": False,
         "paired": False,
         "trusted": False,
-        "beacon_id": str(pkt.get("beacon_id") or ""),
+        "beacon_id": beacon_id,
         "reason": "unknown_unpaired_device",
     }
 

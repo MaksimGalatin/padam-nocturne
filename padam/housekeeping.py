@@ -58,11 +58,16 @@ def backup_plan(memory: Any) -> dict[str, Any]:
     if path == ":memory:" or not out["enabled"]:
         return {**out, "enabled": False, "reason": "off"}
     out["folder"] = out["folder"] or str(backup_folder(memory))
-    size = max(1, os.path.getsize(path))
-    parent = Path(out["folder"])
-    while not parent.exists() and parent != parent.parent:
-        parent = parent.parent
-    free = shutil.disk_usage(parent).free
+    try:
+        size = max(1, os.path.getsize(path))
+        parent = Path(out["folder"])
+        while not parent.exists() and parent != parent.parent:
+            parent = parent.parent
+        free = shutil.disk_usage(parent).free
+    except OSError as exc:
+        return {**out, "enabled": False, "reason": f"disk_probe_error:{type(exc).__name__}"}
+    out["free_bytes"] = int(free)
+    out["db_bytes"] = int(size)
     if free < size * 5 + 1024 ** 3:
         return {**out, "enabled": False, "reason": "disk_almost_full"}
     out["keep_last"] = max(1, min(out["keep_last"], int(min(MAX_AUTO_TOTAL_BYTES, free * 0.1) // size) or 1))
@@ -140,3 +145,18 @@ def start(memory: Any, *, first_s: float = FIRST_TICK_S, every_s: float = EVERY_
     th = threading.Thread(target=loop, name="padam-housekeeping", daemon=True)
     th.start()
     return th
+
+
+def run_full_maintenance_audit(memory: Any) -> dict[str, Any]:
+    """Сводный аудит автоматического обслуживания: план бэкапов 3-2-1, свежесть кода и статус Guard."""
+    from . import code_freshness, guard_runtime
+    plan = backup_plan(memory)
+    fresh = code_freshness.status()
+    guard_on = bool(guard_runtime.is_on(memory))
+    return {
+        "ok": True,
+        "backup_plan": plan,
+        "code_freshness": fresh,
+        "guard_enabled": guard_on,
+        "stale_code_needs_restart": bool(fresh.get("stale")),
+    }

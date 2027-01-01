@@ -54,8 +54,16 @@ def commitment(text: str) -> tuple[str, str]:
 
 def safe_receipt_hash(value: Any) -> str | None:
     """Отпечаток квитанции из чужого файла или с другого устройства: простой SHA-256 текста не принимается."""
-    s = str(value or "")
-    return s if s.startswith(COMMIT) else None
+    s = str(value or "").strip()
+    if not s.startswith(COMMIT):
+        return None
+    body = s[len(COMMIT):]
+    if ":" in body:
+        parts = body.split(":", 1)
+        if not re.fullmatch(r"[0-9a-f]{32}", parts[0].lower()) or not re.fullmatch(r"[0-9a-f]{64}", parts[1].lower()):
+            return None
+        return s
+    return s if re.fullmatch(r"[0-9a-f]{64}", body.lower()) else None
 
 
 def tables(q: Q) -> set[str]:
@@ -77,7 +85,13 @@ def copies(have: set[str], user_id: str, rows: Iterable[Any] | None) -> Ops:
         if "graph_community" in have:
             ops.append(("UPDATE graph_community SET summary = '', keywords_json = '[]' WHERE user_id = ?", (user_id,)))
         if "ark_branch_record" in have:
-            ops.append(("UPDATE ark_branch_record SET content = '', tags_json = '[]'", ()))
+            if "ark_memory_branch" in have:
+                ops.append(("UPDATE ark_branch_record SET content = '', tags_json = '[]' "
+                            "WHERE branch_id IN (SELECT branch_id FROM ark_memory_branch WHERE user_id = ?)", (user_id,)))
+            else:
+                ops.append(("UPDATE ark_branch_record SET content = '', tags_json = '[]'", ()))
+        if "memory_rejected_fp" in have:
+            ops.append(("DELETE FROM memory_rejected_fp WHERE user_id = ?", (user_id,)))
         if "cognitive_snapshot_item" in have:
             ops.append(("UPDATE cognitive_snapshot_item SET content_hash = NULL WHERE memory_id IN "
                         "(SELECT id FROM memory WHERE user_id = ?)", (user_id,)))
@@ -103,20 +117,35 @@ def copies(have: set[str], user_id: str, rows: Iterable[Any] | None) -> Ops:
                         "WHERE user_id = ? AND instr(member_ids_json, ?) > 0", (user_id, r["id"])))
         if "ark_branch_record" in have and r["content"]:
             texts = {r["content"], re.sub(r"^\[branch:[^\]]*\] ", "", r["content"])}
-            ops += [("UPDATE ark_branch_record SET content = '', tags_json = '[]' WHERE content = ?", (x,)) for x in texts]
+            if "ark_memory_branch" in have:
+                ops += [(
+                    "UPDATE ark_branch_record SET content = '', tags_json = '[]' "
+                    "WHERE content = ? AND branch_id IN (SELECT branch_id FROM ark_memory_branch WHERE user_id = ?)",
+                    (x, user_id),
+                ) for x in texts]
+            else:
+                ops += [("UPDATE ark_branch_record SET content = '', tags_json = '[]' WHERE content = ?", (x,)) for x in texts]
         if "cognitive_snapshot_item" in have:
             ops.append(("UPDATE cognitive_snapshot_item SET content_hash = NULL WHERE memory_id = ?", (r["id"],)))
     return ops
 
 
-def _outside_marks(q: Q, have: set[str], user_id: str, r: Any) -> Ops:
+def _outside_marks(q: Q, have: set[str], user_id: str, r: Any, salts: dict[tuple[str, str], str] | None = None) -> Ops:
     """Отпечатки в сверке с облаком и с коннекторами: по ним забытое не возвращается, поэтому не пустота, а надгробие."""
     ops: Ops = []
+    salts = {} if salts is None else salts
+
+    def _same_salt(table: str, column: str) -> str:
+        key = (table, column)
+        if key not in salts:
+            salts[key] = salt_of(q, table, column, user_id) or secrets.token_hex(16)
+        return salts[key]
+
     if "connector_item" in have:
         found = [x for x in q("SELECT provider, external_id, content_hash FROM connector_item "
                               "WHERE user_id = ? AND memory_id = ?", (user_id, r["id"]))
                  if not str(x[2]).startswith((TOMB, "gone:"))]
-        salt = (salt_of(q, "connector_item", "content_hash", user_id) or secrets.token_hex(16)) if found else ""
+        salt = _same_salt("connector_item", "content_hash") if found else ""
         ops += [("UPDATE connector_item SET content_hash = ? WHERE user_id = ? AND provider = ? AND external_id = ?",
                  (tomb(str(x[2]), salt), user_id, x[0], x[1])) for x in found]
     if "ark_cloud_sync_map" in have:
@@ -129,7 +158,7 @@ def _outside_marks(q: Q, have: set[str], user_id: str, r: Any) -> Ops:
                 for x in q("SELECT id, content_sha256 FROM ark_cloud_sync_map WHERE user_id = ? AND content_sha256 IN (?, ?)",
                            (user_id, cloud_sync._sha256(piece), "full:" + cloud_sync._sha256(piece))):
                     found[x[0]] = str(x[1])
-        salt = salt_of(q, "ark_cloud_sync_map", "content_sha256", user_id) or secrets.token_hex(16)
+        salt = _same_salt("ark_cloud_sync_map", "content_sha256")
         for row_id, digest in found.items():
             if digest.startswith((TOMB, "gone:")):
                 continue
@@ -185,17 +214,20 @@ def elsewhere(q: Q, user_id: str, texts: Iterable[str]) -> dict[str, int]:
     return out
 
 
-def _chat_ops(q: Q, user_id: str, text: str, stats: dict) -> Ops:
+def _chat_ops(q: Q, user_id: str, text: str, stats: dict, salts: dict[tuple[str, str], str] | None = None) -> Ops:
     """Реплики сохранённых чатов, которые слово в слово равны забытому. Длинные реплики с цитатой не режем, а считаем:
     решать, стирать ли чужой разговор целиком, — владельцу."""
     ops: Ops = []
-    salt = ""
+    salts = {} if salts is None else salts
+    salt = salts.get(("chat_message", "content_hash"), "")
     for x in q("SELECT id, content_hash, content = ? AS same FROM chat_message WHERE user_id = ? AND instr(content, ?) > 0",
                (text, user_id, text)):
         if not x[2]:
             stats["chat_quotes"] = stats.get("chat_quotes", 0) + 1
             continue
-        salt = salt or salt_of(q, "chat_message", "content_hash", user_id) or secrets.token_hex(16)
+        if not salt:
+            salt = salt_of(q, "chat_message", "content_hash", user_id) or secrets.token_hex(16)
+            salts[("chat_message", "content_hash")] = salt
         ops.append(("UPDATE chat_message SET content = '', content_hash = ? WHERE id = ?", (tomb(str(x[1]), salt), x[0])))
     begin = text[:60]                 # название и краткое содержание чата собираются из начала первых реплик
     if len(begin) >= 8:
@@ -212,8 +244,11 @@ def record_ops(q: Q, user_id: str, rows: list[Any], when: str, *, status: str = 
     Строке нужны поля id, content, source_episode_id. Строка записи, якорь и связи остаются: история видна, содержания нет.
     В stats["chat_quotes"] — сколько длинных реплик в чатах ещё цитируют забытое.
     """
+    if not str(when or "").strip():
+        raise ValueError("when timestamp must not be empty in record_ops")
     stats = {} if stats is None else stats
     have = tables(q)
+    salts: dict[tuple[str, str], str] = {}
     ops: Ops = []
     for r in rows:
         # Подпись тоже затирается: по ней с ключом можно проверить догадку «текст был таким». Отпечаток — и без ключа.
@@ -229,9 +264,13 @@ def record_ops(q: Q, user_id: str, rows: list[Any], when: str, *, status: str = 
         if r["content"]:
             ops.append(("UPDATE episode SET content = '', embedding = NULL, processed = 1 WHERE user_id = ? AND content = ?",
                         (user_id, r["content"])))
+            if "memory_rejected_fp" in have:
+                from .memory import _отпечаток, _отпечаток_скелета
+                ops.append(("DELETE FROM memory_rejected_fp WHERE user_id = ? AND fp IN (?, ?)",
+                            (user_id, _отпечаток(str(r["content"])), _отпечаток_скелета(str(r["content"])))))
             if "chat_message" in have:
-                ops += _chat_ops(q, user_id, str(r["content"]), stats)
-        ops += _outside_marks(q, have, user_id, r)
+                ops += _chat_ops(q, user_id, str(r["content"]), stats, salts=salts)
+        ops += _outside_marks(q, have, user_id, r, salts=salts)
     return ops + copies(have, user_id, rows)
 
 

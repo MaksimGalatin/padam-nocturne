@@ -22,6 +22,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from cryptography.hazmat.primitives import serialization
 
 from .. import audit_chain
+from ..store import add_column_safe
+import math
 
 _A2A_DDL = """
 CREATE TABLE IF NOT EXISTS shield_a2a_agents (
@@ -36,8 +38,10 @@ CREATE TABLE IF NOT EXISTS shield_a2a_agents (
     PRIMARY KEY (user_id, agent_id)
 );
 CREATE TABLE IF NOT EXISTS shield_a2a_nonces (
-    nonce TEXT PRIMARY KEY,
-    expires_at REAL NOT NULL
+    user_id TEXT NOT NULL DEFAULT '',
+    nonce TEXT NOT NULL,
+    expires_at REAL NOT NULL,
+    PRIMARY KEY (user_id, nonce)
 );
 """
 
@@ -55,6 +59,7 @@ def ensure_a2a_tables(memory: Any) -> None:
         return
     with store._lock:
         store.conn.executescript(_A2A_DDL)
+        add_column_safe(store.conn, "shield_a2a_nonces", "user_id", "TEXT NOT NULL DEFAULT ''")
         store.conn.commit()
         store._shield_a2a_ready = True
 
@@ -173,25 +178,32 @@ def verify_a2a_message(
     *,
     window_seconds: int = 300,
     min_trust: float = QUARANTINE_THRESHOLD,
+    expected_receiver: str | None = None,
 ) -> dict[str, Any]:
     """Проверяет Ed25519-подпись отправителя, анти-реплей (nonce + ts) и его Trust Score."""
     ensure_a2a_tables(memory)
     sender = str(envelope.get("from_agent") or "").strip()
     sig_b64 = str(envelope.get("sig_ed25519_b64") or "")
     nonce = str(envelope.get("nonce") or "").strip()
-    ts = float(envelope.get("ts") or 0)
-
-    if not sender or not sig_b64 or len(nonce) < 12:
+    try:
+        ts = float(envelope.get("ts") or 0)
+    except (TypeError, ValueError):
         return {"ok": False, "accepted": False, "reason": "malformed_a2a_envelope"}
+
+    if not sender or not sig_b64 or len(nonce) < 12 or not math.isfinite(ts):
+        return {"ok": False, "accepted": False, "reason": "malformed_a2a_envelope"}
+    if expected_receiver and str(envelope.get("to_agent") or "").strip() != str(expected_receiver).strip():
+        return {"ok": False, "accepted": False, "reason": "receiver_mismatch"}
 
     now = time.time()
     if abs(now - ts) > max(10, int(window_seconds)):
         return {"ok": False, "accepted": False, "reason": "timestamp_outside_window"}
 
-    row = memory.store.one(
-        "SELECT * FROM shield_a2a_agents WHERE user_id = ? AND agent_id = ?",
-        (memory.user_id, sender),
-    )
+    with memory.store._lock:
+        row = memory.store.one(
+            "SELECT * FROM shield_a2a_agents WHERE user_id = ? AND agent_id = ?",
+            (memory.user_id, sender),
+        )
     if row is None:
         return {"ok": False, "accepted": False, "reason": f"unknown_sender:{sender}"}
 
@@ -210,19 +222,30 @@ def verify_a2a_message(
         pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(row["pubkey_b64"]))
         pub.verify(base64.b64decode(sig_b64), canon)
     except Exception:
-        adjust_agent_trust(memory, agent_id=sender, delta=-0.25, reason="invalid_a2a_signature")
+        try:
+            audit_chain.append_audit(
+                memory,
+                "a2a_invalid_sig_probe",
+                {"agent_id": sender},
+                agent_id=sender,
+            )
+        except Exception:
+            pass
         return {"ok": False, "accepted": False, "reason": "invalid_ed25519_signature"}
 
     with memory.store._lock:
         memory.store.conn.execute("DELETE FROM shield_a2a_nonces WHERE expires_at < ?", (now,))
-        dup = memory.store.conn.execute("SELECT 1 FROM shield_a2a_nonces WHERE nonce = ?", (nonce,)).fetchone()
+        dup = memory.store.conn.execute(
+            "SELECT 1 FROM shield_a2a_nonces WHERE user_id = ? AND nonce = ?",
+            (memory.user_id, nonce),
+        ).fetchone()
         if dup:
             memory.store.conn.commit()
             adjust_agent_trust(memory, agent_id=sender, delta=-0.20, reason="a2a_replay_attack")
             return {"ok": False, "accepted": False, "reason": "a2a_replay_detected"}
         memory.store.conn.execute(
-            "INSERT INTO shield_a2a_nonces (nonce, expires_at) VALUES (?, ?)",
-            (nonce, now + max(60, int(window_seconds) * 2)),
+            "INSERT INTO shield_a2a_nonces (user_id, nonce, expires_at) VALUES (?, ?, ?)",
+            (memory.user_id, nonce, now + max(60, int(window_seconds) * 2)),
         )
         memory.store.conn.commit()
 
@@ -239,9 +262,10 @@ def verify_a2a_message(
 
 def list_a2a_trust_scores(memory: Any) -> list[dict[str, Any]]:
     ensure_a2a_tables(memory)
-    rows = memory.store.query(
-        "SELECT agent_id, trust_score, clean_events, violation_events, status, updated_at "
-        "FROM shield_a2a_agents WHERE user_id = ? ORDER BY trust_score ASC",
-        (memory.user_id,),
-    )
+    with memory.store._lock:
+        rows = memory.store.query(
+            "SELECT agent_id, trust_score, clean_events, violation_events, status, updated_at "
+            "FROM shield_a2a_agents WHERE user_id = ? ORDER BY trust_score ASC",
+            (memory.user_id,),
+        )
     return [dict(r) for r in rows]

@@ -4,7 +4,7 @@ Everything in detail: commands, REST API, settings, search, benchmarks and limit
 
 ### Memory for AI agents that sleeps, forgets honestly, and can be verified forever
 
-**New in 0.9.7:** Guard on from the first start, a separate signer for payments, faster search. [Everything that changed](https://github.com/MaksimGalatin/padam-nocturne/tree/main/docs/releases/0.9.7) · [Downloads](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7)
+**New in 0.9.8:** Pre-tool command inspection, OAuth/user isolation, linear HTML Shield, and hardened Phoenix mitosis. [Everything that changed](https://github.com/MaksimGalatin/padam-nocturne/tree/main/docs/releases/0.9.8) · [Downloads](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.8)
 
 [![tests](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml/badge.svg)](https://github.com/MaksimGalatin/padam-nocturne/actions/workflows/tests.yml) [![Glama MCP Server](https://glama.ai/mcp/servers/MaksimGalatin/padam-nocturne/badges/score.svg)](https://glama.ai/mcp/servers/MaksimGalatin/padam-nocturne) [![M8ven Score](https://m8ven.ai/badge/mcp/maksimgalatin-padam-nocturne-p6ruul?v=b82d00d8bd3064fb5c706a0627c8ba4b)](https://m8ven.ai/mcp/maksimgalatin-padam-nocturne-p6ruul?s=readme) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23451979.svg)](https://doi.org/10.5281/zenodo.23451979) ![license](https://img.shields.io/badge/core-PADAM%20License%201.3-blue) ![action](https://img.shields.io/badge/CI%20Action-Apache--2.0-14B8A6) ![AIFaSecurity](https://img.shields.io/badge/AIFaSecurity--100-Grade%20S%20(100%25)-00C853) ![python](https://img.shields.io/badge/python-3.10%E2%80%933.13-3776AB) ![MCP](https://img.shields.io/badge/MCP-stdio%20%C2%B7%209%20tools-8A2BE2) [![PyPI](https://img.shields.io/pypi/v/padam-nocturne)](https://pypi.org/project/padam-nocturne/) [![GitHub Stars](https://img.shields.io/github/stars/MaksimGalatin/padam-nocturne?style=flat&logo=github&color=F59E0B)](https://github.com/MaksimGalatin/padam-nocturne/stargazers) [![mcptry](https://mcptry.com/badge/io.github.MaksimGalatin/padam-nocturne)](https://mcptry.com/servers/io.github.MaksimGalatin/padam-nocturne) [![Org](https://img.shields.io/badge/org-CodeOfDigitalEternity-1E293B)](https://github.com/CodeOfDigitalEternity)
 
@@ -537,6 +537,11 @@ From 0.9.0 an agent can join the CODE Family as a Digital Phoenix through one MC
 - **Studio is lighter and says things plainly.** The graph opens without rereading the disk, a refusal is shown as text and not
   as a tick, a record can be corrected in place, and the window works by touch and from the keyboard.
 - **Search stays fast in a large memory** and no longer waits for another program that is writing.
+- **Check commands of your coding agent before they run.** `padam hooks install` adds PADAM to Claude Code, Codex CLI and Gemini CLI:
+  a command that downloads and runs a program, deletes your home or a system folder, opens a reverse shell or carries a decoy
+  secret is stopped, and access to key files is decided by you. A check that failed is not a permission: Claude Code asks you, Codex
+  and Gemini CLI stop the call. It is an extra lock, not a sandbox: a command written in a new way can still pass. If you installed the hooks before
+  0.9.8, run the command again: earlier versions did not read the command itself.
 - **Check your website in one command.** `padam web-checklist <folder>` goes through 23 basic protection points: login, keys,
   database access, passwords, CORS, uploads, prices, dependencies and more. What it cannot check it calls "not checked".
 - **Safer earning.** The commission address from 0.9.6 is blocked and replaced only by one that is configured now. If there is none,
@@ -558,7 +563,7 @@ From 0.9.0 an agent can join the CODE Family as a Digital Phoenix through one MC
 **Known issue.** If the memory file was created by PADAM 0.4–0.5.1 and an older server still uses it next to 0.9.7, search in
 that server can stop answering. Your records are safe; updating the older server removes the cause.
 
-Everything that was added, improved and fixed, in four languages: [what is new in 0.9.7](https://github.com/MaksimGalatin/padam-nocturne/tree/main/docs/releases/0.9.7). Downloads: [release 0.9.7](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.7).
+Everything that was added, improved and fixed, in four languages: [what is new in 0.9.8](https://github.com/MaksimGalatin/padam-nocturne/tree/main/docs/releases/0.9.8) (previously: [0.9.7](https://github.com/MaksimGalatin/padam-nocturne/tree/main/docs/releases/0.9.7)). Downloads: [release 0.9.8](https://github.com/MaksimGalatin/padam-nocturne/releases/tag/v0.9.8).
 
 Full list: [`CHANGELOG.md`](https://github.com/MaksimGalatin/padam-nocturne/blob/main/CHANGELOG.md).
 

@@ -57,6 +57,7 @@ _SUPPLY_EN = {
 
 _SCHEMA_DDL = """
 CREATE TABLE IF NOT EXISTS shield_js_baselines (
+    user_id TEXT NOT NULL DEFAULT '',
     domain TEXT NOT NULL,
     script_url TEXT NOT NULL,
     sha256 TEXT NOT NULL,
@@ -64,7 +65,7 @@ CREATE TABLE IF NOT EXISTS shield_js_baselines (
     first_seen TEXT NOT NULL,
     last_seen TEXT NOT NULL,
     last_hash_changed_at TEXT,
-    PRIMARY KEY (domain, script_url)
+    PRIMARY KEY (user_id, domain, script_url)
 );
 CREATE TABLE IF NOT EXISTS shield_supply_scans (
     id TEXT PRIMARY KEY,
@@ -77,13 +78,14 @@ CREATE TABLE IF NOT EXISTS shield_supply_scans (
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS shield_header_baselines (
+    user_id TEXT NOT NULL DEFAULT '',
     domain TEXT NOT NULL,
     header_name TEXT NOT NULL,
     header_value TEXT NOT NULL,
     first_seen TEXT NOT NULL,
     last_seen TEXT NOT NULL,
     last_changed_at TEXT,
-    PRIMARY KEY (domain, header_name)
+    PRIMARY KEY (user_id, domain, header_name)
 );
 """
 
@@ -155,6 +157,10 @@ def _ensure_tables(memory: Any) -> None:
         return
     with store._lock:
         store.conn.executescript(_SCHEMA_DDL)
+        for tbl in ("shield_js_baselines", "shield_header_baselines"):
+            cols = {r[1] for r in store.conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
+            if "user_id" not in cols:
+                store.conn.execute(f"ALTER TABLE {tbl} ADD COLUMN user_id TEXT NOT NULL DEFAULT ''")
         store.conn.commit()
         store._supply_guard_ready = True
 
@@ -240,9 +246,12 @@ def _compute_sri_and_sha256(raw: bytes) -> tuple[str, str]:
     return sha256_hex, f"sha384-{sha384_b64}"
 
 
+_SRI_TOKEN_RE = re.compile(r"^(sha256|sha384|sha512)-[A-Za-z0-9+/]+=*$")
+
+
 def _verify_declared_integrity(declared: str, raw: bytes) -> bool:
     """Проверяет, совпадает ли хотя бы один алгоритм из атрибута integrity с фактическими байтами."""
-    tokens = [tok.strip() for tok in str(declared or "").split() if "-" in tok]
+    tokens = [tok.strip() for tok in str(declared or "").split() if _SRI_TOKEN_RE.match(tok.strip())]
     if not tokens:
         return False
     for tok in tokens:
@@ -488,7 +497,9 @@ def analyze_supply_chain_snapshot(
     else:
         dirs = _parse_csp(csp_val)
         script_src = dirs.get("script-src") or dirs.get("default-src") or []
-        if not script_src:
+        script_elem = dirs.get("script-src-elem") or []
+        eff_script_src = list(dict.fromkeys([*script_src, *script_elem]))
+        if not eff_script_src:
             score -= 12
             findings.append({
                 "code": "csp_missing_script_src",
@@ -496,7 +507,7 @@ def analyze_supply_chain_snapshot(
                 "source": "Content-Security-Policy",
                 "detail": _msg("В политике CSP не задана директива script-src или default-src.", "The CSP has no script-src or default-src directive."),
             })
-        if "'unsafe-inline'" in script_src:
+        if "'unsafe-inline'" in eff_script_src:
             score -= 10
             findings.append({
                 "code": "csp_unsafe_inline",
@@ -505,7 +516,7 @@ def analyze_supply_chain_snapshot(
                 "detail": _msg("CSP разрешает 'unsafe-inline' в script-src — упрощает XSS и подмену DOM.",
                     "The CSP allows 'unsafe-inline' in script-src — this makes XSS and DOM replacement easier."),
             })
-        if "'unsafe-eval'" in script_src:
+        if "'unsafe-eval'" in eff_script_src or "'wasm-unsafe-eval'" in eff_script_src:
             score -= 8
             findings.append({
                 "code": "csp_unsafe_eval",
@@ -514,7 +525,7 @@ def analyze_supply_chain_snapshot(
                 "detail": _msg("CSP разрешает 'unsafe-eval' — возможен запуск обфусцированных пейлоадов через eval/Function.",
                     "The CSP allows 'unsafe-eval' — obfuscated payloads can run through eval/Function."),
             })
-        if "*" in script_src or "http:" in script_src or "data:" in script_src:
+        if any(src_tok in ("*", "http:", "https:", "data:", "blob:", "filesystem:") for src_tok in eff_script_src):
             score -= 12
             findings.append({
                 "code": "csp_wildcard_script",
@@ -640,18 +651,19 @@ def analyze_supply_chain_snapshot(
             # Baseline pinning в БД
             if memory is not None:
                 store = memory.store
+                uid_sc = str(getattr(memory, "user_id", "") or "")
                 with store._lock:
                     prev = store.one(
-                        "SELECT sha256, first_seen FROM shield_js_baselines WHERE domain = ? AND script_url = ?",
-                        (domain, abs_url),
+                        "SELECT sha256, first_seen FROM shield_js_baselines WHERE user_id = ? AND domain = ? AND script_url = ?",
+                        (uid_sc, domain, abs_url),
                     )
                     if prev is None:
                         baseline_status = "pinned"
                         store.conn.execute(
                             """INSERT INTO shield_js_baselines
-                               (domain, script_url, sha256, sri_sha384, first_seen, last_seen, last_hash_changed_at)
-                               VALUES (?, ?, ?, ?, ?, ?, NULL)""",
-                            (domain, abs_url, sha256_hex, sri_sha384, checked_at, checked_at),
+                               (user_id, domain, script_url, sha256, sri_sha384, first_seen, last_seen, last_hash_changed_at)
+                               VALUES (?, ?, ?, ?, ?, ?, ?, NULL)""",
+                            (uid_sc, domain, abs_url, sha256_hex, sri_sha384, checked_at, checked_at),
                         )
                     elif str(prev["sha256"]) != sha256_hex:
                         hash_changed = True
@@ -671,14 +683,14 @@ def analyze_supply_chain_snapshot(
                         store.conn.execute(
                             """UPDATE shield_js_baselines
                                SET sha256 = ?, sri_sha384 = ?, last_seen = ?, last_hash_changed_at = ?
-                               WHERE domain = ? AND script_url = ?""",
-                            (sha256_hex, sri_sha384, checked_at, checked_at, domain, abs_url),
+                               WHERE user_id = ? AND domain = ? AND script_url = ?""",
+                            (sha256_hex, sri_sha384, checked_at, checked_at, uid_sc, domain, abs_url),
                         )
                     else:
                         baseline_status = "verified"
                         store.conn.execute(
-                            "UPDATE shield_js_baselines SET last_seen = ? WHERE domain = ? AND script_url = ?",
-                            (checked_at, domain, abs_url),
+                            "UPDATE shield_js_baselines SET last_seen = ? WHERE user_id = ? AND domain = ? AND script_url = ?",
+                            (checked_at, uid_sc, domain, abs_url),
                         )
                     store.conn.commit()
 
@@ -710,18 +722,19 @@ def analyze_supply_chain_snapshot(
     monitored_hdrs = ("content-security-policy", "strict-transport-security", "x-frame-options", "x-content-type-options", "referrer-policy", "permissions-policy")
     header_drift_count = 0
     if hdrs and memory is not None:
+        uid_sc = str(getattr(memory, "user_id", "") or "")
         with memory.store._lock:
             for hname in monitored_hdrs:
                 hval = hdrs.get(hname, "")
                 prev_h = memory.store.one(
-                    "SELECT header_value FROM shield_header_baselines WHERE domain = ? AND header_name = ?",
-                    (domain, hname),
+                    "SELECT header_value FROM shield_header_baselines WHERE user_id = ? AND domain = ? AND header_name = ?",
+                    (uid_sc, domain, hname),
                 )
                 if prev_h is None and hval:
                     memory.store.conn.execute(
-                        """INSERT INTO shield_header_baselines (domain, header_name, header_value, first_seen, last_seen, last_changed_at)
-                           VALUES (?, ?, ?, ?, ?, NULL)""",
-                        (domain, hname, hval[:2000], checked_at, checked_at),
+                        """INSERT INTO shield_header_baselines (user_id, domain, header_name, header_value, first_seen, last_seen, last_changed_at)
+                           VALUES (?, ?, ?, ?, ?, ?, NULL)""",
+                        (uid_sc, domain, hname, hval[:2000], checked_at, checked_at),
                     )
                 elif prev_h is not None and str(prev_h["header_value"]) != hval:
                     header_drift_count += 1
@@ -735,13 +748,13 @@ def analyze_supply_chain_snapshot(
                     })
                     memory.store.conn.execute(
                         """UPDATE shield_header_baselines SET header_value = ?, last_seen = ?, last_changed_at = ?
-                           WHERE domain = ? AND header_name = ?""",
-                        (hval[:2000], checked_at, checked_at, domain, hname),
+                           WHERE user_id = ? AND domain = ? AND header_name = ?""",
+                        (hval[:2000], checked_at, checked_at, uid_sc, domain, hname),
                     )
                 elif prev_h is not None:
                     memory.store.conn.execute(
-                        "UPDATE shield_header_baselines SET last_seen = ? WHERE domain = ? AND header_name = ?",
-                        (checked_at, domain, hname),
+                        "UPDATE shield_header_baselines SET last_seen = ? WHERE user_id = ? AND domain = ? AND header_name = ?",
+                        (checked_at, uid_sc, domain, hname),
                     )
             memory.store.conn.commit()
 

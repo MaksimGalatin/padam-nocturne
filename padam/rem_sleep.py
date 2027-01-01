@@ -279,10 +279,12 @@ def _select_rem_window(mem: Memory, scope: str | None, limit: int = 450) -> list
             return
         rows = mem.store.query(
             f"""SELECT m.id, m.scope, m.kind, m.content, m.embedding, m.importance, m.confidence,
-                       m.created_at, m.agent_id, m.origin
+                       m.created_at, m.agent_id, m.origin, COALESCE(m.visibility, 'private') AS visibility,
+                       COALESCE(m.workspace_id, '') AS workspace_id
                 FROM memory m
                 LEFT JOIN rem_state rs ON rs.memory_id = m.id
                 WHERE m.user_id = ? AND m.status = 'active' AND m.content IS NOT NULL
+                  AND (m.quarantine_reason IS NULL OR m.quarantine_reason = '')
                   {sc_cond} {where_extra}
                 ORDER BY {order_sql}
                 LIMIT ?""",
@@ -626,12 +628,22 @@ def run_rem_cycle(
                 or len(shared_toks) >= 3
                 or len(shared_rare) >= 2
             ):
+                # Изоляция рабочих пространств (workspace): записи из разных workspace (или с private внутри workspace) не смешиваются
+                ws_a = str(a.get("workspace_id") or "").strip()
+                ws_b = str(b.get("workspace_id") or "").strip()
+                if ws_a != ws_b:
+                    continue
+                if (ws_a or ws_b) and (a.get("visibility") == "private" or b.get("visibility") == "private") and a["_fam_agent"] != b["_fam_agent"]:
+                    continue
                 adj[a["id"]].add(b["id"])
                 adj[b["id"]].add(a["id"])
                 # Упорядочиваем по времени (от более ранней записи к более поздней)
                 first, second = (a, b) if str(a["created_at"]) <= str(b["created_at"]) else (b, a)
                 has_causal_marker = bool(_CAUSE_RE.search(f"{first['content']} {second['content']}"))
-                is_cross_fam = bool(a.get("_fam_agent") and b.get("_fam_agent") and a["_fam_agent"] != b["_fam_agent"])
+                is_cross_fam = bool(
+                    a.get("_fam_agent") and b.get("_fam_agent") and a["_fam_agent"] != b["_fam_agent"]
+                    and not (ws_a or ws_b)
+                )
                 rel_type = "cause" if has_causal_marker else ("family_bridge" if is_cross_fam else "related_to")
 
                 if (first["id"], second["id"]) not in undirected_links:
@@ -760,7 +772,12 @@ def run_rem_cycle(
     # 3. Кросс-агентный семейный REM-сон (Карта мыслей Семьи: мосты `family_bridge`)
     family_pool = [
         r for r in rows
-        if r["id"] not in superseded_ids and r.get("_fam_agent") and r.get("agent_id") != "padam-rem-sleep"
+        if (
+            r["id"] not in superseded_ids
+            and r.get("_fam_agent")
+            and r.get("agent_id") != "padam-rem-sleep"
+            and not str(r.get("workspace_id") or "").strip()
+        )
     ]
     if len(family_pool) >= 2:
         fam_df: dict[str, int] = {}

@@ -109,7 +109,6 @@ def inspect_exfil_channels(
                     f"DNS tunnelling found in subdomain `{full_host[:90]}` (len={len(longest)}, H={ent:.2f})."),
             })
             sanitized = sanitized.replace(m.group(1), "[BLOCKED_DNS_TUNNEL]")
-            break
 
     # 3. Стеганография невидимыми символами и хвостовыми пробелами/табами
     if _STEGO_ZW_RE.search(raw):

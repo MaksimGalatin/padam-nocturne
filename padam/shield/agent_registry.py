@@ -273,6 +273,9 @@ def register_agent_identity(
     now = time.time()
     ttl = max(60, int(ttl_seconds))
     expires_at = now + ttl
+    spend_lim = float(spend_limit_cents)
+    if not (len(str(spend_limit_cents)) < 64 and spend_lim == spend_lim and abs(spend_lim) != float("inf") and spend_lim >= 0.0):
+        raise ValueError("spend_limit_cents must be finite and non-negative")
     tools_clean = sorted({str(t).strip() for t in (allowed_tools or ()) if str(t).strip()})
     priv_lvl = str(max_privileges or "read_only").strip().lower()
     if priv_lvl not in ("read_only", "workspace_write", "network_limited", "payment_approval_required", "admin"):
@@ -297,7 +300,7 @@ def register_agent_identity(
                 str(operator or own),
                 json.dumps(tools_clean, ensure_ascii=False),
                 priv_lvl,
-                max(0.0, float(spend_limit_cents)),
+                spend_lim,
                 expires_at,
                 now,
                 now,
@@ -317,7 +320,7 @@ def register_agent_identity(
         "Ed25519 signature over '<agent_did>|<tool_name>|<nonce>'.",
         "allowed_tools": tools_clean,
         "max_privileges": priv_lvl,
-        "spend_limit_cents": max(0.0, float(spend_limit_cents)),
+        "spend_limit_cents": spend_lim,
         "expires_at": expires_at,
     }
 
@@ -343,7 +346,14 @@ def verify_agent_identity_action(
     uid = str(getattr(memory, "user_id", "") or "")
     did = str(agent_did or "").strip()
     tool = str(tool_name or "").strip()
-    cost = max(0.0, float(spend_cents))
+    import math as _math
+    try:
+        cost_raw = float(spend_cents)
+    except (TypeError, ValueError):
+        return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-INVALID-SPEND", "reason": "invalid spend_cents"}
+    if not _math.isfinite(cost_raw) or cost_raw < 0:
+        return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-INVALID-SPEND", "reason": "spend_cents must be finite and non-negative"}
+    cost = cost_raw
     now = time.time()
 
     with memory.store._lock:
@@ -365,12 +375,20 @@ def verify_agent_identity_action(
         if signature_b64 or require_signature:
             sig_ok = False
             parts = str(signed_message or "").split("|")
-            if signature_b64 and len(parts) >= 3 and parts[0] == did and parts[1] == tool and parts[2] and len(parts[2]) <= 256:
+            if signature_b64 and len(parts) >= 3 and parts[0] == did and parts[1] == tool and parts[-1] and len(parts[-1]) <= 256:
                 try:
                     pub = serialization.load_pem_public_key(str(pub_pem).encode("ascii"))
                     if isinstance(pub, Ed25519PublicKey):
                         pub.verify(base64.b64decode(signature_b64, validate=True), str(signed_message).encode("utf-8"))
                         sig_ok = True
+                        if len(parts) >= 5:
+                            try:
+                                sig_spend = float(parts[2])
+                                sig_ts = float(parts[3])
+                                if not (_math.isfinite(sig_spend) and _math.isfinite(sig_ts)) or cost > sig_spend + 1e-9 or abs(now - sig_ts) > 300:
+                                    sig_ok = False
+                            except ValueError:
+                                sig_ok = False
                 except (InvalidSignature, ValueError, TypeError):
                     sig_ok = False
             if not sig_ok:
@@ -434,7 +452,16 @@ def record_agent_delegation(
     _ensure_tables(memory)
     uid = str(getattr(memory, "user_id", "") or "")
     req_tools = sorted({str(t).strip() for t in (tools or ()) if str(t).strip()})
-    cap = max(0.0, float(spend_cap_cents))
+    import math as _math
+    try:
+        cap_raw = float(spend_cap_cents)
+    except (TypeError, ValueError):
+        return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-INVALID-SPEND", "reason": "invalid spend_cap_cents"}
+    if not _math.isfinite(cap_raw) or cap_raw < 0:
+        return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-INVALID-SPEND", "reason": "spend_cap_cents must be finite and non-negative"}
+    cap = cap_raw
+    if str(from_agent_did) == str(to_agent_did):
+        return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-SELF-DELEGATION", "reason": "cannot delegate to self"}
 
     with memory.store._lock:
         conn = memory.store.conn
@@ -443,14 +470,14 @@ def record_agent_delegation(
             (uid, str(from_agent_did)),
         ).fetchone()
         dst = conn.execute(
-            "SELECT revoked FROM shield_agent_registry WHERE user_id = ? AND agent_did = ?",
+            "SELECT revoked, expires_at FROM shield_agent_registry WHERE user_id = ? AND agent_did = ?",
             (uid, str(to_agent_did)),
         ).fetchone()
         if not src or not dst:
             return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-DELEGATION-UNKNOWN", "reason": _msg("Оба агента должны быть зарегистрированы в реестре", "Both agents must be in the registry")}
         if int(src[3]) or int(dst[0]):
             return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-DELEGATION-REVOKED", "reason": _msg("Делегирование с участием отозванного агента запрещено", "Delegation that involves a revoked agent is refused")}
-        if float(src[4] or 0) > 0 and time.time() > float(src[4]):
+        if (float(src[4] or 0) > 0 and time.time() > float(src[4])) or (float(dst[1] or 0) > 0 and time.time() > float(dst[1])):
             return {"ok": False, "allowed": False, "blocked": True, "rule_id": "REGISTRY-DELEGATION-EXPIRED", "reason": _msg("Срок полномочий делегирующего агента истёк (TTL)", "The authorization of the delegating agent has expired (TTL)")}
 
         src_tools = set(json.loads(src[0] or "[]"))

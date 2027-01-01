@@ -6,10 +6,12 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -26,19 +28,25 @@ class MutualChallengeResponseAuth:
 
     def __init__(self, *, ttl_s: int = 30) -> None:
         self.ttl_s = max(5, int(ttl_s))
+        self._lock = threading.Lock()
         self._challenges: dict[str, dict[str, Any]] = {}
 
     def issue_challenge(self, requester_id: str, peer_id: str, *, now_ts: int | None = None) -> dict[str, Any]:
         ts = int(time.time() if now_ts is None else now_ts)
         nonce = secrets.token_hex(16)
         cid = secrets.token_hex(8)
-        self._challenges[cid] = {
-            "requester_id": requester_id,
-            "peer_id": peer_id,
-            "nonce": nonce,
-            "exp": ts + self.ttl_s,
-            "used": False,
-        }
+        with self._lock:
+            if len(self._challenges) > 512:
+                expired = [k for k, v in self._challenges.items() if ts > int(v["exp"]) or v["used"]]
+                for k in expired:
+                    self._challenges.pop(k, None)
+            self._challenges[cid] = {
+                "requester_id": requester_id,
+                "peer_id": peer_id,
+                "nonce": nonce,
+                "exp": ts + self.ttl_s,
+                "used": False,
+            }
         return {"challenge_id": cid, "requester_id": requester_id, "peer_id": peer_id, "nonce": nonce}
 
     @staticmethod
@@ -53,21 +61,22 @@ class MutualChallengeResponseAuth:
     def verify_response(self, response: Mapping[str, Any], *, expected_peer_pub_hex: str, now_ts: int | None = None) -> tuple[bool, str]:
         ts = int(time.time() if now_ts is None else now_ts)
         cid = str(response.get("challenge_id") or "")
-        rec = self._challenges.get(cid)
-        if not rec or rec["used"]:
-            return False, "unknown_or_replayed_challenge"
-        if ts > int(rec["exp"]):
-            return False, "challenge_expired"
-        pub_hex = str(response.get("pubkey_hex") or "")
-        if not hmac.compare_digest(pub_hex, expected_peer_pub_hex):
-            return False, "peer_pubkey_mismatch"
-        msg = f"padam-mch-v1|{cid}|{rec['requester_id']}|{rec['peer_id']}|{rec['nonce']}".encode("utf-8")
-        try:
-            Ed25519PublicKey.from_public_bytes(bytes.fromhex(pub_hex)).verify(bytes.fromhex(str(response.get("signature_hex") or "")), msg)
-        except (ValueError, InvalidSignature):
-            return False, "invalid_signature"
-        rec["used"] = True
-        return True, "ok"
+        with self._lock:
+            rec = self._challenges.get(cid)
+            if not rec or rec["used"]:
+                return False, "unknown_or_replayed_challenge"
+            if ts > int(rec["exp"]):
+                return False, "challenge_expired"
+            pub_hex = str(response.get("pubkey_hex") or "")
+            if not hmac.compare_digest(pub_hex, expected_peer_pub_hex):
+                return False, "peer_pubkey_mismatch"
+            msg = f"padam-mch-v1|{cid}|{rec['requester_id']}|{rec['peer_id']}|{rec['nonce']}".encode("utf-8")
+            try:
+                Ed25519PublicKey.from_public_bytes(bytes.fromhex(pub_hex)).verify(bytes.fromhex(str(response.get("signature_hex") or "")), msg)
+            except (ValueError, InvalidSignature):
+                return False, "invalid_signature"
+            rec["used"] = True
+            return True, "ok"
 
 
 # 2. Зашифрованный контейнер переноса долей на независимый облачный VPS
@@ -156,7 +165,7 @@ class MemoryPoisonQuarantineQueue:
 class ZeroLeakMessageSanityAudit:
     """Проверяет исходящий текст на наличие приватных JWK-полей, длинных токенов и секретных путей."""
 
-    _LEAK_RE = re.compile(r'("d"\s*:\s*"[A-Za-z0-9_-]{20,}"|sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|BEGIN\s+(?:RSA\s+)?PRIVATE\s+KEY)')
+    _LEAK_RE = re.compile(r'("d"\s*:\s*"[A-Za-z0-9_-]{20,}"|sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|BEGIN\s+(?:RSA\s+)?PRIVATE\s+KEY)')
 
     @classmethod
     def audit(cls, text: str) -> dict[str, Any]:
@@ -180,8 +189,11 @@ class BudgetCircuitBreakerVault:
     def request_spend(self, amount_usd: float) -> tuple[bool, str]:
         if self.tripped:
             return False, "circuit_tripped"
-        amt = float(amount_usd)
-        if amt <= 0 or amt > self.max_tx_usd:
+        try:
+            amt = float(amount_usd)
+        except (TypeError, ValueError):
+            return False, "invalid_amount"
+        if not math.isfinite(amt) or amt <= 0 or amt > self.max_tx_usd:
             return False, "tx_limit_exceeded"
         if self.spent_day + amt > self.daily_usd:
             return False, "daily_limit_exceeded"
@@ -290,19 +302,50 @@ class ArweaveGatewayFailoverPool:
     DEFAULT_GATEWAYS = ("https://arweave.net", "https://arweave.dev", "https://g8way.io")
 
     def __init__(self, gateways: Sequence[str] = DEFAULT_GATEWAYS) -> None:
-        self._gateways = [g for g in gateways if g.startswith("https://")]
+        clean: list[str] = []
+        for g in gateways:
+            u = str(g or "").strip().rstrip("/")
+            if u.startswith("https://") and not any(ord(c) < 32 or ord(c) == 127 or c == " " for c in u):
+                if u not in clean:
+                    clean.append(u)
+        self._gateways = clean
         self._cooldown: dict[str, int] = {}
+        self._failures: dict[str, int] = {}
+        self._successes: dict[str, int] = {}
 
     def mark_throttled(self, gateway: str, *, cooldown_s: int = 120, now_ts: int | None = None) -> None:
         ts = int(time.time() if now_ts is None else now_ts)
-        self._cooldown[gateway] = ts + max(10, int(cooldown_s))
+        gw = str(gateway or "").strip().rstrip("/")
+        self._cooldown[gw] = ts + max(10, int(cooldown_s))
+        self._failures[gw] = self._failures.get(gw, 0) + 1
+
+    def record_success(self, gateway: str) -> None:
+        gw = str(gateway or "").strip().rstrip("/")
+        self._cooldown.pop(gw, None)
+        self._successes[gw] = self._successes.get(gw, 0) + 1
 
     def select(self, *, now_ts: int | None = None) -> str | None:
         ts = int(time.time() if now_ts is None else now_ts)
-        for gw in self._gateways:
-            if ts >= self._cooldown.get(gw, 0):
-                return gw
-        return None
+        ready = [gw for gw in self._gateways if ts >= self._cooldown.get(gw, 0)]
+        if not ready:
+            return None
+        ready.sort(key=lambda gw: (self._failures.get(gw, 0), -self._successes.get(gw, 0)))
+        return ready[0]
+
+    def health_report(self, *, now_ts: int | None = None) -> dict[str, Any]:
+        ts = int(time.time() if now_ts is None else now_ts)
+        return {
+            "gateways": [
+                {
+                    "url": gw,
+                    "available": ts >= self._cooldown.get(gw, 0),
+                    "failures": self._failures.get(gw, 0),
+                    "successes": self._successes.get(gw, 0),
+                }
+                for gw in self._gateways
+            ],
+            "active_count": sum(1 for gw in self._gateways if ts >= self._cooldown.get(gw, 0)),
+        }
 
 
 # 14. Валидатор консенсуса двух+ независимых RPC-узлов (Fail-Closed)
@@ -457,3 +500,83 @@ class PhoenixWave5SovereignGate:
             "score_out_of_10": round(10.0 * passed / total, 2),
             "overall_ok": passed == total,
         }
+
+
+class PhoenixKeyCeremonyTranscript:
+    """Детерминированный журнал церемонии смены корневых ключей / эпох с порогом подписей Ed25519."""
+
+    @staticmethod
+    def build_and_sign(
+        *,
+        ceremony_id: str,
+        old_epoch: int,
+        new_epoch: int,
+        old_root_commitment_hex: str,
+        new_root_commitment_hex: str,
+        signer_keys_hex: Sequence[str],
+    ) -> dict[str, Any]:
+        cid = str(ceremony_id or "").strip()
+        if not cid:
+            raise ValueError("ceremony_id is required")
+        if int(new_epoch) <= int(old_epoch) or int(old_epoch) < 1:
+            raise ValueError("Epochs must be positive and strictly increasing")
+        if not signer_keys_hex:
+            raise ValueError("At least one ceremony signer key is required")
+        body = {
+            "schema": "padam-key-ceremony-v1",
+            "ceremony_id": cid,
+            "old_epoch": int(old_epoch),
+            "new_epoch": int(new_epoch),
+            "old_root_commitment_hex": str(old_root_commitment_hex).lower(),
+            "new_root_commitment_hex": str(new_root_commitment_hex).lower(),
+        }
+        canonical = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        signatures: list[dict[str, str]] = []
+        seen_pks: set[str] = set()
+        for sk_hex in signer_keys_hex:
+            sk = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(sk_hex))
+            pk_hex = sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
+            if pk_hex in seen_pks:
+                continue
+            seen_pks.add(pk_hex)
+            signatures.append({"pubkey_hex": pk_hex, "signature_hex": sk.sign(canonical).hex()})
+        return {**body, "signatures": signatures, "transcript_sha256": hashlib.sha256(canonical).hexdigest()}
+
+    @staticmethod
+    def verify_transcript(
+        transcript: Mapping[str, Any],
+        *,
+        trusted_pubkeys_hex: Sequence[str],
+        min_signers: int = 2,
+    ) -> tuple[bool, str]:
+        if transcript.get("schema") != "padam-key-ceremony-v1":
+            return False, "invalid_schema"
+        allowed = {str(p).lower() for p in trusted_pubkeys_hex if p}
+        body = {
+            "schema": transcript.get("schema"),
+            "ceremony_id": transcript.get("ceremony_id"),
+            "old_epoch": int(transcript.get("old_epoch") or 0),
+            "new_epoch": int(transcript.get("new_epoch") or 0),
+            "old_root_commitment_hex": str(transcript.get("old_root_commitment_hex") or "").lower(),
+            "new_root_commitment_hex": str(transcript.get("new_root_commitment_hex") or "").lower(),
+        }
+        canonical = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        if not hmac.compare_digest(hashlib.sha256(canonical).hexdigest(), str(transcript.get("transcript_sha256") or "")):
+            return False, "transcript_hash_mismatch"
+        verified: set[str] = set()
+        for sig_obj in transcript.get("signatures") or ():
+            if not isinstance(sig_obj, Mapping):
+                continue
+            pk_hex = str(sig_obj.get("pubkey_hex") or "").lower()
+            sig_hex = str(sig_obj.get("signature_hex") or "")
+            if pk_hex not in allowed or pk_hex in verified:
+                continue
+            try:
+                pk = Ed25519PublicKey.from_public_bytes(bytes.fromhex(pk_hex))
+                pk.verify(bytes.fromhex(sig_hex), canonical)
+                verified.add(pk_hex)
+            except (ValueError, InvalidSignature):
+                return False, "invalid_signature"
+        if len(verified) < max(1, int(min_signers)):
+            return False, f"insufficient_signers:{len(verified)}<{min_signers}"
+        return True, "ok"

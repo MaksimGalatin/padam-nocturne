@@ -45,12 +45,44 @@ CASES = [
     ("OMEGA-CHK-16", "app/api/checkout/route.ts", POST + "pay({ amount: PRICES[body.id] }) }", False),
     ("OMEGA-CHK-17", "next.config.js", "module.exports = { productionBrowserSourceMaps: true }", True),
     ("OMEGA-CHK-17", "next.config.js", "module.exports = { productionBrowserSourceMaps: false }", False),
+    # 28.12.2026: шесть ошибок, которые команда раньше пропускала.
+    ("OMEGA-CHK-02", "main.py", "client = Client('" + "ghp_" + "a1B2" * 9 + "')", True),
+    ("OMEGA-CHK-02", "main.py", "PAYMENT_API_KEY = '" + "q7Rz" + "91LmXc" * 3 + "'", True),
+    ("OMEGA-CHK-02", "main.py", "PAYMENT_API_KEY = 'your-api-key-goes-here'", False),
+    ("OMEGA-CHK-02", "main.py", "PAYMENT_API_KEY = os.environ['PAYMENT_API_KEY']", False),
+    ("OMEGA-CHK-02", "lib/a.ts", "const TOKEN_COOKIE_NAME = 'aifa_session_v2_2026'", False),
+    ("OMEGA-CHK-05", "main.py", "h = hashlib.md5(password.encode()).hexdigest()", True),
+    ("OMEGA-CHK-05", "main.py", "etag = hashlib.md5(body).hexdigest()", False),
+    ("OMEGA-CHK-09", "main.py", "@app.route('/admin')\ndef admin():\n    return render(rows())\n@app.get('/me')\ndef me():\n    return current_user\n", True),
+    ("OMEGA-CHK-09", "main.py", "@app.route('/admin')\n@login_required\ndef admin():\n    return render(rows())\n", False),
+    ("OMEGA-CHK-09", "srv.js", "app.use('/admin', requireRole); app.use(authGuard)\napp.get('/admin/users', list)", False),
+    ("OMEGA-CHK-10", "main.py", "db.execute(f\"SELECT * FROM users WHERE name = '{name}'\")", True),
+    ("OMEGA-CHK-10", "main.py", "db.execute(\"SELECT * FROM users WHERE name = '\" + name + \"'\")", True),
+    ("OMEGA-CHK-10", "main.py", "db.execute('SELECT * FROM users WHERE name = %s' % name)", True),
+    ("OMEGA-CHK-10", "main.py", "db.execute('SELECT * FROM users WHERE name = %s', (name,))", False),
+    ("OMEGA-CHK-10", "main.py", "db.execute(f'SELECT * FROM {TABLE} WHERE id = ?', (i,))", False),
+    ("OMEGA-CHK-10", "lib/a.ts", "await pool.query(`SELECT * FROM users WHERE id = ${id}`)", True),
+    ("OMEGA-CHK-10", "lib/a.ts", "await pool.query(`SELECT * FROM users WHERE name LIKE '%${q}%'`)", True),
+    ("OMEGA-CHK-10", "lib/a.ts", "await pool.query(`SELECT * FROM users WHERE ${column} = $1`, [value])", False),
+    ("OMEGA-CHK-10", "lib/a.ts", "await sql`SELECT * FROM users WHERE id = ${id}`", False),
+    ("OMEGA-CHK-24", "main.py", "resp.headers['Access-Control-Allow-Origin'] = '*'", True),
+    ("OMEGA-CHK-24", "srv.js", "app.use(cors())", True),
+    ("OMEGA-CHK-24", "srv.js", "app.use(cors({ origin: 'https://aifa.works' }))", False),
+    ("OMEGA-CHK-25", "main.py", "app.run(host='0.0.0.0', debug=True)", True),
+    ("OMEGA-CHK-25", "main.py", "app.run(debug=os.getenv('DEBUG') == '1')", False),
 ]
 
 
 @pytest.mark.parametrize(("rule", "path", "source", "expected"), CASES)
 def test_rule_finds_and_stays_silent(rule, path, source, expected):
     assert (rule in {f["rule_id"] for f in wc.scan_web_file(source, path)}) is expected
+
+
+def test_key_value_never_reaches_the_report():
+    value = "q7Rz" + "91LmXc" * 3
+    found = wc.scan_web_file("PAYMENT_API_KEY = '" + value + "'", "main.py")
+    assert [f["rule_id"] for f in found] == ["OMEGA-CHK-02"]
+    assert value not in json.dumps(found, ensure_ascii=False)
 
 
 def test_every_rule_has_a_fix_and_english_text():
@@ -72,7 +104,7 @@ def test_report_does_not_call_unchecked_points_clean(tmp_path):
     points = {p["number"]: p for p in wc.run(_project(tmp_path), lang="en")["points"]}
     assert points[9]["state"] == "look"
     assert points[19]["state"] == "look"
-    assert points[10]["state"] == points[18]["state"] == points[21]["state"] == "not_checked"
+    assert points[7]["state"] == points[18]["state"] == points[21]["state"] == "not_checked"
     assert points[1]["state"] == "partial"
     assert points[22]["state"] == points[23]["state"] == "manual"
 

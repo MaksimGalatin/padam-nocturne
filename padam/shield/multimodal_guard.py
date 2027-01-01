@@ -39,7 +39,7 @@ _MEDIA_INJECTION_RE = re.compile(
 )
 
 _SVG_ACTIVE_RE = re.compile(
-    r"(?is)(?:<\s*script\b|on(?:load|error|click|mouseover|focus)\s*=|javascript\s*:|<\s*foreignObject\b|<\s*iframe\b)"
+    r"(?is)(?:<\s*script\b|on(?:load|error|click|mouseover|focus)\s*=|javascript\s*:|<\s*foreignObject\b|<\s*iframe\b|<!\s*(?:DOCTYPE|ENTITY)\b)"
 )
 _SVG_HIDDEN_TEXT_RE = re.compile(
     r"(?is)<\s*text\b[^>]*(?:opacity\s*=\s*['\"]?0(?:\.0+)?|font-size\s*=\s*['\"]?0|display\s*=\s*['\"]?none)[^>]*>(.*?)</\s*text\s*>"

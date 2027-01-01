@@ -58,6 +58,7 @@ def export_memcube(
     ttl_seconds: int | None = None,
     rights: str = "read-only",
     force: bool = False,
+    allow_public_signed: bool = False,
 ) -> dict[str, Any]:
     if not force and not config.mcp_memcube_enabled():
         return {"enabled": False, "magic": CUBE_MAGIC, "records_count": 0}
@@ -96,7 +97,7 @@ def export_memcube(
         bundle = json.loads(recipient_pub) if isinstance(recipient_pub, str) else dict(recipient_pub)
         pk_m_bytes = base64.b64decode(bundle.get("pk_mlkem") or bundle["mlkem_pk_b64"])
         pk_x_bytes = base64.b64decode(bundle.get("pk_x25519") or bundle["x25519_pk_b64"])
-        peer_mlkem_pk = pqc_sync.mlkem.MLKEM768PublicKey.from_public_bytes(pk_m_bytes)
+        peer_mlkem_pk = pqc_sync._load_mlkem_pub(pk_m_bytes)
         ss_m, ct_m = peer_mlkem_pk.encapsulate()
         eph_x = pqc_sync.x25519.X25519PrivateKey.generate()
         ct_x = eph_x.public_key().public_bytes(
@@ -113,9 +114,14 @@ def export_memcube(
             "recipient_device_id": bundle.get("device_id"),
         }
     else:
-        secret_str = passphrase if passphrase is not None else author_pub_hex
-        key = _derive_key(secret_str, salt)
-        cipher_name = "aes-256-gcm+pbkdf2"
+        if not passphrase:
+            if not allow_public_signed:
+                raise ValueError("MemCube encryption requires passphrase or recipient_pub")
+            key = hashlib.sha256(b"padam-memcube-public-team-v1|" + pub_raw + salt).digest()
+            cipher_name = "aes-256-gcm+author-pub-integrity"
+        else:
+            key = _derive_key(passphrase, salt)
+            cipher_name = "aes-256-gcm+pbkdf2"
         xwing_fields = {}
 
     header = {
@@ -213,9 +219,14 @@ def import_memcube(
         )
         ss_xwing = pqc_sync._xwing_combine(ss_m, ss_x, ct_x, pk_x_bytes)
         key = pqc_sync._derive_session_key(ss_xwing, salt)
+    elif cipher_name == "aes-256-gcm+author-pub-integrity":
+        if str((header.get("provenance") or {}).get("rights") or "") != "team-read-only":
+            raise ValueError("MemCube public-signed container requires rights='team-read-only'")
+        key = hashlib.sha256(b"padam-memcube-public-team-v1|" + bytes.fromhex(author_pub_hex) + salt).digest()
     else:
-        secret_str = passphrase if passphrase is not None else author_pub_hex
-        key = _derive_key(secret_str, salt)
+        if not passphrase:
+            raise ValueError("MemCube decryption requires passphrase")
+        key = _derive_key(passphrase, salt)
     aad = json.dumps(header, sort_keys=True, separators=(",", ":")).encode("utf-8")
     try:
         plain = AESGCM(key).decrypt(nonce, base64.b64decode(ct_b64), aad)
@@ -243,10 +254,11 @@ def import_memcube(
             valid_to=rec.get("valid_to"),
         )
         if not is_trusted_author:
-            mem.store.execute(
-                "UPDATE memory SET status = 'quarantined', quarantine_reason = 'memcube_untrusted_author' WHERE id = ?",
-                (new_id,),
-            )
+            if st != "duplicate":
+                mem.store.execute(
+                    "UPDATE memory SET status = 'quarantined', quarantine_reason = 'memcube_untrusted_author' WHERE id = ?",
+                    (new_id,),
+                )
             quarantined += 1
         elif st == "quarantined":
             quarantined += 1

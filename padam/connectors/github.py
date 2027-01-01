@@ -25,12 +25,12 @@ class GitHubConnector(BaseConnector):
         api_base = str(cfg.get("api_base") or "https://api.github.com").rstrip("/")
         if repo and "/" in repo:
             owner, name = repo.split("/", 1)
-            url = f"{api_base}/repos/{quote(owner)}/{quote(name)}/issues?state=all&per_page=30&sort=updated"
+            url = f"{api_base}/repos/{quote(owner, safe='')}/{quote(name, safe='')}/issues?state=all&per_page=30&sort=updated"
         else:
             url = f"{api_base}/issues?filter=all&state=all&per_page=30"
         cursor = cfg.get("cursor")
         if cursor:
-            url += f"&since={quote(str(cursor))}"
+            url += f"&since={quote(str(cursor), safe='')}"
 
         headers = {
             "Authorization": f"Bearer {token}",
@@ -68,7 +68,7 @@ class GitHubConnector(BaseConnector):
         # Загрузка README репозитория (404 игнорируется, 401/403 обрабатывается)
         if repo and "/" in repo and cfg.get("include_readme", True):
             owner, name = repo.split("/", 1)
-            rd_url = f"{api_base}/repos/{quote(owner)}/{quote(name)}/readme"
+            rd_url = f"{api_base}/repos/{quote(owner, safe='')}/{quote(name, safe='')}/readme"
             limiter.wait()
             st, _, raw = http_call("GET", rd_url, headers, None, 10.0)
             if st == 200:

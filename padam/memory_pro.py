@@ -191,7 +191,7 @@ def bulk_memory_action(
             conn = memory.store.conn
             cnt = 0
             for rid in ids:
-                cur = conn.execute("UPDATE memory SET scope = ? WHERE id = ? AND user_id = ?", (sc, rid, memory.user_id))
+                cur = conn.execute("UPDATE memory SET scope = ? WHERE id = ? AND user_id = ? AND status = 'active'", (sc, rid, memory.user_id))
                 cnt += cur.rowcount
             conn.commit()
         return {"ok": True, "action": act, "updated_count": cnt, "target_scope": sc}
@@ -202,7 +202,7 @@ def bulk_memory_action(
             cnt = 0
             for rid in ids:
                 cur = conn.execute(
-                    "UPDATE memory SET status = 'active', last_confirmed_at = ? WHERE id = ? AND user_id = ? AND content IS NOT NULL",
+                    "UPDATE memory SET status = 'active', last_confirmed_at = ? WHERE id = ? AND user_id = ? AND status = 'active' AND content IS NOT NULL",
                     (now, rid, memory.user_id),
                 )
                 cnt += cur.rowcount
@@ -214,7 +214,7 @@ def bulk_memory_action(
             conn = memory.store.conn
             for rid in ids:
                 row = conn.execute(
-                    "SELECT id, scope, kind, content, created_at FROM memory WHERE id = ? AND user_id = ?",
+                    "SELECT id, scope, kind, content, created_at FROM memory WHERE id = ? AND user_id = ? AND status = 'active'",
                     (rid, memory.user_id),
                 ).fetchone()
                 if row and row["content"]:
@@ -276,7 +276,7 @@ def revert_record_version(memory: Any, record_id: str, target_version_id: str) -
     """Откатывает запись к содержимому указанной прошлой версии (создавая новую версию с сохранением цепи)."""
     with _lock_of(memory):
         old = memory.store.conn.execute(
-            "SELECT id, content, kind, scope FROM memory WHERE id = ? AND user_id = ? AND content IS NOT NULL",
+            "SELECT id, content, kind, scope FROM memory WHERE id = ? AND user_id = ? AND status IN ('active', 'superseded') AND content IS NOT NULL",
             (str(target_version_id).strip(), memory.user_id),
         ).fetchone()
     if old is None:
@@ -286,6 +286,7 @@ def revert_record_version(memory: Any, record_id: str, target_version_id: str) -
         kind=str(old["kind"]),
         scope=str(old["scope"]),
         origin="user",
+        guarded=True,
     )
     return {"ok": True, "reverted_from": record_id, "restored_from_version": old["id"], "new_record_id": new_id}
 
@@ -417,28 +418,34 @@ def compose_token_budget_context(
     max_tokens: int = 1200,
     scope: str | None = None,
     only_scope: str | None = None,
+    actor: Any = None,
 ) -> dict[str, Any]:
     """Собирает компактный, без дублей контекстный брифинг ровно в бюджет max_tokens и считает % экономии."""
+    from . import roles as _roles
     q = str(query or "").strip()
+    eff_scope = only_scope if only_scope else scope
     budget = max(120, min(16000, int(max_tokens or 1200)))
     raw_items: list[dict[str, Any]] = []
     if q:
         try:
-            res = memory.recall(q, scope=scope, limit=25)
+            res = memory.recall(q, scope=eff_scope, limit=25, actor=actor)
             for item in res:
                 raw_items.append({
                     "id": item.id if hasattr(item, "id") else item.get("id"),
                     "kind": item.kind if hasattr(item, "kind") else item.get("kind", "fact"),
                     "content": item.content if hasattr(item, "content") else item.get("content", ""),
+                    "origin": item.origin if hasattr(item, "origin") else item.get("origin", "user"),
                 })
         except Exception:
             pass
     if not raw_items:
+        vis_sql, vis_params, _ = _roles.visibility_sql(actor)
         with _lock_of(memory):
             rows = memory.store.conn.execute(
-                "SELECT id, kind, content FROM memory WHERE user_id = ? AND status = 'active' AND content IS NOT NULL"
+                "SELECT id, kind, content, origin FROM memory WHERE user_id = ? AND status = 'active' AND content IS NOT NULL"
+                + vis_sql
                 + (ark._PIN_SQL if only_scope else "") + " ORDER BY importance DESC, created_at DESC LIMIT 25",
-                (memory.user_id, *(ark._pin_params(only_scope) if only_scope else ())),
+                (memory.user_id, *vis_params, *(ark._pin_params(only_scope) if only_scope else ())),
             ).fetchall()
             raw_items = [dict(r) for r in rows]
 
@@ -496,6 +503,7 @@ def compose_token_budget_context(
     packed_text = "\n".join(packed_lines)
     packed_tokens = _estimate_tokens(packed_text)
     saved_pct = round(max(0.0, (1.0 - packed_tokens / max(1, raw_tokens)) * 100.0), 1)
+    utilization_pct = round(min(100.0, (packed_tokens / max(1, budget)) * 100.0), 1)
     return {
         "ok": True,
         "query": q,
@@ -503,6 +511,7 @@ def compose_token_budget_context(
         "raw_tokens_estimate": raw_tokens,
         "packed_tokens_estimate": packed_tokens,
         "saved_pct": saved_pct,
+        "utilization_pct": utilization_pct,
         "records_considered": len(raw_items),
         "records_packed": len(kept_ids),
         "duplicates_dropped": deduped,
@@ -521,6 +530,7 @@ def scan_memory_hygiene(
     sim_threshold: float = 0.72,
     limit: int = 400,
     only_scope: str | None = None,
+    only_kind: str | None = None,
 ) -> dict[str, Any]:
     """Ищет кластеры похожих дублей и устаревшие записи старше stale_days с 0 обращений."""
     lim = max(10, min(2000, int(limit)))
@@ -532,11 +542,15 @@ def scan_memory_hygiene(
             "SELECT id, scope, kind, content, created_at, last_seen_at, access_count, importance "
             "FROM memory WHERE user_id = ? AND status = 'active' AND content IS NOT NULL "
             "ORDER BY created_at DESC LIMIT ?",
-            (memory.user_id, lim if not only_scope else 100_000),
+            (memory.user_id, lim if (not only_scope and not only_kind) else 100_000),
         ).fetchall()
     if only_scope:      # сессия, закреплённая за одной областью, чужих записей не видит
         from .mcp_daemon import scope_matches_pin
-        rows = [r for r in rows if scope_matches_pin(r["scope"], only_scope)][:lim]
+        rows = [r for r in rows if scope_matches_pin(r["scope"], only_scope)]
+    if only_kind:
+        kind_clean = str(only_kind).strip().lower()
+        rows = [r for r in rows if str(r["kind"] or "").strip().lower() == kind_clean]
+    rows = rows[:lim]
 
     stale: list[dict[str, Any]] = []
     grams_list: list[tuple[dict[str, Any], set[str]]] = []
@@ -569,12 +583,18 @@ def scan_memory_hygiene(
                 "canonical_preview": str(group[0]["content"])[:160],
             })
 
+    by_id = {d["id"]: d for d, _ in grams_list}
+    savable_tokens = sum(
+        sum(_estimate_tokens(str(by_id[rid]["content"])) for rid in c["record_ids"][1:] if rid in by_id)
+        for c in clusters
+    ) + sum(_estimate_tokens(str(st["preview"])) for st in stale)
     return {
         "ok": True,
         "scanned_records": len(rows),
         "duplicate_clusters_count": len(clusters),
         "duplicate_records_extra": sum(c["size"] - 1 for c in clusters),
         "stale_records_count": len(stale),
+        "estimated_tokens_savable": savable_tokens,
         "duplicate_clusters": clusters[:40],
         "stale_records": stale[:40],
     }
@@ -744,17 +764,35 @@ def import_git_team_memory(
     *,
     file_path: str,
     guarded: bool = True,
+    require_signature: bool = False,
 ) -> dict[str, Any]:
     """Импортирует командный .padam/team-memory.json после git pull (без дублей, с проверкой инъекций)."""
     fp = Path(str(file_path or "")).expanduser().resolve()
-    if not fp.is_file():
+    if not fp.is_file() or fp.is_symlink():
         return {"ok": False, "error": "team_memory_file_not_found", "path": str(fp)}
+    if fp.stat().st_size > 5 * 1024 * 1024:
+        return {"ok": False, "error": "team_memory_file_too_large", "path": str(fp)}
     data = json.loads(fp.read_text(encoding="utf-8"))
-    recs = data.get("records") or []
+    if not isinstance(data, dict):
+        return {"ok": False, "error": "invalid_team_memory_format", "path": str(fp)}
+    sig_ok = False
+    claimed_sig = str(data.get("pack_hmac_sha256") or "")
+    if claimed_sig:
+        key, _ = integrity.owner_key(memory.store)
+        unsigned = {k: v for k, v in data.items() if k != "pack_hmac_sha256"}
+        canon = json.dumps(unsigned, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        expected_sig = hmac.new(key, canon.encode("utf-8"), hashlib.sha256).hexdigest()
+        sig_ok = hmac.compare_digest(expected_sig, claimed_sig)
+    if require_signature and not sig_ok:
+        return {"ok": False, "error": "invalid_pack_hmac_signature", "path": str(fp)}
+    eff_guarded = True if (guarded or not sig_ok) else False
+    recs = (data.get("records") or [])[:5000]
     imported = 0
     skipped = 0
     blocked = 0
     for rec in recs:
+        if not isinstance(rec, dict):
+            continue
         content = str(rec.get("content") or "").strip()
         if not content:
             continue
@@ -772,6 +810,113 @@ def import_git_team_memory(
         if exists:
             skipped += 1
             continue
-        memory.remember(clean, kind=str(rec.get("kind") or "fact"), scope=sc, origin="external" if guarded else "user", guarded=guarded)
+        memory.remember(clean, kind=str(rec.get("kind") or "fact"), scope=sc, origin="external" if eff_guarded else "user", guarded=eff_guarded)
         imported += 1
     return {"ok": True, "path": str(fp), "imported": imported, "skipped_existing": skipped, "blocked_injections": blocked}
+
+
+def recommend_memory_compaction_plan(
+    memory: Any,
+    *,
+    stale_days: int = 90,
+    only_scope: str | None = None,
+) -> dict[str, Any]:
+    """Составляет безопасный план сжатия памяти и оценки экономии токенов без изменения БД."""
+    hygiene = scan_memory_hygiene(memory, stale_days=stale_days, only_scope=only_scope)
+    wal = (
+        memory.store.wal_checkpoint_and_stats(mode="PASSIVE")
+        if memory is not None and getattr(memory, "store", None) is not None and hasattr(memory.store, "wal_checkpoint_and_stats")
+        else {"ok": False, "wal_bytes": 0, "db_bytes": 0}
+    )
+    actions: list[str] = []
+    if hygiene.get("duplicate_clusters_count", 0) > 0:
+        actions.append(f"Слить {hygiene['duplicate_clusters_count']} кластеров дублей (освободит {hygiene['duplicate_records_extra']} записей).")
+    if hygiene.get("stale_records_count", 0) > 0:
+        actions.append(f"Перенести в корзину до {hygiene['stale_records_count']} неиспользуемых записей старше {int(stale_days)} дн.")
+    if int(wal.get("wal_bytes") or 0) >= 8 * 1024 * 1024:
+        actions.append(f"Сжать журнал WAL (текущий размер {round(int(wal.get('wal_bytes') or 0) / (1024 * 1024), 2)} МБ).")
+    if not actions:
+        actions.append("Память компактна: дубли и крупный WAL-хвост не обнаружены.")
+    return {
+        "ok": True,
+        "scanned_records": hygiene["scanned_records"],
+        "duplicate_clusters_count": hygiene["duplicate_clusters_count"],
+        "duplicate_records_extra": hygiene["duplicate_records_extra"],
+        "stale_records_count": hygiene["stale_records_count"],
+        "estimated_tokens_savable": hygiene["estimated_tokens_savable"],
+        "wal_bytes": int(wal.get("wal_bytes") or 0),
+        "db_bytes": int(wal.get("db_bytes") or 0),
+        "recommended_actions": actions,
+    }
+
+
+def run_memory_maintenance_sweep(
+    memory: Any,
+    *,
+    merge_exact_duplicates: bool = False,
+    checkpoint_wal: bool = True,
+    stale_days: int = 90,
+    actor: Any = None,
+) -> dict[str, Any]:
+    """Безопасное комплексное обслуживание памяти ($0): аудит дублей, опциональная склейка точных повторов в Корзину, WAL-чекпоинт и quick_check."""
+    from . import roles as _roles
+
+    if merge_exact_duplicates and actor is not None:
+        _roles.require_owner(actor, "memory_maintenance")
+
+    hygiene = scan_memory_hygiene(memory, stale_days=stale_days)
+    merged_clusters = 0
+    archived_duplicates = 0
+    if merge_exact_duplicates:
+        for cluster in list(hygiene.get("duplicate_clusters") or [])[:40]:
+            ids = list(cluster.get("record_ids") or [])
+            if len(ids) < 2:
+                continue
+            with _lock_of(memory):
+                rows = [
+                    memory.store.conn.execute(
+                        "SELECT id, content FROM memory WHERE id = ? AND user_id = ? AND status = 'active'",
+                        (rid, memory.user_id),
+                    ).fetchone()
+                    for rid in ids
+                ]
+            norm_texts = {
+                " ".join(str(r["content"] or "").strip().lower().split())
+                for r in rows
+                if r is not None
+            }
+            # Авто-склейка трогает только кластеры, где нормализованный текст тождественен на 100%, с сохранением в 30-дневную Корзину.
+            if len(norm_texts) == 1:
+                m_res = merge_duplicate_cluster(memory, record_ids=ids)
+                if m_res.get("ok"):
+                    merged_clusters += 1
+                    archived_duplicates += int(m_res.get("archived_count") or 0)
+
+    wal_res = (
+        memory.store.wal_checkpoint_and_stats(mode="PASSIVE")
+        if checkpoint_wal and getattr(memory, "store", None) is not None and hasattr(memory.store, "wal_checkpoint_and_stats")
+        else {"ok": True, "wal_bytes": 0, "db_bytes": 0}
+    )
+    qc_ok = False
+    qc_msg = "unknown"
+    try:
+        with _lock_of(memory):
+            row = memory.store.conn.execute("PRAGMA quick_check").fetchone()
+            qc_msg = str(row[0]) if row else "unknown"
+            qc_ok = qc_msg.lower() == "ok"
+    except Exception as exc:
+        qc_msg = str(exc)
+
+    return {
+        "ok": bool(qc_ok and wal_res.get("ok", True)),
+        "quick_check": qc_msg,
+        "quick_check_ok": qc_ok,
+        "scanned_records": int(hygiene.get("scanned_records") or 0),
+        "duplicate_clusters_found": int(hygiene.get("duplicate_clusters_count") or 0),
+        "stale_records_found": int(hygiene.get("stale_records_count") or 0),
+        "estimated_tokens_savable": int(hygiene.get("estimated_tokens_savable") or 0),
+        "merged_exact_clusters": merged_clusters,
+        "archived_duplicates_to_bin": archived_duplicates,
+        "wal_bytes": int(wal_res.get("wal_bytes") or 0),
+        "db_bytes": int(wal_res.get("db_bytes") or 0),
+    }

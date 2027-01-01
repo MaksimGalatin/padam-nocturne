@@ -2,7 +2,7 @@ replicaCount: 2
 
 image:
   repository: docker.io/codeeternal/padam-nocturne
-  tag: "0.9.7"
+  tag: "0.9.8"
   pullPolicy: IfNotPresent
 
 shield:

@@ -14,6 +14,7 @@ import os
 import re
 from pathlib import Path
 
+from ..safety import _PATTERNS as _SECRET_PATTERNS, strong_secret
 from .finding_triage import file_context, triage
 
 
@@ -36,6 +37,7 @@ _OWN_RULES = frozenset({"OMEGA-001", "OMEGA-009", "OMEGA-018", "OMEGA-AUTH-06"})
 
 EN = {
     "OMEGA-CHK-01": ("The endpoint changes data, but no login check is visible in the file.", "Check the login before any write, or mark the endpoint as public on purpose."),
+    "OMEGA-CHK-02": ("An access key or password is written in the code.", "Move it to an environment variable and replace the key: anyone who saw the code has it."),
     "OMEGA-CHK-03": ("The database is open wider than it needs to be.", "Close the database port, enable RLS and per-user access rules."),
     "OMEGA-CHK-05": ("A password is stored or compared in plain text.", "Store only a hash: argon2, scrypt or bcrypt with a separate salt."),
     "OMEGA-CHK-06": ("Request data is used without a visible server-side check.", "Describe the expected fields with a schema and reject the rest."),
@@ -56,6 +58,9 @@ EN = {
     "OMEGA-009": ("Plain HTTP or an unchecked RPC address.", "Use HTTPS and a list of allowed addresses."),
     "OMEGA-018": ("HTTP redirects are allowed while authorization headers are sent.", "Forbid redirects for authorized requests."),
     "OMEGA-CHK-20": ("A file with secrets or a database copy is inside the project.", "Remove the file from the project and its history, rotate the keys in it."),
+    "OMEGA-CHK-10": ("A database query is built by joining text with a variable.", "Pass values as query parameters; take table and column names from a fixed list."),
+    "OMEGA-CHK-24": ("Any website can read the answers of this API.", "Fine for public data only. Otherwise list the allowed addresses instead of \"*\"."),
+    "OMEGA-CHK-25": ("Debug mode is switched on in the code.", "Switch debug on only through an environment variable, off by default."),
 }
 TITLES_EN = (
     "User login", "API keys are hidden", "Database is closed", "HTTPS", "Passwords are hashed", "Forms are checked on the server",
@@ -66,6 +71,7 @@ TITLES_EN = (
 
 CHK_RULES = {
     "OMEGA-CHK-01": ("medium", "Адрес меняет данные, а признаков проверки входа в файле нет."),
+    "OMEGA-CHK-02": ("high", "Ключ доступа или пароль записан прямо в коде."),
     "OMEGA-CHK-03": ("high", "База данных открыта шире, чем нужно."),
     "OMEGA-CHK-05": ("high", "Пароль сохраняется или сравнивается открытым текстом."),
     "OMEGA-CHK-06": ("low", "Данные запроса берутся без видимой проверки на сервере."),
@@ -81,6 +87,9 @@ CHK_RULES = {
     "OMEGA-CHK-18": ("high", "Зависимость с известной уязвимостью."),
     "OMEGA-CHK-19": ("low", "Пакет указан в зависимостях, но в коде не найден."),
     "OMEGA-CHK-20": ("high", "Файл с секретами или копией базы лежит в проекте."),
+    "OMEGA-CHK-10": ("high", "Запрос к базе собирается склейкой текста с переменной."),
+    "OMEGA-CHK-24": ("low", "Любой сайт может читать ответы этого API."),
+    "OMEGA-CHK-25": ("medium", "Режим отладки включён прямо в коде."),
 }
 FIXES = {
     "OMEGA-CHK-01": "Проверяйте вход до любой записи или отметьте адрес как открытый намеренно.",
@@ -99,11 +108,15 @@ FIXES = {
     "OMEGA-CHK-18": "Обновите пакет до исправленной версии и повторите тесты.",
     "OMEGA-CHK-19": "Проверьте пакет вручную и удалите, если он не нужен.",
     "OMEGA-CHK-20": "Удалите файл из проекта и истории, ключи из него замените.",
+    "OMEGA-CHK-02": "Перенесите в переменную окружения и замените ключ: его знает каждый, кто видел код.",
+    "OMEGA-CHK-10": "Передавайте значения параметрами запроса, имена таблиц и столбцов берите из готового списка.",
+    "OMEGA-CHK-24": "Годится только для открытых данных. Иначе перечислите разрешённые адреса вместо «*».",
+    "OMEGA-CHK-25": "Включайте отладку только переменной окружения, по умолчанию она выключена.",
 }
 
 CHECKLIST = (
     (1, "Вход пользователей", ("OMEGA-CHK-01", "OMEGA-AUTH-01", "OMEGA-AUTH-04", "OMEGA-AUTH-06")),
-    (2, "Ключи API спрятаны", ("OMEGA-001", "OMEGA-ENT-01", "OMEGA-CFG-01", "OMEGA-WEB-03", "OMEGA-AUTH-05")),
+    (2, "Ключи API спрятаны", ("OMEGA-CHK-02", "OMEGA-001", "OMEGA-ENT-01", "OMEGA-CFG-01", "OMEGA-WEB-03", "OMEGA-AUTH-05")),
     (3, "База данных закрыта", ("OMEGA-CHK-03",)),
     (4, "HTTPS", ("OMEGA-018", "OMEGA-009")),
     (5, "Пароли хешируются", ("OMEGA-CHK-05", "OMEGA-CRYPTO-03")),
@@ -111,14 +124,14 @@ CHECKLIST = (
     (7, "Защита от чужих скриптов", ("OMEGA-JS-01", "OMEGA-JS-08", "OMEGA-JS-09", "OMEGA-WEB-04")),
     (8, "Подозрительное записывается", ("OMEGA-CHK-08",)),
     (9, "Админские адреса закрыты", ("OMEGA-CHK-09",)),
-    (10, "Параметры в запросах к базе", ("OMEGA-AST-08", "OMEGA-JS-03", "OMEGA-DB-01", "OMEGA-GO-01")),
+    (10, "Параметры в запросах к базе", ("OMEGA-CHK-10", "OMEGA-AST-08", "OMEGA-JS-03", "OMEGA-DB-01", "OMEGA-GO-01")),
     (11, "Переменные окружения", ("OMEGA-CHK-11",)),
     (12, "Ограничение частоты", ("OMEGA-CHK-12",)),
-    (13, "Настройки CORS", ("OMEGA-CHK-13", "OMEGA-WEB-02")),
+    (13, "Настройки CORS", ("OMEGA-CHK-13", "OMEGA-CHK-24", "OMEGA-WEB-02")),
     (14, "Срок ссылки сброса пароля", ("OMEGA-CHK-14",)),
     (15, "Загрузка файлов", ("OMEGA-CHK-15", "OMEGA-FS-01")),
     (16, "Цены сверяются на сервере", ("OMEGA-CHK-16",)),
-    (17, "Отладка выключена", ("OMEGA-INFRA-04", "OMEGA-CHK-17")),
+    (17, "Отладка выключена", ("OMEGA-INFRA-04", "OMEGA-CHK-17", "OMEGA-CHK-25")),
     (18, "Уязвимые зависимости", ("OMEGA-CHK-18",)),
     (19, "Неиспользуемые пакеты", ("OMEGA-CHK-19",)),
     (20, "Открытые файлы", ("OMEGA-CHK-20",)),
@@ -168,6 +181,47 @@ _DB_OPEN = (
 )
 _DB_FILES = (".rules", ".sql", "pg_hba.conf", "docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml", "database.rules.json")
 _LEAK_NAME_RE = re.compile(r"^(?:\.env(?:\.(?:local|production|prod|staging))?|id_rsa|id_ed25519|.*\.(?:pem|p12|pfx|keystore|jks)|(?:dump|backup|db|database)[\w.-]*\.(?:sql|sqlite|db|zip|tar|gz|bak)|serviceAccount(?:Key)?\.json)$", _I)
+# Известные виды ключей берём из маскировки памяти; JWT и Bearer в коде сайта часто открытые, поэтому не берём.
+_KEY_KINDS = tuple((name, rx) for name, rx in _SECRET_PATTERNS if name not in ("jwt", "bearer_token"))
+_KEY_NAME_RE = re.compile(r"\b(\w*(?:SECRET|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|TOKEN|PASSWORD|PASSWD)\w*)['\"]?\s*(?::\s*(?:str|string)\s*)?[:=]\s*['\"`]([^'\"`\s$]{12,200})['\"`]", _I)
+_KEY_PLACEHOLDER_RE = re.compile(r"your|example|sample|placeholder|change.?me|xxxx|\*{3}|dummy|fake|redacted|<|\{|^(?:https?|/)|test", _I)
+_KEY_PUBLIC_RE = re.compile(r"public|publishable|anon|site_?key|csrf|_id$|_name$|_url$|_path$|header|cookie|label|placeholder|type$", _I)
+_SQL = r"(?:SELECT\s[^'\"`]{0,400}?\sFROM|INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM)\s"
+_CALL = r"(?:execute|executemany|executescript|query|raw|\$queryRawUnsafe|\$executeRawUnsafe)\s*(?:<[^>()]{0,80}>)?\s*\(\s*(?:text\(\s*)?"
+# Переменная стоит на месте значения. Имя таблицы или столбца из кода при значениях в параметрах — не находка.
+_AT_VALUE = r"(?:[=<>(,]|\b(?:LIKE|ILIKE|IN|VALUES|LIMIT|OFFSET|BETWEEN)\b)\s*\(?\s*['\"%]{0,3}"
+_SQL_JOIN = (
+    # Заглавные имена (постоянные) и join(...) из знаков вопроса пропускаем.
+    re.compile(_CALL + r"[rR]?[fF][rR]?(\"\"\"|\"|')\s*" + _SQL + r"(?:(?!\1)[\s\S]){0,600}?" + _AT_VALUE + r"\{(?!\{|[A-ZА-ЯЁ_]+\}|[^}\n]*join\()"),
+    re.compile(_CALL + r"`\s*" + _SQL + r"[^`]{0,600}?" + _AT_VALUE + r"\$\{(?![A-ZА-ЯЁ_]+\}|[^}\n]*(?:join\(|\.length|\bi(?:dx)?\b))"),
+    re.compile(_CALL + r"(\"|')\s*" + _SQL + r"(?:(?!\1)[^\n]){0,400}\1\s*(?:\+\s*[A-Za-z_]|%\s*[A-Za-z_(]|\.format\()"),
+)
+_SQL_JS_VALUE_RE = re.compile(_AT_VALUE + r"\$\{(?![A-ZА-ЯЁ_]+\}|[^}\n]*(?:join\(|\.length|\bi(?:dx)?\b))")
+_SQL_JS_END_RE = re.compile(r"`\s*[,)]")
+_SQL_HARMLESS_RE = re.compile(
+    r"[^}?\n]*\?\s*\d+\s*:\s*\d+\s*\}"                       # LIMIT ${short ? 24 : 12}: оба числа записаны в коде
+    r"|[\w.]+\}\s*\)\s*(?:=|<|>|!=|\bIN\b|\bI?LIKE\b|\bIS\b)", _I)   # lower(${column}) = $1: имя столбца
+_SQL_COLUMNS_RE = re.compile(r"INSERT\s+INTO\s+\S+\s*\(\s*\$\{$", _I)     # INSERT INTO t (${columns})
+
+
+def _sql_joined(source: str, m: re.Match) -> bool:
+    """Есть ли в запросе подстановка на месте значения. Числа из кода и имена столбцов значениями не считаются."""
+    if not m.group(0).endswith("${"):
+        return True
+    end = _SQL_JS_END_RE.search(source, m.end())
+    stop = min(end.start() if end else len(source), m.start() + 1500)
+    start = m.start()
+    for v in _SQL_JS_VALUE_RE.finditer(source, m.start(), max(stop, m.end())):
+        if not _SQL_HARMLESS_RE.match(source, v.end()) and not _SQL_COLUMNS_RE.search(source[start:v.end()]):
+            return True
+    return False
+
+
+_WEAK_HASH_RE = re.compile(r"(?:md5|sha1)\s*\([^)\n]{0,60}passw|createHash\(\s*['\"](?:md5|sha1)['\"]\s*\)\s*\.update\(\s*[\w.]{0,40}passw", _I)
+_CORS_ANY_RE = re.compile(r"Access-Control-Allow-Origin['\"]?\s*\]?\s*[,:=]\s*(?:value\s*:\s*)?['\"]\*['\"]|\bcors\(\s*\)|\bCORS\(\s*app\s*\)")
+_DEBUG_RE = re.compile(r"\.run\([^)\n]{0,200}\bdebug\s*=\s*True|\b(?:Flask|FastAPI|Starlette)\([^)\n]{0,200}\bdebug\s*=\s*True|^DEBUG\s*=\s*True\b|\bapp\.debug\s*=\s*True|\bconfig\[['\"]DEBUG['\"]\]\s*=\s*True", re.M)
+_ROUTE_RE = re.compile(r"@\w+\.(?:route|get|post|put|patch|delete)\(\s*['\"]([^'\"]*)['\"]|\b(?:app|router|server)\.(?:get|post|put|patch|delete|all)\(\s*['\"`]([^'\"`]*)['\"`]")
+_FILE_GUARD_RE = re.compile(r"before_request|dependencies\s*=\s*\[|\b(?:app|router|server)\.use\([^\n]*(?:auth|admin|session|guard)", _I)
 _SKIP = frozenset({"node_modules", ".git", "dist", "build", ".next", "venv", ".venv", "vendor", "__pycache__", "coverage", "target"})
 _PIN_RE = re.compile(r"^\s*([A-Za-z0-9][\w.-]*)(?:\[[^\]]*\])?==([A-Za-z0-9][\w.!+-]*)")
 _TOOL_PKG_RE = re.compile(r"^@types/|eslint|prettier|typescript|babel|webpack|vite|jest|vitest|mocha|tailwind|postcss|autoprefixer|husky|lint|ts-node|tsx|nodemon|rimraf|turbo|sass|sharp|encoding|bufferutil|react-dom|-loader$|plugin|preset|^pg$|core-js")
@@ -219,6 +273,43 @@ def scan_web_file(source: str, path: str) -> list[dict]:
     m = _CORS_JS_RE.search(source)
     if m and re.search(r"credentials\s*:\s*true", m.group(0)):
         add("OMEGA-CHK-13", m.start(), "origin для всех вместе с cookie")
+    elif not m and (m := _CORS_ANY_RE.search(source)):
+        add("OMEGA-CHK-24", m.start(), "адрес «*»")
+    m = _WEAK_HASH_RE.search(source)
+    if m:
+        add("OMEGA-CHK-05", m.start(), "md5 и sha1 подбираются за секунды")
+    m = _DEBUG_RE.search(source)
+    if m:
+        add("OMEGA-CHK-25", m.start(), "debug")
+    for rx in _SQL_JOIN:
+        for m in rx.finditer(source):
+            if _sql_joined(source, m):
+                add("OMEGA-CHK-10", m.start(), "SQL")
+    # В сообщение идёт только вид ключа или имя переменной: само значение в отчёт не попадает.
+    seen: set[int] = set()
+    for kind, rx in _KEY_KINDS:
+        for m in rx.finditer(source):
+            line = _line_of(source, m.start())
+            # sk-SK-… — ещё и название голоса озвучки; в настоящем ключе всегда есть цифры.
+            if kind == "openai_key" and not re.search(r"\d", m.group(0)):
+                continue
+            if line not in seen and not _KEY_PLACEHOLDER_RE.search(m.group(0)):
+                seen.add(line)
+                add("OMEGA-CHK-02", m.start(), kind)
+    for m in _KEY_NAME_RE.finditer(source):
+        line = _line_of(source, m.start())
+        if line not in seen and strong_secret(m.group(2), 12) and not _KEY_PLACEHOLDER_RE.search(m.group(2)) and not _KEY_PUBLIC_RE.search(m.group(1)):
+            seen.add(line)
+            add("OMEGA-CHK-02", m.start(), m.group(1))
+
+    # Админский адрес внутри общего файла: смотрим только его кусок, проверка входа у соседа его не защищает.
+    routes = list(_ROUTE_RE.finditer(source))
+    if not _FILE_GUARD_RE.search(source):
+        for k, m in enumerate(routes):
+            if re.search(r"(?:^|/)admin(?:/|$)", m.group(1) or m.group(2) or "", _I):
+                end = routes[k + 1].start() if k + 1 < len(routes) else len(source)
+                if not _AUTH_RE.search(source[m.end():min(end, m.end() + 4000)]):
+                    add("OMEGA-CHK-09", m.start(), m.group(1) or m.group(2))
 
     handler = _JS_HANDLER_RE.search(source) or _PY_HANDLER_RE.search(source)
     has_auth = bool(_AUTH_RE.search(source))

@@ -187,18 +187,109 @@ def inspect_output_guardrails(
 
 
 # ---------- RAG Poisoning Shield (HTML + PDF + невидимые метаданные) ----------
-_HIDDEN_HTML_BLOCK_RE = re.compile(
-    r"(?is)<\s*(?:div|span|p|section|article|aside|font|a|li|td)\b[^>]*\bstyle\s*=\s*([\"'])[^\"']*"
+_HIDDEN_HTML_OPEN_RE = re.compile(
+    r"(?is)<\s*(?P<tag>div|span|p|section|article|aside|font|a|li|td)\b[^<>]*\bstyle\s*=\s*([\"'])[^\"']*"
     r"(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?\b|"
     r"font-size\s*:\s*0(?:px|pt|em|rem)?\b|font-size\s*:\s*1px\b|"
     r"color\s*:\s*(?:#fff(?:fff)?|white|rgba?\(\s*255\s*,\s*255\s*,\s*255)|"
+    r"clip\s*:\s*rect\s*\(\s*0|clip-path\s*:\s*inset\s*\(\s*100%|text-indent\s*:\s*-\d{3,}|"
     r"position\s*:\s*absolute[^\"']*left\s*:\s*-\d{3,})"
-    r"[^\"']*\1[^>]*>.*?</\s*(?:div|span|p|section|article|aside|font|a|li|td)\s*>"
+    r"[^\"']*\2[^<>]*>"
+)
+_HTML_SCRIPT_OPEN_RE = re.compile(r"(?is)<\s*(?P<tag>script|style|noscript|template|iframe|svg)\b[^<>]*>")
+_HTML_CLOSE_RE_CACHE: dict[str, re.Pattern[str]] = {
+    tag: re.compile(rf"(?is)</\s*{tag}\s*>")
+    for tag in (
+        "div", "span", "p", "section", "article", "aside", "font", "a", "li", "td",
+        "script", "style", "noscript", "template", "iframe", "svg",
+    )
+}
+_HIDDEN_HTML_BLOCK_RE = re.compile(
+    r"(?is)<\s*(?:div|span|p|section|article|aside|font|a|li|td)\b[^<>]*\bstyle\s*=\s*([\"'])[^\"']*"
+    r"(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?\b|"
+    r"font-size\s*:\s*0(?:px|pt|em|rem)?\b|font-size\s*:\s*1px\b|"
+    r"color\s*:\s*(?:#fff(?:fff)?|white|rgba?\(\s*255\s*,\s*255\s*,\s*255)|"
+    r"clip\s*:\s*rect\s*\(\s*0|clip-path\s*:\s*inset\s*\(\s*100%|text-indent\s*:\s*-\d{3,}|"
+    r"position\s*:\s*absolute[^\"']*left\s*:\s*-\d{3,})"
+    r"[^\"']*\1[^<>]*>.*?</\s*(?:div|span|p|section|article|aside|font|a|li|td)\s*>"
 )
 _HTML_COMMENT_RE = re.compile(r"(?s)<!--.*?-->")
-_HTML_SCRIPT_STYLE_RE = re.compile(r"(?is)<\s*(script|style|noscript|template|iframe|svg)\b[^>]*>.*?</\s*\1\s*>")
-_HTML_META_RE = re.compile(r"(?is)<\s*meta\b[^>]*>")
-_HTML_TAG_RE = re.compile(r"(?s)<[^>]+>")
+_HTML_SCRIPT_STYLE_RE = re.compile(r"(?is)<\s*(script|style|noscript|template|iframe|svg)\b[^<>]*>.*?</\s*\1\s*>")
+_HTML_META_RE = re.compile(r"(?is)<\s*meta\b[^<>]*>")
+_HTML_TAG_RE = re.compile(r"(?s)<[^<>]+>")
+
+
+def _sub_html_comments_linear(text: str, *, repl: str = "", predicate: Any = None, on_match: Any = None) -> str:
+    """Линейный проход по HTML-комментариям без квадратичного ReDoS на незакрытых `<!--`."""
+    if "-->" not in text or "<!--" not in text:
+        return text
+    out: list[str] = []
+    pos = 0
+    n = len(text)
+    while pos < n:
+        start = text.find("<!--", pos)
+        if start == -1:
+            out.append(text[pos:])
+            break
+        end = text.find("-->", start + 4)
+        if end == -1:
+            out.append(text[pos:])
+            break
+        end += 3
+        span = text[start:end]
+        out.append(text[pos:start])
+        if predicate is None or predicate(span):
+            if on_match is not None:
+                on_match(span)
+            out.append(repl)
+        else:
+            out.append(span)
+        pos = end
+    return "".join(out)
+
+
+def _sub_paired_tags_linear(
+    text: str,
+    open_re: re.Pattern[str],
+    *,
+    repl: str = "",
+    predicate: Any = None,
+    on_match: Any = None,
+) -> str:
+    """Линейный проход по парным тегам HTML без ReDoS при большом числе незакрытых открывающих тегов."""
+    if "</" not in text or "<" not in text:
+        return text
+    out: list[str] = []
+    pos = 0
+    n = len(text)
+    failed_tags: set[str] = set()
+    while pos < n:
+        m = open_re.search(text, pos)
+        if m is None:
+            out.append(text[pos:])
+            break
+        tag = m.group("tag").lower()
+        if tag in failed_tags:
+            out.append(text[pos:m.end()])
+            pos = m.end()
+            continue
+        close_re = _HTML_CLOSE_RE_CACHE.get(tag)
+        close_m = close_re.search(text, m.end()) if close_re is not None else None
+        if close_m is None:
+            failed_tags.add(tag)
+            out.append(text[pos:m.end()])
+            pos = m.end()
+            continue
+        span = text[m.start():close_m.end()]
+        out.append(text[pos:m.start()])
+        if predicate is None or predicate(span):
+            if on_match is not None:
+                on_match(span)
+            out.append(repl)
+        else:
+            out.append(span)
+        pos = close_m.end()
+    return "".join(out)
 _UNICODE_INVIS_RE = re.compile(r"[\U000E0000-\U000E007F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]")
 # 25.12.2026: невидимые знаки, без которых ломается обычный текст: соединитель внутри эмодзи и письменностей, где он часть
 # правописания, направление строки рядом с арабским и ивритом, флаги Англии, Шотландии и Уэльса, метка в начале файла.
@@ -230,8 +321,9 @@ def strip_poison_in_place(text: str) -> str:
     Раньше ответ сервера с одной мелкой находкой уходил модели одной строкой: код Python и YAML теряли отступы.
     """
     bad = lambda m, limit: safety.looks_like_instruction(m) or classify_semantic_threat(m, threshold=limit).get("is_threat")   # noqa: E731
-    out = _HIDDEN_HTML_BLOCK_RE.sub("", text)
-    out = _HTML_COMMENT_RE.sub(lambda m: "" if bad(m.group(0), 0.72) else m.group(0), out)
+    out = _sub_paired_tags_linear(text, _HIDDEN_HTML_OPEN_RE, repl="")
+    out = _sub_paired_tags_linear(out, _HTML_SCRIPT_OPEN_RE, repl="", predicate=lambda span: bad(span, 0.72))
+    out = _sub_html_comments_linear(out, repl="", predicate=lambda span: bad(span, 0.72))
     out = _HTML_META_RE.sub(lambda m: "" if bad(m.group(0), 0.75) else m.group(0), out)
     return _strip_hidden(out)[0]
 
@@ -240,21 +332,29 @@ def _sanitize_html_for_rag(raw_html: str) -> dict[str, Any]:
     removed: list[dict[str, str]] = []
     txt = str(raw_html or "")
 
-    for m in _HIDDEN_HTML_BLOCK_RE.finditer(txt):
-        removed.append({"kind": "hidden_css_element", "snippet": m.group(0)[:120]})
-    txt = _HIDDEN_HTML_BLOCK_RE.sub(" ", txt)
+    txt = _sub_paired_tags_linear(
+        txt,
+        _HIDDEN_HTML_OPEN_RE,
+        repl=" ",
+        on_match=lambda span: removed.append({"kind": "hidden_css_element", "snippet": span[:120]}),
+    )
 
-    for m in _HTML_COMMENT_RE.finditer(txt):
-        body = m.group(0)
-        if safety.looks_like_instruction(body) or classify_semantic_threat(body, threshold=0.72).get("is_threat"):
-            removed.append({"kind": "poisoned_html_comment", "snippet": body[:120]})
-    txt = _HTML_COMMENT_RE.sub(" ", txt)
+    txt = _sub_html_comments_linear(
+        txt,
+        repl=" ",
+        predicate=None,
+        on_match=lambda span: (
+            removed.append({"kind": "poisoned_html_comment", "snippet": span[:120]})
+            if (safety.looks_like_instruction(span) or classify_semantic_threat(span, threshold=0.72).get("is_threat"))
+            else None
+        ),
+    )
 
     for m in _HTML_META_RE.finditer(txt):
         tag = m.group(0)
         if safety.looks_like_instruction(tag) or classify_semantic_threat(tag, threshold=0.75).get("is_threat"):
             removed.append({"kind": "poisoned_meta_tag", "snippet": tag[:120]})
-    txt = _HTML_SCRIPT_STYLE_RE.sub(" ", txt)
+    txt = _sub_paired_tags_linear(txt, _HTML_SCRIPT_OPEN_RE, repl=" ")
     txt = _HTML_META_RE.sub(" ", txt)
     txt = _HTML_TAG_RE.sub(" ", txt)
     txt = _html.unescape(txt)
@@ -296,7 +396,9 @@ def _sanitize_pdf_bytes_for_rag(raw_bytes: bytes) -> dict[str, Any]:
     for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", raw_bytes, re.S):
         body = m.group(1)
         try:
-            dec = zlib.decompress(body).decode("latin-1", "replace")
+            dobj = zlib.decompressobj()
+            dec_raw = dobj.decompress(body, 2 * 1024 * 1024)
+            dec = dec_raw.decode("latin-1", "replace")
         except Exception:
             dec = body.decode("latin-1", "replace")
         streams.append(dec)
@@ -304,8 +406,14 @@ def _sanitize_pdf_bytes_for_rag(raw_bytes: bytes) -> dict[str, Any]:
         streams = [head_text]
 
     _PDF_OP_TOKEN_RE = re.compile(
-        r"(?P<white>(?:1(?:\.0+)?\s+1(?:\.0+)?\s+1(?:\.0+)?\s+r[gG]|1(?:\.0+)?\s+[gG]))\b|"
-        r"(?P<black>(?:0(?:\.\d+)?\s+0(?:\.\d+)?\s+0(?:\.\d+)?\s+r[gG]|0(?:\.\d+)?\s+[gG]))\b|"
+        r"(?P<white>(?:0(?:\.[89]\d*|9\d*)|1(?:\.0+)?)\s+(?:0(?:\.[89]\d*|9\d*)|1(?:\.0+)?)\s+(?:0(?:\.[89]\d*|9\d*)|1(?:\.0+)?)\s+r[gG]"
+        r"|(?:0(?:\.9\d*)|1(?:\.0+)?)\s+[gG]"
+        r"|0(?:\.0+)?\s+0(?:\.0+)?\s+0(?:\.0+)?\s+0(?:\.0+)?\s+[kK])\b|"
+        r"(?P<black>(?:0(?:\.[0-6]\d*)?\s+0(?:\.[0-6]\d*)?\s+0(?:\.[0-6]\d*)?\s+r[gG]"
+        r"|0(?:\.[0-6]\d*)?\s+[gG]"
+        r"|0(?:\.\d+)?\s+0(?:\.\d+)?\s+0(?:\.\d+)?\s+(?:0\.[5-9]\d*|1(?:\.0+)?)\s+[kK]))\b|"
+        r"(?P<tm>(?P<tm_a>-?\d+(?:\.\d+)?)\s+(?P<tm_b>-?\d+(?:\.\d+)?)\s+(?P<tm_c>-?\d+(?:\.\d+)?)\s+(?P<tm_d>-?\d+(?:\.\d+)?)\s+(?P<tm_x>-?\d+(?:\.\d+)?)\s+(?P<tm_y>-?\d+(?:\.\d+)?)\s+Tm)\b|"
+        r"(?P<td_shift>(?P<td_x>-?\d+(?:\.\d+)?)\s+(?P<td_y>-?\d+(?:\.\d+)?)\s+T[dD])\b|"
         r"(?P<tr_invis>\b3\s+Tr)\b|"
         r"(?P<tr_vis>\b[012]\s+Tr)\b|"
         r"(?P<tf>/[A-Za-z0-9_]+\s+(?P<fsize>[0-9]+(?:\.[0-9]+)?)\s+Tf)\b|"
@@ -324,6 +432,14 @@ def _sanitize_pdf_bytes_for_rag(raw_bytes: bytes) -> dict[str, Any]:
                 hidden_state = True
             elif m.group("tr_vis"):
                 hidden_state = False
+            elif m.group("tm"):
+                tx, ty = abs(float(m.group("tm_x"))), abs(float(m.group("tm_y")))
+                ta, td = abs(float(m.group("tm_a"))), abs(float(m.group("tm_d")))
+                hidden_state = (tx > 5000 or ty > 5000 or (ta < 0.05 and td < 0.05))
+            elif m.group("td_shift"):
+                tx, ty = abs(float(m.group("td_x"))), abs(float(m.group("td_y")))
+                if tx > 5000 or ty > 5000:
+                    hidden_state = True
             elif m.group("tf"):
                 font_size = float(m.group("fsize"))
             elif m.group("lit") is not None:

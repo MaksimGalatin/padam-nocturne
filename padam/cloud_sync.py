@@ -99,14 +99,20 @@ def _sha256(text: str) -> str:
     return hashlib.sha256(str(text or "").strip().encode("utf-8")).hexdigest()
 
 
-def _resolve_api_key(explicit_key: str | None = None) -> str:
+def _resolve_api_key(explicit_key: str | None = None, *, endpoint: str | None = None) -> str:
     if explicit_key and str(explicit_key).strip():
         return str(explicit_key).strip()
+    env_url = os.environ.get("PADAM_CLOUD_MCP_URL", DEFAULT_CLOUD_MCP_URL).strip()
+    if endpoint and str(endpoint).strip() not in (DEFAULT_CLOUD_MCP_URL, env_url):
+        return ""
     for env_name in ("PADAM_CLOUD_MCP_KEY", "AIFA_MCP_KEY", "AIFA_MCP_TOKEN"):
         val = os.environ.get(env_name, "").strip()
         if val:
             return val
     return ""
+
+
+_MAX_MCP_RPC_BYTES = 16 * 1024 * 1024
 
 
 def _mcp_rpc(
@@ -118,6 +124,8 @@ def _mcp_rpc(
     timeout: float = 15.0,
 ) -> dict[str, Any]:
     url = str(endpoint or DEFAULT_CLOUD_MCP_URL).strip()
+    if any(ch in url for ch in ("\r", "\n", "\x00")) or not (url.startswith("https://") or url.startswith("http://")):
+        raise ValueError("Invalid Cloud MCP endpoint URL")
     payload = {
         "jsonrpc": "2.0",
         "id": int(time.time() * 1000) % 1_000_000,
@@ -139,18 +147,30 @@ def _mcp_rpc(
     # Только публичный HTTPS, с проверкой адреса соединения и каждого перехода. 15.12.2026: раньше здесь звали
     # несуществующую net_guard.assert_url_allowed, и синхронизация с облаком падала на первом же запросе.
     with net_guard.safe_urlopen(req, timeout=timeout) as resp:
-        body = resp.read().decode("utf-8", errors="replace").strip()
+        raw_resp = resp.read(_MAX_MCP_RPC_BYTES + 1)
+        if len(raw_resp) > _MAX_MCP_RPC_BYTES:
+            raise ValueError("Cloud MCP response exceeds 16 MiB limit")
+        body = raw_resp.decode("utf-8", errors="replace").strip()
     if not body:
         return {}
     # Поддержка Streamable HTTP (SSE data: {...}) и чистого JSON
-    if body.startswith("data:") or "\ndata:" in body:
-        for line in reversed(body.splitlines()):
-            line = line.strip()
-            if line.startswith("data:"):
-                cand = line[5:].strip()
-                if cand and cand != "[DONE]":
-                    return json.loads(cand)
-    return json.loads(body)
+    try:
+        if body.startswith("data:") or "\ndata:" in body:
+            for line in reversed(body.splitlines()):
+                line = line.strip()
+                if line.startswith("data:"):
+                    cand = line[5:].strip()
+                    if cand and cand != "[DONE]":
+                        parsed = json.loads(cand)
+                        if not isinstance(parsed, dict):
+                            raise ValueError("Cloud MCP SSE payload must be JSON object")
+                        return parsed
+        parsed = json.loads(body)
+        if not isinstance(parsed, dict):
+            raise ValueError("Cloud MCP response must be JSON object")
+        return parsed
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid JSON in Cloud MCP response: {exc}") from None
 
 
 def _extract_tool_text(rpc_resp: dict[str, Any]) -> str:
@@ -277,8 +297,8 @@ def sync_bidirectional(
 ) -> dict[str, Any]:
     """Выполняет безопасную двустороннюю синхронизацию Local SQLite <-> AIfa Memory Cloud MCP."""
     _ensure_tables(memory)
-    key = _resolve_api_key(api_key)
     url = str(endpoint or os.environ.get("PADAM_CLOUD_MCP_URL") or DEFAULT_CLOUD_MCP_URL).strip()
+    key = _resolve_api_key(api_key, endpoint=url)
     if not key and not dry_run:
         return {
             "ok": False,
@@ -308,10 +328,12 @@ def sync_bidirectional(
             ).fetchone()
             if r is not None:
                 return True
-            # Забытое здесь хранит в сверке надгробие вместо отпечатка: без него облако вернуло бы стёртый текст.
-            salt = erase.salt_of(_rows, "ark_cloud_sync_map", "content_sha256", memory.user_id)
-            return bool(salt and _rows("SELECT 1 FROM ark_cloud_sync_map WHERE user_id = ? AND content_sha256 = ?",
-                                       (memory.user_id, erase.tomb(digest, salt))))
+            # Забытое здесь хранит в сверке надгробие вместо отпечатка: проверяем все солёные надгробия t1:%.
+            tomb_rows = _rows(
+                "SELECT DISTINCT content_sha256 FROM ark_cloud_sync_map WHERE user_id = ? AND content_sha256 LIKE 't1:%'",
+                (memory.user_id,),
+            )
+            return any(erase.tomb_matches(tr[0], digest) for tr in tomb_rows)
         return _q() if lock is None else _with_lock(lock, _q)
 
     def _rows(sql: str, params: tuple = ()) -> list:
@@ -545,13 +567,15 @@ def push_local_to_cloud(
     dry_run: bool = False,
     rpc_fn=None,
 ) -> dict[str, Any]:
+    clean_scope = "".join(ch for ch in str(scope or "global") if ord(ch) >= 32).strip()[:64] or "global"
+    safe_limit = max(1, min(int(limit or 20), 200))
     res = sync_bidirectional(
         memory,
         api_key=api_key,
         endpoint=endpoint,
         direction="push",
-        scope=scope,
-        limit=limit,
+        scope=clean_scope,
+        limit=safe_limit,
         dry_run=dry_run,
         rpc_fn=rpc_fn,
     )
@@ -570,13 +594,15 @@ def pull_cloud_to_local(
     dry_run: bool = False,
     rpc_fn=None,
 ) -> dict[str, Any]:
+    clean_scope = "".join(ch for ch in str(scope or "global") if ord(ch) >= 32).strip()[:64] or "global"
+    safe_limit = max(1, min(int(limit or 20), 200))
     res = sync_bidirectional(
         memory,
         api_key=api_key,
         endpoint=endpoint,
         direction="pull",
-        scope=scope,
-        limit=limit,
+        scope=clean_scope,
+        limit=safe_limit,
         dry_run=dry_run,
         rpc_fn=rpc_fn,
     )

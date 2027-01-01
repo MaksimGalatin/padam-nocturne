@@ -225,9 +225,27 @@ def verify_file_claim(
     expected_sha256: str | None = None,
     contains: str | None = None,
     min_bytes: int = 1,
+    repo_root: str | Path | None = None,
 ) -> dict[str, Any]:
     """Детерминированно проверяет существование файла, размер, SHA-256 и подстроку."""
+    import os
+
+    raw_root = repo_root if repo_root is not None else os.environ.get("PADAM_REPO_ROOT")
     p = Path(path)
+    if raw_root:
+        root_res = Path(raw_root).resolve()
+        cand_res = (root_res / p).resolve() if not p.is_absolute() else p.resolve()
+        try:
+            cand_res.relative_to(root_res)
+        except ValueError:
+            return {
+                "kind": "file",
+                "target": str(p),
+                "valid": False,
+                "blocked": True,
+                "error": "outside_repo_root",
+            }
+        p = cand_res
     if not p.exists() or not p.is_file():
         return {
             "kind": "file",

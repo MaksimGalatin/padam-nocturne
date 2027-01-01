@@ -333,6 +333,21 @@ def scan_website_accessibility(
         try:
             context = browser.new_context(viewport={"width": 1280, "height": 800})
             page = context.new_page()
+
+            def _guard_route(route) -> None:
+                req_url = str(route.request.url or "")
+                low = req_url.lower()
+                if low in ("about:blank",) or low.startswith(("data:", "blob:")):
+                    route.continue_()
+                    return
+                try:
+                    net_guard.validate_outbound_url(req_url, allow_localhost=allow_localhost, require_https=False)
+                except Exception:
+                    route.abort()
+                    return
+                route.continue_()
+
+            page.route("**/*", _guard_route)
             while queue and len(visited) < limit_pages:
                 cur_url = queue.popleft()
                 if cur_url in visited:

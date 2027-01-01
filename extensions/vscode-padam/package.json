@@ -2,7 +2,7 @@
   "name": "padam-nocturne-mcp",
   "displayName": "PADAM NOCTURNE Memory (MCP)",
   "description": "Local memory for AI agents in one SQLite file: 9 MCP tools, guard against prompt injection, secret masking. Free for personal use, commercial use is paid.",
-  "version": "0.9.7",
+  "version": "0.9.8",
   "publisher": "code-eternal",
   "license": "SEE LICENSE IN LICENSE.txt",
   "engines": {
@@ -52,6 +52,7 @@
   "files": [
     "extension.js",
     "package.json",
+    "package-lock.json",
     "README.md",
     "CHANGELOG.md",
     "LICENSE.txt"

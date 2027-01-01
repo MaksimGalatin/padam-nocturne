@@ -15,7 +15,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Any
 
-from . import config, safety
+from . import config, roles, safety
 from .memory import Memory
 
 WORD_RE = re.compile(r"[a-zA-Zа-яА-ЯёЁ0-9_]{3,}")
@@ -42,11 +42,12 @@ def _ensure_table(mem: Memory) -> None:
 
 def _summarize_cluster(texts: list[str]) -> tuple[list[str], str]:
     freq: Counter[str] = Counter()
-    for t in texts:
+    clean_texts = [safety.redact(t)[0] for t in texts]
+    for t in clean_texts:
         for w in WORD_RE.findall(t.lower()):
             freq[w] += 1
     top_kw = [w for w, _ in freq.most_common(5)]
-    snippets = [t.strip().splitlines()[0][:120] for t in texts[:3] if t.strip()]
+    snippets = [t.strip().splitlines()[0][:120] for t in clean_texts[:3] if t.strip()]
     kw_part = ", ".join(top_kw) if top_kw else "general"
     summary = f"Topics ({kw_part}): " + " | ".join(snippets)
     return top_kw, summary
@@ -58,17 +59,20 @@ def detect_communities(
     scope: str | None = None,
     max_iter: int = 12,
     force: bool = False,
+    actor: Any = None,
 ) -> dict[str, Any]:
     """Строит сообщества графа методом Label Propagation и сохраняет сводки."""
     if not force and not config.mcp_communities_enabled():
         return {"enabled": False, "scope": scope, "communities": []}
 
     _ensure_table(mem)
+    vis_sql, vis_params, _ = roles.visibility_sql(actor)
     sql = (
         "SELECT id, scope, content FROM memory "
         "WHERE user_id = ? AND status = 'active' AND (quarantine_reason IS NULL OR quarantine_reason = '') "
+        + vis_sql + " "
     )
-    params: list[Any] = [mem.user_id]
+    params: list[Any] = [mem.user_id, *vis_params]
     if scope is not None:
         sql += "AND scope = ? "
         params.append(scope)
@@ -111,10 +115,12 @@ def detect_communities(
         groups[labels[nid]].append(nid)
 
     now = _utc_now()
-    if scope is not None:
-        mem.store.execute("DELETE FROM graph_community WHERE user_id = ? AND scope = ?", (mem.user_id, scope))
-    else:
-        mem.store.execute("DELETE FROM graph_community WHERE user_id = ?", (mem.user_id,))
+    can_cache = roles.is_owner(actor)
+    if can_cache:
+        if scope is not None:
+            mem.store.execute("DELETE FROM graph_community WHERE user_id = ? AND scope = ?", (mem.user_id, scope))
+        else:
+            mem.store.execute("DELETE FROM graph_community WHERE user_id = ?", (mem.user_id,))
 
     communities: list[dict[str, Any]] = []
     for root_lbl, members in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):
@@ -123,12 +129,13 @@ def detect_communities(
         kws, raw_summary = _summarize_cluster(texts)
         fenced_summary = safety.fence(raw_summary)
         cid = f"comm:{sc}:{root_lbl[:12]}"
-        mem.store.execute(
-            """INSERT OR REPLACE INTO graph_community
-               (community_id, user_id, scope, size, keywords_json, member_ids_json, summary, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            (cid, mem.user_id, sc, len(members), json.dumps(kws, ensure_ascii=False), json.dumps(members), raw_summary, now),
-        )
+        if can_cache:
+            mem.store.execute(
+                """INSERT OR REPLACE INTO graph_community
+                   (community_id, user_id, scope, size, keywords_json, member_ids_json, summary, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (cid, mem.user_id, sc, len(members), json.dumps(kws, ensure_ascii=False), json.dumps(members), raw_summary, now),
+            )
         communities.append({
             "community_id": cid,
             "scope": sc,
@@ -142,11 +149,11 @@ def detect_communities(
     return {"enabled": True, "scope": scope, "count": len(communities), "communities": communities}
 
 
-def get_communities(mem: Memory, *, scope: str | None = None, refresh: bool = True, force: bool = False) -> dict[str, Any]:
+def get_communities(mem: Memory, *, scope: str | None = None, refresh: bool = True, force: bool = False, actor: Any = None) -> dict[str, Any]:
     if not force and not config.mcp_communities_enabled():
         return {"enabled": False, "scope": scope, "communities": []}
-    if refresh:
-        return detect_communities(mem, scope=scope, force=force)
+    if refresh or not roles.is_owner(actor):
+        return detect_communities(mem, scope=scope, force=force, actor=actor)
     _ensure_table(mem)
     sql = "SELECT community_id, scope, size, keywords_json, member_ids_json, summary, updated_at FROM graph_community WHERE user_id = ? "
     params: list[Any] = [mem.user_id]

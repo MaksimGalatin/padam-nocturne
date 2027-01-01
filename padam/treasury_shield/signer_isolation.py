@@ -367,8 +367,11 @@ class IpcClient:
 
         if ":" in self.target and not Path(self.target).exists():
             host, port_s = self.target.rsplit(":", 1)
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            addr: Any = (host, int(port_s))
+            norm_host = host.strip("[]").lower()
+            if norm_host not in ("127.0.0.1", "localhost", "::1"):
+                raise IsolationError("ipc_target", f"remote TCP IPC target refused: {host!r}")
+            sock = socket.socket(socket.AF_INET6 if ":" in norm_host else socket.AF_INET, socket.SOCK_STREAM)
+            addr: Any = (norm_host, int(port_s))
         elif hasattr(socket, "AF_UNIX"):
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             addr = self.target

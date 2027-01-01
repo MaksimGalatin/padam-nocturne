@@ -28,11 +28,12 @@ from . import anchor, atomic_file, keyvault
 from .i18n import lang, t
 from .memory import Memory
 from .nocturne import Nocturne
+from .paths import in_home
 from .store import Store
 
 
 def default_demo_path() -> Path:
-    return Path.home() / ".padam" / "demo.db"
+    return in_home("demo.db")
 
 
 def is_demo(path: Path) -> bool:

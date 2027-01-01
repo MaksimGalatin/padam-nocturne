@@ -8,6 +8,7 @@ import hmac
 import http.client
 import ipaddress
 import json
+import secrets
 import socket
 import ssl
 import urllib.error
@@ -71,7 +72,14 @@ def ensure_tables(memory: Any) -> None:
         store._shield_webhook_ready = True
 
 
+_CGNAT_NET = ipaddress.ip_network("100.64.0.0/10")
+
+
 def _is_forbidden_ip(ip_obj: ipaddress._BaseAddress) -> bool:
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        ip_obj = ip_obj.ipv4_mapped
+    if isinstance(ip_obj, ipaddress.IPv4Address) and ip_obj in _CGNAT_NET:
+        return True
     return bool(
         ip_obj.is_private
         or ip_obj.is_loopback
@@ -93,17 +101,18 @@ def _resolve_pinned_ips(url: str, *, allow_localhost: bool = False) -> tuple[str
     host = parsed.hostname or ""
     if not host:
         raise ValueError("webhook URL has empty host")
-    if parsed.scheme == "http" and host not in ("127.0.0.1", "localhost", "::1") and not allow_localhost:
+    is_local_name = host.lower() in ("127.0.0.1", "localhost", "::1")
+    if parsed.scheme == "http" and not (allow_localhost and is_local_name):
         raise ValueError("external webhook URL must use https://")
 
     pinned: list[str] = []
-    if allow_localhost and host in ("localhost", "127.0.0.1", "::1"):
-        return u, ["127.0.0.1" if host in ("localhost", "127.0.0.1") else "::1"]
+    if allow_localhost and is_local_name:
+        return u, ["127.0.0.1" if host.lower() in ("localhost", "127.0.0.1") else "::1"]
 
     # Сначала проверяем литеральный IP без DNS (защита от 0.0.0.0, 169.254.169.254 и в оффлайне)
     try:
         lit_ip = ipaddress.ip_address(host.strip("[]"))
-        if not allow_localhost and _is_forbidden_ip(lit_ip):
+        if _is_forbidden_ip(lit_ip) and not (allow_localhost and lit_ip.is_loopback):
             raise ValueError(f"SSRF blocked: private/loopback target {lit_ip}")
         return u, [str(lit_ip)]
     except ValueError as ve:
@@ -117,15 +126,16 @@ def _resolve_pinned_ips(url: str, *, allow_localhost: bool = False) -> tuple[str
         for info in infos:
             raw_ip = str(info[4][0]).split("%")[0]
             ip_obj = ipaddress.ip_address(raw_ip)
-            if not allow_localhost and _is_forbidden_ip(ip_obj):
+            if _is_forbidden_ip(ip_obj) and not (allow_localhost and ip_obj.is_loopback):
                 raise ValueError(f"SSRF blocked: private/loopback target {ip_obj}")
             if raw_ip not in pinned:
                 pinned.append(raw_ip)
     except socket.gaierror:
         # Оффлайн-конфигурация (dry-run / CI): доменные имена без DNS допустимы на этапе configure,
         # но явные локальные адреса блокируются всегда; при реальной отправке DNS обязателен.
-        if host.lower() in ("localhost", "localhost.localdomain") or host.lower().endswith(".local"):
-            raise ValueError("SSRF blocked: localhost target")
+        low_h = host.lower().rstrip(".")
+        if low_h in ("localhost", "localhost.localdomain", "metadata.google.internal") or low_h.endswith((".local", ".internal", ".localhost")):
+            raise ValueError("SSRF blocked: internal/localhost target")
     return u, pinned
 
 
@@ -217,6 +227,38 @@ def get_webhook_config(memory: Any) -> dict[str, Any]:
     }
 
 
+def _wrap_webhook_secret(memory: Any, raw: str) -> str:
+    if not raw or raw.startswith("k1:"):
+        return raw
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from . import integrity
+        key, _ = integrity.owner_key(memory.store)
+        aes = hashlib.sha256(b"padam-webhook-hmac-v1|" + key).digest()
+        nonce = secrets.token_bytes(12)
+        aad = f"padam-webhook-hmac|{getattr(memory, 'user_id', 'default')}".encode("utf-8")
+        ct = AESGCM(aes).encrypt(nonce, raw.encode("utf-8"), aad)
+        return "k1:" + (nonce + ct).hex()
+    except Exception:
+        return raw
+
+
+def _unwrap_webhook_secret(memory: Any, stored: str) -> str:
+    s = str(stored or "")
+    if not s.startswith("k1:"):
+        return s
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from . import integrity
+        key, _ = integrity.owner_key(memory.store)
+        aes = hashlib.sha256(b"padam-webhook-hmac-v1|" + key).digest()
+        blob = bytes.fromhex(s[3:])
+        aad = f"padam-webhook-hmac|{getattr(memory, 'user_id', 'default')}".encode("utf-8")
+        return AESGCM(aes).decrypt(blob[:12], blob[12:], aad).decode("utf-8")
+    except Exception:
+        return ""
+
+
 def configure_webhook(
     memory: Any,
     *,
@@ -239,7 +281,10 @@ def configure_webhook(
         raise ValueError("webhook url is required when enabled=True")
 
     prev = memory.store.one("SELECT secret_hmac FROM shield_webhook_config WHERE user_id = ?", (memory.user_id,))
-    sec = str(secret_hmac) if secret_hmac is not None else (str(prev["secret_hmac"]) if prev else "")
+    sec_raw = str(secret_hmac) if secret_hmac is not None else (
+        _unwrap_webhook_secret(memory, str(prev["secret_hmac"])) if prev else ""
+    )
+    sec = _wrap_webhook_secret(memory, sec_raw) if sec_raw else ""
     now = _utc_now()
     memory.store.execute(
         """INSERT INTO shield_webhook_config (user_id, enabled, format, url, min_severity, secret_hmac, updated_at)
@@ -313,7 +358,7 @@ def build_webhook_payload(
 
     if f == "cef":
         cef_sev = _SEV_CEF.get(sev, 8)
-        esc = lambda s: str(s).replace("\\", "\\\\").replace("|", "\\|").replace("=", "\\=")  # noqa: E731
+        esc = lambda s: str(s).replace("\r", " ").replace("\n", " ").replace("\\", "\\\\").replace("|", "\\|").replace("=", "\\=")  # noqa: E731
         cef_line = (
             f"CEF:0|CODE Eternal|PADAM Agentic Shield|{__version__}|{esc(event_type)}|{esc(safe_title)}|{cef_sev}|"
             f"rt={esc(ts)} suser={esc(safe_agent)} msg={esc(safe_detail)}"
@@ -397,7 +442,7 @@ def dispatch_webhook_event(
 
     headers = {"Content-Type": "application/json; charset=utf-8", "User-Agent": f"PADAM-Shield/{__version__}"}
     row_sec = memory.store.one("SELECT secret_hmac FROM shield_webhook_config WHERE user_id = ?", (memory.user_id,))
-    sec_val = str(row_sec["secret_hmac"] or "") if row_sec else ""
+    sec_val = _unwrap_webhook_secret(memory, str(row_sec["secret_hmac"] or "")) if row_sec else ""
     if sec_val:
         sig = hmac.new(sec_val.encode("utf-8"), body_bytes, hashlib.sha256).hexdigest()
         headers["X-PADAM-Signature-256"] = f"sha256={sig}"

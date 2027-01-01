@@ -775,8 +775,10 @@ def _g072_quorum_dual_rpc_consensus(c: ShieldExecutionContext) -> tuple[bool, st
 
 def _g073_quorum_no_provider_duplication(c: ShieldExecutionContext) -> tuple[bool, str]:
     if len(c.rpc_dual_results) >= 2:
-        provs = [str(r.get("provider", "")) for r in c.rpc_dual_results if r.get("provider")]
-        if len(provs) >= 2 and len(set(provs)) < 2:
+        provs = [str(r.get("provider", "")).strip() for r in c.rpc_dual_results if str(r.get("provider", "")).strip()]
+        if len(provs) != len(c.rpc_dual_results):
+            return _fail("quorum_missing_provider: every RPC result must specify a non-empty provider")
+        if len(set(provs)) < len(provs):
             return _fail("quorum_same_provider: independent RPC providers required")
     return _ok()
 

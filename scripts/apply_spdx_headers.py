@@ -31,7 +31,7 @@ TARGET_DIRS = (
     "packages",
     ".github",
     "android/app/src",
-    "desktop/src-tauri/src",
+    "desktop/tauri/src",
 )
 
 EXT_PREFIX = {

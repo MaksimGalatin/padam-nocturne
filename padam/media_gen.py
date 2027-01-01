@@ -128,6 +128,13 @@ def _render_html_to_files(
     png_path.parent.mkdir(parents=True, exist_ok=True)
     with _chromium() as browser:
         page = browser.new_page(viewport={"width": int(width), "height": int(height)}, device_scale_factor=1)
+        # Блокируем все внешние/локальные запросы браузера при рендере HTML/SVG (anti-SSRF).
+        page.route(
+            "**/*",
+            lambda route: route.continue_()
+            if route.request.url in ("about:blank",) or route.request.url.startswith("data:")
+            else route.abort(),
+        )
         page.set_content(safe_html, wait_until="load")
         page.screenshot(path=str(png_path), type="png", full_page=False)
         if pdf_path is not None:
@@ -437,8 +444,10 @@ def _try_cloudflare_flux(prompt: str, *, out_path: Path, steps: int = 4) -> dict
         headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
         method="POST",
     )
-    with net_guard.urlopen(req, timeout=45) as resp:
-        raw = resp.read()
+    with net_guard.safe_urlopen(req, timeout=45, allow_localhost=False, require_https=True) as resp:
+        raw = resp.read(32 * 1024 * 1024 + 1)
+    if len(raw) > 32 * 1024 * 1024:
+        raise RuntimeError("Cloudflare Workers AI response exceeded 32 MiB limit")
     ctype = (resp.headers.get("Content-Type") or "").lower()
     if "application/json" in ctype:
         obj = json.loads(raw.decode("utf-8"))

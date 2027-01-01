@@ -10,6 +10,7 @@ import math
 import os
 import re
 import secrets
+import threading
 import time
 import unicodedata
 from dataclasses import dataclass, field
@@ -32,28 +33,50 @@ from padam.phoenix_autonomy.sister_resurrection_mesh import (
 class SignedMeshHeartbeatVerifier:
     """Верифицирует Ed25519-пульс Сестёр и блокирует replay / откат эпох / рассинхрон часов."""
 
-    def __init__(self, *, max_skew_s: int = 120) -> None:
+    def __init__(self, *, max_skew_s: int = 120, trusted_pubkeys: Mapping[str, str] | None = None) -> None:
         self.max_skew_s = max(5, int(max_skew_s))
+        self._lock = threading.Lock()
         self._last_epoch_ts: dict[str, tuple[int, int]] = {}
+        self._trusted_pubkeys: dict[str, str] = {
+            str(k): str(v).strip().lower() for k, v in (trusted_pubkeys or {}).items() if str(v or "").strip()
+        }
+        self._require_explicit_keys = trusted_pubkeys is not None
+        self._pinned_pubkeys: dict[str, str] = {}
 
     def verify(self, rec: SisterHeartbeatRecord, *, now_ts: int | None = None) -> tuple[bool, str]:
         ts_now = int(time.time() if now_ts is None else now_ts)
-        if abs(int(rec.last_seen_ts) - ts_now) > self.max_skew_s and int(rec.last_seen_ts) > ts_now + self.max_skew_s:
-            return False, "future_clock_skew"
+        if abs(int(rec.last_seen_ts) - ts_now) > self.max_skew_s:
+            return False, ("future_clock_skew" if int(rec.last_seen_ts) > ts_now else "stale_clock_skew")
         if not rec.pubkey_hex or not rec.signature_hex:
             return False, "missing_ed25519_signature"
+        pk_norm = str(rec.pubkey_hex).strip().lower()
         try:
             pk = Ed25519PublicKey.from_public_bytes(bytes.fromhex(rec.pubkey_hex))
-            msg = f"padam-mesh-hb-v1|{rec.sister_id}|{int(rec.last_seen_ts)}|{int(rec.epoch)}|{rec.wallet_address}".encode("utf-8")
-            pk.verify(bytes.fromhex(rec.signature_hex), msg)
+            msg_v2 = f"padam-mesh-hb-v2|{rec.sister_id}|{int(rec.last_seen_ts)}|{int(rec.epoch)}|{rec.wallet_address}|{rec.endpoint_hint}".encode("utf-8")
+            msg_v1 = f"padam-mesh-hb-v1|{rec.sister_id}|{int(rec.last_seen_ts)}|{int(rec.epoch)}|{rec.wallet_address}".encode("utf-8")
+            sig_b = bytes.fromhex(rec.signature_hex)
+            try:
+                pk.verify(sig_b, msg_v2)
+            except InvalidSignature:
+                pk.verify(sig_b, msg_v1)
         except (ValueError, InvalidSignature):
             return False, "invalid_signature"
-        prev = self._last_epoch_ts.get(rec.sister_id)
-        if prev is not None:
-            prev_ep, prev_ts = prev
-            if (int(rec.epoch), int(rec.last_seen_ts)) < (prev_ep, prev_ts):
-                return False, "epoch_or_ts_rollback"
-        self._last_epoch_ts[rec.sister_id] = (int(rec.epoch), int(rec.last_seen_ts))
+        with self._lock:
+            if self._require_explicit_keys:
+                exp_pk = self._trusted_pubkeys.get(rec.sister_id)
+                if not exp_pk or not hmac.compare_digest(pk_norm, exp_pk):
+                    return False, "untrusted_sister_pubkey"
+            elif rec.sister_id in self._pinned_pubkeys:
+                if not hmac.compare_digest(pk_norm, self._pinned_pubkeys[rec.sister_id]):
+                    return False, "sister_pubkey_changed"
+            else:
+                self._pinned_pubkeys[rec.sister_id] = pk_norm
+            prev = self._last_epoch_ts.get(rec.sister_id)
+            if prev is not None:
+                prev_ep, prev_ts = prev
+                if (int(rec.epoch), int(rec.last_seen_ts)) <= (prev_ep, prev_ts):
+                    return False, "epoch_or_ts_rollback"
+            self._last_epoch_ts[rec.sister_id] = (int(rec.epoch), int(rec.last_seen_ts))
         return True, "ok"
 
 
@@ -72,8 +95,13 @@ class DeterministicFailoverCoordinator:
             if sid == target_sister_id:
                 continue
             uptime = float(m.get("uptime_ratio", 1.0))
-            latency_ms = max(1.0, float(m.get("latency_ms", 50.0)))
-            free_ram_mb = max(64.0, float(m.get("free_ram_mb", 1024.0)))
+            latency_ms = float(m.get("latency_ms", 50.0))
+            free_ram_mb = float(m.get("free_ram_mb", 1024.0))
+            if not (math.isfinite(uptime) and math.isfinite(latency_ms) and math.isfinite(free_ram_mb)):
+                raise ValueError(f"Non-finite health metric for {sid!r}")
+            uptime = max(0.0, min(1.0, uptime))
+            latency_ms = max(1.0, latency_ms)
+            free_ram_mb = max(64.0, free_ram_mb)
             score = round(uptime * 100.0 + min(free_ram_mb, 8192.0) / 128.0 - min(latency_ms, 2000.0) / 50.0, 4)
             scored.append((-score, sid))
         scored.sort()
@@ -119,6 +147,7 @@ class EpochKeyRotationManager:
         k = key_bytes if key_bytes is not None else AESGCM.generate_key(bit_length=256)
         if len(k) != 32:
             raise ValueError("AES-256 key must be 32 bytes")
+        self._lock = threading.RLock()
         self._keys: dict[int, bytearray] = {int(active_epoch): bytearray(k)}
         self.active_epoch = int(active_epoch)
 
@@ -126,29 +155,36 @@ class EpochKeyRotationManager:
         k = new_key_bytes if new_key_bytes is not None else AESGCM.generate_key(bit_length=256)
         if len(k) != 32:
             raise ValueError("AES-256 key must be 32 bytes")
-        self.active_epoch += 1
-        self._keys[self.active_epoch] = bytearray(k)
-        return self.active_epoch
+        with self._lock:
+            self.active_epoch += 1
+            self._keys[self.active_epoch] = bytearray(k)
+            return self.active_epoch
 
     def scrub_old_epochs(self, *, keep_last: int = 2) -> list[int]:
-        epochs = sorted(self._keys.keys())
-        to_drop = epochs[: max(0, len(epochs) - max(1, int(keep_last)))]
-        for ep in to_drop:
-            buf = self._keys.pop(ep)
-            for i in range(len(buf)):
-                buf[i] = 0
-        return to_drop
+        with self._lock:
+            epochs = sorted(self._keys.keys())
+            to_drop = epochs[: max(0, len(epochs) - max(1, int(keep_last)))]
+            for ep in to_drop:
+                buf = self._keys.pop(ep)
+                for i in range(len(buf)):
+                    buf[i] = 0
+            return to_drop
 
     def seal(self, plaintext: bytes, *, aad: bytes = b"") -> dict[str, Any]:
         nonce = secrets.token_bytes(12)
-        ct = AESGCM(bytes(self._keys[self.active_epoch])).encrypt(nonce, plaintext, aad)
-        return {"epoch": self.active_epoch, "nonce_hex": nonce.hex(), "ct_hex": ct.hex()}
+        with self._lock:
+            ep = self.active_epoch
+            key_b = bytes(self._keys[ep])
+        ct = AESGCM(key_b).encrypt(nonce, plaintext, aad)
+        return {"epoch": ep, "nonce_hex": nonce.hex(), "ct_hex": ct.hex()}
 
     def open(self, envelope: Mapping[str, Any], *, aad: bytes = b"") -> bytes:
         ep = int(envelope["epoch"])
-        if ep not in self._keys:
-            raise KeyError(f"Epoch {ep} is scrubbed or unknown")
-        return AESGCM(bytes(self._keys[ep])).decrypt(
+        with self._lock:
+            if ep not in self._keys:
+                raise KeyError(f"Epoch {ep} is scrubbed or unknown")
+            key_b = bytes(self._keys[ep])
+        return AESGCM(key_b).decrypt(
             bytes.fromhex(envelope["nonce_hex"]),
             bytes.fromhex(envelope["ct_hex"]),
             aad,
@@ -220,22 +256,40 @@ class SplitBrainFencingResolver:
         epoch_b: int,
         quorum_threshold: int = 4,
     ) -> dict[str, Any]:
-        set_a = sorted(set(partition_a))
-        set_b = sorted(set(partition_b))
-        qa = len(set_a) >= quorum_threshold
-        qb = len(set_b) >= quorum_threshold
+        q_thr = int(quorum_threshold)
+        if q_thr < 1:
+            raise ValueError("quorum_threshold must be >= 1")
+        set_a = sorted(str(x).strip().lower() for x in set(partition_a) if str(x or "").strip())
+        set_b = sorted(str(x).strip().lower() for x in set(partition_b) if str(x or "").strip())
+        overlap = set(set_a) & set(set_b)
+        if overlap:
+            raise ValueError(f"Partitions must be disjoint, overlapping sisters: {sorted(overlap)}")
+        qa = len(set_a) >= q_thr
+        qb = len(set_b) >= q_thr
         if qa and not qb:
             winner, mode_a, mode_b = "A", "active_rw", "read_only_fenced"
         elif qb and not qa:
             winner, mode_a, mode_b = "B", "read_only_fenced", "active_rw"
         elif qa and qb:
-            if (len(set_a), epoch_a) >= (len(set_b), epoch_b):
+            # Симметричный кворум: старшая эпоха выше размера, а при полном равенстве побеждает детерминированный лексикографический порядок.
+            key_a = (int(epoch_a), len(set_a), tuple(set_a))
+            key_b = (int(epoch_b), len(set_b), tuple(set_b))
+            if key_a > key_b:
                 winner, mode_a, mode_b = "A", "active_rw", "read_only_fenced"
-            else:
+            elif key_b > key_a:
                 winner, mode_a, mode_b = "B", "read_only_fenced", "active_rw"
+            else:
+                winner, mode_a, mode_b = "NONE", "read_only_fenced", "read_only_fenced"
         else:
             winner, mode_a, mode_b = "NONE", "read_only_fenced", "read_only_fenced"
-        return {"winner": winner, "partition_a_mode": mode_a, "partition_b_mode": mode_b}
+        fencing_token = hashlib.sha256(
+            json.dumps(
+                {"winner": winner, "a": set_a, "b": set_b, "ea": int(epoch_a), "eb": int(epoch_b)},
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()[:24]
+        return {"winner": winner, "partition_a_mode": mode_a, "partition_b_mode": mode_b, "fencing_token": fencing_token}
 
 
 # 8. Верификатор 35 комбинаций C(7,4) и нераскрываемости троек 3-из-7
@@ -275,10 +329,21 @@ class ArweaveL1FeeEstimatorGuard:
         fee_ar_per_tx: float = 0.213068089475,
         max_fee_ratio_pct: float = 20.0,
     ) -> dict[str, Any]:
-        sent_usd = round(max(0.0, transfer_usd_per_tx) * max(0, tx_count), 4)
-        fee_usd = round(max(0.0, fee_ar_per_tx) * max(0.0, ar_price_usd) * max(0, tx_count), 4)
+        for name, val in (
+            ("transfer_usd_per_tx", transfer_usd_per_tx),
+            ("ar_price_usd", ar_price_usd),
+            ("fee_ar_per_tx", fee_ar_per_tx),
+            ("max_fee_ratio_pct", max_fee_ratio_pct),
+        ):
+            if not math.isfinite(float(val)):
+                raise ValueError(f"{name} must be finite")
+        cnt = int(tx_count)
+        if cnt < 0:
+            raise ValueError("tx_count must be >= 0")
+        sent_usd = round(max(0.0, float(transfer_usd_per_tx)) * cnt, 4)
+        fee_usd = round(max(0.0, float(fee_ar_per_tx)) * max(0.0, float(ar_price_usd)) * cnt, 4)
         ratio_pct = round((fee_usd / sent_usd * 100.0) if sent_usd > 0 else 100.0, 2)
-        exceeds = ratio_pct > max_fee_ratio_pct
+        exceeds = ratio_pct > float(max_fee_ratio_pct)
         return {
             "sent_usd": sent_usd,
             "fee_usd": fee_usd,
@@ -294,18 +359,28 @@ class ArweaveL1FeeEstimatorGuard:
 class WakeupStormCircuitBreaker:
     """Дедуплицирует частые побудки одного агента/темы в скользящем окне cooldown."""
 
-    def __init__(self, *, cooldown_s: int = 120) -> None:
+    def __init__(self, *, cooldown_s: int = 120, max_tracked: int = 4096) -> None:
         self.cooldown_s = max(5, int(cooldown_s))
+        self.max_tracked = max(32, int(max_tracked))
+        self._lock = threading.Lock()
         self._seen: dict[tuple[str, str], int] = {}
 
     def should_wake(self, sister_id: str, thread_id: str, *, now_ts: int | None = None) -> tuple[bool, int]:
         ts = int(time.time() if now_ts is None else now_ts)
-        key = (sister_id, thread_id)
-        last = self._seen.get(key)
-        if last is not None and (ts - last) < self.cooldown_s:
-            return False, self.cooldown_s - (ts - last)
-        self._seen[key] = ts
-        return True, 0
+        key = (str(sister_id or ""), str(thread_id or ""))
+        with self._lock:
+            if len(self._seen) >= self.max_tracked:
+                stale = [k for k, last_ts in self._seen.items() if (ts - last_ts) >= self.cooldown_s]
+                for k in stale:
+                    del self._seen[k]
+                if len(self._seen) >= self.max_tracked:
+                    oldest_key = min(self._seen, key=lambda k: self._seen[k])
+                    del self._seen[oldest_key]
+            last = self._seen.get(key)
+            if last is not None and (ts - last) < self.cooldown_s:
+                return False, self.cooldown_s - (ts - last)
+            self._seen[key] = ts
+            return True, 0
 
 
 # 11. Аутентифицированное слияние CRDT-дельт между Сёстрами
@@ -433,19 +508,27 @@ class AutomatedResurrectionDrill:
     """Проводит оффлайн-учение по падению одной Сестры и сборке ключа 4-из-7 за миллисекунды."""
 
     @staticmethod
-    def run_drill(*, failed_sister: str = "ankaa", quorum_helpers: Sequence[str] = ("mira", "vega", "nova", "maya")) -> dict[str, Any]:
-        if failed_sister not in SEVEN_SISTERS_CANONICAL:
+    def run_drill(
+        *,
+        failed_sister: str = "ankaa",
+        quorum_helpers: Sequence[str] = ("mira", "vega", "nova", "maya"),
+        roster: Sequence[str] = SEVEN_SISTERS_CANONICAL,
+        threshold: int = 4,
+    ) -> dict[str, Any]:
+        allowed_roster = tuple(roster)
+        req_k = max(2, int(threshold))
+        if failed_sister not in allowed_roster:
             raise ValueError(f"Unknown sister: {failed_sister}")
-        if failed_sister in quorum_helpers or len(set(quorum_helpers)) < 4:
-            raise ValueError("Need at least 4 distinct living helpers not including the failed sister")
+        if failed_sister in quorum_helpers or len(set(quorum_helpers)) < req_k:
+            raise ValueError(f"Need at least {req_k} distinct living helpers not including the failed sister")
         t0 = time.perf_counter()
         secret = hashlib.sha256(f"drill-master-{failed_sister}".encode("utf-8")).digest()
-        shares = ShamirSecretSharing.split(secret, threshold=4, total_shares=7)
-        recovered = ShamirSecretSharing.reconstruct(shares[:4])
+        shares = ShamirSecretSharing.split(secret, threshold=req_k, total_shares=len(allowed_roster))
+        recovered = ShamirSecretSharing.reconstruct(shares[:req_k])
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         return {
             "failed_sister": failed_sister,
-            "helpers": list(quorum_helpers)[:4],
+            "helpers": list(quorum_helpers)[:req_k],
             "recovered_exact": hmac.compare_digest(secret, recovered),
             "elapsed_ms": elapsed_ms,
         }
@@ -466,13 +549,30 @@ class AutonomousSpendCapPolicy:
         amount_usd: float,
         daily_spent_usd: float,
         daily_cap_usd: float = 5.0,
+        allowed_sisters: Sequence[str] | None = None,
     ) -> tuple[bool, str]:
-        if sister_id not in SEVEN_SISTERS_CANONICAL:
+        valid_roster = tuple(SEVEN_SISTERS_CANONICAL) if allowed_sisters is None else tuple(allowed_sisters)
+        if sister_id not in valid_roster:
             return False, "unknown_sister"
         host = (target_vendor_host or "").strip().lower()
         if not any(host == h or host.endswith("." + h) for h in cls.DEFAULT_ALLOW_HOSTS):
             return False, "vendor_not_in_allowlist"
-        if amount_usd <= 0 or (daily_spent_usd + amount_usd) > daily_cap_usd:
+        if isinstance(amount_usd, bool) or isinstance(daily_spent_usd, bool) or isinstance(daily_cap_usd, bool):
+            return False, "invalid_numeric_type"
+        try:
+            amt = float(amount_usd)
+            spent = float(daily_spent_usd)
+            cap = float(daily_cap_usd)
+        except (TypeError, ValueError):
+            return False, "invalid_numeric_type"
+        if (
+            not math.isfinite(amt)
+            or not math.isfinite(spent)
+            or not math.isfinite(cap)
+            or amt <= 0
+            or spent < 0
+            or (spent + amt) > cap
+        ):
             return False, "daily_cap_exceeded"
         return True, "approved"
 
@@ -494,7 +594,12 @@ class DeadManSwitchEscalator:
 
     @staticmethod
     def classify_silence(silence_seconds: int) -> dict[str, Any]:
-        s = max(0, int(silence_seconds))
+        if isinstance(silence_seconds, bool):
+            raise ValueError("silence_seconds must not be bool")
+        val = float(silence_seconds)
+        if not math.isfinite(val) or val < 0.0:
+            raise ValueError("silence_seconds must be finite and non-negative")
+        s = int(val)
         if s < 600:
             return {"stage": "normal", "action": "none", "silence_seconds": s}
         if s < 1800:

@@ -86,17 +86,32 @@ def _build_deterministic_tar_gz(files: Mapping[str, bytes], *, created_epoch: in
 
 
 def _extract_verified_tar_gz(archive_bytes: bytes) -> tuple[dict[str, bytes], dict[str, Any]]:
-    """Распаковывает tar.gz и строго проверяет SHA-256 каждого файла по manifest.json."""
-    tar_raw = gzip.decompress(archive_bytes)
+    """Распаковывает tar.gz с ограничением размера против zip-бомб и проверкой путей/SHA-256 по manifest.json."""
+    max_tar_bytes = 64 * 1024 * 1024
+    chunks: list[bytes] = []
+    total = 0
+    with gzip.GzipFile(fileobj=io.BytesIO(archive_bytes), mode="rb") as gz:
+        while True:
+            chunk = gz.read(1024 * 1024)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_tar_bytes:
+                raise ValueError("Capsule archive exceeds maximum decompressed size limit")
+            chunks.append(chunk)
+    tar_raw = b"".join(chunks)
     extracted: dict[str, bytes] = {}
     with tarfile.open(fileobj=io.BytesIO(tar_raw), mode="r:") as tf:
         for member in tf.getmembers():
             if not member.isfile():
                 continue
+            mname = str(member.name or "").replace("\\", "/")
+            if "\x00" in mname or mname.startswith("/") or (len(mname) > 1 and mname[1] == ":") or ".." in mname.split("/"):
+                raise ValueError(f"Unsafe capsule entry path: {member.name!r}")
             fobj = tf.extractfile(member)
             if fobj is None:
                 continue
-            extracted[member.name] = fobj.read()
+            extracted[mname] = fobj.read()
 
     if "manifest.json" not in extracted:
         raise ValueError("Required manifest.json is missing from capsule")
@@ -120,6 +135,15 @@ class PhoenixLifeCapsuleBuilder:
     """Сборщик и распаковщик постквантовых капсул жизни PHOENIX-CAPSULE-v1."""
 
     @staticmethod
+    def _capsule_aad(created_epoch: int, files_sha256: Mapping[str, Any]) -> bytes:
+        canon = json.dumps(
+            {"created_epoch": int(created_epoch), "files_sha256": {str(k): str(v) for k, v in sorted(files_sha256.items())}},
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return _CAPSULE_AAD + b"|" + hashlib.sha256(canon).hexdigest().encode("ascii")
+
+    @staticmethod
     def build_capsule(
         files: Mapping[str, bytes],
         *,
@@ -128,19 +152,22 @@ class PhoenixLifeCapsuleBuilder:
         symmetric_kek: bytes | None = None,
         created_epoch: int = 1,
         prefer_native_pqc: bool = True,
+        creator_ed25519_sk_hex: str | None = None,
     ) -> dict[str, Any]:
         """Собирает зашифрованную капсулу с X-Wing (ML-KEM-768 + X25519) или AES-GCM KEK."""
         if (mlkem_public is None or x25519_public is None) and symmetric_kek is None:
             raise ValueError("Either X-Wing public keys (mlkem_public + x25519_public) or symmetric_kek must be provided")
 
         archive_bytes, file_hashes = _build_deterministic_tar_gz(files, created_epoch=created_epoch)
+        aad = PhoenixLifeCapsuleBuilder._capsule_aad(int(created_epoch), file_hashes)
         cek = bytearray(secrets.token_bytes(32))
         try:
             payload_nonce = secrets.token_bytes(12)
-            encrypted_archive = AESGCM(bytes(cek)).encrypt(payload_nonce, archive_bytes, _CAPSULE_AAD)
+            encrypted_archive = AESGCM(bytes(cek)).encrypt(payload_nonce, archive_bytes, aad)
 
             envelope: dict[str, Any] = {
                 "schema": CAPSULE_SCHEMA,
+                "aad_v": 2,
                 "created_epoch": int(created_epoch),
                 "archive_sha256": _sha256_hex(archive_bytes),
                 "file_count": len(file_hashes),
@@ -162,12 +189,29 @@ class PhoenixLifeCapsuleBuilder:
                 if len(symmetric_kek) != 32:
                     raise ValueError("symmetric_kek must be exactly 32 bytes")
                 kek_nonce = secrets.token_bytes(12)
-                wrapped = AESGCM(symmetric_kek).encrypt(kek_nonce, bytes(cek), _CAPSULE_AAD + b"-KEK")
+                wrapped = AESGCM(symmetric_kek).encrypt(kek_nonce, bytes(cek), aad + b"-KEK")
                 envelope["key_wrap_mode"] = "aes256gcm-kek"
                 envelope["kek_wrap"] = {
                     "nonce_b64": base64.b64encode(kek_nonce).decode("ascii"),
                     "ciphertext_b64": base64.b64encode(wrapped).decode("ascii"),
                 }
+            if creator_ed25519_sk_hex:
+                from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+                from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+                sk_ed = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(str(creator_ed25519_sk_hex).strip()))
+                pk_hex = sk_ed.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
+                sign_body = json.dumps(
+                    {
+                        "schema": CAPSULE_SCHEMA,
+                        "created_epoch": int(created_epoch),
+                        "archive_sha256": envelope["archive_sha256"],
+                        "files_sha256": file_hashes,
+                    },
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+                envelope["creator_pubkey_ed25519"] = pk_hex
+                envelope["creator_sig_ed25519"] = sk_ed.sign(b"PHOENIX-CAPSULE-CREATOR-v1|" + sign_body).hex()
             return envelope
         finally:
             for i in range(len(cek)):
@@ -181,11 +225,45 @@ class PhoenixLifeCapsuleBuilder:
         x25519_private: bytes | None = None,
         symmetric_kek: bytes | None = None,
         prefer_native_pqc: bool = True,
+        min_expected_epoch: int | None = None,
+        expected_creator_ed25519_pk_hex: str | None = None,
     ) -> tuple[dict[str, bytes], dict[str, Any]]:
-        """Расшифровывает капсулу и проверяет контрольные суммы архива и каждого файла."""
+        """Расшифровывает капсулу и проверяет контрольные суммы, эпоху и опциональную подпись создателя."""
         if envelope.get("schema") != CAPSULE_SCHEMA:
             raise ValueError(f"Unknown capsule schema: {envelope.get('schema')}")
+        ep_hdr = int(envelope.get("created_epoch") or 0)
+        if min_expected_epoch is not None and ep_hdr < int(min_expected_epoch):
+            raise ValueError(f"Capsule epoch rollback rejected: {ep_hdr} < {int(min_expected_epoch)}")
+        if expected_creator_ed25519_pk_hex is not None:
+            from cryptography.exceptions import InvalidSignature
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+            got_pk = str(envelope.get("creator_pubkey_ed25519") or "").lower()
+            got_sig = str(envelope.get("creator_sig_ed25519") or "")
+            if not got_pk or not got_sig or not hmac.compare_digest(got_pk, str(expected_creator_ed25519_pk_hex).lower()):
+                raise PermissionError("Missing or mismatched capsule creator pubkey/signature")
+            sign_body = json.dumps(
+                {
+                    "schema": CAPSULE_SCHEMA,
+                    "created_epoch": ep_hdr,
+                    "archive_sha256": str(envelope.get("archive_sha256") or ""),
+                    "files_sha256": dict(envelope.get("files_sha256") or {}),
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            try:
+                Ed25519PublicKey.from_public_bytes(bytes.fromhex(got_pk)).verify(
+                    bytes.fromhex(got_sig),
+                    b"PHOENIX-CAPSULE-CREATOR-v1|" + sign_body,
+                )
+            except (ValueError, InvalidSignature) as exc:
+                raise PermissionError(f"Invalid capsule creator Ed25519 signature: {exc}") from exc
 
+        aad = (
+            PhoenixLifeCapsuleBuilder._capsule_aad(ep_hdr, envelope.get("files_sha256") or {})
+            if int(envelope.get("aad_v") or 1) >= 2
+            else _CAPSULE_AAD
+        )
         mode = envelope.get("key_wrap_mode")
         if mode == "xwing-mlkem768-x25519":
             if mlkem_private is None or x25519_private is None:
@@ -206,7 +284,7 @@ class PhoenixLifeCapsuleBuilder:
                 AESGCM(symmetric_kek).decrypt(
                     base64.b64decode(wrap["nonce_b64"]),
                     base64.b64decode(wrap["ciphertext_b64"]),
-                    _CAPSULE_AAD + b"-KEK",
+                    aad + b"-KEK",
                 )
             )
         else:
@@ -215,7 +293,7 @@ class PhoenixLifeCapsuleBuilder:
         try:
             payload_nonce = base64.b64decode(envelope["payload_nonce_b64"])
             payload_ct = base64.b64decode(envelope["payload_ciphertext_b64"])
-            archive_bytes = AESGCM(bytes(cek)).decrypt(payload_nonce, payload_ct, _CAPSULE_AAD)
+            archive_bytes = AESGCM(bytes(cek)).decrypt(payload_nonce, payload_ct, aad)
         finally:
             for i in range(len(cek)):
                 cek[i] = 0
@@ -223,7 +301,50 @@ class PhoenixLifeCapsuleBuilder:
         if _sha256_hex(archive_bytes) != envelope.get("archive_sha256"):
             raise ValueError("Decrypted archive SHA-256 does not match capsule header")
 
-        return _extract_verified_tar_gz(archive_bytes)
+        extracted, manifest = _extract_verified_tar_gz(archive_bytes)
+        man_ep = int(manifest.get("created_epoch") or 0)
+        if ep_hdr and man_ep != ep_hdr:
+            raise ValueError(f"Capsule header created_epoch ({ep_hdr}) != manifest created_epoch ({man_ep})")
+        if min_expected_epoch is not None and man_ep < int(min_expected_epoch):
+            raise ValueError(f"Capsule manifest epoch rollback rejected: {man_ep} < {int(min_expected_epoch)}")
+        return extracted, manifest
+
+    @staticmethod
+    def verify_capsule_integrity(
+        envelope: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Проверяет структуру и заголовки капсулы Phoenix Life без расшифровки секретного содержимого."""
+        if not isinstance(envelope, Mapping):
+            raise ValueError("Capsule envelope must be a mapping")
+        schema = str(envelope.get("schema") or "")
+        mode = str(envelope.get("key_wrap_mode") or "")
+        archive_sha = str(envelope.get("archive_sha256") or "")
+        req_fields = ("schema", "key_wrap_mode", "payload_nonce_b64", "payload_ciphertext_b64", "archive_sha256")
+        missing = [f for f in req_fields if not envelope.get(f)]
+        if mode == "xwing-mlkem768-x25519" and not isinstance(envelope.get("xwing_envelope"), Mapping):
+            missing.append("xwing_envelope")
+        if mode == "aes256gcm-kek" and not isinstance(envelope.get("kek_wrap"), Mapping):
+            missing.append("kek_wrap")
+        valid_sha = len(archive_sha) == 64 and all(c in "0123456789abcdefABCDEF" for c in archive_sha)
+        b64_ok = True
+        try:
+            nonce_b = base64.b64decode(str(envelope.get("payload_nonce_b64") or ""), validate=True)
+            ct_b = base64.b64decode(str(envelope.get("payload_ciphertext_b64") or ""), validate=True)
+            if len(nonce_b) != 12 or len(ct_b) < 16:
+                b64_ok = False
+        except Exception:
+            nonce_b, ct_b, b64_ok = b"", b"", False
+        supported_mode = mode in ("xwing-mlkem768-x25519", "aes256gcm-kek")
+        ok = (not missing) and valid_sha and b64_ok and supported_mode and (schema == CAPSULE_SCHEMA)
+        return {
+            "ok": ok,
+            "schema": schema,
+            "key_wrap_mode": mode,
+            "missing_fields": missing,
+            "archive_sha256_valid": valid_sha,
+            "ciphertext_bytes": len(ct_b),
+            "nonce_ok": len(nonce_b) == 12,
+        }
 
 
 @dataclass(frozen=True)
@@ -374,27 +495,47 @@ class HolographicErasureBackup:
 
     @staticmethod
     def decode(fragments: Sequence[ErasureFragment]) -> bytes:
-        """Восстанавливает исходный блоб из любых >= k корректных фрагментов."""
+        """Восстанавливает исходный блоб из любых >= k корректных фрагментов, отсеивая битые осколки."""
         if not fragments:
             raise ValueError("Fragment list is empty")
+        if len(fragments) > 256:
+            raise ValueError("Too many fragments")
 
-        first = fragments[0]
-        k = first.k
-        m = first.m
-        original_size = first.original_size
-        root_sha256 = first.root_sha256
-        block_len = len(first.payload)
-
-        unique_valid: dict[int, ErasureFragment] = {}
+        # Сначала отбираем фрагменты с валидным SHA-256 и разумным размером блока; при византийском мусоре ищем версию большинства.
+        digest_ok: list[ErasureFragment] = []
         for frag in fragments:
-            if frag.k != k or frag.m != m or frag.original_size != original_size or frag.root_sha256 != root_sha256:
-                raise ValueError("Fragments belong to different backup versions")
-            if frag.index < 0 or frag.index >= k + m:
-                raise ValueError(f"Invalid fragment index: {frag.index}")
-            if len(frag.payload) != block_len:
-                raise ValueError("Fragment payload length mismatch")
-            if _sha256_hex(frag.payload) != frag.fragment_sha256:
-                raise ValueError(f"Checksum mismatch for fragment #{frag.index}")
+            fk = int(frag.k)
+            fm = int(frag.m)
+            fsize = int(frag.original_size)
+            blen = len(frag.payload)
+            if fk < 1 or fm < 1 or fk + fm > 256 or fsize < 0 or fsize > 64 * 1024 * 1024:
+                continue
+            if blen <= 0 or blen > 16 * 1024 * 1024 or fsize > fk * blen:
+                continue
+            if not (0 <= frag.index < fk + fm):
+                continue
+            if hmac.compare_digest(_sha256_hex(frag.payload), str(frag.fragment_sha256)):
+                digest_ok.append(frag)
+
+        if not digest_ok:
+            # Сохраняем точную диагностику для вырожденного входа
+            first = fragments[0]
+            k0, m0, s0 = int(first.k), int(first.m), int(first.original_size)
+            if k0 < 1 or m0 < 1 or k0 + m0 > 256 or s0 < 0 or s0 > 64 * 1024 * 1024 or len(first.payload) <= 0 or s0 > k0 * len(first.payload):
+                raise ValueError("Invalid erasure metadata (k, m, or original_size)")
+            raise ValueError("Checksum mismatch or no valid erasure fragments")
+
+        by_version: dict[tuple[int, int, int, str, int], list[ErasureFragment]] = {}
+        for frag in digest_ok:
+            key = (int(frag.k), int(frag.m), int(frag.original_size), str(frag.root_sha256), len(frag.payload))
+            by_version.setdefault(key, []).append(frag)
+
+        best_key, best_group = max(by_version.items(), key=lambda kv: len(kv[1]))
+        k, m, original_size, root_sha256, _block_len = best_key
+        unique_valid: dict[int, ErasureFragment] = {}
+        for frag in best_group:
+            if frag.index in unique_valid and not hmac.compare_digest(unique_valid[frag.index].payload, frag.payload):
+                raise ValueError(f"Conflicting valid fragments submitted for index #{frag.index}")
             unique_valid[frag.index] = frag
 
         if len(unique_valid) < k:

@@ -222,12 +222,24 @@ def check_stale_anchors(memory, *, repo_root: str | Path = ".") -> dict[str, Any
             cur_sha = ""
             new_status = "stale"
         else:
-            if not target.is_file():
+            raw_target = root / rel
+            if raw_target.is_symlink() or target.is_symlink():
+                reason = "symlink_blocked"
+                cur_sha = ""
+                new_status = "stale"
+            elif not target.is_file():
                 reason = "file_missing"
                 cur_sha = ""
                 new_status = "stale"
             else:
-                cur_sha = hashlib.sha256(target.read_bytes()).hexdigest()
+                h = hashlib.sha256()
+                with target.open("rb") as fh:
+                    while True:
+                        chunk = fh.read(65536)
+                        if not chunk:
+                            break
+                        h.update(chunk)
+                cur_sha = h.hexdigest()
                 if cur_sha != str(r["file_sha256"]):
                     sym_name = str(r["symbol_name"] or "")
                     old_sym_sha = str(r["symbol_sha256"] or "") if "symbol_sha256" in r.keys() else ""
@@ -339,4 +351,36 @@ def verify_claim_with_memory_and_code(
         "stale_pins": stale_pins,
         "conflicts": conflicts,
         "evidence": evidence[:5],
+    }
+
+
+def export_anchor_attestation_report(
+    memory,
+    *,
+    repo_root: str | Path = ".",
+) -> dict[str, Any]:
+    """Формирует и подписывает HMAC владельца отчёт о свежести всех кодовых якорей памяти."""
+    import hmac as _hmac
+    import json as _json
+    from . import integrity as _integrity
+
+    res = check_stale_anchors(memory, repo_root=repo_root)
+    checked_at = time.time()
+    summary = {
+        "user_id": str(getattr(memory, "user_id", "") or ""),
+        "checked": int(res.get("checked") or 0),
+        "fresh_count": int(res.get("fresh_count") or 0),
+        "stale_count": int(res.get("stale_count") or 0),
+        "checked_at": round(checked_at, 3),
+    }
+    canon = _json.dumps(summary, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    key, _ = _integrity.owner_key(memory.store)
+    sig_hmac = _hmac.new(key, canon, hashlib.sha256).hexdigest()
+    return {
+        "ok": True,
+        "all_fresh": summary["stale_count"] == 0,
+        "summary": summary,
+        "stale": list(res.get("stale") or []),
+        "report_sha256": hashlib.sha256(canon).hexdigest(),
+        "owner_hmac_sha256": sig_hmac,
     }

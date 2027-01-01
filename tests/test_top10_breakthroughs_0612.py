@@ -134,14 +134,14 @@ def test_top10_6_ollama_health_and_ask_fallback(tmp_path, monkeypatch):
     (lib / "goodmodel").mkdir(parents=True)
     (lib / "brokenmodel").mkdir(parents=True)
 
-    good_digest = "sha256:good111"
-    (blobs / "sha256-good111").write_bytes(b"GGUF\x03\x00\x00\x00test")
+    good_digest = "sha256:900d111"
+    (blobs / "sha256-900d111").write_bytes(b"GGUF\x03\x00\x00\x00test")
     (lib / "goodmodel" / "latest").write_text(
         json.dumps({"layers": [{"mediaType": "application/vnd.ollama.image.model", "digest": good_digest}]}),
         encoding="utf-8",
     )
     (lib / "brokenmodel" / "latest").write_text(
-        json.dumps({"layers": [{"mediaType": "application/vnd.ollama.image.model", "digest": "sha256:missing999"}]}),
+        json.dumps({"layers": [{"mediaType": "application/vnd.ollama.image.model", "digest": "sha256:bad00999"}]}),
         encoding="utf-8",
     )
 

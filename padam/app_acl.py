@@ -147,14 +147,17 @@ def check_and_log(
     scope = scope if scope is not None else (",".join(области) or None)
 
     ts = _utc_now()
-    last = store.one("SELECT entry_hash FROM app_access_event ORDER BY seq DESC LIMIT 1")
-    prev_hash = str(last["entry_hash"]) if last is not None else GENESIS_HASH
-    entry_hash = _compute_entry_hash(prev_hash, ts, clean_id, tool_name, scope, decision, reason)
-    store.execute(
-        """INSERT INTO app_access_event (ts, client_id, tool_name, scope, decision, reason, prev_hash, entry_hash)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-        (ts, clean_id, tool_name, scope, decision, reason, prev_hash, entry_hash),
-    )
+    with store._lock:
+        last = store.conn.execute("SELECT entry_hash FROM app_access_event ORDER BY seq DESC LIMIT 1").fetchone()
+        prev_hash = str(last["entry_hash"]) if last is not None else GENESIS_HASH
+        entry_hash = _compute_entry_hash(prev_hash, ts, clean_id, tool_name, scope, decision, reason)
+        store.conn.execute(
+            """INSERT INTO app_access_event (ts, client_id, tool_name, scope, decision, reason, prev_hash, entry_hash)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (ts, clean_id, tool_name, scope, decision, reason, prev_hash, entry_hash),
+        )
+        store.conn.commit()
+        store.writes += 1
     return (decision == "allow", reason)
 
 

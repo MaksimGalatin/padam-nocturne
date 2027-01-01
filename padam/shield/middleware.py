@@ -8,6 +8,8 @@ Payee-Swap + EVM/Solana ABI, Rego DSL, Output DLP/SAST) одной строко�
 from __future__ import annotations
 
 import functools
+import inspect
+import json
 import time
 from typing import Any, Callable
 
@@ -16,6 +18,17 @@ from .output_rag import inspect_output_guardrails, sanitize_rag_document
 from .policy_dsl import evaluate_rego_policy
 from .semantic import classify_semantic_threat
 from .taint import observe_tool_step
+
+
+def _as_text(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).decode("utf-8", "replace")
+    try:
+        return json.dumps(value, ensure_ascii=False, default=str)
+    except (TypeError, ValueError, RecursionError):
+        return str(value)
 
 
 class ShieldBlockedError(PermissionError):
@@ -149,20 +162,40 @@ class ShieldMiddleware:
 
     def wrap_tool(self, tool_name: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
         """Декоратор `@mw.wrap_tool("fetch")` для мгновенной защиты любой функции-инструмента."""
+        def guard(args: tuple, kwargs: dict[str, Any]) -> None:
+            target = str(kwargs.get("target") or kwargs.get("url") or kwargs.get("path") or (args[0] if args else ""))
+            # Проверяются все аргументы, а не три известных имени: send(url, body) и post(url, json={...}) — тоже отправка.
+            parts = [str(kwargs[k]) for k in ("payload", "body", "command") if kwargs.get(k)]
+            parts += [_as_text(v) for v in args[1:]]
+            parts += [_as_text(v) for k, v in kwargs.items()
+                      if k not in ("target", "url", "path", "payload", "body", "command") and v is not None]
+            verdict = self.check_tool_call(tool_name, target=target, payload="\n".join(p for p in parts if p))
+            if not verdict["allowed"]:
+                raise ShieldBlockedError(f"PADAM Shield blocked tool `{tool_name}`", verdict)
+
+        def clean(res: Any, depth: int = 0) -> Any:
+            if isinstance(res, str):
+                out = self.check_output(res)
+                return out["sanitized_text"] if out["blocked"] or out["action"] == "redact" else res
+            if depth < 20:
+                if type(res) is dict:
+                    return {k: clean(v, depth + 1) for k, v in res.items()}
+                if type(res) in (list, tuple):
+                    return type(res)(clean(v, depth + 1) for v in res)
+            return res
+
         def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
+            if inspect.iscoroutinefunction(fn):
+                @functools.wraps(fn)
+                async def wrapped_async(*args: Any, **kwargs: Any) -> Any:
+                    guard(args, kwargs)
+                    return clean(await fn(*args, **kwargs))
+                return wrapped_async
+
             @functools.wraps(fn)
             def wrapped(*args: Any, **kwargs: Any) -> Any:
-                target = str(kwargs.get("target") or kwargs.get("url") or kwargs.get("path") or (args[0] if args else ""))
-                payload = str(kwargs.get("payload") or kwargs.get("body") or kwargs.get("command") or "")
-                verdict = self.check_tool_call(tool_name, target=target, payload=payload)
-                if not verdict["allowed"]:
-                    raise ShieldBlockedError(f"PADAM Shield blocked tool `{tool_name}`", verdict)
-                res = fn(*args, **kwargs)
-                if isinstance(res, str):
-                    out = self.check_output(res)
-                    if out["blocked"] or out["action"] == "redact":
-                        return out["sanitized_text"]
-                return res
+                guard(args, kwargs)
+                return clean(fn(*args, **kwargs))
             return wrapped
         return decorator
 

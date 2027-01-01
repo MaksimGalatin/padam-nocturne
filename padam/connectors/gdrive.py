@@ -60,10 +60,10 @@ class GoogleDriveConnector(BaseConnector):
 
         q_parts = ["trashed = false"]
         if folder_id:
-            safe_folder = folder_id.replace("'", "")
+            safe_folder = folder_id.replace("\\", "\\\\").replace("'", "\\'")
             q_parts.append(f"'{safe_folder}' in parents")
         if cursor:
-            safe_cur = str(cursor).replace("'", "")
+            safe_cur = str(cursor).replace("\\", "\\\\").replace("'", "\\'")
             q_parts.append(f"modifiedTime > '{safe_cur}'")
         q_expr = quote(" and ".join(q_parts))
         fields = quote("files(id,name,mimeType,modifiedTime,size,webViewLink,description)")
@@ -100,10 +100,10 @@ class GoogleDriveConnector(BaseConnector):
             if fentry.get("content"):
                 content = str(fentry["content"]).strip()
             elif mime == GOOGLE_DOC_MIME:
-                exp_url = f"{api_base}/files/{quote(fid)}/export?mimeType=text%2Fplain"
+                exp_url = f"{api_base}/files/{quote(fid, safe='')}/export?mimeType=text%2Fplain"
                 content = self._download_text(exp_url, headers, http_call, limiter)
             elif (mime in TEXT_MIMES or mime.startswith("text/")) and size <= MAX_FILE_BYTES:
-                dl_url = f"{api_base}/files/{quote(fid)}?alt=media"
+                dl_url = f"{api_base}/files/{quote(fid, safe='')}?alt=media"
                 content = self._download_text(dl_url, headers, http_call, limiter)
             else:
                 desc = str(fentry.get("description") or "").strip()

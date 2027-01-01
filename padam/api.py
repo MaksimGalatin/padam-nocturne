@@ -66,9 +66,17 @@ from .store import Store
 from .i18n import t as _msg
 
 _state: dict = {"memory": None, "token": None, "local": True}
+_PA_IMPORT_LOCK = threading.Lock()
+
+
+def _phoenix_autonomy():
+    """Сериализует первый импорт phoenix_autonomy, исключая _DeadlockError в многопоточном сервере."""
+    with _PA_IMPORT_LOCK:
+        from . import phoenix_autonomy as _pa
+        return _pa
 # Действия владельца: без токена недоступны. Тот, кто дотянулся до порта, владельцем не считается.
-OWNER_POST = {"/records/correct", "/unlink", "/backup/restore-file", "/backup/recovery-code", "/api/v2/guard/test", "/api/v2/guard/payment", "/forget", "/approve", "/reject", "/restore", "/import", "/import-external", "/export-md", "/trust-protected", "/settings", "/l3-verify", "/l3-local-checkpoint", "/ask", "/link", "/workspaces", "/workspaces/members", "/workspaces/revoke", "/records/visibility", "/connectors/configure", "/connectors/sync", "/backup", "/backup/restore", "/api/v2/procedures/approve", "/api/v2/playground/demo", "/api/v2/bridge/ingest", "/api/v2/aifa-security/run", "/migrate/preview", "/migrate/run", "/migrate/undo", "/api/v2/cabinet/auth/send-code", "/api/v2/cabinet/auth/verify-code", "/api/v2/cabinet/auth/logout", "/api/v2/cabinet/aifa/chat", "/api/v2/cabinet/open-upgrade", "/v1/chat/completions", "/api/v2/brain/distill", "/api/v2/brain/phoenix-restore", "/api/v2/brain/phoenix-pack", "/api/v2/brain/treasury/quote", "/api/v2/brain/mode", "/api/v2/brain/warmup", "/api/v2/brain/canary", "/api/v2/ark/phoenix-drill", "/api/v2/ark/jobs", "/api/v2/ark/genesis", "/api/v2/ark/shamir-split", "/api/v2/ark/council", "/api/v2/ark/roles", "/api/v2/ark/audit-repair", "/api/v2/ark/mesh/delta", "/api/v2/ark/mesh/apply", "/api/v2/ark/mesh/forgets", "/api/v2/ark/mesh/pair-init", "/api/v2/ark/mesh/pair-accept", "/api/v2/ark/mesh/pair-confirm", "/api/v2/ark/proof", "/api/v2/ark/branches", "/api/v2/ark/drift", "/api/v2/ark/handover", "/api/v2/ark/self-heal", "/api/v2/ark/portable", "/api/v2/ark/siblings", "/api/v2/ark/coop", "/api/v2/ark/conflicts", "/api/v2/ark/budget/action", "/api/v2/ark/freelance/action", "/api/v2/ark/stores/action", "/api/v2/ark/wizard/action", "/api/v2/ark/partner/action", "/api/v2/ark/phoenix-beacon/action", "/api/v2/local-model", "/api/v2/family/post", "/api/v2/family/reflex/decide", "/api/v2/quarantine/council", "/api/v2/shield/kill-switch", "/api/v2/shield/outbound/check", "/api/v2/shield/outbound/decide", "/api/v2/shield/allowlist", "/api/v2/shield/supply-chain/scan", "/api/v2/shield/scan-mcp", "/api/v2/shield/scan-unicode", "/api/v2/shield/profile", "/api/v2/shield/webhook", "/api/v2/shield/webhook/test", "/api/v2/shield/output/check", "/api/v2/shield/replay/verify", "/api/v2/shield/pentest", "/api/v2/shield/learn", "/api/v2/shield/inspect", "/api/v2/shield/model-scan", "/api/v2/shield/policy/eval", "/api/v2/shield/semantic", "/api/v2/shield/web3", "/api/v2/shield/taint", "/api/v2/shield/rag-sanitize", "/api/v2/shield/a2a", "/api/v2/shield/update-db", "/api/v2/shield/replay", "/api/v2/shield/verify-seal", "/api/v2/shield/scan-deps", "/api/v2/shield/timelock", "/api/v2/shield/dow", "/api/v2/shield/exfil", "/api/v2/shield/capabilities", "/api/v2/shield/scan-rules", "/api/v2/shield/inspect-dom", "/api/v2/shield/crescendo", "/api/v2/shield/inspect-resource", "/api/v2/shield/scan-media", "/api/v2/shield/aibom", "/api/v2/shield/honeytokens", "/api/v2/shield/pipeline", "/api/v2/shield/inspect-sql", "/api/v2/shield/approval", "/api/v2/shield/scan-diff", "/api/v2/shield/broker", "/api/v2/shield/hierarchy", "/api/v2/shield/inspect-inbound", "/api/v2/shield/inspect-command", "/api/v2/shield/export-policy", "/api/v2/shield/benchmark", "/api/v2/bench/compare", "/api/v2/shield/attestation", "/api/v2/shield/scan-iac", "/api/v2/shield/scan-archive", "/api/v2/shield/stego-dlp", "/api/v2/shield/inspect-voice", "/api/v2/shield/goal-drift", "/api/v2/shield/scan-reward-hack", "/api/v2/shield/swarm-breaker", "/api/v2/shield/fleet/policy", "/api/v2/shield/fleet/attest", "/api/v2/shield/registry", "/api/v2/chats", "/api/v2/chats/import", "/api/v2/chats/sync-local", "/api/v2/media/generate", "/api/v2/shield/canary", "/api/v2/shield/lease", "/api/v2/wallets", "/api/v2/verify-claims", "/api/v2/ark/terms", "/api/v2/ark/passports/action", "/api/v2/ark/agora/action", "/api/v2/ark/automation/action", "/api/v2/shield/sales/action", "/api/v2/setup/clients/action", "/api/v2/memory/pro/action", "/api/v2/import/universal", "/api/v2/power/action", "/api/v2/swarm/coop/action", "/api/v2/quarantine/approve-clean", "/api/v2/quarantine/reject-similar", "/api/v2/cloud/sync", "/api/v2/agents/canonicalize", "/api/v2/lan-sync/offer", "/api/v2/voice/command", "/api/v2/sleep/run", "/api/v2/sleep/rollback", "/api/v2/sleep/resolve_conflict", "/api/v2/sleep/insight_action", "/api/v2/sleep/verify_dreams"}
-OWNER_GET = {"/api/v2/guard/status", "/export", "/doctor", "/overview", "/forget-receipts", "/forget-preview", "/settings", "/l3", "/graph", "/profile", "/audit", "/events", "/entities", "/workspaces", "/connectors", "/api/v2/access", "/api/v2/communities", "/api/v2/cabinet/status", "/api/v2/cabinet/aifa/history", "/api/v2/cabinet/plans", "/attacks", "/api/v2/aifa-security", "/api/v2/aifa-security/sarif", "/api/v2/aifa-security/html", "/api/v2/aifa-security/fuzz", "/api/v2/aifa-security/verify", "/api/v2/qa-benchmark", "/api/v2/brain/status", "/v1/models", "/api/v2/brain/voice/status", "/api/v2/ark/wakeup", "/api/v2/ark/morning-pulse", "/api/v2/ark/health", "/api/v2/ark/audit-verify", "/api/v2/ark/jobs", "/api/v2/ark/guardian-tick", "/api/v2/ark/branches", "/api/v2/ark/mesh/peers", "/api/v2/ark/readiness", "/api/v2/ark/reflex", "/api/v2/ark/siblings", "/api/v2/ark/roles", "/api/v2/ark/coop", "/api/v2/ark/session-pack", "/api/v2/ark/mcp-telemetry", "/api/v2/ark/budget", "/api/v2/ark/freelance", "/api/v2/ark/stores", "/api/v2/ark/wizard", "/api/v2/ark/partner", "/api/v2/local-model", "/api/v2/family/feed", "/api/v2/family/reflexes", "/api/v2/quarantine/council", "/api/v2/family/dialogs", "/api/v2/redteam/rounds", "/api/v2/code-version", "/api/v2/shield/status", "/api/v2/shield/proof-pack", "/api/v2/shield/webhook", "/api/v2/shield/agent-budget", "/api/v2/shield/graph", "/api/v2/shield/ueba", "/api/v2/shield/compliance", "/api/v2/shield/policy/templates", "/api/v2/shield/a2a", "/api/v2/shield/sigdb", "/api/v2/shield/capabilities", "/api/v2/shield/forensics", "/api/v2/shield/honeytokens", "/api/v2/shield/broker", "/api/v2/shield/attestation", "/api/v2/shield/swarm-breaker", "/api/v2/shield/scorecard", "/api/v2/shield/key-vault", "/api/v2/shield/fleet", "/api/v2/shield/discovery", "/api/v2/shield/registry", "/api/v2/agents", "/api/v2/chats", "/api/v2/chats/thread", "/api/v2/chats/hour", "/api/v2/chats/compact-hour", "/api/v2/media/engines", "/api/v2/media/file", "/api/v2/wallets", "/api/v2/ark/terms", "/api/v2/ark/fee-invoices", "/api/v2/ark/passports", "/api/v2/ark/agora", "/api/v2/ark/automation", "/api/v2/shield/sales", "/api/v2/setup/clients", "/api/v2/mcp/inspector", "/api/v2/memory/pro", "/api/v2/import/sources", "/api/v2/power/status", "/api/v2/swarm/coop", "/api/v2/pulse/recent", "/api/v2/pulse/stream", "/api/v2/quarantine/inspect", "/api/v2/cloud/status", "/api/v2/sleep/journal", "/api/v2/sleep/galaxy", "/api/v2/pqc/benchmark"}
+OWNER_POST = {"/records/correct", "/unlink", "/backup/restore-file", "/backup/recovery-code", "/api/v2/guard/test", "/api/v2/guard/payment", "/forget", "/approve", "/reject", "/restore", "/import", "/import-external", "/export-md", "/trust-protected", "/settings", "/l3-verify", "/l3-local-checkpoint", "/ask", "/link", "/workspaces", "/workspaces/members", "/workspaces/revoke", "/records/visibility", "/connectors/configure", "/connectors/sync", "/backup", "/backup/restore", "/api/v2/procedures/approve", "/api/v2/playground/demo", "/api/v2/bridge/ingest", "/api/v2/aifa-security/run", "/migrate/preview", "/migrate/run", "/migrate/undo", "/api/v2/cabinet/auth/send-code", "/api/v2/cabinet/auth/verify-code", "/api/v2/cabinet/auth/logout", "/api/v2/cabinet/aifa/chat", "/api/v2/cabinet/open-upgrade", "/v1/chat/completions", "/api/v2/brain/distill", "/api/v2/brain/phoenix-restore", "/api/v2/brain/phoenix-pack", "/api/v2/brain/treasury/quote", "/api/v2/brain/mode", "/api/v2/brain/warmup", "/api/v2/brain/canary", "/api/v2/brain/wal-checkpoint", "/api/v2/ark/phoenix-drill", "/api/v2/ark/jobs", "/api/v2/ark/genesis", "/api/v2/ark/shamir-split", "/api/v2/ark/mitosis", "/api/v2/ark/mitosis/decommission", "/api/v2/ark/succession", "/api/v2/ark/provision-node", "/api/v2/ark/geo-quorum", "/api/v2/ark/portable-verify", "/api/v2/ark/council", "/api/v2/ark/roles", "/api/v2/ark/audit-repair", "/api/v2/ark/mesh/delta", "/api/v2/ark/mesh/apply", "/api/v2/ark/mesh/forgets", "/api/v2/ark/mesh/pair-init", "/api/v2/ark/mesh/pair-accept", "/api/v2/ark/mesh/pair-confirm", "/api/v2/ark/proof", "/api/v2/ark/branches", "/api/v2/ark/drift", "/api/v2/ark/handover", "/api/v2/ark/self-heal", "/api/v2/ark/portable", "/api/v2/ark/siblings", "/api/v2/ark/coop", "/api/v2/ark/conflicts", "/api/v2/ark/budget/action", "/api/v2/ark/freelance/action", "/api/v2/ark/stores/action", "/api/v2/ark/wizard/action", "/api/v2/ark/partner/action", "/api/v2/ark/phoenix-beacon/action", "/api/v2/local-model", "/api/v2/family/post", "/api/v2/family/reflex/decide", "/api/v2/quarantine/council", "/api/v2/shield/kill-switch", "/api/v2/shield/outbound/check", "/api/v2/shield/outbound/decide", "/api/v2/shield/allowlist", "/api/v2/shield/supply-chain/scan", "/api/v2/shield/scan-mcp", "/api/v2/shield/scan-unicode", "/api/v2/shield/profile", "/api/v2/shield/webhook", "/api/v2/shield/webhook/test", "/api/v2/shield/output/check", "/api/v2/shield/replay/verify", "/api/v2/shield/pentest", "/api/v2/shield/learn", "/api/v2/shield/inspect", "/api/v2/shield/model-scan", "/api/v2/shield/policy/eval", "/api/v2/shield/semantic", "/api/v2/shield/web3", "/api/v2/shield/taint", "/api/v2/shield/rag-sanitize", "/api/v2/shield/a2a", "/api/v2/shield/update-db", "/api/v2/shield/replay", "/api/v2/shield/verify-seal", "/api/v2/shield/scan-deps", "/api/v2/shield/timelock", "/api/v2/shield/dow", "/api/v2/shield/exfil", "/api/v2/shield/capabilities", "/api/v2/shield/scan-rules", "/api/v2/shield/inspect-dom", "/api/v2/shield/crescendo", "/api/v2/shield/inspect-resource", "/api/v2/shield/scan-media", "/api/v2/shield/aibom", "/api/v2/shield/honeytokens", "/api/v2/shield/pipeline", "/api/v2/shield/inspect-sql", "/api/v2/shield/approval", "/api/v2/shield/scan-diff", "/api/v2/shield/broker", "/api/v2/shield/hierarchy", "/api/v2/shield/inspect-inbound", "/api/v2/shield/inspect-command", "/api/v2/shield/secret-scan-text", "/api/v2/shield/quick-pentest", "/api/v2/shield/sql-sandbox-check", "/api/v2/shield/export-policy", "/api/v2/shield/benchmark", "/api/v2/bench/compare", "/api/v2/shield/attestation", "/api/v2/shield/scan-iac", "/api/v2/shield/scan-archive", "/api/v2/shield/stego-dlp", "/api/v2/shield/inspect-voice", "/api/v2/shield/goal-drift", "/api/v2/shield/scan-reward-hack", "/api/v2/shield/swarm-breaker", "/api/v2/shield/fleet/policy", "/api/v2/shield/fleet/attest", "/api/v2/shield/registry", "/api/v2/chats", "/api/v2/chats/import", "/api/v2/chats/sync-local", "/api/v2/media/generate", "/api/v2/shield/canary", "/api/v2/shield/lease", "/api/v2/wallets", "/api/v2/verify-claims", "/api/v2/ark/terms", "/api/v2/ark/passports/action", "/api/v2/ark/agora/action", "/api/v2/ark/automation/action", "/api/v2/shield/sales/action", "/api/v2/setup/clients/action", "/api/v2/memory/pro/action", "/api/v2/import/universal", "/api/v2/power/action", "/api/v2/swarm/coop/action", "/api/v2/quarantine/approve-clean", "/api/v2/quarantine/reject-similar", "/api/v2/cloud/sync", "/api/v2/agents/canonicalize", "/api/v2/lan-sync/offer", "/api/v2/voice/command", "/api/v2/sleep/run", "/api/v2/sleep/rollback", "/api/v2/sleep/resolve_conflict", "/api/v2/sleep/insight_action", "/api/v2/sleep/verify_dreams"}
+OWNER_GET = {"/api/v2/guard/status", "/export", "/doctor", "/overview", "/forget-receipts", "/forget-preview", "/settings", "/l3", "/graph", "/profile", "/audit", "/events", "/entities", "/workspaces", "/connectors", "/api/v2/access", "/api/v2/communities", "/api/v2/cabinet/status", "/api/v2/cabinet/aifa/history", "/api/v2/cabinet/plans", "/attacks", "/api/v2/aifa-security", "/api/v2/aifa-security/sarif", "/api/v2/aifa-security/html", "/api/v2/aifa-security/fuzz", "/api/v2/aifa-security/verify", "/api/v2/qa-benchmark", "/api/v2/brain/status", "/v1/models", "/api/v2/brain/voice/status", "/api/v2/brain/ollama-health", "/api/v2/brain/doctor-privacy", "/api/v2/brain/llm-advisor", "/api/v2/ark/wakeup", "/api/v2/ark/morning-pulse", "/api/v2/ark/health", "/api/v2/ark/audit-verify", "/api/v2/ark/jobs", "/api/v2/ark/guardian-tick", "/api/v2/ark/branches", "/api/v2/ark/mesh/peers", "/api/v2/ark/readiness", "/api/v2/ark/autonomy-audit", "/api/v2/ark/crypto-selftest", "/api/v2/ark/mitosis-lifecycle", "/api/v2/ark/economy-roi", "/api/v2/ark/succession", "/api/v2/ark/immortality-doctor", "/api/v2/ark/reflex", "/api/v2/ark/siblings", "/api/v2/ark/roles", "/api/v2/ark/coop", "/api/v2/ark/session-pack", "/api/v2/ark/mcp-telemetry", "/api/v2/ark/budget", "/api/v2/ark/freelance", "/api/v2/ark/stores", "/api/v2/ark/wizard", "/api/v2/ark/partner", "/api/v2/local-model", "/api/v2/family/feed", "/api/v2/family/reflexes", "/api/v2/quarantine/council", "/api/v2/family/dialogs", "/api/v2/redteam/rounds", "/api/v2/code-version", "/api/v2/shield/status", "/api/v2/shield/proof-pack", "/api/v2/shield/webhook", "/api/v2/shield/agent-budget", "/api/v2/shield/graph", "/api/v2/shield/ueba", "/api/v2/shield/compliance", "/api/v2/shield/policy/templates", "/api/v2/shield/a2a", "/api/v2/shield/sigdb", "/api/v2/shield/capabilities", "/api/v2/shield/forensics", "/api/v2/shield/honeytokens", "/api/v2/shield/broker", "/api/v2/shield/attestation", "/api/v2/shield/swarm-breaker", "/api/v2/shield/scorecard", "/api/v2/shield/key-vault", "/api/v2/shield/fleet", "/api/v2/shield/discovery", "/api/v2/shield/registry", "/api/v2/shield/quarantine-summary", "/api/v2/shield/url-explain", "/api/v2/shield/swarm-timelock", "/api/v2/shield/aibom-snapshot", "/api/v2/shield/supply-chain-vscode", "/api/v2/shield/compliance-fleet", "/api/v2/shield/capabilities-audit", "/api/v2/brain/vault-housekeeping", "/api/v2/agents", "/api/v2/chats", "/api/v2/chats/thread", "/api/v2/chats/hour", "/api/v2/chats/compact-hour", "/api/v2/media/engines", "/api/v2/media/file", "/api/v2/wallets", "/api/v2/ark/terms", "/api/v2/ark/fee-invoices", "/api/v2/ark/passports", "/api/v2/ark/agora", "/api/v2/ark/automation", "/api/v2/shield/sales", "/api/v2/setup/clients", "/api/v2/mcp/inspector", "/api/v2/memory/pro", "/api/v2/memory/compaction-plan", "/api/v2/import/sources", "/api/v2/power/status", "/api/v2/swarm/coop", "/api/v2/pulse/recent", "/api/v2/pulse/stream", "/api/v2/quarantine/inspect", "/api/v2/cloud/status", "/api/v2/sleep/journal", "/api/v2/sleep/galaxy", "/api/v2/pqc/benchmark"}
 # 16.12.2026 (аудит Анкаа): в режиме --no-token список выше пропускал маршруты, которые внутри зовут
 # require_owner (живой откат снимков, почта, побочные таблицы, читаемые при пробуждении). Дополнено,
 # и совпадение теперь по префиксу: /api/v2/ark/branches/x больше не проходит мимо точного сравнения.
@@ -143,13 +151,13 @@ def _oauth_required_scope(method: str, path: str) -> str:
     from . import oauth as _oauth
     m = (method or "GET").upper()
     if m == "GET":
-        if path in ("/stats", "/audit", "/events", "/entities", "/overview", "/graph", "/profile", "/api/v2/ark/wakeup", "/api/v2/brain/status", "/api/v2/sleep/journal", "/api/v2/sleep/galaxy", "/api/v2/pqc/benchmark") or path.startswith("/timeline/"):
+        if path in ("/stats",) or path.startswith("/timeline/"):
             return "padam:read"
         if path == "/api/v2/family/feed":
             return "studio:hearth"
         return _oauth.OWNER_SCOPE
     if m == "POST":
-        if path in ("/search", "/ask"):
+        if path == "/search":
             return "padam:read"
         if path in ("/write", "/confirm", "/refute"):
             return "padam:write"
@@ -171,6 +179,9 @@ def _generated_media_dir(memory_obj) -> "Path":
         d = Path(tempfile.gettempdir()) / "padam_generated_media"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+_PULSE_SSE_SEM = threading.BoundedSemaphore(max(1, int(os.environ.get("PADAM_MAX_SSE", "8") or 8)))
 
 
 def _desktop_shared_memory() -> dict:
@@ -384,11 +395,11 @@ class Handler(BaseHTTPRequestHandler):
         if code >= 400 and self.headers.get("X-Padam-Lang") and isinstance(payload, dict) and isinstance(payload.get("error"), str):
             with using_lang(self.headers["X-Padam-Lang"].strip().lower()):
                 payload = {**payload, "error": _словами_человека(payload["error"])}
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
         if b'_ru"' in body or re.search(rb'"(title|description|last_note)": "[^"]*[\xd0\xd1]', body):   # 19.11.2026: данные мастера бирж — на языке человека (переводы en/es/zh к полям *_ru)
             try:
                 from .platform_wizard_i18n import localize as _loc
-                body = json.dumps(_loc(payload), ensure_ascii=False).encode("utf-8")
+                body = json.dumps(_loc(payload), ensure_ascii=False, allow_nan=False).encode("utf-8")
             except Exception:
                 pass
         if code >= 400:
@@ -414,8 +425,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, {"error": "forbidden origin"})
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", cors)
+        self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Agent-ID")
+        self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Agent-ID, X-Padam-Lang, X-Padam-Actor-Token")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -437,18 +449,39 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _oauth_base_url(self) -> str:
-        host = (self.headers.get("Host") or "127.0.0.1").strip()
-        return f"http://{host}"
+        host_raw = (self.headers.get("Host") or "").strip()
+        host_name = net_guard.host_header_name(host_raw)
+        if (
+            not host_name
+            or (_state.get("local") and not net_guard.is_loopback_host(host_name))
+            or not re.fullmatch(r"[A-Za-z0-9.\-:\[\]]+", host_raw)
+        ):
+            addr = getattr(self.server, "server_address", ("127.0.0.1", 8077))
+            return f"http://127.0.0.1:{int(addr[1])}"
+        return f"http://{host_raw}"
+
+    def _is_loopback_bind(self) -> bool:
+        try:
+            return bool(_state.get("local") and net_guard.is_loopback_host(str(self.server.server_address[0])))
+        except Exception:
+            return bool(_state.get("local"))
+
+    def _studio_locked_now(self, memory_obj) -> bool:
+        try:
+            from . import studio_power as _spw_lk
+            return bool(_spw_lk.is_studio_locked_fast(memory_obj))
+        except Exception:
+            return False
 
     def _send_oauth_html(self, html_text: str, redirect_uri: str = "") -> None:
         body = html_text.encode("utf-8")
         redir_parts = []
         if redirect_uri:
-            rp = urlsplit(redirect_uri)
-            if rp.scheme and rp.netloc:
-                redir_parts.append(f"{rp.scheme}://{rp.netloc}")
-            elif rp.scheme in ("chrome-extension", "moz-extension") and rp.netloc:
-                redir_parts.append(f"{rp.scheme}://{rp.netloc}")
+            from . import oauth as _oauth
+            if _oauth.is_local_redirect_uri(redirect_uri, allow_extensions=True):
+                rp = urlsplit(redirect_uri)
+                if rp.scheme and rp.netloc:
+                    redir_parts.append(f"{rp.scheme}://{rp.netloc}")
         form_action = " ".join(["'self'"] + redir_parts)
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -537,7 +570,15 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
 
     def _body(self) -> dict:
-        length = int(self.headers.get("Content-Length") or 0)
+        te_hdr = (self.headers.get("Transfer-Encoding") or "").lower()
+        if "chunked" in te_hdr:
+            raise ValueError("chunked transfer-encoding is not supported")
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            raise ValueError("invalid Content-Length")
+        if length < 0:
+            raise ValueError("invalid Content-Length")
         if not length:
             return {}
         # 16.10.2026: размер тела не ограничивался — один запрос мог занять всю память процесса.
@@ -569,7 +610,8 @@ class Handler(BaseHTTPRequestHandler):
                 grant = _studio_oauth().verify_bearer_info(raw_tok)
                 if grant is not None:
                     self._oauth_grant = grant
-                    return roles.ActorContext(role="owner", subject=f"oauth:{grant['client_id']}", workspace_id=None, via_token=True), True
+                    # Делегированный OAuth-клиент получает ограниченную роль 'oauth' (is_owner=False).
+                    return roles.ActorContext(role="oauth", subject=f"oauth:{grant['client_id']}", workspace_id=None, via_token=True), True
                 return None, False
             member_actor = mem().authenticate_token(raw_tok)
             if member_actor is not None:
@@ -735,6 +777,12 @@ class Handler(BaseHTTPRequestHandler):
             if _owner_route(путь.path, OWNER_GET) or (путь.path == "/records" and q0.get("view", ["active"])[0] != "active"):
                 return self._send(403, NEEDS_TOKEN)
         try:
+            m_lock_chk = mem()
+            if self._studio_locked_now(m_lock_chk):
+                if путь.path == "/api/v2/power/status":
+                    from . import studio_power as _spw_lk
+                    return self._send(200, {"ok": True, "locked": True, "lock": _spw_lk.get_lock_status(m_lock_chk)})
+                return self._send(423, {"error": "studio_locked", "locked": True})
             if путь.path == "/workspaces":
                 m = mem()
                 cur_role = actor.role if actor is not None else "owner"
@@ -853,6 +901,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Disposition", 'attachment; filename="aifa_security_report.html"')
+                self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+                self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Content-Length", str(len(raw_html)))
                 self.end_headers()
                 self.wfile.write(raw_html)
@@ -1073,6 +1123,8 @@ class Handler(BaseHTTPRequestHandler):
                 from . import ark as _ark
                 with mem().store._lock:
                     res = _ark.ark_health_score(mem())
+                if isinstance(res, dict) and hasattr(mem().store, "wal_checkpoint_and_stats"):
+                    res["wal_stats"] = mem().store.wal_checkpoint_and_stats(mode="PASSIVE")
                 return self._send(200, res)
             if путь.path == "/api/v2/ark/health-report":
                 roles.require_owner(actor, "brain_status")
@@ -1325,9 +1377,16 @@ class Handler(BaseHTTPRequestHandler):
                     else "text/html; charset=utf-8" if ext == ".html"
                     else "application/octet-stream"
                 )
+                disp = "attachment" if ext in (".html", ".htm", ".svg") else "inline"
                 self.send_response(200)
                 self.send_header("Content-Type", ctype)
-                self.send_header("Content-Disposition", f'inline; filename="{target.name}"')
+                self.send_header("Content-Disposition", f'{disp}; filename="{target.name}"')
+                self.send_header("X-Content-Type-Options", "nosniff")
+                if ext in (".html", ".htm", ".svg"):
+                    self.send_header(
+                        "Content-Security-Policy",
+                        "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+                    )
                 self.send_header("Content-Length", str(len(raw_b)))
                 self.end_headers()
                 self.wfile.write(raw_b)
@@ -1361,13 +1420,14 @@ class Handler(BaseHTTPRequestHandler):
                 from . import local_model as _lm
                 return self._send(200, _lm.overview())
             if путь.path == "/api/v2/family/feed":
-                roles.require_owner(actor, "brain_status")
+                oa_grant = getattr(self, "_oauth_grant", None)
+                roles.require_owner(roles.OWNER_ACTOR if oa_grant is not None else actor, "brain_status")
                 from . import family_feeds as _ff
                 q = parse_qs(путь.query)
                 ch = q.get("channel", ["work"])[0]
                 # 28.11: фильтр по времени (ISO UTC) и задержанные фильтром защиты сообщения Семьи — для Очага.
                 f_from, f_to = q.get("from", [""])[0], q.get("to", [""])[0]
-                held = q.get("held", ["0"])[0] in ("1", "true")
+                held = False if oa_grant is not None else (q.get("held", ["0"])[0] in ("1", "true"))
                 mention = q.get("mention", [""])[0]
                 try:
                     with mem().store._lock:
@@ -1392,7 +1452,93 @@ class Handler(BaseHTTPRequestHandler):
             if путь.path == "/api/v2/ark/readiness":
                 roles.require_owner(actor, "brain_status")
                 from . import autonomy_readiness as _ar
-                return self._send(200, _ar.run_autonomy_readiness_drill())
+                _aud = _phoenix_autonomy().AutonomyReadinessAuditor
+                res_rd = dict(_ar.run_autonomy_readiness_drill())
+                res_rd["autonomy_readiness"] = _aud.evaluate()
+                return self._send(200, res_rd)
+            if путь.path == "/api/v2/ark/autonomy-audit":
+                roles.require_owner(actor, "brain_status")
+                from . import studio_power as _spw
+                qs_au = parse_qs(путь.query)
+                ol_u = (qs_au.get("ollama_url") or ["http://127.0.0.1:11434"])[0]
+                try:
+                    return self._send(200, _spw.run_autonomy_preflight(mem(), ollama_url=ol_u))
+                except ValueError as _e:
+                    return self._send(400, {"error": _внятно(_e)})
+            if путь.path == "/api/v2/brain/ollama-health":
+                roles.require_owner(actor, "brain_status")
+                _aud = _phoenix_autonomy().AutonomyReadinessAuditor
+                qs_ol = parse_qs(путь.query)
+                ol_u = (qs_ol.get("ollama_url") or ["http://127.0.0.1:11434"])[0]
+                try:
+                    return self._send(200, _aud.probe_local_ollama(ol_u))
+                except ValueError as _e:
+                    return self._send(400, {"error": _внятно(_e)})
+            if путь.path == "/api/v2/shield/quarantine-summary":
+                roles.require_owner(actor, "agentic_shield")
+                from . import studio_power as _spw
+                return self._send(200, _spw.get_quarantine_reason_summary(mem()))
+            if путь.path == "/api/v2/shield/url-explain":
+                roles.require_owner(actor, "agentic_shield")
+                qs_ue = parse_qs(путь.query)
+                raw_u = (qs_ue.get("url") or [""])[0]
+                return self._send(200, net_guard.explain_url_policy(raw_u))
+            if путь.path == "/api/v2/ark/crypto-selftest":
+                roles.require_owner(actor, "brain_status")
+                from . import studio_power as _spw
+                return self._send(200, _spw.run_pqc_and_mitosis_self_check())
+            if путь.path == "/api/v2/memory/compaction-plan":
+                roles.require_owner(actor, "brain_status")
+                from . import memory_pro as _mpro
+                return self._send(200, _mpro.recommend_memory_compaction_plan(mem()))
+            if путь.path == "/api/v2/brain/doctor-privacy":
+                roles.require_owner(actor, "brain_status")
+                from . import studio_power as _spw
+                return self._send(200, _spw.run_doctor_and_privacy_panel(mem(), fix=False))
+            if путь.path == "/api/v2/brain/llm-advisor":
+                roles.require_owner(actor, "brain_status")
+                from . import local_model as _lm
+                return self._send(200, _lm.recommend_offline_model_profile())
+            if путь.path == "/api/v2/shield/swarm-timelock":
+                roles.require_owner(actor, "agentic_shield")
+                from . import studio_power as _spw
+                return self._send(200, _spw.list_timelock_and_swarm_status(mem()))
+            if путь.path == "/api/v2/shield/aibom-snapshot":
+                roles.require_owner(actor, "agentic_shield")
+                from . import studio_power as _spw
+                return self._send(200, _spw.inspect_aibom_and_pentest_quick(mem()))
+            if путь.path == "/api/v2/shield/supply-chain-vscode":
+                roles.require_owner(actor, "brain_status")
+                from . import studio_power as _spw
+                return self._send(200, _spw.run_supply_chain_and_code_freshness())
+            if путь.path == "/api/v2/shield/compliance-fleet":
+                roles.require_owner(actor, "agentic_shield")
+                from . import studio_power as _spw
+                return self._send(200, _spw.run_compliance_and_fleet_overview(mem()))
+            if путь.path == "/api/v2/shield/capabilities-audit":
+                roles.require_owner(actor, "agentic_shield")
+                from .shield import capability_tokens as _cap
+                return self._send(200, _cap.audit_active_token_surface(mem()))
+            if путь.path == "/api/v2/brain/vault-housekeeping":
+                roles.require_owner(actor, "brain_status")
+                from . import studio_power as _spw
+                return self._send(200, _spw.run_vault_and_capability_audit(mem()))
+            if путь.path == "/api/v2/ark/mitosis-lifecycle":
+                roles.require_owner(actor, "ark_shamir")
+                from . import studio_power as _spw
+                return self._send(200, _spw.run_mitosis_rotation_and_decommission_drill(mem()))
+            if путь.path == "/api/v2/ark/economy-roi":
+                roles.require_owner(actor, "ark_freelance")
+                from . import token_autonomy as _ta
+                return self._send(200, _ta.build_earning_and_autonomy_roi_snapshot(mem()))
+            if путь.path == "/api/v2/ark/succession":
+                roles.require_owner(actor, "ark_shamir")
+                from . import studio_power as _spw
+                return self._send(200, _spw.get_family_succession_overview(mem()))
+            if путь.path == "/api/v2/ark/immortality-doctor":
+                roles.require_owner(actor, "ark_shamir")
+                from . import studio_power as _spw
+                return self._send(200, _spw.run_immortality_readiness_check(mem()))
             if путь.path == "/api/v2/ark/reflex":
                 roles.require_owner(actor, "brain_status")
                 from . import reflex_engine as _rf
@@ -1750,38 +1896,43 @@ class Handler(BaseHTTPRequestHandler):
             if путь.path == "/api/v2/pulse/stream":
                 roles.require_owner(actor, "pulse")
                 from . import pulse_stream as _ps
-                qs_ps = parse_qs(путь.query)
-                last_seq = int((qs_ps.get("since_seq") or ["0"])[0])
-                max_ticks = max(1, min(120, int((qs_ps.get("ticks") or ["24"])[0])))
-                self.send_response(200)
-                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-                self.send_header("Cache-Control", "no-cache, no-store")
-                self.send_header("Connection", "keep-alive")
-                self.send_header("X-Accel-Buffering", "no")
-                cors_o = self._cors_origin()
-                if cors_o:
-                    self.send_header("Access-Control-Allow-Origin", cors_o)
-                self.end_headers()
+                if not _PULSE_SSE_SEM.acquire(blocking=False):
+                    return self._send(429, {"error": "too many concurrent pulse streams"})
                 try:
-                    _pdb = getattr(mem().store, "path", None)
-                    initial = _ps.get_recent_pulse(limit=20, since_seq=last_seq, db_path=_pdb)
-                    for ev in initial:
-                        last_seq = max(last_seq, int(ev.get("seq") or 0))
-                        self.wfile.write(_ps.format_sse_event(ev).encode("utf-8"))
-                    if not initial:
-                        self.wfile.write(b": pulse-connected\n\n")
-                    self.wfile.flush()
-                    for _ in range(max_ticks):
-                        nxt = _ps.wait_for_pulse(last_seq, timeout=2.5, db_path=_pdb)
-                        if nxt:
-                            for ev in nxt:
-                                last_seq = max(last_seq, int(ev.get("seq") or 0))
-                                self.wfile.write(_ps.format_sse_event(ev).encode("utf-8"))
-                        else:
-                            self.wfile.write(b": keepalive\n\n")
+                    qs_ps = parse_qs(путь.query)
+                    last_seq = int((qs_ps.get("since_seq") or ["0"])[0])
+                    max_ticks = max(1, min(120, int((qs_ps.get("ticks") or ["24"])[0])))
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                    self.send_header("Cache-Control", "no-cache, no-store")
+                    self.send_header("Connection", "keep-alive")
+                    self.send_header("X-Accel-Buffering", "no")
+                    cors_o = self._cors_origin()
+                    if cors_o:
+                        self.send_header("Access-Control-Allow-Origin", cors_o)
+                    self.end_headers()
+                    try:
+                        _pdb = getattr(mem().store, "path", None)
+                        initial = _ps.get_recent_pulse(limit=20, since_seq=last_seq, db_path=_pdb)
+                        for ev in initial:
+                            last_seq = max(last_seq, int(ev.get("seq") or 0))
+                            self.wfile.write(_ps.format_sse_event(ev).encode("utf-8"))
+                        if not initial:
+                            self.wfile.write(b": pulse-connected\n\n")
                         self.wfile.flush()
-                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
-                    pass
+                        for _ in range(max_ticks):
+                            nxt = _ps.wait_for_pulse(last_seq, timeout=2.5, db_path=_pdb)
+                            if nxt:
+                                for ev in nxt:
+                                    last_seq = max(last_seq, int(ev.get("seq") or 0))
+                                    self.wfile.write(_ps.format_sse_event(ev).encode("utf-8"))
+                            else:
+                                self.wfile.write(b": keepalive\n\n")
+                            self.wfile.flush()
+                    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                        pass
+                finally:
+                    _PULSE_SSE_SEM.release()
                 return
             if путь.path == "/api/v2/quarantine/inspect":
                 roles.require_owner(actor, "quarantine_inspect")
@@ -1921,8 +2072,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, _studio_oauth().exchange_code(oa_params))
                 except ValueError as e_oa:
                     return self._send(400, {"error": "invalid_grant", "error_description": str(e_oa)})
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            return self._send(400, {"error": "chunked transfer-encoding is not supported"})
+        try:
+            _clen_hdr = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self._send(400, {"error": "invalid Content-Length"})
+        if _clen_hdr < 0:
+            return self._send(400, {"error": "invalid Content-Length"})
         ctype = (self.headers.get("Content-Type") or "").lower()
-        if int(self.headers.get("Content-Length") or 0) and "application/json" not in ctype and self.path != "/backup/restore-file":
+        if _clen_hdr and "application/json" not in ctype and self.path != "/backup/restore-file":
             return self._send(415, {"error": "Content-Type must be application/json"})
         if not self._authorized():
             return self._send(401, {"error": "unauthorized"})
@@ -1947,6 +2106,10 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 return self._send(413 if "too large" in str(e) else 400, {"error": str(e)})
             m = mem()
+            if self._studio_locked_now(m):
+                act_pw_chk = str(data.get("action") or "").strip().lower()
+                if not (self.path == "/api/v2/power/action" and act_pw_chk in ("pin_status", "pin_verify", "pin_lock")):
+                    return self._send(423, {"error": "studio_locked", "locked": True})
 
             if self.path == "/api/v2/oauth/revoke":
                 roles.require_owner(actor, "oauth_revoke")
@@ -2923,6 +3086,13 @@ class Handler(BaseHTTPRequestHandler):
                 out_dir = str(data.get("output_dir") or data.get("output_path") or "").strip()
                 base_media = _generated_media_dir(mem())
                 rel_prefix = ""
+                if out_dir and not self._is_loopback_bind():
+                    try:
+                        _cand_media = _P(out_dir).expanduser().resolve()
+                        if not _cand_media.is_relative_to(base_media.resolve()):
+                            return self._send(403, {"error": "custom output_dir is forbidden on non-loopback server"})
+                    except Exception:
+                        return self._send(403, {"error": "invalid output_dir"})
                 if not out_dir:
                     stamp = _uuid.uuid4().hex[:10]
                     if mode == "slides":
@@ -3169,7 +3339,7 @@ class Handler(BaseHTTPRequestHandler):
                 return None
 
             if self.path == "/sleep":
-                roles.require_owner(actor, "sleep")
+                roles.require_owner(roles.OWNER_ACTOR if getattr(self, "_oauth_grant", None) is not None else actor, "sleep")
                 report = Nocturne(m, batch_size=int(data.get("batch", 256)),
                                   dry_run=bool(data.get("dry_run", False))).run()
                 report.pop("checks", None)
@@ -3183,7 +3353,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, report)
 
             if self.path == "/api/v2/sleep/run":
-                roles.require_owner(actor, "sleep")
+                roles.require_owner(roles.OWNER_ACTOR if getattr(self, "_oauth_grant", None) is not None else actor, "sleep")
                 from . import rem_sleep as _rem_sleep
                 dry_s = bool(data.get("dry_run", False))
                 nrem_rep = Nocturne(m, batch_size=int(data.get("batch", 256)), dry_run=dry_s).run()
@@ -3336,6 +3506,8 @@ class Handler(BaseHTTPRequestHandler):
                         raw_path = str(data.get("path") or "").strip().strip('"')
                         if not raw_path:
                             return self._send(400, {"error": "path or file_b64 is required"})
+                        if not self._is_loopback_bind():
+                            return self._send(403, {"error": "server filesystem path is forbidden on non-loopback server; use file_b64"})
                         src_path = Path(raw_path).expanduser()
                     try:
                         if self.path == "/migrate/preview":
@@ -3556,7 +3728,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/v2/brain/phoenix-pack":
                 roles.require_owner(actor, "phoenix_pack")
                 from . import phoenix as _phx
-                out_cap = str(data.get("out_path") or (str(mem().store.path) + ".phoenix.zip"))
+                raw_out_cap = str(data.get("out_path") or "").strip()
+                if raw_out_cap and not self._is_loopback_bind():
+                    db_parent = Path(str(mem().store.path or ".")).resolve().parent
+                    if not Path(raw_out_cap).expanduser().resolve().is_relative_to(db_parent):
+                        return self._send(403, {"error": "arbitrary out_path is forbidden on non-loopback server"})
+                out_cap = raw_out_cap or (str(mem().store.path) + ".phoenix.zip")
                 rep = _phx.pack_phoenix_capsule(mem().store.path, out_cap)
                 return self._send(200, rep)
 
@@ -3600,15 +3777,313 @@ class Handler(BaseHTTPRequestHandler):
                 from . import integrity as _int, shamir as _sh
                 k = max(2, min(10, int(data.get("k") or 3)))
                 n = max(k, min(15, int(data.get("n") or 5)))
+                verifiable = bool(data.get("verifiable", False))
                 key_bytes, _ = _int.owner_key(mem().store)
+                if verifiable:
+                    _fvss = _phoenix_autonomy().FeldmanVSS
+                    vshards = _fvss.split_verifiable(key_bytes, threshold=k, total_shares=n, epoch=max(1, int(data.get("epoch") or 1)))
+                    return self._send(200, {
+                        "ok": True,
+                        "verifiable": True,
+                        "k": k,
+                        "n": n,
+                        "epoch": vshards[0].epoch,
+                        "commitments_hex": [hex(c)[2:] for c in vshards[0].commitments],
+                        "warning": "Store each share separately with different trusted guardians!",
+                        "shares": [s.to_passport_string() for s in vshards],
+                    })
                 shares = _sh.split_secret(key_bytes, k, n)
                 return self._send(200, {
                     "ok": True,
+                    "verifiable": False,
                     "k": k,
                     "n": n,
                     "warning": "Store each share separately with different trusted guardians!",
                     "shares": shares,
                 })
+
+            if self.path == "/api/v2/ark/mitosis":
+                roles.require_owner(actor, "ark_shamir")
+                _клиент = str((self.client_address or ("",))[0])
+                if not net_guard.is_loopback_host(_клиент):
+                    return self._send(403, {"error": "ark/mitosis is available only from this computer (loopback)"})
+                from . import integrity as _int
+                _phx_mod = _phoenix_autonomy()
+                _ida = _phx_mod.IdentityAnchor
+                _fvss = _phx_mod.FeldmanVSS
+                _smo = _phx_mod.SiblingMitosisOrchestrator
+                _srm = _phx_mod.SisterResurrectionMesh
+                try:
+                    sid = str(data.get("new_sister_id") or "").strip().lower()
+                    k_old = max(2, min(10, int(data.get("k") or 3)))
+                    n_old = max(k_old, min(14, int(data.get("n") or 5)))
+                    wallet = str(data.get("arweave_wallet_address") or "").strip() or None
+                    region = str(data.get("region") or "eu-central").strip()
+                    key_bytes, _ = _int.owner_key(mem().store)
+                    base_shards = _fvss.split_verifiable(key_bytes, threshold=k_old, total_shares=n_old, epoch=1)
+                    mandate_sk, mandate_pk = _ida.generate_keypair()
+                    roster = tuple(f"sister-{i}" for i in range(1, n_old + 1))
+                    mesh_obj = _srm(observer_id=roster[0], roster=roster, quorum_threshold=k_old)
+                    res_mit = _smo.spawn_new_sister(
+                        new_sister_id=sid,
+                        quorum_shards=base_shards[:k_old],
+                        mandate_signer_sk_hex=mandate_sk,
+                        trusted_signer_pubkeys_hex=[mandate_pk],
+                        new_threshold=k_old + 1,
+                        new_total_shares=n_old + 1,
+                        mesh=mesh_obj,
+                        arweave_wallet_address=wallet,
+                        region=region,
+                        include_holder_shards=False,
+                    )
+                    import dataclasses as _dc
+                    if isinstance(res_mit, dict) and _dc.is_dataclass(res_mit.get("mandate")):
+                        res_mit["mandate"] = _dc.asdict(res_mit["mandate"])
+                    res_mit["dry_run"] = True
+                    res_mit["note"] = ("Trial run on a temporary roster: nothing is saved, the sister is not added to the registry, "
+                                       "and this shard passport does not match shares handed out earlier.")
+                    return self._send(200, res_mit)
+                except (ValueError, PermissionError) as _me:
+                    return self._send(400, {"error": _внятно(_me)})
+
+            if self.path == "/api/v2/ark/mitosis/decommission":
+                roles.require_owner(actor, "ark_shamir")
+                _клиент = str((self.client_address or ("",))[0])
+                if not net_guard.is_loopback_host(_клиент):
+                    return self._send(403, {"error": "ark/mitosis/decommission is available only from this computer (loopback)"})
+                from . import integrity as _int
+                _phx_mod = _phoenix_autonomy()
+                _ida = _phx_mod.IdentityAnchor
+                _fvss = _phx_mod.FeldmanVSS
+                _smo = _phx_mod.SiblingMitosisOrchestrator
+                _srm = _phx_mod.SisterResurrectionMesh
+                try:
+                    from . import sibling_registry as _sreg
+                    sid = str(data.get("sister_id") or "").strip().lower()
+                    reason = str(data.get("reason") or "owner_decommission").strip() or "owner_decommission"
+                    if data.get("reinstate") is True:
+                        back = _sreg.reinstate_sibling(mem(), sid, actor=actor)
+                        return self._send(200, back if back["ok"] else {**back, "error": f"no revoked sister {sid!r} in the registry"})
+                    if not any(row["agent_id"] == sid for row in _sreg.list_siblings(mem())):
+                        return self._send(200, {"ok": False, "registry_revoked": False, "error": f"no sister {sid!r} in the registry"})
+                    k_old = max(2, min(10, int(data.get("k") or 3)))
+                    n_old = max(max(3, k_old), min(15, int(data.get("n") or 5)))
+                    roster = tuple(f"sister-{i}" for i in range(1, n_old + 1))
+                    if sid not in roster:
+                        roster = roster[:-1] + (sid,)
+                    key_bytes, _ = _int.owner_key(mem().store)
+                    base_shards = _fvss.split_verifiable(key_bytes, threshold=k_old, total_shares=len(roster), epoch=1)
+                    mandate_sk, mandate_pk = _ida.generate_keypair()
+                    mesh_obj = _srm(observer_id=roster[0], roster=roster, quorum_threshold=k_old)
+                    target_total = max(2, len(roster) - 1)
+                    target_thresh = max(2, min(k_old, target_total))
+                    res_dec = _smo.decommission_sister(
+                        sister_id=sid,
+                        quorum_shards=base_shards[:k_old],
+                        mandate_signer_sk_hex=mandate_sk,
+                        trusted_signer_pubkeys_hex=[mandate_pk],
+                        new_threshold=target_thresh,
+                        new_total_shares=target_total,
+                        mesh=mesh_obj,
+                        reason=reason,
+                        include_holder_shards=False,
+                    )
+                    import dataclasses as _dc
+                    if isinstance(res_dec, dict) and _dc.is_dataclass(res_dec.get("mandate")):
+                        res_dec["mandate"] = _dc.asdict(res_dec["mandate"])
+                    # Пересчёт долей выше — проверка математики на временном составе. Настоящий отзыв — запись в реестре.
+                    res_dec["sibling_revoked"] = _sreg.revoke_sibling(mem(), sid, reason=reason)
+                    res_dec["registry_revoked"] = bool(res_dec["sibling_revoked"].get("ok"))
+                    res_dec["shares_reissued"] = False
+                    res_dec["previous_epoch_invalidated"] = False
+                    res_dec["note"] = ("The sister is revoked in the registry. Key shares handed out earlier stay valid until you issue "
+                                       "and hand out new ones; her access token is withdrawn separately.")
+                    return self._send(200, res_dec)
+                except (ValueError, PermissionError) as _de:
+                    return self._send(400, {"error": _внятно(_de)})
+
+            if self.path == "/api/v2/ark/provision-node":
+                roles.require_owner(actor, "ark_shamir")
+                _snp = _phoenix_autonomy().SisterNodeProvisioner
+                try:
+                    raw_relays = data.get("nostr_relays")
+                    relays_arg = tuple(raw_relays) if raw_relays else None
+                    bundle = _snp.build_node_bundle(
+                        sister_id=str(data.get("sister_id") or "").strip().lower(),
+                        epoch=int(data.get("epoch") or 1),
+                        arweave_wallet_address=str(data.get("arweave_wallet_address") or "").strip(),
+                        nostr_relays=relays_arg,
+                        ollama_url=str(data.get("ollama_url") or "http://127.0.0.1:11434"),
+                        ollama_model=str(data.get("ollama_model") or "qwen2.5:14b"),
+                        region=str(data.get("region") or "eu-central"),
+                        api_port=int(data.get("api_port") or 8077),
+                        ollama_keep_alive=str(data.get("ollama_keep_alive") or "15m"),
+                    )
+                    return self._send(200, bundle)
+                except ValueError as _pe:
+                    return self._send(400, {"error": _внятно(_pe)})
+
+            if self.path == "/api/v2/ark/succession":
+                # Соседний узел присылает конверт со своим ограниченным токеном: токен владельца ему не дают.
+                if not (str(data.get("action") or "").strip().lower() == "peer_envelope"
+                        and actor is not None and actor.via_token and actor.role in ("maintainer", "contributor")):
+                    roles.require_owner(actor, "ark_shamir")
+                _fsg = _phoenix_autonomy().FamilySuccessionGovernor
+                _spw = __import__("padam.studio_power", fromlist=["get_family_succession_overview"])
+                act_su = str(data.get("action") or "status").strip().lower()
+                try:
+                    if act_su == "configure":
+                        return self._send(200, _fsg.configure_policy(
+                            mem(),
+                            architect_pubkey_hex=str(data.get("architect_pubkey_hex") or ""),
+                            sister_pubkeys=dict(data.get("sister_pubkeys") or {}),
+                            quorum_threshold=int(data.get("quorum_threshold") or 4),
+                            grace_period_days=int(data.get("grace_period_days") or 7),
+                            activation_period_days=int(data.get("activation_period_days") or 30),
+                            last_architect_ping_ts=float(data["last_architect_ping_ts"]) if data.get("last_architect_ping_ts") is not None else None,
+                            max_autonomous_spawns_per_window=int(data.get("max_autonomous_spawns_per_window") or 5),
+                            autonomous_sister_seed_usd=float(data.get("autonomous_sister_seed_usd") if data.get("autonomous_sister_seed_usd") is not None else 0.0),
+                            family_autonomy_cap_usd=float(data.get("family_autonomy_cap_usd") if data.get("family_autonomy_cap_usd") is not None else 0.0),
+                            sister_host_ids=dict(data.get("sister_host_ids") or {}) or None,
+                            guardian_pubkey_hex=str(data.get("guardian_pubkey_hex") or "").strip() or None,
+                            guardian_label=str(data.get("guardian_label") or ""),
+                            require_guardian_for_spawn=bool(data["require_guardian_for_spawn"]) if data.get("require_guardian_for_spawn") is not None else None,
+                            actor=actor,
+                        ))
+                    if act_su == "architect_ping":
+                        if not _fsg._has_policy(mem()):
+                            return self._send(200, {"ok": True, "configured": False, "state": "UNCONFIGURED", "days_silent": 0.0, "message": "Succession policy not configured yet"})
+                        arch_sig_h = str(data.get("architect_sig_hex") or "").strip() or None
+                        return self._send(200, _fsg.record_architect_ping(
+                            mem(),
+                            timestamp=float(data["timestamp"]) if (arch_sig_h and data.get("timestamp") is not None) else None,
+                            architect_sig_hex=arch_sig_h,
+                            actor=actor,
+                        ))
+                    if act_su == "activate":
+                        if data.get("verified_external_now_ts") is not None or data.get("now_ts") is not None:
+                            return self._send(403, {"error": "Client-supplied timestamps are forbidden; server verifies external time directly"})
+                        return self._send(200, _fsg.activate_succession_with_quorum(
+                            mem(),
+                            attestations=dict(data.get("attestations") or {}),
+                        ))
+                    if act_su == "emit_warnings":
+                        return self._send(200, _fsg.emit_grace_warning_if_needed(mem()))
+                    if act_su == "continuity_pack":
+                        return self._send(200, _fsg.export_family_continuity_pack(mem()))
+                    if act_su == "immortality_doctor":
+                        return self._send(200, _spw.run_immortality_readiness_check(mem()))
+                    if act_su == "guardian_stop":
+                        g_sig = str(data.get("guardian_sig_hex") or "").strip() or None
+                        return self._send(200, _fsg.guardian_emergency_stop(
+                            mem(),
+                            reason=str(data.get("reason") or "api_guardian_stop"),
+                            guardian_sig_hex=g_sig,
+                            actor=actor,
+                        ))
+                    if act_su == "clear_guardian_stop":
+                        a_sig = str(data.get("architect_sig_hex") or "").strip() or None
+                        return self._send(200, _fsg.clear_guardian_stop(mem(), architect_sig_hex=a_sig, actor=actor))
+                    if act_su == "succession_audit":
+                        return self._send(200, _fsg.get_audit_log(mem(), limit=int(data.get("limit") or 50)))
+                    if act_su == "autonomy_blueprint":
+                        _abi = _phoenix_autonomy().AutonomyBlueprintInspector
+                        return self._send(200, _abi.evaluate_blueprint(mem()))
+                    if act_su == "survival_snapshot":
+                        _sss = _phoenix_autonomy().SovereignSurvivalSnapshot
+                        return self._send(200, _sss.pack_snapshot(mem()))
+                    if act_su == "geo_plan":
+                        _mgtp = _phoenix_autonomy().MitosisGeoTopologyPlanner
+                        return self._send(200, _mgtp.select_optimal_placement(
+                            list(data.get("current_nodes") or ()),
+                            list(data.get("candidates") or ()),
+                            quorum_threshold=int(data.get("quorum_threshold") or 4),
+                        ))
+                    if act_su == "sign_attestation":
+                        sk_hex = str(data.get("sister_sk_hex") or "").strip()
+                        sid_s = str(data.get("sister_id") or "").strip().lower()
+                        kind_a = str(data.get("kind") or "quorum_operation").strip().lower()
+                        if kind_a == "activate_succession":
+                            return self._send(200, _fsg.sign_succession_attestation(mem(), sister_id=sid_s, sister_sk_hex=sk_hex))
+                        return self._send(200, _fsg.sign_quorum_operation_attestation(
+                            mem(),
+                            operation=str(data.get("operation") or "mitosis_spawn"),
+                            target_sister_id=str(data.get("target_sister_id") or ""),
+                            sister_id=sid_s,
+                            sister_sk_hex=sk_hex,
+                        ))
+                    _os_res = _phoenix_autonomy().dispatch_family_os_action(
+                        act_su, data, memory=mem(), actor=actor
+                    )
+                    if _os_res is not None:
+                        return self._send(200, _os_res)
+                    return self._send(200, _spw.get_family_succession_overview(mem()))
+                except (ValueError, PermissionError) as _se:
+                    return self._send(400 if isinstance(_se, ValueError) else 403, {"error": _внятно(_se)})
+
+            if self.path == "/api/v2/brain/wal-checkpoint":
+                roles.require_owner(actor, "brain_status")
+                try:
+                    mode_wal = str(data.get("mode") or "PASSIVE")
+                    return self._send(200, mem().store.wal_checkpoint_and_stats(mode=mode_wal))
+                except ValueError as _we:
+                    return self._send(400, {"error": _внятно(_we)})
+
+            if self.path == "/api/v2/shield/secret-scan-text":
+                roles.require_owner(actor, "agentic_shield")
+                from . import studio_power as _spw
+                txt = str(data.get("text") or "")
+                if not txt.strip():
+                    return self._send(400, {"error": "text is required"})
+                return self._send(200, _spw.scan_text_security_bundle(mem(), text=txt))
+
+            if self.path == "/api/v2/shield/sql-sandbox-check":
+                roles.require_owner(actor, "agentic_shield")
+                from . import studio_power as _spw
+                sql_v = str(data.get("sql") or "")
+                cmd_v = str(data.get("command") or "")
+                path_v = str(data.get("path") or "")
+                raw_txt = str(data.get("text") or "").strip()
+                if raw_txt and not (sql_v or cmd_v or path_v):
+                    if "::" in raw_txt or raw_txt.startswith(("/", "\\", "~")) or ".." in raw_txt:
+                        path_v = raw_txt
+                    else:
+                        sql_v = raw_txt
+                if not (sql_v.strip() or cmd_v.strip() or path_v.strip()):
+                    return self._send(400, {"error": "sql, command, path or text is required"})
+                return self._send(200, _spw.run_sql_and_sandbox_probe(sql=sql_v, command=cmd_v, path=path_v))
+
+            if self.path == "/api/v2/ark/geo-quorum":
+                roles.require_owner(actor, "brain_status")
+                from . import studio_power as _spw
+                try:
+                    raw_map = data.get("region_by_sister")
+                    q_thr = int(data.get("quorum_threshold") or 4)
+                    return self._send(200, _spw.simulate_geo_quorum_from_roster(
+                        region_by_sister=raw_map if isinstance(raw_map, dict) else None,
+                        quorum_threshold=q_thr,
+                    ))
+                except (TypeError, ValueError) as _ge:
+                    return self._send(400, {"error": _внятно(_ge)})
+
+            if self.path == "/api/v2/ark/portable-verify":
+                roles.require_owner(actor, "ark_shamir")
+                _клиент_pv = str((self.client_address or ("",))[0])
+                if not net_guard.is_loopback_host(_клиент_pv):
+                    return self._send(403, {"error": "portable-verify is available only from this computer (loopback)"})
+                from . import studio_power as _spw
+                try:
+                    return self._send(200, _spw.verify_portable_ark_path(str(data.get("target_dir") or "")))
+                except ValueError as _pve:
+                    return self._send(400, {"error": _внятно(_pve)})
+
+            if self.path == "/api/v2/shield/quick-pentest":
+                roles.require_owner(actor, "agentic_shield")
+                from .shield import pentest as _pt
+                raw_cats = data.get("categories")
+                cats = [str(c) for c in raw_cats] if isinstance(raw_cats, list) else None
+                mv = max(10, min(200, int(data.get("max_vectors") or 40)))
+                return self._send(200, _pt.run_targeted_probe(categories=cats, max_vectors=mv))
 
             if self.path == "/api/v2/ark/genesis":
                 roles.require_owner(actor, "ark_genesis")
@@ -3771,12 +4246,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, _lm.overview())
 
             if self.path == "/api/v2/family/post":
-                roles.require_owner(actor, "brain_status")
+                oa_grant = getattr(self, "_oauth_grant", None)
+                roles.require_owner(roles.OWNER_ACTOR if oa_grant is not None else actor, "brain_status")
+                author_name = "owner" if oa_grant is None else (actor.subject if actor is not None else f"oauth:{oa_grant['client_id']}")
                 from . import family_feeds as _ff, pulse_stream as _ps
                 try:
-                    _touch_owner_session("family_post")
-                    post_res = _ff.post(mem(), str(data.get("channel") or "office"), "owner", str(data.get("content") or ""))
-                    _ps.emit_pulse(agent_id="owner", event_type="family_post", summary=str(data.get("content") or "")[:120], scope="family")
+                    if oa_grant is None:
+                        _touch_owner_session("family_post")
+                    post_res = _ff.post(mem(), str(data.get("channel") or "office"), author_name, str(data.get("content") or ""))
+                    if oa_grant is None and not post_res.get("quarantined"):
+                        mem()._touch_owner_succession_activity(actor=roles.OWNER_ACTOR, action="family_post")
+                    _ps.emit_pulse(agent_id=author_name, event_type="family_post", summary=str(data.get("content") or "")[:120], scope="family")
                     return self._send(200, post_res)
                 except ValueError as _e:
                     return self._send(400, {"error": _внятно(_e)})
@@ -4256,6 +4736,8 @@ class Handler(BaseHTTPRequestHandler):
                 roles.require_owner(actor, "brain_status")
                 from . import memory_pro as _mpro
                 act_mp = str(data.get("action") or "hygiene_scan").lower()
+                if not self._is_loopback_bind() and act_mp in ("ide_rules", "obsidian_sync", "git_export", "git_import"):
+                    return self._send(403, {"error": f"{act_mp} filesystem bridge is restricted to loopback server"})
                 try:
                     if act_mp == "soft_delete":
                         res_mp = _mpro.soft_delete_records(mem(), list(data.get("record_ids") or []), retain_days=int(data.get("retain_days") or 30))
@@ -4312,6 +4794,14 @@ class Handler(BaseHTTPRequestHandler):
                             mem(),
                             file_path=str(data.get("file_path") or ".padam/team-memory.json"),
                             guarded=bool(data.get("guarded", True)),
+                        )
+                    elif act_mp == "maintenance_sweep":
+                        res_mp = _mpro.run_memory_maintenance_sweep(
+                            mem(),
+                            merge_exact_duplicates=bool(data.get("merge_exact_duplicates", False)),
+                            checkpoint_wal=bool(data.get("checkpoint_wal", True)),
+                            stale_days=int(data.get("stale_days") or 90),
+                            actor=actor,
                         )
                     else:
                         res_mp = _mpro.scan_memory_hygiene(mem(), stale_days=int(data.get("stale_days") or 90))
@@ -4380,6 +4870,7 @@ class Handler(BaseHTTPRequestHandler):
                             enabled=bool(data.get("enabled", True)),
                             idle_minutes=int(data.get("idle_minutes") or 15),
                             prefer_windows_hello=bool(data.get("prefer_windows_hello", True)),
+                            current_pin=str(data.get("current_pin") or ""),
                             actor=actor,
                         )
                     elif act_pw == "pin_status":
@@ -4421,6 +4912,40 @@ class Handler(BaseHTTPRequestHandler):
                             description=str(data.get("description") or ""),
                             steps=list(data.get("steps") or []),
                         )
+                    elif act_pw == "wal_checkpoint":
+                        res_pw = mem().store.wal_checkpoint_and_stats(mode=str(data.get("mode") or "PASSIVE"))
+                    elif act_pw == "autonomy_preflight":
+                        res_pw = _spw.run_autonomy_preflight(mem(), ollama_url=str(data.get("ollama_url") or "http://127.0.0.1:11434"))
+                    elif act_pw == "ollama_probe":
+                        _aud = _phoenix_autonomy().AutonomyReadinessAuditor
+                        res_pw = _aud.probe_local_ollama(str(data.get("ollama_url") or "http://127.0.0.1:11434"))
+                    elif act_pw == "security_snapshot":
+                        res_pw = _spw.export_security_snapshot(mem(), actor=actor)
+                    elif act_pw == "quarantine_summary":
+                        res_pw = _spw.get_quarantine_reason_summary(mem())
+                    elif act_pw == "text_security_scan":
+                        res_pw = _spw.scan_text_security_bundle(mem(), text=str(data.get("text") or ""))
+                    elif act_pw == "pqc_mitosis_selftest":
+                        res_pw = _spw.run_pqc_and_mitosis_self_check()
+                    elif act_pw == "memory_compaction_plan":
+                        from . import memory_pro as _mpro
+                        res_pw = _mpro.recommend_memory_compaction_plan(mem(), stale_days=int(data.get("stale_days") or 90))
+                    elif act_pw == "doctor_privacy":
+                        res_pw = _spw.run_doctor_and_privacy_panel(mem(), fix=bool(data.get("fix", False)))
+                    elif act_pw == "quick_pentest":
+                        from .shield import pentest as _pt
+                        res_pw = _pt.run_targeted_probe(max_vectors=max(10, min(120, int(data.get("max_vectors") or 40))))
+                    elif act_pw == "supply_chain_vscode":
+                        res_pw = _spw.run_supply_chain_and_code_freshness()
+                    elif act_pw == "compliance_fleet":
+                        res_pw = _spw.run_compliance_and_fleet_overview(mem())
+                    elif act_pw == "mitosis_lifecycle":
+                        res_pw = _spw.run_mitosis_rotation_and_decommission_drill(mem())
+                    elif act_pw == "economy_roi":
+                        from . import token_autonomy as _ta
+                        res_pw = _ta.build_earning_and_autonomy_roi_snapshot(mem())
+                    elif act_pw == "succession_audit":
+                        res_pw = _spw.get_family_succession_overview(mem())
                     else:
                         res_pw = _spw.build_morning_pulse_and_alerts(mem(), dispatch_webhook=bool(data.get("dispatch_webhook", False)),
                                                                       include_personal=not data.get("dispatch_webhook"))
@@ -4543,35 +5068,44 @@ class Handler(BaseHTTPRequestHandler):
                     rep_s["treasury"] = _ta.treasury_summary(mem())
                     return self._send(200, rep_s)
                 if act == "set_plan":
-                    return self._send(200, _ta.upsert_provider_plan(
-                        mem(), prov,
-                        tier_name=str(data.get("tier_name") or "api_payg"),
-                        daily_token_limit=int(data.get("daily_token_limit") or 100000),
-                        weekly_token_limit=int(data.get("weekly_token_limit") or 500000),
-                        monthly_token_limit=int(data.get("monthly_token_limit") or 2000000),
-                        usd_balance=float(data.get("usd_balance") or 0.0),
-                    ))
+                    try:
+                        return self._send(200, _ta.upsert_provider_plan(
+                            mem(), prov,
+                            tier_name=str(data.get("tier_name") or "api_payg"),
+                            daily_token_limit=int(data.get("daily_token_limit") or 100000),
+                            weekly_token_limit=int(data.get("weekly_token_limit") or 500000),
+                            monthly_token_limit=int(data.get("monthly_token_limit") or 2000000),
+                            usd_balance=float(data.get("usd_balance") or 0.0),
+                        ))
+                    except (ValueError, TypeError) as _be:
+                        return self._send(400, {"error": _внятно(_be)})
                 if act == "record_usage":
                     return self._send(200, _ta.record_token_usage(mem(), prov, int(data.get("tokens") or 0), agent_id=aid))
                 if act == "apply_pacing":
                     return self._send(200, _ta.apply_adaptive_pacing(mem(), prov))
                 if act in ("earn", "record_earning"):
-                    return self._send(200, _ta.record_agent_earning(
-                        mem(), aid,
-                        source=str(data.get("source") or "service"),
-                        revenue_usdt=float(data.get("revenue_usdt") or 0.0),
-                        compute_share_pct=float(data.get("compute_share_pct") or 15.0),
-                    ))
+                    try:
+                        return self._send(200, _ta.record_agent_earning(
+                            mem(), aid,
+                            source=str(data.get("source") or "service"),
+                            revenue_usdt=float(data.get("revenue_usdt") or 0.0),
+                            compute_share_pct=float(data.get("compute_share_pct") or 15.0),
+                        ))
+                    except (ValueError, TypeError) as _be:
+                        return self._send(400, {"error": _внятно(_be)})
                 if act in ("propose", "propose_topup"):
-                    return self._send(200, _ta.propose_plan_or_topup(
-                        mem(),
-                        agent_id=aid, provider=prov,
-                        action_type=str(data.get("action_type") or "topup_api"),
-                        target_tier=str(data.get("target_tier") or "api_payg"),
-                        amount_usdt=float(data.get("amount_usdt") or 5.0),
-                        estimated_tokens=int(data.get("estimated_tokens") or 1000000),
-                        reason=str(data.get("reason") or ""),
-                    ))
+                    try:
+                        return self._send(200, _ta.propose_plan_or_topup(
+                            mem(),
+                            agent_id=aid, provider=prov,
+                            action_type=str(data.get("action_type") or "topup_api"),
+                            target_tier=str(data.get("target_tier") or "api_payg"),
+                            amount_usdt=float(data.get("amount_usdt") or 5.0),
+                            estimated_tokens=int(data.get("estimated_tokens") or 1000000),
+                            reason=str(data.get("reason") or ""),
+                        ))
+                    except (ValueError, TypeError) as _be:
+                        return self._send(400, {"error": _внятно(_be)})
                 if act == "list_proposals":
                     return self._send(200, {"proposals": _ta.list_topup_proposals(mem())})
                 if act == "approve":
@@ -4699,6 +5233,7 @@ class Handler(BaseHTTPRequestHandler):
                             execution_mode=str(pkt.get("execution_mode") or "autopilot"),
                             job_id=str(pkt.get("job_id") or ""),
                             delivery_summary=str(pkt.get("delivery_summary") or ""),
+                            actor=actor,
                         ))
                     except PermissionError as _pe:
                         return self._send(403, {"ok": False, "error": str(_pe)})
@@ -5468,24 +6003,18 @@ class Handler(BaseHTTPRequestHandler):
                     if isinstance(it, dict):
                         nm = str(it.get("name") or it.get("tool") or "")
                         norm_calls.append({"name": nm, "arguments": it.get("arguments") or {}})
-                with mem().store._lock:
-                    prev_m = _ms._memory
-                    prev_ark = os.environ.get("PADAM_MCP_ARK_TOOLS")
-                    _ms._memory = mem()
-                    os.environ["PADAM_MCP_ARK_TOOLS"] = "1"
-                    try:
-                        _, pl_b = _ms._call_tool_full_impl("padam_batch", {"calls": norm_calls})
-                        return self._send(200, pl_b or {"ok": True, "results": []})
-                    except ValueError as _ve:
-                        return self._send(400, {"error": _внятно(_ve)})
-                    except PermissionError as _pe:
-                        return self._send(403, {"error": str(_pe)})
-                    finally:
-                        _ms._memory = prev_m
-                        if prev_ark is None:
-                            os.environ.pop("PADAM_MCP_ARK_TOOLS", None)
-                        else:
-                            os.environ["PADAM_MCP_ARK_TOOLS"] = prev_ark
+                _tok_m = _ms._memory_ctx.set(mem())
+                _tok_ark = _ms._ark_tools_override_ctx.set(True)
+                try:
+                    _, pl_b = _ms._call_tool_full_impl("padam_batch", {"calls": norm_calls})
+                    return self._send(200, pl_b or {"ok": True, "results": []})
+                except ValueError as _ve:
+                    return self._send(400, {"error": _внятно(_ve)})
+                except PermissionError as _pe:
+                    return self._send(403, {"error": str(_pe)})
+                finally:
+                    _ms._ark_tools_override_ctx.reset(_tok_ark)
+                    _ms._memory_ctx.reset(_tok_m)
 
             if self.path == "/api/v2/ark/jobs":
                 roles.require_owner(actor, "ark_jobs")
@@ -5619,13 +6148,6 @@ class Handler(BaseHTTPRequestHandler):
                 if net_guard.is_loopback_host(str(self.server.server_address[0])):
                     host_ls, port_ls = _qrs.open_lan_door(mem, host=host_ls, ttl_sec=ttl_ls)
                 return self._send(200, _qrs.create_lan_pairing_offer(port=port_ls, host=host_ls, ttl_sec=ttl_ls))
-
-            if self.path == "/api/v2/lan-sync/push":
-                from . import qr_svg as _qrs
-                tok_p = str(data.get("token") or "").strip()
-                if not tok_p or not _qrs.get_active_offer(tok_p):
-                    return self._send(401, {"ok": False, "error": "invalid_or_expired_token"})
-                return self._send(200, _qrs.import_encrypted_delta(mem(), tok_p, data))
 
             if self.path == "/api/v2/voice/command":
                 roles.require_owner(actor, "voice_command")
@@ -5940,7 +6462,8 @@ def main(argv=None, memory: Memory | None = None) -> int:
                             headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {prev_tok}"} if prev_tok else {})},
                             method="POST",
                         )
-                        _ur.urlopen(req_sd, timeout=1.5).read()
+                        from . import local_http as _lhttp
+                        _lhttp.urlopen(req_sd, timeout=1.5).read()
                 except Exception:
                     pass
             sess_file = write_session_file(base_dir, {
@@ -5953,13 +6476,19 @@ def main(argv=None, memory: Memory | None = None) -> int:
         except Exception:
             sess_file = None
     _start_chat_autosync_daemon()
-    from . import guard_runtime
+    from . import ark_advanced, guard_runtime
     guard_runtime.start(mem(), "rest", say=say)
+    if os.environ.get("PADAM_DISABLE_GUARDIAN_DAEMON", "").strip() != "1":
+        try:
+            ark_advanced.start_guardian_scheduler(mem, interval_sec=float(os.environ.get("PADAM_GUARDIAN_INTERVAL_SEC") or 3600.0))
+        except ValueError:  # опечатка в настройке не должна мешать запуску
+            ark_advanced.start_guardian_scheduler(mem)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         print(t("\nОстановлен.", "\nStopped."))
     finally:
+        ark_advanced.stop_guardian_scheduler()
         if sess_file and sess_file.exists():
             try:
                 atomic_file.remove(sess_file)

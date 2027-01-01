@@ -375,6 +375,7 @@ class Policy:
             if config.STRICT:
                 raise GateError("policy_path", "PADAM_PAYMENT_POLICY is ignored under PADAM_STRICT: payments are refused")
             path, require_signed = env_path, True
+        # PADAM_HOME сюда не относится: иначе агент подменил бы правила платежей переменной окружения.
         p = Path(path or Path.home() / ".padam" / "payment_policy.json")
         d = _read_policy_file(p)
         if not isinstance(d, dict):
@@ -645,7 +646,8 @@ def verify_invoice(inv: dict[str, Any], key: bytes, now: float | None = None) ->
 
 def median_price(quotes: list[float], max_spread_bps: int) -> float:
     """Медиана трёх и более источников; разброс (max-min)/медиана больше предела — отказ, а не «среднее»."""
-    good = [float(q) for q in quotes if q is not None and float(q) > 0]
+    import math as _math
+    good = [float(q) for q in quotes if q is not None and _math.isfinite(float(q)) and float(q) > 0]
     if len(good) < 3:
         raise GateError("oracle_sources", f"{len(good)} price sources, 3 are required")
     med = statistics.median(good)

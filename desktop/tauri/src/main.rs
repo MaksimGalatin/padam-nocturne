@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LicenseRef-PADAM-1.3
+
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::{Deserialize, Serialize};
@@ -924,7 +926,16 @@ fn desktop_ipc_path() -> PathBuf {
 
 fn write_desktop_ipc(info: &DesktopIpcInfo) {
     if let Ok(txt) = serde_json::to_string(info) {
-        let _ = fs::write(desktop_ipc_path(), txt);
+        let p = desktop_ipc_path();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            if let Ok(mut f) = OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&p) {
+                let _ = f.write_all(txt.as_bytes());
+                return;
+            }
+        }
+        let _ = fs::write(&p, txt);
     }
 }
 
@@ -1483,7 +1494,7 @@ fn main() {
                             prev_quarantined = Some(q);
                         }
                     }
-                    std::thread::sleep(Duration::from_millis(1500));
+                    std::thread::sleep(Duration::from_millis(4000));
                 }
             });
 

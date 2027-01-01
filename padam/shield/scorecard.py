@@ -98,6 +98,24 @@ def build_executive_scorecard(memory: Any) -> Dict[str, Any]:
         imported_stems = set()
     standalone_wired = [fn for fn in all_py if Path(fn).stem in imported_stems]
     coverage_pct = round((covered_count / len(OWASP_ASI_MODULES)) * 100.0, 2)
+    from .. import privacy_inventory as _pi
+    try:
+        priv_summary = _pi.export_redacted_summary(memory)
+        priv_ok = bool(priv_summary.get("ok") and priv_summary.get("erasure_hygiene_ok"))
+    except Exception:
+        priv_ok = False
+    recommendations: List[str] = []
+    if missing_refs:
+        recommendations.append(f"Restore missing Shield modules: {', '.join(missing_refs[:5])}")
+    if not audit_ok:
+        recommendations.append("Run padam doctor --fix to inspect audit chain breaks.")
+    if not seal_ok:
+        recommendations.append("Re-verify SQLite tamper seal and recent modifications.")
+    if not att_ok:
+        recommendations.append("Inspect execution attestation chain for mismatches.")
+    if not priv_ok:
+        recommendations.append("Review pending revoked/tombstoned records via privacy inventory.")
+
     report: Dict[str, Any] = {
         "ok": covered_count == len(OWASP_ASI_MODULES) and not missing_refs and seal_ok and att_ok,
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -110,6 +128,8 @@ def build_executive_scorecard(memory: Any) -> Dict[str, Any]:
         "missing_module_refs": missing_refs,
         "evaluation_scope": "local_disk_and_integrity_self_check",
         "zero_telemetry": True,
+        "privacy_hygiene_ok": priv_ok,
+        "recommendations": recommendations,
         "live_integrity": {
             "audit_chain_ok": audit_ok,
             "db_tamper_seal_ok": seal_ok,

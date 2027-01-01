@@ -120,7 +120,7 @@ def decode_evm_calldata(
                 "detail": _msg(f"Заблокирован бесконечный {method} (MAX_UINT256) для неутверждённого контракта {spender}!",
                     f"An unlimited {method} (MAX_UINT256) for the unapproved contract {spender} is blocked!"),
             })
-        elif spender not in allowed_s and c_addr not in allowed_c:
+        elif spender not in allowed_s:
             risk_level = "high"
             findings.append({
                 "code": "evm_untrusted_spender_approval",

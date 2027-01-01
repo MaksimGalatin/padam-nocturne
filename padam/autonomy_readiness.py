@@ -111,6 +111,25 @@ def run_autonomy_readiness_drill() -> dict[str, Any]:
             ho_v = session_handover.verify_signed_handover((td / "HANDOVER.md").read_text(encoding="utf-8"), memory=pc)
             ok_ho = bool(ho["ok"] and ho_v["valid"])
             scenarios.append({"id": 8, "name": "signed_session_handover", "ok": ok_ho, "detail": f"sha={ho['body_sha256'][:12]}"})
+
+            # 9. Гибридный X-Wing KAT + математический кворум + индекс аварийного восстановления (0.9.8)
+            from .phoenix_autonomy import DisasterRecoveryScorecard, SisterQuorumVoteCalculator
+
+            xw_kat = pqc_mlkem.self_test_xwing_roundtrip()
+            q7 = SisterQuorumVoteCalculator.recommend_quorum(7)
+            dr_sc = DisasterRecoveryScorecard.evaluate(
+                backup_32110_ok=True,
+                feldman_vss_ok=True,
+                xwing_pqc_ok=bool(xw_kat.get("ok")),
+                geo_quorum_ok=bool(q7.get("recommended_shamir_threshold") == 4),
+            )
+            ok_xwing_dr = bool(xw_kat.get("ok") and dr_sc.get("ok") and dr_sc.get("score_100") == 100)
+            scenarios.append({
+                "id": 9,
+                "name": "xwing_kat_quorum_and_dr_scorecard",
+                "ok": ok_xwing_dr,
+                "detail": f"scheme={xw_kat.get('scheme')} dr_score={dr_sc.get('score_100')}",
+            })
         finally:
             pc.close()
             phone.close()

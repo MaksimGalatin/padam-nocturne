@@ -75,6 +75,8 @@ def generate_aibom(
             if scanned >= max_files:
                 break
             full = Path(dirpath) / fn
+            if full.is_symlink():
+                continue
             rel = str(full.relative_to(root)).replace("\\", "/")
             low = fn.lower()
             ext = full.suffix.lower()
@@ -126,7 +128,7 @@ def generate_aibom(
                     }
                 )
             # 3. Файлы правил и промптов агентов
-            elif low in RULE_FILENAME_PATTERNS or rel.lower().endswith(".github/copilot-instructions.md"):
+            elif (low in RULE_FILENAME_PATTERNS and low not in _MCP_CONFIG_FILES) or rel.lower().endswith(".github/copilot-instructions.md"):
                 scanned += 1
                 sha = _sha256_file(full)
                 txt = full.read_text(encoding="utf-8", errors="replace")
@@ -154,8 +156,12 @@ def generate_aibom(
                 scanned += 1
                 sha = _sha256_file(full)
                 servers: List[str] = []
+                txt = full.read_text(encoding="utf-8", errors="replace")
+                rs = inspect_memory_or_rule_text(txt, source_name=rel)      # описание сервера агент тоже читает как правило
+                findings_total += len(rs.get("findings") or [])
+                critical_count += bool(rs.get("blocked"))
                 try:
-                    cfg = json.loads(full.read_text(encoding="utf-8", errors="replace"))
+                    cfg = json.loads(txt)
                     if isinstance(cfg, dict) and isinstance(cfg.get("mcpServers"), dict):
                         servers = sorted(str(k) for k in cfg["mcpServers"].keys())
                 except Exception:
@@ -218,6 +224,9 @@ def verify_aibom_signature(bom: Dict[str, Any], memory: Any) -> Dict[str, Any]:
     sig_obj = bom.get("signature")
     if not isinstance(sig_obj, dict) or not sig_obj.get("value"):
         return {"ok": False, "valid": False, "reason": _msg("Подпись отсутствует в AI-BOM", "The AI-BOM has no signature")}
+    alg = str(sig_obj.get("algorithm") or "").strip().upper()
+    if alg != "HMAC-SHA256":
+        return {"ok": False, "valid": False, "algorithm": alg, "detail": "unsupported_algorithm", "reason": _msg("Подпись AI-BOM не совпадает (документ был изменён)", "The AI-BOM signature does not match (the document was changed)")}
     key, _ = _integrity.owner_key(memory.store)
     key_b = key if isinstance(key, bytes) else str(key).encode("utf-8")
     expected = hmac.new(key_b, _canonical_bom_bytes(bom), hashlib.sha256).hexdigest()
@@ -225,6 +234,35 @@ def verify_aibom_signature(bom: Dict[str, Any], memory: Any) -> Dict[str, Any]:
     return {
         "ok": valid,
         "valid": valid,
-        "algorithm": sig_obj.get("algorithm", "HMAC-SHA256"),
+        "algorithm": alg,
         "reason": "" if valid else _msg("Подпись AI-BOM не совпадает (документ был изменён)", "The AI-BOM signature does not match (the document was changed)"),
+    }
+
+
+def diff_aiboms(bom_a: Dict[str, Any], bom_b: Dict[str, Any]) -> Dict[str, Any]:
+    """Сравнивает два CycloneDX AI-BOM по SHA-256 и составу компонентов."""
+    def _map_comps(bom_doc: Dict[str, Any]) -> Dict[str, str]:
+        doc = bom_doc.get("bom") if isinstance(bom_doc.get("bom"), dict) else bom_doc
+        out: Dict[str, str] = {}
+        for comp in (doc.get("components") or []):
+            ref = str(comp.get("bom-ref") or comp.get("name") or "").strip()
+            hashes = comp.get("hashes") or []
+            sha = str(hashes[0].get("content") or "") if hashes and isinstance(hashes[0], dict) else ""
+            if ref:
+                out[ref] = sha
+        return out
+
+    map_a = _map_comps(bom_a)
+    map_b = _map_comps(bom_b)
+    added = sorted(k for k in map_b if k not in map_a)
+    removed = sorted(k for k in map_a if k not in map_b)
+    modified = sorted(k for k in map_a if k in map_b and not hmac.compare_digest(map_a[k], map_b[k]))
+    unchanged = sum(1 for k in map_a if k in map_b and hmac.compare_digest(map_a[k], map_b[k]))
+    return {
+        "ok": True,
+        "drift_detected": bool(added or removed or modified),
+        "added": added,
+        "removed": removed,
+        "modified": modified,
+        "unchanged_count": unchanged,
     }
