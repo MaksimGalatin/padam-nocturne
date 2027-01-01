@@ -45,7 +45,7 @@ Los 22 circuitos de autonomía de `padam.phoenix_autonomy` están conectados de 
 
 ## Lo que no prometemos
 
-Las comprobaciones las hicimos nosotros y personas externas que nos enviaron sus observaciones. No ha habido una auditoría independiente. Dos puntos **no se ejecutaron en vivo** en este entorno: la compilación del programa Solana en Rust (`programs/phoenix_registry/src/lib.rs`, al no estar instalado `cargo`/`rustc`) y el intercambio real en red entre dos servidores VPS separados (probado solo en local y mediante pruebas automatizadas). Ninguna comprobación lo detecta todo, así que conserve en sus manos las acciones importantes.
+Las comprobaciones las hicimos nosotros y personas externas que nos enviaron sus observaciones. No ha habido una auditoría independiente. El intercambio cifrado real por `https://` y `wss://` (deltas cifrados, rechazo de repetición, bloqueo `403` para tokens restringidos de pares y entrega del paquete de nacimiento X25519+Ed25519+FeldmanVSS) se verificó en vivo entre dos servidores VPS independientes (`us-central1-a` y `europe-west3-a`). Una parte **no se ejecutó en vivo** en este entorno: la compilación del programa Solana en Rust (`programs/phoenix_registry/src/lib.rs`, al no estar instalado `cargo`/`rustc`). Ninguna comprobación lo detecta todo, así que conserve en sus manos las acciones importantes.
 
 ## Licencia
 

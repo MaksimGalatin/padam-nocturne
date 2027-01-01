@@ -179,7 +179,7 @@ def test_15_vps_deploy_templates_studio_i18n_and_release_notes():
     root = Path(__file__).resolve().parents[1]
     vps_yml = (root / "deploy" / "docker-compose.vps.yml").read_text(encoding="utf-8")
     caddy = (root / "deploy" / "Caddyfile.phoenix").read_text(encoding="utf-8")
-    assert "/data/phoenix.db" in vps_yml and "PADAM_GUARDIAN_INTERVAL_SEC" in vps_yml
+    assert "PADAM_DB=/data/phoenix.db" in vps_yml and "PADAM_GUARDIAN_INTERVAL_SEC" in vps_yml
     assert "PADAM_API_TOKEN" in vps_yml and "nostr-strfry" in vps_yml
     assert "reverse_proxy nostr-strfry:7777" in caddy and "reverse_proxy padam-sister:8077" in caddy
 

@@ -23,6 +23,7 @@ services:
       - "8077"
     environment:
       - PADAM_HOME=/data
+      - PADAM_DB=/data/phoenix.db
       - PADAM_API_TOKEN=${PADAM_API_TOKEN:?Set a strong >=16 char PADAM_API_TOKEN}
       - PADAM_GUARDIAN_INTERVAL_SEC=${PADAM_GUARDIAN_INTERVAL_SEC:-3600}
       - PADAM_MCP_ARK_TOOLS=1

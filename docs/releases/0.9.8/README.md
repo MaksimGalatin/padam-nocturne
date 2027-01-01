@@ -45,7 +45,7 @@ All 22 autonomy contours of `padam.phoenix_autonomy` are wired end-to-end across
 
 ## What we do not promise
 
-The checking was done by us and by outside people who sent their findings. There has been no independent audit. Two parts were **not** run live in this environment: compiling the Solana Rust program (`programs/phoenix_registry/src/lib.rs`, because `cargo`/`rustc` is not installed on the build host) and live network exchange between two separate physical/VPS servers (tested only via local loopback and automated tests). No check catches everything, so keep important actions in your own hands.
+The checking was done by us and by outside people who sent their findings. There has been no independent audit. Cross-continental `https://`/`wss://` encrypted delta sync, replay protection, `403` isolation for restricted peer tokens, and X25519+Ed25519+FeldmanVSS birth package exchange were verified live between two separate cloud VPS hosts (`us-central1-a` and `europe-west3-a`). One part was **not** run live in this environment: compiling the Solana Rust program (`programs/phoenix_registry/src/lib.rs`, because `cargo`/`rustc` is not installed on the build host). No check catches everything, so keep important actions in your own hands.
 
 ## License
 
