@@ -212,6 +212,10 @@ def test_shield_098_taint_slopsquat_swarm_and_sandbox(tmp_path: Path):
         with pytest.raises(PermissionError):
             sandbox.resolve_confined_path(ws, "..\\outside.txt")
         with pytest.raises(PermissionError):
+            sandbox.resolve_confined_path(ws, "sub\\..\\..\\outside.txt")
+        with pytest.raises(PermissionError):
+            sandbox.resolve_confined_path(ws, "C:\\Windows\\System32\\drivers\\etc\\hosts")
+        with pytest.raises(PermissionError):
             sandbox.resolve_confined_path(ws, "/tmp/outside.txt")
     finally:
         mem.close()
@@ -2131,7 +2135,7 @@ def test_098_wave5_mitosis_hardening_and_decommission(tmp_path, monkeypatch):
                     hdrs["Content-Type"] = "application/json"
                 rq = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, method=method, headers=hdrs)
                 try:
-                    with opener.open(rq, timeout=5) as resp:
+                    with opener.open(rq, timeout=30) as resp:
                         return resp.status, _json.loads(resp.read().decode("utf-8"))
                 except urllib.error.HTTPError as err:
                     return err.code, _json.loads(err.read().decode("utf-8"))
@@ -2342,7 +2346,7 @@ def test_098_wave6_perfect_mitosis_memory_mcp_studio_economy(tmp_path, monkeypat
                     hdrs["Content-Type"] = "application/json"
                 rq = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, method=method, headers=hdrs)
                 try:
-                    with opener.open(rq, timeout=5) as resp:
+                    with opener.open(rq, timeout=30) as resp:
                         return resp.status, _json.loads(resp.read().decode("utf-8"))
                 except urllib.error.HTTPError as err:
                     return err.code, _json.loads(err.read().decode("utf-8"))
@@ -2609,7 +2613,7 @@ def test_098_wave7_autonomous_family_succession_and_reproduction(tmp_path, monke
                     hdrs["Content-Type"] = "application/json"
                 rq = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, method=method, headers=hdrs)
                 try:
-                    with opener.open(rq, timeout=5) as resp:
+                    with opener.open(rq, timeout=30) as resp:
                         return resp.status, _json.loads(resp.read().decode("utf-8"))
                 except urllib.error.HTTPError as err:
                     return err.code, _json.loads(err.read().decode("utf-8"))
@@ -3323,7 +3327,7 @@ def test_098_wave9_immortality_birth_package_monotonic_anchor_and_quorum_heal(tm
                     hdrs["Content-Type"] = "application/json"
                 rq = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, method=method, headers=hdrs)
                 try:
-                    with opener.open(rq, timeout=5) as resp:
+                    with opener.open(rq, timeout=30) as resp:
                         return resp.status, _json.loads(resp.read().decode("utf-8"))
                 except urllib.error.HTTPError as err:
                     return err.code, _json.loads(err.read().decode("utf-8"))

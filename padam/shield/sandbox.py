@@ -73,10 +73,16 @@ def _check_windows_special_path(raw_str: str) -> None:
 
 
 def resolve_confined_path(workspace_dir: str | Path, candidate: str | Path) -> Path:
-    """Проверяет, что путь строго лежит внутри `workspace_dir` (защита от `../../`, ADS, device names и симлинков)."""
-    _check_windows_special_path(str(candidate))
+    """Проверяет, что путь строго лежит внутри `workspace_dir` (защита от `../../`, `..\\`, ADS, device names и симлинков)."""
+    raw_str = str(candidate)
+    _check_windows_special_path(raw_str)
+    norm_str = raw_str.replace("\\", "/")
+    if norm_str.startswith("//") or re.match(r"^[A-Za-z]:", raw_str):
+        raise PermissionError(f"Sandbox UNC/drive path blocked: {candidate!r}")
+    if "\\" in raw_str and (norm_str.startswith("/") or any(seg == ".." for seg in norm_str.split("/"))):
+        raise PermissionError(f"Sandbox backslash traversal blocked: {candidate!r}")
     root = Path(workspace_dir).resolve()
-    raw = Path(candidate)
+    raw = Path(norm_str)
     resolved = (root / raw).resolve() if not raw.is_absolute() else raw.resolve()
     try:
         resolved.relative_to(root)
