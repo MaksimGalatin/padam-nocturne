@@ -30,6 +30,12 @@ Update: `pip install -U padam-nocturne`
 - **A specially built page no longer freezes the HTML check.** The HTML sanitizer now runs in linear time instead of backtracking.
 - **Repeated `forget` receipts record `already_erased_ids` accurately,** and remote agent leases are not dropped just because the caller runs on another machine without a local PID.
 - **`padam_wake_up` avoids re-parsing large chat histories on every call** by throttling transcript syncs to once every five minutes.
+- With `PADAM_MASK_PII` on, IBANs, Social Security numbers, card numbers without a label and local phone numbers are hidden too.
+- A secret hidden in an encoded text is found wherever it stands, and a removed seal of the action log is noticed after a restart.
+- An agent cannot sign a Family message with the owner's name, and an almost unlimited token approval is blocked.
+- A refund to a client lowers the open commission invoice. A false delivery failure no longer puts a stranger on the stop list.
+
+Thanks to Edison Flores, AliceLabs LLC, for reviewing `receipt_proof.py` of 0.9.7. The findings led to the stricter deletion receipts of this release.
 
 ## Reliability
 

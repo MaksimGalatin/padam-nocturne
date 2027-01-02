@@ -149,7 +149,7 @@ def test_top1_graph_multihop_search_opt_in_rbac_and_quarantine(tmp_path):
         finally:
             mcp_server._actor_token_ctx.reset(tok_ctx)
 
-        # 5. as_of: будущий узел (создан в 2030 году) не попадает в expand_graph при as_of="2027-01-01"
+        # 5. as_of: будущий узел (создан в 2030 году) не попадает в expand_graph при as_of="2029-01-01"
         mem.store.execute(
             "UPDATE memory SET created_at = '2030-05-01T00:00:00Z', valid_from = '2030-05-01T00:00:00Z' WHERE id = ?",
             (id_c,),
@@ -162,7 +162,7 @@ def test_top1_graph_multihop_search_opt_in_rbac_and_quarantine(tmp_path):
                     "query": "API gateway latency stabilized",
                     "scope": "proj:alpha",
                     "limit": 1,
-                    "as_of": "2027-01-01",
+                    "as_of": "2029-01-01",
                     "graph_hops": 1,
                 },
             },

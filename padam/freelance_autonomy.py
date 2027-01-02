@@ -686,6 +686,25 @@ def list_code_fee_invoices(memory, *, limit: int = 50) -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+def reduce_fee_invoice_after_refund(memory, conn, order_id: str, *, keep_ratio: float) -> None:
+    """Возврат клиенту уменьшает неоплаченный счёт комиссии, полный возврат его закрывает. Вызывать под замком базы."""
+    for r in conn.execute(
+        "SELECT * FROM ark_code_fee_invoice WHERE user_id = ? AND order_id = ? AND status = 'invoice_due'",
+        (memory.user_id, order_id),
+    ).fetchall():
+        old_sig = _sign_fee_invoice(memory, str(r["invoice_id"]), order_id, float(r["fee_usdt"]), str(r["treasury_wallet"]))
+        if not hmac.compare_digest(old_sig, str(r["hmac_sig"] or "")):
+            continue    # подменённый счёт не переподписываем: его покажет fee_arrears_guard
+        keep = min(1.0, max(0.0, float(keep_ratio)))
+        fee = round(float(r["fee_usdt"] or 0.0) * keep, 4)
+        conn.execute(
+            "UPDATE ark_code_fee_invoice SET gross_usdt = ?, fee_usdt = ?, hmac_sig = ?, status = ? WHERE invoice_id = ? AND user_id = ?",
+            (round(float(r["gross_usdt"] or 0.0) * keep, 4), fee,
+             _sign_fee_invoice(memory, str(r["invoice_id"]), order_id, fee, str(r["treasury_wallet"])),
+             "invoice_due" if fee > 0 else "refunded", r["invoice_id"], memory.user_id),
+        )
+
+
 def mark_code_fee_paid(memory, invoice_id: str, *, tx_ref: str = "", actor=None) -> dict[str, Any]:
     from . import roles as _roles
     _roles.require_owner(actor, "settle_paid")
@@ -2814,6 +2833,7 @@ def dispute_held_payout(
             "payout_cancel_reason = ?, updated_at = ? WHERE user_id = ? AND order_id = ?",
             (clean_reason, now_s, memory.user_id, eff_order_id),
         )
+        reduce_fee_invoice_after_refund(memory, conn, eff_order_id, keep_ratio=0.0)
         # GLM раунд 3, FA-05: возврат отменял выплату агенту, но начисление в казну агента оставалось — сводка казны
         # была завышена и планировщик советовал лишнее пополнение. Добавляем обратную запись (история не стирается).
         try:

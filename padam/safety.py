@@ -148,8 +148,9 @@ def password_like(value: str, after_separator: bool = False, phrase: bool = True
             # Ссылка на переменную — `${ИМЯ}`, имя с подчёркиванием (`$DB_PASSWORD`) или одни заглавные без цифр
             # (`$GALATIN`). Не `$ECRET2026`: это пароль, начатый с «$» вместо «S» (аудит 13.11.2026 нашёл откат).
             # Закрывающая «}» может быть уже срезана хвостом значения (rstrip) — поэтому она необязательна после «${».
+            # `${ИМЯ:?Set …}` и `${ИМЯ:-}` из docker-compose — та же ссылка: после знака пусто или слово из букв.
             # Одни заглавные — только длиной тикера (3–8: `$GALATIN`); `$ECRETPASS` длиннее и остаётся паролем.
-            or re.fullmatch(r"\$\{[A-Z][A-Z0-9_]{2,}\}?|\$[A-Z][A-Z0-9]*_[A-Z0-9_]+|\$[A-Z]{3,8}", ядро)):
+            or re.fullmatch(r"\$\{[A-Z][A-Z0-9_]{2,}(?::?[-?+=][A-Za-z]{0,20})?\}?|\$[A-Z][A-Z0-9]*_[A-Z0-9_]+|\$[A-Z]{3,8}", ядро)):
         return False
     if len(core) >= 6 and re.search(r"\d|[!@#$%^&*~]", core):
         return True
@@ -367,9 +368,51 @@ def has_email(text: str) -> bool:
     return mask_emails(text, "\0") != text
 
 
+# 26.12.2026: на открытом наборе Microsoft Presidio Research оставались видны счета IBAN, номера SSN, часть карт без
+# пробелов и телефоны в местной записи. Счёт и карта узнаются по контрольной сумме, SSN — по допустимым частям.
+_PII_IBAN = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{2}\d{2}(?:[ \-]?[A-Za-z0-9]){11,30}(?![A-Za-z0-9])")
+_PII_SSN = re.compile(r"(?<![\w\-.])(?!000|666|9\d\d)\d{3}([\- ])(?!00)\d{2}\1(?!0000)\d{4}(?![\w\-]|\.\d)")
+_PII_CARD = re.compile(r"(?<![\w.\-])(?:5[06-8]|6|3[0-9]|4|5[1-5]|2[2-7])\d{10,17}(?![\w\-]|\.\d)")
+_PII_PHONE_NEAR = re.compile(
+    r"(?i)\b(?:phone|tel|telephone|mobile|cell(?:phone)?|whatsapp|fax|call(?:ed|ing|s)?|text(?:ed|ing)?|dial(?:ed)?|sms|"
+    r"reach (?:me|him|her|us|them)|contact (?:me|him|her|us|them)|my number|answer(?:ing|ed)? at|messages? to|desk|office)\b")
+_PII_PHONE_AFTER = re.compile(r"(?i)\s?-?(?:x\d{1,6}\b|(?:\s|-)?(?:office|fax|mobile|cell|home|work)\b)")
+_PII_PHONE_LOOSE = re.compile(r"(?<![\w.,\-/+$€£])(?:\+|\()?\d(?:" + _SEP + r"{0,3}\d){6,14}(?!\d|[A-WYZa-wyz_]|[.,\-/:]\d|\s?%)")
+_DATE_LIKE = re.compile(r"(?:\d{4}[\-./]\d{1,2}[\-./]\d{1,2}|\d{1,2}[\-./]\d{1,2}[\-./]\d{2,4}|\d{1,3}(?:\.\d{1,3}){3})")
+
+
+def _iban_prefix(value: str) -> int:
+    """Длина начала строки, которое проходит контроль ISO 13616 (mod 97); 0 — это не счёт."""
+    for end in range(len(value), 14, -1):
+        if not value[end - 1].isalnum():
+            continue
+        raw = re.sub(r"[ \-]", "", value[:end])
+        if 15 <= len(raw) <= 34 and int("".join(str(int(c, 36)) for c in raw[4:] + raw[:4])) % 97 == 1 and (
+                end == len(value) or not value[end].isalnum()):
+            return end
+    return 0
+
+
+def _mask_account_numbers(text: str, bump) -> str:
+    def iban(m: re.Match) -> str:
+        n = _iban_prefix(m.group(0))
+        return bump("iban") + m.group(0)[n:] if n else m.group(0)
+
+    def card(m: re.Match) -> str:
+        n = m.group(0)
+        if not _luhn(n) or len(set(n)) < 2 or _NOT_PHONE.search(text[max(0, m.start() - 40):m.start()]):
+            return n
+        return bump("card_number")
+
+    text = _PII_IBAN.sub(iban, text)
+    text = _PII_SSN.sub(lambda m: m.group(0) if _NOT_PHONE.search(m.string[max(0, m.start() - 40):m.start()]) else bump("ssn"), text)
+    return _PII_CARD.sub(card, text)
+
+
 def _mask_pii(text: str, bump) -> str:
-    """Маскирует адреса электронной почты и телефонные номера при включённом PADAM_MASK_PII=1."""
+    """При включённом PADAM_MASK_PII=1 скрывает почту, телефоны, счета IBAN, номера SSN и карты без подписи."""
     text = mask_emails(text, lambda _m: bump("email"))
+    text = _mask_account_numbers(text, bump)
 
     spans: list[tuple[int, int]] = []
     for m in _PII_PHONE.finditer(text):
@@ -378,6 +421,15 @@ def _mask_pii(text: str, bump) -> str:
     for m in _PII_PHONE_NAMED.finditer(text):
         s_idx, e_idx = m.span("n")
         if not _NOT_PHONE.search(text[max(0, s_idx - 40):s_idx]) and all(e_idx <= a or s_idx >= b for a, b in spans):
+            spans.append((s_idx, e_idx))
+    for m in _PII_PHONE_LOOSE.finditer(text):
+        s_idx, e_idx = m.span()
+        before = text[max(0, s_idx - 60):s_idx].rstrip()          # подпись бывает строкой выше: «Phone:» и номер под ней
+        near = _PII_PHONE_NEAR.search(before.rsplit("\n", 1)[-1]) or _PII_PHONE_AFTER.match(text, e_idx)
+        if ((near or m.group(0).startswith("+")) and not _DATE_LIKE.fullmatch(m.group(0))
+                and not re.fullmatch(r"\+?\d{1,3}(?:(?:[ ,]000)+|(?:\.\d{3})+)", m.group(0))
+                and not _NOT_PHONE.search(text[max(0, s_idx - 40):s_idx])
+                and all(e_idx <= a or s_idx >= b for a, b in spans)):
             spans.append((s_idx, e_idx))
     for s_idx, e_idx in sorted(spans, reverse=True):
         text = text[:s_idx] + bump("phone") + text[e_idx:]
@@ -391,7 +443,8 @@ def _mask_seed_phrase(text: str, bump) -> str:
     цепь: list[re.Match] = []
 
     def сбросить():
-        if len(цепь) >= SEED_MIN_WORDS:
+        # «true» и «false» тоже есть в списке BIP-0039: столбец ответов да/нет — не фраза восстановления.
+        if len(цепь) >= SEED_MIN_WORDS and not {м.group().lower() for м in цепь} <= {"true", "false"}:
             куски.append((цепь[0].start(), цепь[-1].end()))
 
     for m in _WORD.finditer(text):

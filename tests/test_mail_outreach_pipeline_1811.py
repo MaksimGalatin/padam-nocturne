@@ -355,6 +355,10 @@ def test_top20_подвал_и_отказы_доставки(tmp_path: Path):
         текст = json.dumps(отправлено[-1], ensure_ascii=False)
         assert "Mountain Road" in текст and "STOP" in текст
 
+        # Отбой засчитывается только по адресу, которому мы писали: чужое «письмо об отказе» в стоп-лист не заносит.
+        r0 = email_autonomy.send_outreach_email(mem, to_email="dead@site-b.test", domain="site-b.test", subject="Hi",
+                                                body="Короткое письмо без подвала", stop_file_path=stop_file)
+        assert r0["ok"], r0
         входящие["messages"] = [{"from_email": "mailer-daemon@googlemail.com", "subject": "Delivery Status Notification (Failure)",
                                  "body": "Address not found: dead@site-b.test"}]
         email_autonomy.process_inbox_replies(mem, stop_file_path=stop_file)

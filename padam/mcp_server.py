@@ -119,6 +119,9 @@ def _default_agent_id(fallback: str = "aifa") -> str:
     return fallback
 
 
+_PROTECTED_AUTHORS = frozenset({"owner", "user", "studio", "desktop", "system", "admin", "root"})
+
+
 def _resolve_agent_arg(args: dict | None, *, keys: tuple[str, ...] = ("agent_id", "agent", "from_agent", "author"), fallback: str = "aifa") -> str:
     if isinstance(args, dict):
         for k in keys:
@@ -5461,8 +5464,8 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
             else:
                 pl_text = str(raw_pl or "")
             _from = str(args.get("from_agent") or _default_agent_id())
-            if actor is not None and not actor.is_owner and _from.strip().lower() in ("owner", "user", "studio", "desktop", "system", "admin", "root"):
-                return "Permission denied: non-owner cannot impersonate protected sender.", None
+            if _from.strip().lower() in _PROTECTED_AUTHORS:
+                return "Permission denied: an agent cannot send under the owner's name. The owner writes in PADAM Studio.", None
             payload = _ark.send_family_message(
                 m,
                 _from,
@@ -5533,9 +5536,11 @@ def _call_tool_full_impl(name: str, args: dict) -> tuple[str, dict | None]:
         from . import family_feeds as _ff
         act = str(args.get("action") or "read").lower()
         who = _resolve_agent_arg(args, keys=("author", "agent_id", "agent"), fallback="agent")
-        if actor is not None and not actor.is_owner and act in ("post", "reflex_propose", "agora_post", "agora_reply", "agora_claim", "agora_complete", "agora_upvote"):
-            if who.strip().lower() in ("owner", "user", "studio", "desktop", "system", "admin", "root"):
-                return "Permission denied: non-owner cannot post under protected author identity.", None
+        # Через MCP пишет агент, даже когда подключение локальное и без роли: именем владельца он не подписывается.
+        # Иначе его текст попадал в раздел owner_recent_messages у всех, кто просыпается. Владелец пишет в Студии.
+        if act in ("post", "reflex_propose", "agora_post", "agora_reply", "agora_claim", "agora_complete", "agora_upvote"):
+            if who.strip().lower() in _PROTECTED_AUTHORS:
+                return "Permission denied: an agent cannot post under the owner's name. The owner writes in PADAM Studio.", None
         lim = int(args.get("limit") or 30)
         if act == "post":
             payload = _ff.post(m, str(args.get("channel") or "office"), who, str(args.get("content") or ""))

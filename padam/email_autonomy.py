@@ -1244,6 +1244,17 @@ def process_inbox_replies(
                 # Вытаскиваем адрес получателя из тела отбоя, если это Mail Delivery Subsystem
                 m_rcpt = re.search(r"(?<![a-z0-9_.+-])([a-z0-9_.+-]+@[a-z0-9-]+\.[a-z0-9.-]+)", body, re.I)
                 b_target = (m_rcpt.group(1).lower() if m_rcpt and "mailer-daemon" not in m_rcpt.group(1).lower() else sender)
+                with freelance_autonomy._lock_of(memory):
+                    wrote_to = memory.store.conn.execute(
+                        "SELECT 1 FROM ark_outreach_log WHERE user_id=? AND direction LIKE 'outbound%' "
+                        "AND (recipient_email=? OR (domain!='' AND domain=?)) LIMIT 1",
+                        (memory.user_id, b_target, _clean_domain(b_target)),
+                    ).fetchone() is not None
+                if not wrote_to:
+                    # Отбой об адресе, которому мы не писали, может прислать кто угодно: чужой адрес в стоп-лист не попадает.
+                    escalated_cnt += 1
+                    details.append({"from": sender, "bounced": b_target, "action": "bounce_ignored_unknown_recipient"})
+                    continue
                 add_to_stop_list(memory, b_target, reason="bounced", stop_file_path=stop_file_path)
                 stopped_cnt += 1
                 with freelance_autonomy._lock_of(memory):

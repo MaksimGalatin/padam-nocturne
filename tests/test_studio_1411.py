@@ -3347,12 +3347,12 @@ def test_step_1_1_mcp_typed_links_and_asof_graph_resource(tmp_path, monkeypatch)
         assert {n["id"] for n in early_data["nodes"]} == {id_cause}
         assert early_data["edges"] == []
 
-        # Срез графа на актуальную дату после создания связей (2027-01-01): видны оба узла и все рёбра
+        # Срез графа на актуальную дату после создания связей (2029-01-01): видны оба узла и все рёбра
         g_late = mcp_server.handle({
             "jsonrpc": "2.0",
             "id": 5,
             "method": "resources/read",
-            "params": {"uri": "padam://asof-graph/2027-01-01"},
+            "params": {"uri": "padam://asof-graph/2029-01-01"},
         })["result"]["contents"][0]["text"]
         om2, cm2 = fence_open.findall(g_late), fence_close.findall(g_late)
         assert len(om2) == 1 and om2 == cm2

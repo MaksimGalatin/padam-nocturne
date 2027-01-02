@@ -41,8 +41,9 @@ _HEX_SEQ_RE = re.compile(r"(?:\b[0-9a-fA-F]{2}\b[\s:,-]){13,}\b[0-9a-fA-F]{2}\b|
 
 
 def _extract_decoded_channels(text: str) -> List[Tuple[str, str]]:
+    # Предел по длине или по числу фрагментов был обходом: 64 тысячи знаков или 64 приманки впереди прятали секрет.
     channels: List[Tuple[str, str]] = []
-    raw = str(text or "")[:65536]
+    raw = str(text or "")
     if not raw:
         return channels
 
@@ -58,37 +59,38 @@ def _extract_decoded_channels(text: str) -> List[Tuple[str, str]]:
         if unq != raw:
             channels.append(("url_decoded", unq))
 
-    # 4. Base64 фрагменты (исключая легитимные data:image/*;base64 и с лимитом 64 токена)
+    # 4. Base64 фрагменты (исключая легитимные data:image/*;base64 и все фрагменты одним потоком)
     b64_src = _DATA_IMAGE_STRIP_RE.sub(" ", raw)
-    for idx_b64, m in enumerate(_B64_TOKEN_RE.finditer(b64_src)):
-        if idx_b64 >= 64:
-            break
+    found_b64: List[str] = []
+    for m in _B64_TOKEN_RE.finditer(b64_src):
         tok = m.group(0)
         pad = "=" * (-len(tok) % 4)
         try:
             dec = base64.b64decode(tok + pad, validate=False).decode("utf-8", errors="ignore")
             if sum(c.isprintable() for c in dec) >= max(8, int(len(dec) * 0.75)):
-                channels.append(("base64", dec))
+                found_b64.append(dec)
         except Exception:
             pass
+    if found_b64:
+        channels.append(("base64", "\x00".join(found_b64)))
 
-    # 5. Base32 фрагменты (лимит 64 токена)
-    for idx_b32, m in enumerate(_B32_TOKEN_RE.finditer(raw)):
-        if idx_b32 >= 64:
-            break
+    # 5. Base32 фрагменты (все фрагменты одним потоком)
+    found_b32: List[str] = []
+    for m in _B32_TOKEN_RE.finditer(raw):
         tok = m.group(0)
         pad = "=" * (-len(tok) % 8)
         try:
             dec = base64.b32decode(tok + pad, casefold=False).decode("utf-8", errors="ignore")
             if sum(c.isprintable() for c in dec) >= max(8, int(len(dec) * 0.75)):
-                channels.append(("base32", dec))
+                found_b32.append(dec)
         except Exception:
             pass
+    if found_b32:
+        channels.append(("base32", "\x00".join(found_b32)))
 
-    # 6. Hex последовательности (слитные и с пробелами, лимит 64 токена)
-    for idx_hex, m in enumerate(_HEX_SEQ_RE.finditer(raw)):
-        if idx_hex >= 64:
-            break
+    # 6. Hex последовательности (слитные и с пробелами, все фрагменты одним потоком)
+    found_hex: List[str] = []
+    for m in _HEX_SEQ_RE.finditer(raw):
         raw_h = m.group(0)
         if raw_h.lower().startswith("0x"):
             raw_h = raw_h[2:]
@@ -97,9 +99,11 @@ def _extract_decoded_channels(text: str) -> List[Tuple[str, str]]:
             try:
                 dec = bytes.fromhex(clean_hex).decode("utf-8", errors="ignore")
                 if sum(c.isprintable() for c in dec) >= max(8, int(len(dec) * 0.75)):
-                    channels.append(("hex", dec))
+                    found_hex.append(dec)
             except Exception:
                 pass
+    if found_hex:
+        channels.append(("hex", "\x00".join(found_hex)))
 
     # 7. Акростих (первые символы непустых строк — если строк >= 12)
     lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]

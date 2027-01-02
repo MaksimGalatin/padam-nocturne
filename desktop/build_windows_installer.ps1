@@ -52,6 +52,11 @@ if (-not $SkipRuntime) {
         New-Item -ItemType Directory -Force -Path (Split-Path $EmbedZip) | Out-Null
         curl.exe -fsSL -o $EmbedZip "https://www.python.org/ftp/python/3.14.4/python-3.14.4-embed-amd64.zip"
     }
+    # SHA-256 со страницы выпуска Python 3.14.4 на python.org: подменённый архив в установщик не попадёт.
+    $EmbedSha = (Get-FileHash -Algorithm SHA256 -Path $EmbedZip).Hash
+    if ($EmbedSha -ne "cda80a9b1e75c0f1b4f9872ca1b417f0d19bce32facc811aea9180e70fad5fb9") {
+        throw "python-3.14.4-embed-amd64.zip: unexpected SHA-256 $EmbedSha"
+    }
     if (Test-Path $RuntimeDir) {
         Remove-Item -Recurse -Force $RuntimeDir
     }

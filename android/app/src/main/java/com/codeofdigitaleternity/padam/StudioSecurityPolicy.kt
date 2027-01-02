@@ -18,7 +18,7 @@ object StudioSecurityPolicy {
         if (!uri.userInfo.isNullOrEmpty()) return false
         val host = uri.host?.lowercase() ?: return false
         if (host != "127.0.0.1" && host != "localhost") return false
-        return expectedPort <= 0 || uri.port == expectedPort
+        return expectedPort > 0 && uri.port == expectedPort
     }
 
     @JvmStatic

@@ -79,29 +79,35 @@ def seal_allowlist_entry(memory: Any, *, entry_id: str, entry_type: str, value: 
     return sig
 
 
+def _mark_path(path: str, user_id: str) -> Any:
+    """Отметка своя у каждого владельца: печать одного не должна останавливать другого в той же базе."""
+    from pathlib import Path as _P
+    return _P(path).with_name(f"{_P(path).name}.{hashlib.sha256(user_id.encode('utf-8')).hexdigest()[:12]}.seal.mark")
+
+
 def _mark_sealed(memory: Any) -> None:
-    memory.store._shield_sealed_ever = True
+    sealed = getattr(memory.store, "_shield_sealed_users", None) or set()
+    memory.store._shield_sealed_users = {*sealed, str(memory.user_id)}
     p_str = str(getattr(memory.store, "path", "") or "")
     if p_str and p_str != ":memory:":
-        from pathlib import Path as _P
         from .. import atomic_file
         try:
-            atomic_file.write(_P(p_str).with_name(_P(p_str).name + ".seal.mark"), _hmac_hex(memory, b"shield-seal-active"), private=True, sync=False)
+            atomic_file.write(_mark_path(p_str, str(memory.user_id)), _hmac_hex(memory, f"shield-seal-active|{memory.user_id}"),
+                              private=True, sync=False)
         except Exception:
             pass
 
 
 def _was_ever_sealed(memory: Any) -> bool:
-    if getattr(memory.store, "_shield_sealed_ever", False):
+    if str(memory.user_id) in (getattr(memory.store, "_shield_sealed_users", None) or ()):
         return True
     p_str = str(getattr(memory.store, "path", "") or "")
     if p_str and p_str != ":memory:":
-        from pathlib import Path as _P
-        mark_p = _P(p_str).with_name(_P(p_str).name + ".seal.mark")
+        mark_p = _mark_path(p_str, str(memory.user_id))
         if mark_p.exists():
             try:
                 val = mark_p.read_text(encoding="ascii", errors="ignore").strip()
-                if hmac.compare_digest(val, _hmac_hex(memory, b"shield-seal-active")):
+                if hmac.compare_digest(val, _hmac_hex(memory, f"shield-seal-active|{memory.user_id}")):
                     return True
             except Exception:
                 return True

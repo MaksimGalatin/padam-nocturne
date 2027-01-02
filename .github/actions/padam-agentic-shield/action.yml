@@ -63,26 +63,35 @@ runs:
 
     - name: Install PADAM Agentic Shield
       shell: bash
+      env:
+        IN_PACKAGE_SPEC: ${{ inputs.package-spec }}
       run: |
         python -m pip install --upgrade pip
         if [ -f "${{ github.action_path }}/../../../pyproject.toml" ]; then
           python -m pip install -e "${{ github.action_path }}/../../.."
         else
-          python -m pip install "${{ inputs.package-spec }}"
+          python -m pip install "${IN_PACKAGE_SPEC}"
         fi
 
     - name: Run PADAM Agentic Shield CI Check
       id: scan
       shell: bash
+      env:
+        IN_MIN_GRADE: ${{ inputs.min-grade }}
+        IN_SARIF_OUT: ${{ inputs.sarif-out }}
+        IN_HTML_OUT: ${{ inputs.html-out }}
+        IN_URL: ${{ inputs.url }}
+        IN_HTML_PATH: ${{ inputs.html-path }}
+        IN_MCP_CONFIG: ${{ inputs.mcp-config }}
       run: |
-        ARGS=(--min-grade "${{ inputs.min-grade }}" --sarif-out "${{ inputs.sarif-out }}" --html-out "${{ inputs.html-out }}")
-        if [ -n "${{ inputs.url }}" ]; then
-          ARGS+=(--url "${{ inputs.url }}")
+        ARGS=(--min-grade "${IN_MIN_GRADE}" --sarif-out "${IN_SARIF_OUT}" --html-out "${IN_HTML_OUT}")
+        if [ -n "${IN_URL}" ]; then
+          ARGS+=(--url "${IN_URL}")
         fi
-        if [ -n "${{ inputs.html-path }}" ]; then
-          ARGS+=(--html-path "${{ inputs.html-path }}")
+        if [ -n "${IN_HTML_PATH}" ]; then
+          ARGS+=(--html-path "${IN_HTML_PATH}")
         fi
-        if [ -n "${{ inputs.mcp-config }}" ]; then
-          ARGS+=(--mcp-config "${{ inputs.mcp-config }}")
+        if [ -n "${IN_MCP_CONFIG}" ]; then
+          ARGS+=(--mcp-config "${IN_MCP_CONFIG}")
         fi
         python -X utf8 "${{ github.action_path }}/run_action.py" "${ARGS[@]}"

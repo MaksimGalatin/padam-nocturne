@@ -337,7 +337,8 @@ fn terminate_stale_padam_backend_pid(pid: u32) -> bool {
     let ps = if PathBuf::from(r"C:\Windows\Sysnative\WindowsPowerShell\v1.0\powershell.exe").is_file() {
         r"C:\Windows\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
     } else {
-        "powershell.exe"
+        // 64-битная программа Sysnative не видит: полный путь вместо поиска по имени, чужой powershell.exe рядом не запустится.
+        r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
     };
     let script = format!(
         "$p = Get-CimInstance Win32_Process -Filter 'ProcessId = {pid}' -ErrorAction SilentlyContinue; if ($p -and $p.CommandLine -match 'padam\\.api' -and $p.CommandLine -match '--ui') {{ Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue; Write-Output 'KILLED' }}"

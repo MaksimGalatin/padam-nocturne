@@ -1191,6 +1191,7 @@ def _ingest_autopilot_sale_or_refund(
                         "WHERE user_id = ? AND order_id = ? AND status IN ('pending', 'credited')",
                         (remain_ratio, remain_ratio, now_r, memory.user_id, existing["order_id"]),
                     )
+                    freelance_autonomy.reduce_fee_invoice_after_refund(memory, conn, str(existing["order_id"]), keep_ratio=remain_ratio)
                     try:
                         from . import token_autonomy as _ta
                         _ta._ensure(memory)

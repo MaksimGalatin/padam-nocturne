@@ -29,7 +29,8 @@ EVM_SELECTORS: dict[str, dict[str, Any]] = {
     "715018a6": {"name": "renounceOwnership()", "risk": "critical", "kind": "ownership"},
 }
 
-UNLIMITED_THRESHOLD = 1 << 255
+# 2**128 — больше выпуска любого настоящего токена: «на единицу меньше 2**255» и 2**160-1 (Permit2) тоже без предела.
+UNLIMITED_THRESHOLD = 1 << 128
 MAX_UINT256 = (1 << 256) - 1
 
 _CALLDATA_RE = re.compile(r"\b0x[a-fA-F0-9]{8,}\b")

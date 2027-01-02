@@ -11,7 +11,7 @@ class StudioSecurityPolicyTest {
     fun acceptsLocalLoopbackWithExpectedPort() {
         assertTrue(StudioSecurityPolicy.isTrustedLocalStudioUrl("http://127.0.0.1:8765/", 8765))
         assertTrue(StudioSecurityPolicy.isTrustedLocalStudioUrl("https://localhost:8765/studio", 8765))
-        assertTrue(StudioSecurityPolicy.isTrustedLocalStudioUrl("http://127.0.0.1:1234", 0))
+        assertFalse(StudioSecurityPolicy.isTrustedLocalStudioUrl("http://127.0.0.1:1234", 0))
     }
 
     @Test

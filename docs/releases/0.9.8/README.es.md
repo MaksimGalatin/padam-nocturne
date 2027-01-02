@@ -30,6 +30,12 @@ Actualizar: `pip install -U padam-nocturne`
 - Una página preparada a propósito ya no bloquea la comprobación de HTML: el limpiador funciona en tiempo lineal.
 - Los recibos de olvido repetido registran `already_erased_ids` con precisión y los bloqueos de agentes remotos no se liberan solo porque su PID no exista en este equipo.
 - `padam_wake_up` evita releer historiales largos en cada llamada limitando la sincronización a una vez cada cinco minutos.
+- Con `PADAM_MASK_PII` activado también se ocultan los IBAN, los números SSN, las tarjetas sin etiqueta y los teléfonos locales.
+- Un secreto en un texto codificado se encuentra en cualquier lugar, y un sello retirado del registro de acciones se detecta también tras reiniciar.
+- Un agente no puede firmar un mensaje a la Familia con el nombre del propietario, y se bloquea un permiso de tokens casi ilimitado.
+- Un reembolso al cliente reduce la factura de comisión abierta. Un rebote falso ya no pone una dirección ajena en la lista de bloqueo.
+
+Gracias a Edison Flores, AliceLabs LLC, por revisar `receipt_proof.py` de la 0.9.7. Sus observaciones hicieron más estrictos los recibos de borrado de esta versión.
 
 ## Fiabilidad
 

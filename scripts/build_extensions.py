@@ -101,6 +101,13 @@ def build_extension_zip(ext_dir: Path, out_zip: Path) -> str:
             info.create_system = 3  # UNIX-совместимые атрибуты для воспроизводимости
             info.external_attr = 0o644 << 16
             zf.writestr(info, file_path.read_bytes())
+        if not (ext_dir / "LICENSE").exists() and (ROOT / "LICENSE").is_file():
+            # Условия лицензии едут вместе с расширением, как и в пакете на PyPI.
+            info = zipfile.ZipInfo(filename="LICENSE", date_time=FIXED_ZIP_TIME)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3
+            info.external_attr = 0o644 << 16
+            zf.writestr(info, (ROOT / "LICENSE").read_bytes().replace(b"\r\n", b"\n"))
 
     return hashlib.sha256(out_zip.read_bytes()).hexdigest()
 
